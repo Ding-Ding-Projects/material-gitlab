@@ -28,6 +28,7 @@ module EE
 
           EE_EXISTING_OBJECT_RELATIONS = %i[
             iteration
+            iterations_cadence
             push_rule
             Vulnerabilities::Scanner
             Vulnerabilities::Identifier
@@ -83,7 +84,7 @@ module EE
           end
 
           def user_can_admin_importable?
-            user.can_admin_all_resources? || user.can?(:grant_protected_ref_access, importable)
+            user.can_admin_all_resources? || Ability.allowed?(user, :grant_protected_ref_access, importable)
           end
 
           override :generate_imported_object
@@ -91,6 +92,8 @@ module EE
             imported_object = super
 
             return if iteration_event_without_iteration?(imported_object)
+
+            log_iteration_not_found if relation_name == :iteration && imported_object.nil?
 
             imported_object
           end
@@ -113,7 +116,19 @@ module EE
           # Skip creation of iteration related relations if a project is not imported into a group,
           # as iterations are currently not allowed to be created in a project
           def iteration_relation_without_group?
-            %i[resource_iteration_events iteration].include?(relation_name) && importable.group.nil?
+            %i[resource_iteration_events iteration Iterations::Cadence].include?(relation_name) && importable.group.nil?
+          end
+
+          def log_iteration_not_found
+            ::Import::Framework::Logger.warn(
+              message: '[Project/Group Import] Iteration not found, dropping iteration link',
+              import_type: importable.import_type,
+              Labkit::Fields::GL_PROJECT_ID => importable.id,
+              relation_index: relation_index,
+              iteration_iid: relation_hash['iid'],
+              iteration_start_date: relation_hash['start_date'],
+              iteration_due_date: relation_hash['due_date']
+            )
           end
 
           def iteration_event_without_iteration?(object)

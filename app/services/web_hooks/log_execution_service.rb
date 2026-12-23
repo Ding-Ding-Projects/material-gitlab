@@ -8,16 +8,18 @@ module WebHooks
     LOCK_SLEEP = 0.25.seconds.freeze
     LOCK_RETRY = 25
 
-    attr_reader :hook, :log_data, :response_category
+    attr_reader :hook, :log_data, :response_category, :force
 
-    def initialize(hook:, log_data:, response_category:)
+    def initialize(hook:, log_data:, response_category:, force: false)
       @hook = hook
       @log_data = log_data.as_json
       @response_category = response_category
+      @force = force
     end
 
     def execute
-      log_execution
+      # log_data is empty when logging was off at enqueue time, even if it has since been turned on.
+      log_execution if log_data.present? && (force || hook.log_delivery?(response_category))
       update_hook_failure_state
     end
 
@@ -25,10 +27,11 @@ module WebHooks
 
     def log_execution
       mask_response_headers
+      replace_non_object_request_data
 
       log_data['request_headers']['X-Gitlab-Token'] = _('[REDACTED]') if hook.token?
 
-      WebHookLog.create!(web_hook: hook, **log_data)
+      WebHookLog.insert_log!({ web_hook: hook, **log_data })
     end
 
     def mask_response_headers
@@ -43,10 +46,24 @@ module WebHooks
       end
     end
 
-    # Perform this operation within an `Gitlab::ExclusiveLease` lock to make it
+    # @note Versions before this flag can only load a Hash from request_data.
+    # @todo Remove with the flag: https://gitlab.com/gitlab-org/gitlab/-/work_items/645366
+    def replace_non_object_request_data
+      return if log_data['request_data'].is_a?(Hash)
+      return if Feature.enabled?(:web_hook_log_non_object_request_data, :instance)
+
+      log_data['request_data'] = ::WebHookLog::NON_OBJECT_REQUEST_DATA
+    end
+
+    # Perform state writes within an `Gitlab::ExclusiveLease` lock to make it
     # safe to be called concurrently from different workers.
     def update_hook_failure_state
       return unless hook.auto_disabling_enabled?
+
+      if healthy_success?
+        hook.parent.update_last_webhook_failure(hook) if hook.parent
+        return
+      end
 
       in_lock(lock_name, ttl: LOCK_TTL, sleep_sec: LOCK_SLEEP, retries: LOCK_RETRY) do |_retried|
         hook.reset # Reload within the lock so properties are guaranteed to be current.
@@ -71,6 +88,14 @@ module WebHooks
       # To avoid WebHookLog being created twice in case an exception is raised
       # when updating the hook status and the job retried.
       Gitlab::ErrorTracking.track_exception(e, hook_id: hook.id)
+    end
+
+    def healthy_success?
+      return false unless response_category == :ok
+
+      # The worker can load the hook from a lagging replica.
+      ::Gitlab::Database::LoadBalancing::SessionMap.current(hook.load_balancer).use_primary { hook.reset }
+      hook.recent_failures == 0 && hook.disabled_until.nil?
     end
 
     def lock_name

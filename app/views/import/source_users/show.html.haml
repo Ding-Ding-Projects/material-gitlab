@@ -34,6 +34,9 @@
         = safe_format(s_('UserMapping|Imported from: %{source_hostname}'), source_hostname: source_hostname)
         %br
         = safe_format(s_('UserMapping|Original user: %{source_name} (%{source_username})'), source_name: source_name, source_username: source_username)
+      - if @source_user.offline_transfer?
+        %p.gl-mb-5
+          = s_('UserMapping|This import was created from a file. The source hostname was supplied by the importing user and GitLab cannot verify it.')
       %h5
         = s_('UserMapping|Reassignment details:')
       %p
@@ -44,7 +47,7 @@
         = safe_format(s_('UserMapping|Reassigned by: %{reassigned_by_name} (%{reassigned_by_username})'), reassigned_by_name: reassigned_by_name, reassigned_by_username: reassigned_by_username)
       %p.gl-mb-0
         %strong
-          = s_('UserMapping|Approve reassignments only from users you trust. After you approve, contributions are assigned to you permanently.')
+          = s_('UserMapping|Approve reassignments only from users you trust. After you approve, contributions are assigned to you. You can revoke the reassignment later in your account settings, but contributions that were already reassigned to you are not removed.')
 
     - c.with_footer do
       .gl-flex.gl-gap-3
@@ -53,4 +56,4 @@
           button_options: { data: { testid: 'approve-reassignment-button' } }) do
           = s_('UserMapping|Approve reassignment')
         = render Pajamas::ButtonComponent.new(method: :post, href: namespaced_decline_import_source_users_path(@source_user.namespace_id, @source_user.reassignment_token)) do
-          = s_('UserMapping|Reject')
+          = _('Reject')

@@ -7,7 +7,7 @@ RSpec.describe 'User views an SVG design that contains XSS', :js, feature_catego
 
   let(:project) { create(:project_empty_repo, :public) }
   let(:issue) { create(:issue, project: project) }
-  let(:file) { Rails.root.join('spec', 'fixtures', 'logo_sample.svg') }
+  let(:file) { Rails.root.join('spec/fixtures/logo_sample.svg') }
   let(:design) { create(:design, :with_file, filename: 'xss.svg', file: file, issue: issue) }
 
   before do
@@ -26,11 +26,6 @@ RSpec.describe 'User views an SVG design that contains XSS', :js, feature_catego
     file_content = File.read(file)
 
     expect(file_content).to include("<script>alert('FAIL')</script>")
-  end
-
-  it 'displays the SVG', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9312' do
-    find_by_testid('close-design').click
-    expect(page).to have_selector("img.design-img[alt='xss.svg']", count: 1, visible: :hidden)
   end
 
   it 'does not execute the JavaScript within the SVG' do

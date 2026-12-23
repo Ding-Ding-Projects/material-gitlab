@@ -5,8 +5,11 @@ module Ai
     class FetchModelDefinitionsService
       include ::Gitlab::Llm::Concerns::Logger
 
+      FetchError = Class.new(StandardError)
+
       DEFAULT_TIMEOUT = 5.seconds
       RESPONSE_CACHE_EXPIRATION = 30.minutes
+      RACE_CONDITION_TTL = 1.minute
       RESPONSE_CACHE_NAME = 'ai_offered_model_definitions'
 
       def initialize(user = nil)
@@ -16,27 +19,49 @@ module Ai
       def execute
         return ServiceResponse.success(payload: nil) if ::License.current&.offline_cloud_license?
 
-        return cached_response if use_cached_response?
+        return request_model_definitions if local_development?
 
-        fetch_model_definitions
+        fetch_serving_stale_on_error
       rescue StandardError => e
-        Gitlab::AppLogger.error(
-          message: "Error fetching model definitions: #{e.message}",
-          exception: e.class.name,
-          ai_component: 'model_selection'
-        )
-        ServiceResponse.error(message: "Failed to fetch model definitions")
+        unexpected_error_response(e)
       end
 
       private
 
       attr_reader :user
 
-      def fetch_model_definitions
+      def fetch_serving_stale_on_error
+        Gitlab::SafeRequestStore.fetch("#{self.class.name}:#{cache_key}") do
+          payload = Rails.cache.fetch(
+            cache_key,
+            expires_in: RESPONSE_CACHE_EXPIRATION,
+            race_condition_ttl: RACE_CONDITION_TTL
+          ) do
+            response = request_model_definitions
+            raise FetchError, response.message unless response.success?
+
+            response.payload
+          end
+
+          ServiceResponse.success(payload: payload)
+        rescue FetchError => e
+          cached_response_or(ServiceResponse.error(message: e.message))
+        rescue StandardError => e
+          cached_response_or(unexpected_error_response(e))
+        end
+      end
+
+      def cached_response_or(error_response)
+        cached_model_definitions = Rails.cache.read(cache_key)
+        return error_response if cached_model_definitions.nil?
+
+        ServiceResponse.success(payload: cached_model_definitions)
+      end
+
+      def request_model_definitions
         response = call_endpoint
 
         if response.success?
-          cache_response(response.parsed_response)
           ServiceResponse.success(payload: response.parsed_response)
         else
           parsed_response = response.parsed_response
@@ -51,8 +76,18 @@ module Ai
         end
       end
 
+      def unexpected_error_response(error)
+        Gitlab::AppLogger.error(
+          message: "Error fetching model definitions: #{error.message}",
+          exception_class: error.class.name,
+          ai_component: 'model_selection'
+        )
+        ServiceResponse.error(message: "Failed to fetch model definitions")
+      end
+
       def call_endpoint
-        Gitlab::AiGateway.push_feature_flag(:ai_gateway_multi_default_models, user)
+        Gitlab::AiGateway.push_feature_flag(:ai_model_release, user)
+        Gitlab::AiGateway.push_feature_flag(:ai_model_catalog, user)
 
         Gitlab::HTTP.get(
           endpoint,
@@ -66,20 +101,14 @@ module Ai
         )
       end
 
-      def cache_response(response_body)
-        Rails.cache.fetch(cache_key, expires_in: RESPONSE_CACHE_EXPIRATION) do
-          response_body
-        end
-      end
-
-      def cached_response
-        cached_model_definitions = Rails.cache.fetch(cache_key)
-        ServiceResponse.success(payload: cached_model_definitions)
-      end
-
+      # @note AI Gateway returns different definitions for ai_model_release and ai_model_catalog, so each variant
+      #   gets its own key. The key without any flag stays the same as before the flags existed.
       def cache_key
-        flag_enabled = Feature.enabled?(:ai_gateway_multi_default_models, user)
-        "#{RESPONSE_CACHE_NAME}:#{flag_enabled}"
+        flags = []
+        flags << :ai_model_release if Feature.enabled?(:ai_model_release, user)
+        flags << :ai_model_catalog if Feature.enabled?(:ai_model_catalog, user)
+
+        [RESPONSE_CACHE_NAME, *flags].join(':')
       end
 
       def endpoint
@@ -97,10 +126,6 @@ module Ai
 
       def local_development?
         ::Gitlab::Utils.to_boolean(ENV['FETCH_MODEL_SELECTION_DATA_FROM_LOCAL'], default: false)
-      end
-
-      def use_cached_response?
-        Rails.cache.exist?(cache_key) && !local_development?
       end
     end
   end

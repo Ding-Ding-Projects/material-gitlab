@@ -164,6 +164,21 @@ RSpec.describe Boards::Lists::ListService, feature_category: :planning_views do
     end
   end
 
+  describe '#execute with an epic board' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:parent) { create(:group) }
+    let_it_be(:label) { create(:group_label, group: parent) }
+    let_it_be(:unrelated_list) { create(:epic_list) }
+    let_it_be_with_reload(:board) { create(:epic_board, group: parent) }
+    let_it_be(:list) { create(:epic_list, epic_board: board, label: label) }
+    let_it_be(:closed_list) { create(:epic_list, epic_board: board, list_type: :closed) }
+    let_it_be(:backlog_list) { create(:epic_list, epic_board: board, list_type: :backlog) }
+
+    let(:service) { described_class.new(parent, user) }
+
+    it_behaves_like 'lists list service'
+  end
+
   def create_board_list(factory, board)
     build(factory, board: board).tap do |list|
       list.send(:ensure_group_or_project) # Necessary as this is called on a before_validation callback

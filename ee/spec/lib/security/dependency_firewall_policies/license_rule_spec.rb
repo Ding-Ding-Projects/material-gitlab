@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fast_spec_helper'
+require_relative 'fallback_rule_shared_examples'
 
 RSpec.describe Security::DependencyFirewallPolicies::LicenseRule, feature_category: :dependency_firewall do
   let(:denied_rule) do
@@ -21,11 +22,10 @@ RSpec.describe Security::DependencyFirewallPolicies::LicenseRule, feature_catego
     }
   end
 
-  let(:vulnerability_rule) do
+  let(:malicious_rule) do
     {
-      type: "vulnerability",
-      denied: [{ name: 'CVE-2023-1234' }],
-      allowed: [],
+      type: "malicious",
+      denied: [{ is_malicious: true }],
       exceptions: []
     }
   end
@@ -46,8 +46,14 @@ RSpec.describe Security::DependencyFirewallPolicies::LicenseRule, feature_catego
 
     subject { described_class.new(rule).evaluate(package, metadata: { licenses: licenses }) }
 
+    it_behaves_like 'a rule that applies fallback_behavior',
+      needed_cases: %i[package_unknown license_unknown], ignored_case: :version_unknown do
+      let(:fallback_rule) { denied_rule }
+      let(:denying_metadata) { { licenses: ['MIT'] } }
+    end
+
     context 'when rule is not a license rule' do
-      let(:rule) { vulnerability_rule }
+      let(:rule) { malicious_rule }
       let(:licenses) { ['MIT'] }
 
       it { is_expected.to be_nil }

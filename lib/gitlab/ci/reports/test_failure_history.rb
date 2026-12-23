@@ -4,8 +4,6 @@ module Gitlab
   module Ci
     module Reports
       class TestFailureHistory
-        include Gitlab::Utils::StrongMemoize
-
         def initialize(failed_junit_tests, project)
           @failed_junit_tests = build_map(failed_junit_tests)
           @project = project

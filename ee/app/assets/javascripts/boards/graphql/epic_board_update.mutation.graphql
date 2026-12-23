@@ -2,8 +2,8 @@
 
 # @feature_category: portfolio_management
 mutation updateEpicBoard($input: EpicBoardUpdateInput!) {
-  epicBoardUpdate(input: $input) {
-    epicBoard {
+  updateBoard: epicBoardUpdate(input: $input) {
+    board: epicBoard {
       ...EpicBoardFragment
     }
     errors

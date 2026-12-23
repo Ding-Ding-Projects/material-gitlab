@@ -45,7 +45,7 @@ RSpec.describe Commits::CreateService, feature_category: :source_code_management
         expect(result[:status]).to be(:error)
         expect(result[:message]).to eq(
           'Your changes could not be committed, because this ' \
-          'repository has exceeded the allocated storage for your project'
+            'repository has exceeded the allocated storage for your project'
         )
       end
     end

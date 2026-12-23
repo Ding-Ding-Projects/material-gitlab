@@ -24,6 +24,7 @@ RSpec.describe 'Admin updates CI/CD settings', :request_store, :enable_admin_mod
       fill_field_with_new_value(s_('AdminSettings|Maximum includes'), '200')
       fill_field_with_new_value(s_('AdminSettings|Maximum caches per job'), '8')
       fill_field_with_new_value(s_('AdminSettings|Maximum downstream pipeline trigger rate'), '500')
+      click_unchecked_field(s_('AdminSettings|Require authentication for the CI Lint API'))
 
       expect_save_settings
 
@@ -35,6 +36,7 @@ RSpec.describe 'Admin updates CI/CD settings', :request_store, :enable_admin_mod
       expect_field_value(s_('AdminSettings|Maximum includes'), '200')
       expect_field_value(s_('AdminSettings|Maximum caches per job'), '8')
       expect_field_value(s_('AdminSettings|Maximum downstream pipeline trigger rate'), '500')
+      expect_field_checked(s_('AdminSettings|Require authentication for the CI Lint API'))
     end
   end
 

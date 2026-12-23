@@ -44,6 +44,67 @@ RSpec.describe Bitbucket::ApiConnection do
 
       expect { connection.get('/users') }.to raise_error(Bitbucket::ExponentialBackoff::RateLimitError)
     end
+
+    context 'when the API returns an error response' do
+      it 'raises InvalidResponse with the HTTP status code' do
+        response = instance_double(
+          HTTParty::Response,
+          code: 401,
+          success?: false,
+          parsed_response: { 'error' => { 'message' => 'Unauthorized' } },
+          body: '{"error": {"message": "Unauthorized"}}'
+        )
+        allow(http_client).to receive(:get).and_return(response)
+
+        expect { connection.get('/user') }
+          .to raise_error(Bitbucket::Error::InvalidResponse) do |error|
+            expect(error.message).to eq('Unauthorized')
+            expect(error.http_status).to eq(401)
+          end
+      end
+
+      it 'extracts error message from parsed JSON response' do
+        response = instance_double(
+          HTTParty::Response,
+          code: 404,
+          success?: false,
+          parsed_response: { 'error' => { 'message' => 'Repository not found' } },
+          body: '{"error": {"message": "Repository not found"}}'
+        )
+        allow(http_client).to receive(:get).and_return(response)
+
+        expect { connection.get('/user') }
+          .to raise_error(Bitbucket::Error::InvalidResponse, 'Repository not found')
+      end
+
+      it 'falls back to HTTP status when parsed response has no error message' do
+        response = instance_double(
+          HTTParty::Response,
+          code: 403,
+          success?: false,
+          parsed_response: {},
+          body: '{}'
+        )
+        allow(http_client).to receive(:get).and_return(response)
+
+        expect { connection.get('/user') }
+          .to raise_error(Bitbucket::Error::InvalidResponse, 'HTTP 403')
+      end
+
+      it 'includes response body when parsed response is not a Hash (e.g., HTML error page)' do
+        response = instance_double(
+          HTTParty::Response,
+          code: 403,
+          success?: false,
+          parsed_response: '<html>Forbidden</html>',
+          body: '<html>Forbidden</html>'
+        )
+        allow(http_client).to receive(:get).and_return(response)
+
+        expect { connection.get('/user') }
+          .to raise_error(Bitbucket::Error::InvalidResponse, 'HTTP 403: <html>Forbidden</html>')
+      end
+    end
   end
 
   describe 'http_client requirement' do
@@ -65,20 +126,6 @@ RSpec.describe Bitbucket::ApiConnection do
       allow(Random).to receive(:rand).and_return(0.001)
 
       expect { connection.get('/user') }.to raise_error(Bitbucket::ExponentialBackoff::RateLimitError)
-    end
-  end
-
-  describe '#get_response_code' do
-    subject(:connection) do
-      described_class.new({ email: 'user@example.com', api_token: 'token123' }, http_client: http_client)
-    end
-
-    it 'returns the HTTP status code as an integer' do
-      expect(http_client)
-        .to receive(:get)
-        .and_return(instance_double(HTTParty::Response, code: 404, success?: false, parsed_response: {}))
-
-      expect(connection.get_response_code('/repositories/workspace/repo/issues')).to eq(404)
     end
   end
 

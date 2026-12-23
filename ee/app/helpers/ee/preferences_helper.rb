@@ -3,13 +3,16 @@
 module EE
   module PreferencesHelper
     extend ::Gitlab::Utils::Override
+    include ::Gitlab::Utils::StrongMemoize
 
     override :excluded_dashboard_choices
-
     def excluded_dashboard_choices
-      return [] if can?(current_user, :read_operations_dashboard)
+      excluded = super
+      excluded -= ['operations'] if can?(current_user, :read_operations_dashboard)
+      # Stays listed for a user already on it, so the saved choice renders and can be changed.
+      excluded -= ['duo_home'] if duo_home_available? || current_user.dashboard == 'duo_home'
 
-      super
+      excluded
     end
 
     override :extensions_marketplace_view
@@ -50,7 +53,43 @@ module EE
       ::Feature.enabled?(:enable_hamilton_in_user_preferences, user)
     end
 
+    def duo_default_group_preference?
+      can?(current_user, :assign_default_duo_group)
+    end
+
+    def orbit_preference?
+      ::Ai::Orbit::Settings.orbit_in_duo_on?(current_user)
+    end
+    strong_memoize_attr :orbit_preference?
+
+    def orbit_billable_namespace_candidates
+      return [] unless can?(current_user, :update_governing_knowledge_graph_namespace)
+
+      candidates = ::Analytics::KnowledgeGraph::GoverningNamespaceFinder.for(current_user).candidates.to_a
+      # A single candidate is used as the fallback, so there is nothing to choose.
+      candidates.size > 1 ? candidates : []
+    end
+    strong_memoize_attr :orbit_billable_namespace_candidates
+
+    def orbit_billable_namespace_preference?
+      orbit_billable_namespace_candidates.any?
+    end
+
     private
+
+    override :duo_preferences_tab
+    def duo_preferences_tab
+      return unless duo_preferences_available?
+
+      { id: 'ai-assistance', title: s_('Preferences|AI assistance'), partial: 'duo' }
+    end
+
+    def duo_preferences_available?
+      duo_default_group_preference? ||
+        orbit_preference? ||
+        orbit_billable_namespace_preference? ||
+        should_show_code_suggestions_preferences?(current_user)
+    end
 
     def group_view_security_dashboard_enabled?
       License.feature_available?(:security_dashboard)

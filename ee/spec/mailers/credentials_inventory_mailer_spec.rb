@@ -2,13 +2,16 @@
 
 require 'spec_helper'
 
-RSpec.describe CredentialsInventoryMailer do
+RSpec.describe CredentialsInventoryMailer, feature_category: :user_management do
   include EmailSpec::Matchers
 
-  let_it_be(:administrator) { create(:user, :admin, username: 'Revoker') }
+  let(:administrator) { build_stubbed(:user, :admin, username: 'Revoker') }
 
   describe '#personal_access_token_revoked_email' do
-    let_it_be(:token) { create(:personal_access_token, scopes: %w[api sudo], last_used_at: 3.weeks.ago) }
+    let(:token) do
+      build_stubbed(:personal_access_token, scopes: %w[api sudo], last_used_at: 3.weeks.ago,
+        organization: build_stubbed(:organization))
+    end
 
     subject(:email) { described_class.personal_access_token_revoked_email(token: token, revoked_by: administrator) }
 
@@ -22,7 +25,9 @@ RSpec.describe CredentialsInventoryMailer do
   end
 
   describe '#ssh_key_deleted_email' do
-    let_it_be(:ssh_key) { create(:personal_key, last_used_at: 3.weeks.ago) }
+    let(:ssh_key) do
+      build_stubbed(:personal_key, last_used_at: 3.weeks.ago, organization: build_stubbed(:organization))
+    end
 
     let(:params) do
       {

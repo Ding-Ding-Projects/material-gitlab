@@ -5,7 +5,7 @@ import dastScannerProfilesQuery from 'ee/security_configuration/dast_profiles/gr
 import dastScannerProfilesDelete from 'ee/security_configuration/dast_profiles/graphql/dast_scanner_profiles_delete.mutation.graphql';
 import dastSiteProfilesQuery from 'ee/security_configuration/dast_profiles/graphql/dast_site_profiles.query.graphql';
 import dastSiteProfilesDelete from 'ee/security_configuration/dast_profiles/graphql/dast_site_profiles_delete.mutation.graphql';
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 
 export const getProfileSettings = ({ createNewProfilePaths }) => ({
   siteProfiles: {
@@ -25,7 +25,7 @@ export const getProfileSettings = ({ createNewProfilePaths }) => ({
     component: DastSiteProfileList,
     tableFields: [
       { label: s__('DastProfiles|Site name'), key: 'profileName' },
-      { label: s__('DastProfiles|URL'), key: 'targetUrl' },
+      { label: __('URL'), key: 'targetUrl' },
       { label: s__('DastProfiles|Validation status'), key: 'validationStatus' },
     ],
     i18n: {

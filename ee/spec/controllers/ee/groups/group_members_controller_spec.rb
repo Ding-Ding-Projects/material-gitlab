@@ -106,6 +106,123 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
       end
     end
 
+    context 'when searching invited members' do
+      let_it_be(:awaiting_user) { create(:user, name: 'Pending Person', username: 'pending_person') }
+      let_it_be(:awaiting_member) { create(:group_member, :awaiting, user: awaiting_user, group: group) }
+      let_it_be(:invited_member) { create(:group_member, :invited, group: group, invite_email: 'invited@example.com') }
+
+      def search_invited(query)
+        get :index, params: { group_id: group, search_invited: query }
+
+        assigns(:invited_members).map(&:id)
+      end
+
+      it 'lists both awaiting and invited members without a search' do
+        get :index, params: { group_id: group }
+
+        expect(assigns(:invited_members).map(&:id)).to contain_exactly(awaiting_member.id, invited_member.id)
+      end
+
+      it 'finds an awaiting member by partial name' do
+        expect(search_invited('Pend')).to contain_exactly(awaiting_member.id)
+      end
+
+      it 'finds an awaiting member by username' do
+        expect(search_invited('pending_person')).to contain_exactly(awaiting_member.id)
+      end
+
+      it 'finds an awaiting member by public email' do
+        public_user = create(:user, :public_email)
+        public_member = create(:group_member, :awaiting, user: public_user, group: group)
+
+        expect(search_invited(public_user.public_email)).to contain_exactly(public_member.id)
+      end
+
+      it 'finds an invited member by invite email' do
+        expect(search_invited('invited@example')).to contain_exactly(invited_member.id)
+      end
+
+      it 'returns nothing when no member matches' do
+        expect(search_invited('nobody')).to be_empty
+      end
+
+      it 'does not find an awaiting member by a private email' do
+        expect(search_invited(awaiting_user.email)).to be_empty
+      end
+
+      it 'does not include active members that match the search' do
+        create(:group_member, group: group, user: create(:user, name: 'Pending Active'))
+
+        expect(search_invited('Pend')).to contain_exactly(awaiting_member.id)
+      end
+
+      context 'with an awaiting enterprise user' do
+        let_it_be(:sub_group) { create(:group, parent: group) }
+        let_it_be(:enterprise_user) do
+          create(:enterprise_user, enterprise_group: group, email: 'work.person@company.example')
+        end
+
+        let_it_be(:enterprise_member) { create(:group_member, :awaiting, user: enterprise_user, group: group) }
+        let_it_be(:sub_group_enterprise_member) do
+          create(:group_member, :awaiting, user: enterprise_user, group: sub_group)
+        end
+
+        def search_sub_group_invited(query)
+          get :index, params: { group_id: sub_group, search_invited: query }
+
+          assigns(:invited_members).map(&:id)
+        end
+
+        context 'when domain verification is available', :saas do
+          before do
+            stub_licensed_features(domain_verification: true)
+          end
+
+          it 'finds the member by their private email' do
+            expect(search_invited('work.person@company.example')).to contain_exactly(enterprise_member.id)
+          end
+
+          it 'finds an awaiting enterprise member of a shared group by their private email' do
+            shared_with_group = create(:group)
+            shared_user = create(:enterprise_user, enterprise_group: group, email: 'shared.person@company.example')
+            shared_member = create(:group_member, :awaiting, user: shared_user, group: shared_with_group)
+            create(:group_group_link, shared_group: group, shared_with_group: shared_with_group)
+
+            get :index, params: { group_id: group }
+            expect(assigns(:invited_members).map(&:id)).to include(shared_member.id)
+
+            expect(search_invited('shared.person@company.example')).to contain_exactly(shared_member.id)
+          end
+
+          it 'does not include an active enterprise member with a matching email' do
+            active_user = create(:enterprise_user, enterprise_group: group, email: 'active.person@company.example')
+            create(:group_member, :developer, user: active_user, group: group)
+
+            expect(search_invited('active.person@company.example')).to be_empty
+          end
+
+          it 'finds the member on a subgroup when the user can read emails in the top-level group' do
+            expect(search_sub_group_invited('work.person@company.example'))
+              .to contain_exactly(sub_group_enterprise_member.id)
+          end
+
+          it 'does not find the member when the user cannot read emails in the top-level group' do
+            sub_group_owner = create(:user)
+            sub_group.add_owner(sub_group_owner)
+            sign_in(sub_group_owner)
+
+            expect(search_sub_group_invited('work.person@company.example')).to be_empty
+          end
+        end
+
+        context 'when domain verification is not available' do
+          it 'does not find the member by their private email' do
+            expect(search_invited('work.person@company.example')).to be_empty
+          end
+        end
+      end
+    end
+
     context 'when querying customizable roles' do
       let_it_be_with_reload(:root_group) { create(:group) }
       let_it_be_with_reload(:sub_group) { create(:group, parent: root_group) }
@@ -407,7 +524,7 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
         get :export_csv, params: { group_id: group }
       end
 
-      context 'current user is a group maintainer' do
+      context 'when current user is a group maintainer' do
         let_it_be(:maintainer) { create(:user) }
 
         before do
@@ -421,7 +538,7 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
         end
       end
 
-      context 'current user is a group developer' do
+      context 'when current user is a group developer' do
         let_it_be(:maintainer) { create(:user) }
 
         before do
@@ -435,7 +552,7 @@ RSpec.describe Groups::GroupMembersController, feature_category: :groups_and_pro
         end
       end
 
-      context 'current user is a group guest' do
+      context 'when current user is a group guest' do
         let_it_be(:maintainer) { create(:user) }
 
         before do

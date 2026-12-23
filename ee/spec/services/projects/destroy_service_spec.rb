@@ -3,6 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Projects::DestroyService, feature_category: :groups_and_projects do
+  include ContainerRegistryHelpers
   include EE::GeoHelpers
   include BatchDestroyDependentAssociationsHelper
 
@@ -14,6 +15,7 @@ RSpec.describe Projects::DestroyService, feature_category: :groups_and_projects 
   before do
     stub_container_registry_config(enabled: true)
     stub_container_registry_tags(repository: :any, tags: [])
+    stub_gitlab_api_client_to_support_gitlab_api(supported: false)
   end
 
   context 'when project is a mirror' do
@@ -169,6 +171,21 @@ RSpec.describe Projects::DestroyService, feature_category: :groups_and_projects 
         end
       end
     end
+
+    context 'when design_management_repository does not exist' do
+      it 'does not create a design repository record or log Geo events', :aggregate_failures do
+        expect(project.design_management_repository).to be_nil
+
+        Sidekiq::Testing.inline! do
+          expect(project_destroy_service).to receive(:log_destroy_events).and_call_original
+          expect_next_instance_of(Geo::DesignManagementRepositoryReplicator).never
+
+          expect { project_destroy_service.execute }.not_to change {
+            Geo::Event.where(replicable_name: :design_management_repository).count
+          }
+        end
+      end
+    end
   end
 
   context 'when project deletion triggers group webhooks' do
@@ -213,7 +230,7 @@ RSpec.describe Projects::DestroyService, feature_category: :groups_and_projects 
         let(:operation) { project_destroy_service.execute }
 
         let(:fail_condition!) do
-          expect(project).to receive(:destroy!).and_raise(StandardError.new('Other error message'))
+          allow(project).to receive(:destroy!).and_raise(StandardError.new('Other error message'))
         end
 
         let(:event_type) { 'project_destroyed' }
@@ -256,7 +273,7 @@ RSpec.describe Projects::DestroyService, feature_category: :groups_and_projects 
         let(:operation) { project_destroy_service.execute }
 
         let(:fail_condition!) do
-          expect(project).to receive(:destroy!).and_raise(StandardError.new('Other error message'))
+          allow(project).to receive(:destroy!).and_raise(StandardError.new('Other error message'))
         end
 
         let(:event_type) { 'project_destroyed' }
@@ -448,6 +465,118 @@ RSpec.describe Projects::DestroyService, feature_category: :groups_and_projects 
       end.to change {
         ::ComplianceManagement::ComplianceFramework::ProjectRequirementComplianceStatus.count
       }.by(-2).and change { Project.where(id: project.id).count }.by(-1)
+    end
+  end
+
+  context 'when project has import sync attachment uploads' do
+    let!(:repository) { create(:import_sync_repository, project: project) }
+    let!(:uploads) { create_list(:import_sync_attachment_upload, 2, repository: repository) }
+    let!(:other_project_upload) { create(:import_sync_attachment_upload) }
+
+    it 'deletes the project attachment upload rows in batches before the project is destroyed', :aggregate_failures do
+      # The FK is ON DELETE CASCADE, so the rows must be gone before destroy! runs to prove the explicit delete.
+      stub_const('::Projects::DestroyService::BATCH_SIZE', 1)
+      uploads_count_at_destroy = nil
+      allow(project).to receive(:destroy!).and_wrap_original do |original, *args|
+        uploads_count_at_destroy = ::Import::Sync::AttachmentUpload.where(project_id: project.id).count
+        original.call(*args)
+      end
+
+      expect do
+        project_destroy_service.execute
+      end.to change { ::Import::Sync::AttachmentUpload.count }.by(-2)
+        .and change { Project.where(id: project.id).count }.by(-1)
+
+      expect(uploads_count_at_destroy).to eq(0)
+      expect(::Import::Sync::AttachmentUpload.exists?(other_project_upload.id)).to be(true)
+    end
+  end
+
+  context 'when project has merge request code owner rule syncs' do
+    let!(:rule_syncs) do
+      %w[master markdown].map do |source_branch|
+        merge_request = create(:merge_request, source_project: project, source_branch: source_branch)
+
+        create(:merge_requests_code_owner_rule_sync, merge_request: merge_request)
+      end
+    end
+
+    let!(:other_project_rule_sync) { create(:merge_requests_code_owner_rule_sync) }
+
+    it 'deletes the rows in batches before the merge requests are destroyed', :aggregate_failures do
+      # The merge request FK is ON DELETE CASCADE, so the rows must be gone before the merge requests are
+      # destroyed to prove the explicit delete.
+      stub_const('EE::Projects::DestroyService::CODE_OWNER_RULE_SYNCS_BATCH_SIZE', 1)
+      rule_syncs_count_at_merge_request_destroy = nil
+      allow(project).to receive(:destroy_dependent_associations_in_batches).and_wrap_original do |original, **kwargs|
+        rule_syncs_count_at_merge_request_destroy = ::MergeRequests::CodeOwnerRuleSync.for_project(project.id).count
+        original.call(**kwargs)
+      end
+
+      expect do
+        project_destroy_service.execute
+      end.to change { ::MergeRequests::CodeOwnerRuleSync.count }.by(-2)
+        .and change { Project.where(id: project.id).count }.by(-1)
+
+      expect(rule_syncs_count_at_merge_request_destroy).to eq(0)
+      expect(::MergeRequests::CodeOwnerRuleSync.exists?(other_project_rule_sync.merge_request_id)).to be(true)
+    end
+  end
+
+  context 'with rows in every handles_removal_of table' do
+    before do
+      create(:import_sync_attachment_upload, repository: create(:import_sync_repository, project: project))
+      create(:merge_requests_code_owner_rule_sync, merge_request: create(:merge_request, source_project: project))
+      candidate = create(:ml_candidates, :with_metrics_and_params, project: project,
+        experiment: create(:ml_experiments, project: project))
+      create(:ml_candidate_latest_metrics, metric: candidate.metrics.first)
+      create(:ai_catalog_item_consumer_variable,
+        item_consumer: create(:ai_catalog_item_consumer, :for_flow, project: project))
+      create(:ai_model_boundary, project: project)
+    end
+
+    it_behaves_like 'a service that removes its handles_removal_of rows' do
+      let(:removal_service) { project_destroy_service }
+      let(:removal_parent) { project }
+    end
+  end
+
+  context 'when project has AI catalog item consumer variables' do
+    let!(:item_consumer) { create(:ai_catalog_item_consumer, :for_flow, project: project) }
+    let!(:variables) { create_list(:ai_catalog_item_consumer_variable, 2, item_consumer: item_consumer) }
+    let!(:other_project_variable) { create(:ai_catalog_item_consumer_variable) }
+
+    it 'deletes the variables in batches before the project is destroyed', :aggregate_failures do
+      # The FKs are ON DELETE CASCADE, so the rows must be gone before destroy! runs to prove the explicit delete.
+      stub_const('EE::Projects::DestroyService::ITEM_CONSUMER_VARIABLES_BATCH_SIZE', 1)
+      variables_count_at_destroy = nil
+      allow(project).to receive(:destroy!).and_wrap_original do |original, *args|
+        variables_count_at_destroy = ::Ai::Catalog::ItemConsumerVariable.for_project(project.id).count
+        original.call(*args)
+      end
+
+      expect do
+        project_destroy_service.execute
+      end.to change { ::Ai::Catalog::ItemConsumerVariable.count }.by(-2)
+        .and change { Project.where(id: project.id).count }.by(-1)
+
+      expect(variables_count_at_destroy).to eq(0)
+      expect(::Ai::Catalog::ItemConsumerVariable.exists?(other_project_variable.id)).to be(true)
+    end
+  end
+
+  context 'when project has a model boundary' do
+    let!(:boundary) { create(:ai_model_boundary, project: project) }
+    let!(:other_boundary) { create(:ai_model_boundary, :for_project) }
+
+    it 'deletes the project boundary and the project' do
+      expect(Ai::ModelBoundary).to receive(:delete_for_tenant).with(project: project).and_call_original
+
+      expect { project_destroy_service.execute }
+        .to change { Ai::ModelBoundary.where(id: boundary.id).count }.by(-1)
+        .and change { Project.where(id: project.id).count }.by(-1)
+
+      expect(Ai::ModelBoundary.where(id: other_boundary.id)).to exist
     end
   end
 

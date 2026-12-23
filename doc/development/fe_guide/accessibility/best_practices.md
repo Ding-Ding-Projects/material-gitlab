@@ -46,6 +46,8 @@ You can read more about enabling browser-specific keyboard navigation on [a11ypr
   - Icon-only buttons have an `aria-label`.
 - Interactive elements can be [accessed with the Tab key](#support-keyboard-only-use) and have a visible focus state.
 - Elements with [tooltips](https://design.gitlab.com/components/tooltip#accessibility) are focusable using the Tab key.
+  See [Tooltips on elements that cannot take focus](#tooltips-on-elements-that-cannot-take-focus).
+- [Tooltips contain no interactive content](#tooltips-with-interactive-content). Use a popover instead.
 - Are any `role`, `tabindex`, or `aria-*` attributes unnecessary?
 - Can any `div` or `span` elements be replaced with a more semantic [HTML element](https://developer.mozilla.org/en-US/docs/Web/HTML/Element) like `p`, `button`, or `time`?
 
@@ -55,9 +57,11 @@ You can read more about enabling browser-specific keyboard navigation on [a11ypr
 Therefore, the structure of headings on a page should make sense, like a good table of contents.
 We should ensure that:
 
-- There is only one `h1` element on the page.
+- There is only one `h1` element on the page. This is the page's primary role or purpose.
+- Second level `h2` text should support the primary role or purpose.
 - Heading levels are not skipped.
 - Heading levels are nested correctly.
+- It is [permissible](https://www.w3.org/WAI/WCAG22/Techniques/html/H42) to have an `h2` before the primary `h1`. This can be helpful for navigation, alerts, or banners. The `h2` must not be visually more prominent than the `h1`, because heading levels must match the [visual hierarchy](https://vispero.com/resources/heading-off-confusion-when-do-headings-fail-wcag/).
 
 ## Provide accessible names for screen readers
 
@@ -65,13 +69,15 @@ To provide markup with accessible names, ensure every:
 
 - input has an [associated `label`](#examples-of-providing-accessible-names).
 - button and link have [visible text](#buttons-and-links-with-descriptive-accessible-names), or `aria-label` when there is no visible text, such as for an icon button with no content.
+- button and link have a unique accessible name. This name must be descriptive and not repeat.
 - image has an [`alt` attribute](#images-with-accessible-names).
 - [chart has a long and short description](https://www.w3.org/WAI/tutorials/images/complex/).
 - `fieldset` has `legend` as its first child.
 - `figure` has `figcaption` as its first child.
 - `table` has `caption` as its first child.
+- `table` row has a [row header](https://design.gitlab.com/components/table#row-headers).
 
-Remember that an [`alt` attribute](#images-with-accessible-names) should not be longer than approximately 150 characters. While there's no official guidelines on the length, some screen readers will not read longer strings inside the `alt` attribute.
+Remember that an [`alt` attribute](#images-with-accessible-names) should not be longer than approximately 150 characters. While there are no official guidelines on the length, some screen readers will not read longer strings inside the `alt` attribute. If an image is decorative or visual styling only, it must have an empty `alt=""` attribute.
 
 An accessible name can be provided in multiple ways and is decided with [accessible name calculation](https://www.w3.org/WAI/ARIA/apg/practices/names-and-descriptions/#name_calculation). Here is the simplified order of different techniques taking precedence:
 
@@ -168,19 +174,25 @@ element is interactive you must ensure:
 - It can receive keyboard focus.
 - It has a visible focus state.
 
-Use semantic HTML, such as `a` (`GlLink`) and `button` (`GlButton`), which provides these behaviours by default.
+Focus management is also necessary to ensure good keyboard usability. If you use elements like modal dialogs, you must ensure:
+
+- The modal dialog receives keyboard focus when it is opened or revealed.
+- The element that triggered the change must receive keyboard focus when the dialog or drawer is closed.
+- If the element that had keyboard focus is removed from the DOM, you must define where keyboard focus should be set.
+
+Use semantic HTML, such as `a` (`GlLink`) and `button` (`GlButton`), which provides these behaviors by default.
 
 Keep in mind that:
 
 - <kbd>Tab</kbd> and <kbd>Shift-Tab</kbd> should only move between interactive elements, not static content.
-- When you add `:hover` styles, in most cases you should add `:focus` styles too so that the styling is applied for both mouse **and** keyboard users.
+- When you add `:hover` styles, in most cases you should add `:focus-visible` styles too so that the styling is applied for both mouse and keyboard users. Prefer `:focus-visible` over `:focus`, which also applies the styles when a mouse click focuses the element.
 - If you remove an interactive element's `outline`, make sure you maintain visual focus state in another way such as with `box-shadow`.
 
 See the [Pajamas Keyboard-only page](https://design.gitlab.com/accessibility/keyboard-only) for more detail.
 
 ## `tabindex`
 
-Prefer **no** `tabindex` to using `tabindex`, since:
+Prefer no `tabindex` to using `tabindex`, since:
 
 - Using semantic HTML such as `button` (`GlButton`) implicitly provides `tabindex="0"`.
 - Tabbing order should match the visual reading order and positive `tabindex`s interfere with this.
@@ -200,7 +212,7 @@ Once the markup is semantically complete, use CSS to update it to its desired vi
 <div role="button" tabindex="0" @click="expand">Expand</div>
 
 <!-- good -->
-<gl-button class="gl-p-0!" category="tertiary" @click="expand">Expand</gl-button>
+<gl-button class="!gl-p-0" category="tertiary" @click="expand">Expand</gl-button>
 ```
 
 ### Do not use `tabindex="0"` on interactive elements
@@ -231,10 +243,150 @@ as screen reader users then expect to be able to interact with it.
 <p>{{ message }}</p>
 ```
 
+> [!note]
+> If a container's calculated height is less than the length of its
+> content and scrolling is permitted by CSS `overflow: auto` or
+> `overflow: scroll`, you must add a `tabindex="0"`. This allows
+> keyboard users to set focus on the container and scroll using arrow
+> keys.
+
 ### Do not use a positive `tabindex`
 
 [Always avoid using `tabindex="1"`](https://webaim.org/techniques/keyboard/tabindex#overview)
 or greater.
+
+## Tooltips with interactive content
+
+Keyboard users can't reach links, buttons, or other controls inside a tooltip.
+This fails [WCAG 2.1 Success Criterion 2.1.1 Keyboard (Level A)](https://www.w3.org/WAI/WCAG21/Understanding/keyboard.html).
+Use a popover for interactive content instead.
+
+For more information, see the Pajamas tooltip guidance on [when not to use a tooltip](https://design.gitlab.com/components/tooltip/#when-not-to-use)
+and [tooltip accessibility](https://design.gitlab.com/components/tooltip/#accessibility).
+
+### What the ESLint rule detects
+
+The [`@gitlab/vue-no-interactive-content-in-tooltip`](https://gitlab.com/gitlab-org/frontend/eslint-plugin/blob/main/docs/rules/vue-no-interactive-content-in-tooltip.md)
+rule is enabled as `error`.
+Inside `<gl-tooltip>` or `<GlTooltip>`, including nested wrappers and named slots, the rule reports:
+
+- `a`, `button`, `input`, `select`, `textarea`, `gl-link`, `gl-button`, `router-link`,
+  and `help-page-link` elements, and their PascalCase equivalents.
+- Elements with a static or bound `tabindex`.
+- Elements with a `@click` or `v-on:click` listener.
+
+The rule doesn't fix violations automatically, because moving content to a popover changes the interaction.
+
+The rule inspects only the static Vue template inside `<gl-tooltip>`.
+Review these cases manually, because the rule doesn't detect them:
+
+- Custom components that render links, buttons, or other focusable elements internally.
+- Content rendered at runtime, such as dynamic components or `v-html`.
+- Interactive content passed in from a parent component through props or slots.
+- Tooltips attached with the `v-gl-tooltip` directive, `has-tooltip`, or `data-toggle="tooltip"`,
+  and HTML in `title` or `data-title` attributes. This includes tooltips rendered by HAML or helpers.
+- Elements that become interactive only through event handlers attached in JavaScript.
+
+Development-mode warnings in GitLab UI for interactive tooltip content, including HTML titles,
+are proposed in [Pajamas issue 3723](https://gitlab.com/gitlab-org/gitlab-services/design.gitlab.com/-/issues/3723).
+
+### Example
+
+```html
+<!-- bad -->
+<gl-button id="help-trigger">{{ __('Help') }}</gl-button>
+<gl-tooltip target="help-trigger">
+  <gl-link href="/help">{{ __('Learn more') }}</gl-link>
+</gl-tooltip>
+
+<!-- good -->
+<gl-button id="help-trigger">{{ __('Help') }}</gl-button>
+<gl-popover target="help-trigger" :title="__('More information')" triggers="click">
+  <gl-link href="/help">{{ __('Learn more') }}</gl-link>
+</gl-popover>
+```
+
+### Migrate a violation to `GlPopover`
+
+To fix a violation:
+
+1. Replace `GlTooltip` with `GlPopover`. Keep a tooltip only for plain, non-interactive text.
+1. Set `triggers="click"` on the popover. The default `hover focus` triggers can close the
+   popover before a user reaches its content.
+1. Make sure the popover trigger can receive keyboard focus, for example by using `GlButton`.
+1. Request a UX and accessibility review, because the interaction changes.
+
+Don't add new files to `.eslint_todo/`.
+If you can't fix a violation, [disable ESLint for that single violation](../tooling.md#disabling-eslint-for-a-single-violation).
+
+## Tooltips on elements that cannot take focus
+
+`v-gl-tooltip` and `GlTooltip` open on hover and focus of their own element only.
+A tooltip on a static element such as a `span`, `strong`, or `h3` is never shown to keyboard users.
+The [Pajamas tooltip accessibility guidance](https://design.gitlab.com/components/tooltip#accessibility)
+recommends putting a static element, such as an icon, inside a button that can already take focus,
+instead of adding `tabindex="0"` to the static element.
+
+When the text that needs a tooltip is not focusable, pick the first option that fits.
+
+### Put the tooltip on the element that already takes focus
+
+This is usually the link or button the text sits in.
+The tooltip is centered on that element.
+If the element is wide and the tooltip must sit over the text, see the next option.
+
+```html
+<!-- bad: keyboard users never see the tooltip -->
+<gl-link :href="url">
+  <strong v-gl-tooltip :title="tooltipText">{{ title }}</strong>
+</gl-link>
+
+<!-- good: the link takes focus, so the tooltip shows on Tab -->
+<gl-link v-gl-tooltip :href="url" :title="tooltipText">
+  <strong>{{ title }}</strong>
+</gl-link>
+```
+
+### Forward the host's focus to a tooltip on the text inside it
+
+Use this only when the tooltip must sit over the text inside a wide host, such as a full-width link.
+The host shows and hides the text's tooltip itself, with `showGlTooltip` and `hideGlTooltip` from `@gitlab/ui`.
+Listen to the host's `focus` and `blur`, not `focusin` and `focusout`: those bubble, so tabbing to a focusable child inside the host would open two tooltips.
+
+```html
+<!-- bad: focusin bubbles from the child time element and opens two tooltips -->
+<gl-link :href="url" @focusin="showTitleTooltip" @focusout="hideTitleTooltip">
+  <strong :id="titleId" v-gl-tooltip :title="tooltipText">{{ title }}</strong>
+  <time-ago-tooltip :time="updatedAt" />
+</gl-link>
+
+<!-- good: focus and blur do not bubble -->
+<gl-link :href="url" @focus="showTitleTooltip" @blur="hideTitleTooltip">
+  <strong :id="titleId" v-gl-tooltip :title="tooltipText">{{ title }}</strong>
+  <time-ago-tooltip :time="updatedAt" />
+</gl-link>
+```
+
+Prefer the first option when a tooltip centered on the host is fine: it needs no extra code.
+
+### Add `tabindex="0"` only when the tooltip holds information available nowhere else
+
+Add `focus-visible:gl-focus` so the focus ring is visible.
+This does not contradict [Do not use `tabindex="0"` on elements for screen readers to read](#do-not-use-tabindex0-on-elements-for-screen-readers-to-read): keyboard users gain content they cannot reach otherwise, rather than a read-out of visible text.
+
+```html
+<!-- bad: a tab stop that announces nothing new -->
+<h3 tabindex="0" v-gl-tooltip :title="title">{{ title }}</h3>
+
+<!-- good: the tooltip adds the session ID, and the focus ring is visible -->
+<h3 tabindex="0" v-gl-tooltip :title="`${title} ${sessionId}`" class="focus-visible:gl-focus">
+  {{ title }}
+</h3>
+```
+
+### Use `GlPopover` when the content is a link or an action
+
+See [Tooltips with interactive content](#tooltips-with-interactive-content).
 
 ## Icons
 

@@ -192,7 +192,7 @@ module WikiCloth
         # escape all html inside this element
         self.element_content = self.element_content.gsub('<','&lt;').gsub('>','&gt;')
         # hack to fix <code><nowiki> nested mess
-        self.element_content = self.element_content.gsub(/&lt;[\/]*\s*nowiki\s*&gt;/,'')
+        self.element_content = self.element_content.gsub(/&lt;\/*\s*nowiki\s*&gt;/,'')
       end
 
       case self.element_name
@@ -208,7 +208,7 @@ module WikiCloth
       when "a"
         if /:\/\//.match?(self.element_attributes['href'])
           return @options[:link_handler].external_link(self.element_attributes['href'], self.element_content)
-        elsif self.element_attributes['href'].nil? || self.element_attributes['href'] =~ /^\s*([\?\/])/
+        elsif self.element_attributes['href'].nil? || self.element_attributes['href'] =~ /^\s*([?\/])/
           # if a element has no href attribute, or href starts with / or ?
           return elem.tag!(self.element_name, self.element_attributes) { |x| x << self.element_content }
         end
@@ -220,7 +220,7 @@ module WikiCloth
 
       tmp = elem.tag!(self.element_name, self.element_attributes) { |x| x << self.element_content }
       unless ALLOWED_ELEMENTS.include?(self.element_name)
-        tmp.gsub!(/[\-!\|&"\{\}\[\]]/) { |r| self.escape_char(r) }
+        tmp.gsub!(/[-!|&"{}\[\]]/) { |r| self.escape_char(r) }
         return tmp.gsub('<', '&lt;').gsub('>', '&gt;')
       end
       tmp

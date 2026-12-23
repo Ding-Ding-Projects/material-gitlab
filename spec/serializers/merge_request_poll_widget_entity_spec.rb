@@ -22,12 +22,6 @@ RSpec.describe MergeRequestPollWidgetEntity, feature_category: :merge_trains do
     described_class.new(resource, { request: request }.merge(options)).as_json
   end
 
-  describe '#default_merge_commit_message_with_description' do
-    it 'returns empty string' do
-      expect(subject[:default_merge_commit_message_with_description]).to eq('')
-    end
-  end
-
   it { is_expected.to include(ff_only_enabled: false) }
   it { is_expected.to include(ff_merge_possible: false) }
   it { is_expected.to include(show_automatic_rebase_info: false) }
@@ -64,20 +58,17 @@ RSpec.describe MergeRequestPollWidgetEntity, feature_category: :merge_trains do
 
   it { is_expected.to include(retargeted: false) }
 
-  describe 'new_blob_path' do
-    context 'when user can push to project' do
-      it 'returns path' do
-        project.add_developer(user)
+  describe 'current_user can_create_issue' do
+    context 'when the user is a guest' do
+      let_it_be(:guest) { create(:user, guest_of: project) }
 
-        expect(subject[:new_blob_path])
-          .to eq("/#{resource.project.full_path}/-/new/#{resource.source_branch}")
-      end
+      let(:request) { double('request', current_user: guest, project: project) }
+
+      it { expect(subject[:current_user][:can_create_issue]).to be(true) }
     end
 
-    context 'when user cannot push to project' do
-      it 'returns nil' do
-        expect(subject[:new_blob_path]).to be_nil
-      end
+    context 'when the user is not a member of the private project' do
+      it { expect(subject[:current_user][:can_create_issue]).to be(false) }
     end
   end
 
@@ -114,11 +105,11 @@ RSpec.describe MergeRequestPollWidgetEntity, feature_category: :merge_trains do
     end
 
     describe 'squash defaults for projects' do
-      where(:squash_option, :value, :default, :readonly) do
-        'always'      | true  | true  | true
-        'never'       | false | false | true
-        'default_on'  | false | true  | false
-        'default_off' | false | false | false
+      where(:squash_option, :value, :readonly) do
+        'always'      | true  | true
+        'never'       | false | true
+        'default_on'  | false | false
+        'default_off' | false | false
       end
 
       with_them do
@@ -128,7 +119,6 @@ RSpec.describe MergeRequestPollWidgetEntity, feature_category: :merge_trains do
 
         it 'the key reflects the correct value' do
           expect(subject[:squash_on_merge]).to eq(value)
-          expect(subject[:squash_enabled_by_default]).to eq(default)
           expect(subject[:squash_readonly]).to eq(readonly)
         end
       end
@@ -147,11 +137,10 @@ RSpec.describe MergeRequestPollWidgetEntity, feature_category: :merge_trains do
   end
 
   describe 'pipeline' do
-    let!(:pipeline) { create(:ci_empty_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
+    let!(:pipeline) { create(:ci_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
 
     before do
-      allow_any_instance_of(MergeRequestPresenter).to receive(:can?).and_call_original
-      allow_any_instance_of(MergeRequestPresenter).to receive(:can?).with(user, :read_pipeline, anything).and_return(result)
+      stub_ability(user, pipeline, read_pipeline: result)
     end
 
     context 'when user has access to pipelines' do
@@ -206,46 +195,11 @@ RSpec.describe MergeRequestPollWidgetEntity, feature_category: :merge_trains do
     end
   end
 
-  describe '#mergeable' do
-    it 'shows whether a merge request is mergeable' do
-      expect(subject[:mergeable]).to be(true)
-    end
+  describe 'pipeline_coverage_delta' do
+    it 'does not compute the coverage delta on every poll' do
+      expect(resource).not_to receive(:pipeline_coverage_delta)
 
-    context 'when merge request is in checking state' do
-      before do
-        resource.mark_as_unchecked!
-        resource.mark_as_checking!
-      end
-
-      it 'calculates mergeability and returns true' do
-        expect(subject[:mergeable]).to be(true)
-      end
-    end
-  end
-
-  describe '#jenkins_integration_active' do
-    let_it_be_with_reload(:project_with_integration) { create :project, :repository }
-    let_it_be_with_reload(:integration) { create(:jenkins_integration, push_events: true, project: project_with_integration) }
-    let_it_be_with_reload(:resource) { create(:merge_request, source_project: project_with_integration, target_project: project_with_integration) }
-
-    subject do
-      described_class.new(resource, { request: request }.merge(options)).as_json
-    end
-
-    before do
-      integration.update!(active: active)
-    end
-
-    context 'with active Jenkins integration' do
-      let(:active) { true }
-
-      it { expect(subject[:jenkins_integration_active]).to be(true) }
-    end
-
-    context 'with inactive Jenkins integration' do
-      let(:active) { false }
-
-      it { expect(subject[:jenkins_integration_active]).to be(false) }
+      subject
     end
   end
 end

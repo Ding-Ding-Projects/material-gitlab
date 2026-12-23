@@ -9,7 +9,7 @@ status: active
 milestone: "18.11"
 introduced_by_url: 'https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230335'
 time_frame: none
-data_source: database
+data_source: system
 instrumentation_class: DuoAgentPlatformEnabledMetric
 data_category: operational
 performance_indicator_type: []

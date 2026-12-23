@@ -64,6 +64,40 @@ RSpec.describe Sbom::PackageUrl::Normalizer, feature_category: :dependency_manag
     end
   end
 
+  describe 'normalized types' do
+    subject(:normalize_name) { described_class.new(type: type, text: 'Mixed_Case.Name').normalize_name }
+
+    it 'lists every normalized type once' do
+      expect(described_class::NORMALIZED_TYPES)
+        .to match_array(described_class::DOWNCASED_TYPES + described_class::PEP503_TYPES)
+    end
+
+    described_class::DOWNCASED_TYPES.each do |downcased_type|
+      context "with the downcased type #{downcased_type}" do
+        let(:type) { downcased_type }
+
+        it { is_expected.to eq('mixed_case.name') }
+      end
+    end
+
+    described_class::PEP503_TYPES.each do |pep503_type|
+      context "with the PEP 503 type #{pep503_type}" do
+        let(:type) { pep503_type }
+
+        it { is_expected.to eq('mixed-case-name') }
+      end
+    end
+
+    context 'with a type that is not normalized' do
+      let(:type) { 'npm' }
+
+      it 'is not listed and keeps the text' do
+        expect(described_class::NORMALIZED_TYPES).not_to include(type)
+        expect(normalize_name).to eq('Mixed_Case.Name')
+      end
+    end
+  end
+
   describe '#normalize_name' do
     subject(:normalize_name) { described_class.new(type: type, text: text).normalize_name }
 

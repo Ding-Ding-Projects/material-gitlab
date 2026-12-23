@@ -8,7 +8,8 @@ module EE
       prepended do
         helpers do
           params :invitation_params_ee do
-            optional :member_role_id, type: Integer, desc: 'The ID of a member role for the invited user'
+            optional :member_role_id, type: Integer, desc: 'ID of a member role to assign to the invited user. ' \
+                                                       'Ultimate only.'
           end
         end
       end

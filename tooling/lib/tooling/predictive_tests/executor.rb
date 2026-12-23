@@ -9,10 +9,11 @@ require_relative 'test_selector'
 require_relative 'changed_files'
 require_relative 'mapping_fetcher'
 require_relative '../find_changes'
+require_relative '../../../quality/test_level'
 
 module Tooling
   module PredictiveTests
-    # rubocop:disable Gitlab/Json, -- non rails
+    # rubocop:disable Gitlab/Json -- non rails
     class Executor
       def initialize(options)
         @with_crystalball_mappings = options[:with_crystalball_mappings]
@@ -142,20 +143,23 @@ module Tooling
       def git_diff_content
         logger.debug('Fetching git diff content for Duo analysis')
 
-        # In CI, fetch target branch and diff against it
-        if ENV['CI'] && !ENV['CI_MERGE_REQUEST_TARGET_BRANCH_NAME'].to_s.empty?
-          target = ENV['CI_MERGE_REQUEST_TARGET_BRANCH_NAME']
-          logger.debug("CI mode: diffing against target branch #{target}")
+        # In CI, fetch the commit the pipeline is based on and diff against it
+        if ENV['CI'] && ci_diff_base
+          logger.debug("CI mode: diffing against the pipeline base commit #{ci_diff_base}")
 
-          fetch_out, fetch_status = Open3.capture2e("git fetch origin #{target} --depth=20")
+          # Git sends the job token only after a 401, so this fetch is anonymous and Gitaly can refuse it under load.
+          # The local config also covers the blob fetches of "git diff".
+          run_git_cmd('config --local http.proactiveAuth basic')
+
+          # Only trees: the diff fetches the blobs of changed files on demand, in one batch.
+          fetch_out, fetch_status = Open3.capture2e("git fetch origin #{ci_diff_base} --depth=1 --filter=blob:none")
           unless fetch_status.success?
             logger.debug("git remote -v: #{`git remote -v`.strip}")
-            logger.debug("git branch -r: #{`git branch -r`.strip}")
-            raise("git fetch origin #{target} failed (exit #{fetch_status.exitstatus}): #{fetch_out.strip}")
+            raise("git fetch origin #{ci_diff_base} failed (exit #{fetch_status.exitstatus}): #{fetch_out.strip}")
           end
 
-          # Diff against the fetched target branch
-          return run_git_cmd("diff origin/#{target}...HEAD")
+          # Two dots, because the clone has the base commit but not the history between it and HEAD.
+          return run_git_cmd("diff #{ci_diff_base} HEAD")
         end
 
         # Local: match the same logic as git_diff for filenames
@@ -179,13 +183,13 @@ module Tooling
 
         # Used by predictive rspec pipelines
         if valid_file_path?(@matching_foss_rspec_test_files_path)
-          list = rspec_spec_list.select { |f| f.start_with?("spec/") && File.exist?(f) }
+          list = rspec_spec_list.select { |f| f.match?(Quality::TestLevel::FOSS_SPEC_PATH) && File.exist?(f) }
           save_output(list.join(" "), @matching_foss_rspec_test_files_path)
           logger.info("Following foss rspec tests saved: #{JSON.pretty_generate(list)}")
         end
 
         if valid_file_path?(@matching_ee_rspec_test_files_path)
-          list = rspec_spec_list.select { |f| f.start_with?("ee/spec/") && File.exist?(f) }
+          list = rspec_spec_list.select { |f| f.match?(Quality::TestLevel::EE_SPEC_PATH) && File.exist?(f) }
           save_output(list.join(" "), @matching_ee_rspec_test_files_path)
           logger.info("Following ee rspec tests saved: #{JSON.pretty_generate(list)}")
         end
@@ -209,6 +213,13 @@ module Tooling
 
       def valid_file_path?(file_path)
         !(file_path.nil? || file_path.empty?)
+      end
+
+      # Merged results pipelines set the first parent of the merge commit; detached pipelines set only the MR diff base.
+      def ci_diff_base
+        @ci_diff_base ||= %w[CI_MERGE_REQUEST_TARGET_BRANCH_SHA CI_MERGE_REQUEST_DIFF_BASE_SHA]
+          .map { |name| ENV[name] }
+          .find { |sha| !sha.to_s.empty? }
       end
 
       def run_git_cmd(args)

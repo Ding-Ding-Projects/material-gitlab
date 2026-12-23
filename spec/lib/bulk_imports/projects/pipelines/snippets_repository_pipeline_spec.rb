@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe BulkImports::Projects::Pipelines::SnippetsRepositoryPipeline, feature_category: :importers do
+  include StubRequests
+
   let(:user) { create(:user) }
   let(:project) { create(:project) }
   let(:bulk_import) { create(:bulk_import, user: user) }
@@ -60,7 +62,7 @@ RSpec.describe BulkImports::Projects::Pipelines::SnippetsRepositoryPipeline, fea
   end
 
   describe '#run', :clean_gitlab_redis_shared_state do
-    let(:validation_response) { double(Hash, error?: false) }
+    let(:validation_response) { instance_double(ServiceResponse, error?: false) }
 
     before do
       allow_next_instance_of(BulkImports::Common::Extractors::GraphqlExtractor) do |extractor|
@@ -131,7 +133,7 @@ RSpec.describe BulkImports::Projects::Pipelines::SnippetsRepositoryPipeline, fea
             allow(repository).to receive(:fetch_as_mirror)
           end
 
-          service = double(Snippets::UpdateStatisticsService)
+          service = instance_double(Snippets::UpdateStatisticsService)
 
           expect(Snippets::UpdateStatisticsService).to receive(:new).with(kind_of(Snippet)).and_return(service)
           expect(service).to receive(:execute)
@@ -139,11 +141,15 @@ RSpec.describe BulkImports::Projects::Pipelines::SnippetsRepositoryPipeline, fea
           pipeline.run
         end
 
-        it 'fetches snippet repo from url' do
+        it 'fetches snippet repo from url with the validated resolved address' do
+          url = "https://oauth2:#{bulk_import_configuration.access_token}@example.com/foo/bar/snippets/42.git"
+
+          stub_dns(http_url_to_repo, ip_address: '8.8.8.9')
+
           expect_next_instance_of(Repository) do |repository|
             expect(repository)
               .to receive(:fetch_as_mirror)
-              .with("https://oauth2:#{bulk_import_configuration.access_token}@example.com/foo/bar/snippets/42.git")
+              .with(url, resolved_address: '8.8.8.9')
           end
 
           pipeline.run
@@ -172,7 +178,7 @@ RSpec.describe BulkImports::Projects::Pipelines::SnippetsRepositoryPipeline, fea
       end
 
       context 'when snippet is invalid' do
-        let(:validation_response) { double(Hash, error?: true) }
+        let(:validation_response) { instance_double(ServiceResponse, error?: true) }
 
         before do
           allow_next_instance_of(Repository) do |repository|
@@ -193,6 +199,27 @@ RSpec.describe BulkImports::Projects::Pipelines::SnippetsRepositoryPipeline, fea
         end
 
         it_behaves_like 'skippable snippet'
+      end
+    end
+  end
+
+  describe '#dns_rebind_protection?' do
+    subject(:dns_rebind_protection) { pipeline.send(:dns_rebind_protection?) }
+
+    context 'when an http proxy is configured' do
+      it 'returns false' do
+        allow(Gitlab).to receive(:http_proxy_env?).and_return(true)
+
+        expect(dns_rebind_protection).to be(false)
+      end
+    end
+
+    context 'when no http proxy is configured' do
+      it 'returns the current setting' do
+        allow(Gitlab).to receive(:http_proxy_env?).and_return(false)
+        allow(Gitlab::CurrentSettings).to receive(:dns_rebinding_protection_enabled?).and_return(true)
+
+        expect(dns_rebind_protection).to be(true)
       end
     end
   end

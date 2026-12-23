@@ -5,19 +5,14 @@ require 'spec_helper'
 RSpec.describe Ci::PipelinesHelper, feature_category: :continuous_integration do
   include Devise::Test::ControllerHelpers
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:project, freeze: false) { create(:project) }
+  let_it_be_with_reload(:project) { create(:project) }
 
   describe 'has_gitlab_ci?' do
     using RSpec::Parameterized::TableSyntax
 
     subject(:has_gitlab_ci?) { helper.has_gitlab_ci?(project) }
 
-    let(:project) { double(:project, has_ci?: has_ci?, builds_enabled?: builds_enabled?) }
+    let(:project) { instance_double(Project, has_ci?: has_ci?, builds_enabled?: builds_enabled?) }
 
     where(:builds_enabled?, :has_ci?, :result) do
       true                | true    | true
@@ -39,7 +34,7 @@ RSpec.describe Ci::PipelinesHelper, feature_category: :continuous_integration do
     end
 
     it 'has the expected keys' do
-      expect(subject.keys).to include(
+      expect(data.keys).to include(
         :project_id,
         :default_branch_name,
         :params,
@@ -60,11 +55,11 @@ RSpec.describe Ci::PipelinesHelper, feature_category: :continuous_integration do
   end
 
   describe '#visibility_pipeline_id_type' do
-    subject { helper.visibility_pipeline_id_type }
+    subject(:pipeline_id_type) { helper.visibility_pipeline_id_type }
 
     context 'when user is not signed in' do
       it 'shows default pipeline id type' do
-        expect(subject).to eq('id')
+        expect(pipeline_id_type).to eq('id')
       end
     end
 
@@ -77,7 +72,7 @@ RSpec.describe Ci::PipelinesHelper, feature_category: :continuous_integration do
       end
 
       it 'shows user preference pipeline id type' do
-        expect(subject).to eq('iid')
+        expect(pipeline_id_type).to eq('iid')
       end
     end
   end
@@ -85,16 +80,12 @@ RSpec.describe Ci::PipelinesHelper, feature_category: :continuous_integration do
   describe '#show_jenkins_ci_prompt' do
     using RSpec::Parameterized::TableSyntax
 
-    subject { helper.pipelines_list_data(project)[:show_jenkins_ci_prompt] }
+    subject(:jenkins_ci_prompt) { helper.pipelines_list_data(project)[:show_jenkins_ci_prompt] }
 
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:user, freeze: false) { create(:user) }
+    let_it_be_with_reload(:user) { create(:user) }
     let_it_be_with_reload(:project) { create(:project, :repository) }
-    let_it_be(:repository, freeze: false) { project.repository }
+
+    let(:repository) { project.repository }
 
     before do
       sign_in(user)
@@ -118,7 +109,7 @@ RSpec.describe Ci::PipelinesHelper, feature_category: :continuous_integration do
     end
 
     with_them do
-      it { expect(subject).to eq(result) }
+      it { expect(jenkins_ci_prompt).to eq(result) }
     end
   end
 
@@ -126,7 +117,7 @@ RSpec.describe Ci::PipelinesHelper, feature_category: :continuous_integration do
     subject(:data) { helper.new_pipeline_data(project) }
 
     it 'has the expected keys' do
-      expect(subject.keys).to include(
+      expect(data.keys).to include(
         :project_id,
         :pipelines_path,
         :default_branch,
@@ -151,7 +142,7 @@ RSpec.describe Ci::PipelinesHelper, feature_category: :continuous_integration do
       end
 
       context 'when there is a current_user' do
-        let_it_be(:user, freeze: false) { create(:user) }
+        let_it_be_with_reload(:user) { create(:user) }
 
         before_all do
           project.add_developer(user)

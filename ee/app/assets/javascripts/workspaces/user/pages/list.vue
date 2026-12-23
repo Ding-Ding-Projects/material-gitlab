@@ -2,16 +2,17 @@
 import { GlButton, GlTabs } from '@gitlab/ui';
 import { logError } from '~/lib/logger';
 import { s__ } from '~/locale';
-import { InternalEvents } from '~/tracking';
 import {
   ROUTES,
   I18N_LOADING_WORKSPACES_FAILED,
-  WORKSPACES_LIST_POLL_INTERVAL,
   WORKSPACES_LIST_PAGE_SIZE,
   CLICK_NEW_WORKSPACE_BUTTON_EVENT_NAME,
 } from '../constants';
 import {
   fetchProjectsDetails,
+  getWorkspacesPollInterval,
+  isPageVisible,
+  onPageVisibilityChange,
   populateWorkspacesWithProjectDetails,
 } from '../../common/services/utils';
 import userWorkspacesTabListQuery from '../../common/graphql/queries/user_workspaces_tab_list.query.graphql';
@@ -24,8 +25,6 @@ export const i18n = {
   newWorkspaceButton: s__('Workspaces|New workspace'),
   loadingWorkspacesFailed: I18N_LOADING_WORKSPACES_FAILED,
 };
-
-const trackingMixin = InternalEvents.mixin();
 
 const DEFAULT_WORKSPACES_DATA = {
   workspaces: [],
@@ -58,7 +57,7 @@ function getPaginationVariableKey(tab, key) {
 }
 
 export default {
-  name: 'WorkspacesList',
+  name: 'WorkspacesListPage',
   components: {
     GlButton,
     GlTabs,
@@ -66,11 +65,9 @@ export default {
     WorkspaceTab,
     MonitorTerminatingWorkspace,
   },
-  mixins: [trackingMixin],
   apollo: {
     userWorkspacesTabList: {
       query: userWorkspacesTabListQuery,
-      pollInterval: WORKSPACES_LIST_POLL_INTERVAL,
       fetchPolicy: 'network-only',
       variables() {
         return {
@@ -84,6 +81,8 @@ export default {
         logError(err);
       },
       async result({ data, error }) {
+        // vue-apollo rebuilds the query when the page changes, without its polling.
+        this.updatePolling();
         if (error || !data.currentUser) {
           this.error = i18n.loadingWorkspacesFailed;
           return;
@@ -132,9 +131,13 @@ export default {
         terminatedBefore: null,
       },
       error: '',
+      isPageVisible: isPageVisible(),
     };
   },
   computed: {
+    pollInterval() {
+      return getWorkspacesPollInterval(this.workspaces, this.isPageVisible);
+    },
     workspaces() {
       return [...this.active.workspaces, ...this.terminated.workspaces];
     },
@@ -146,6 +149,9 @@ export default {
     },
   },
   watch: {
+    pollInterval() {
+      this.updatePolling();
+    },
     active(active) {
       if (!active.workspaces.length && active.pageInfo.hasPreviousPage) {
         // navigate to previous page if at the last page and no workspaces are left
@@ -169,7 +175,26 @@ export default {
       );
     },
   },
+  mounted() {
+    this.stopWatchingPageVisibility = onPageVisibilityChange((visible) => {
+      this.isPageVisible = visible;
+
+      if (visible) {
+        this.$apollo.queries.userWorkspacesTabList.refetch();
+      }
+    });
+  },
+  beforeUnmount() {
+    this.stopWatchingPageVisibility();
+  },
   methods: {
+    updatePolling() {
+      if (this.pollInterval) {
+        this.$apollo.queries.userWorkspacesTabList.startPolling(this.pollInterval);
+      } else {
+        this.$apollo.queries.userWorkspacesTabList.stopPolling();
+      }
+    },
     onError(error) {
       this.error = error;
     },

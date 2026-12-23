@@ -28,30 +28,103 @@ module Security
           return error_with_title(message)
         end
 
+        if dependency_firewall_policy_unavailable?
+          return error_with_title(s_('SecurityOrchestration|Invalid policy type'))
+        end
+
         return success if policy_disabled?
 
         return error_with_title(s_('SecurityOrchestration|Invalid policy type')) if invalid_policy_type?
-        return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} actions'), limit: scan_execution_policies_action_limit)) if exceeds_action_limit?
-        return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} rule schedules'), limit: scan_execution_policies_schedule_limit)) if exceeds_scan_execution_policy_schedule_limit?
-        return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} pipeline execution schedules'), limit: pipeline_execution_schedule_policies_schedule_limit)) if exceeds_pipeline_execution_schedule_policy_schedule_limit?
-        return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} branches per schedule'), limit: pipeline_execution_schedule_policy_branches_limit), field: :branches) if exceeds_pipeline_execution_schedule_policy_branches_limit?
-        return pipeline_execution_schedule_time_window_error if invalid_pipeline_execution_schedule_time_window?
-        return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} approver actions'), limit: approval_action_limit)) if exceeds_approver_action_limit?
 
-        return error_with_title(s_('SecurityOrchestration|Policy cannot be enabled without branch information'), field: :branches) if blank_branch_for_rule?
-        return error_with_title(format(s_('SecurityOrchestration|Policy cannot be enabled for non-existing branches (%{branches})'), branches: missing_branch_names.join(', ')), field: :branches) if missing_branch_for_rule?
-        return error_with_title(s_('SecurityOrchestration|This merge request approval policy targets the default branch, but the default branch is not protected in this project. To set up this policy, the default branch must be protected.'), field: :branches) if default_branch_unprotected?
-        return error_with_title(s_('SecurityOrchestration|Branch types don\'t match any existing branches.'), field: :branches) if invalid_branch_types?
+        if exceeds_action_limit?
+          return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} actions'), limit: scan_execution_policies_action_limit))
+        end
+
+        if exceeds_scan_execution_policy_schedule_limit?
+          return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} rule schedules'), limit: scan_execution_policies_schedule_limit))
+        end
+
+        if exceeds_pipeline_execution_schedule_policy_schedule_limit?
+          return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} pipeline execution schedules'), limit: pipeline_execution_schedule_policies_schedule_limit))
+        end
+
+        if exceeds_pipeline_execution_schedule_policy_branches_limit?
+          return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} branches per schedule'), limit: pipeline_execution_schedule_policy_branches_limit), field: :branches)
+        end
+
+        return pipeline_execution_schedule_time_window_error if invalid_pipeline_execution_schedule_time_window?
+
+        if exceeds_approver_action_limit?
+          return error_with_title(format(s_('SecurityOrchestration|Policy exceeds the maximum of %{limit} approver actions'), limit: approval_action_limit))
+        end
+
+        if blank_branch_for_rule?
+          return error_with_title(s_('SecurityOrchestration|Policy cannot be enabled without branch information'), field: :branches)
+        end
+
+        if missing_branch_for_rule?
+          return error_with_title(format(s_('SecurityOrchestration|Policy cannot be enabled for non-existing branches (%{branches})'), branches: missing_branch_names.join(', ')), field: :branches)
+        end
+
+        if default_branch_unprotected?
+          return error_with_title(s_('SecurityOrchestration|This merge request approval policy targets the default branch, but the default branch is not protected in this project. To set up this policy, the default branch must be protected.'), field: :branches)
+        end
+
+        if invalid_branch_types?
+          return error_with_title(s_('SecurityOrchestration|Branch types don\'t match any existing branches.'), field: :branches)
+        end
+
         return error_with_title(s_('SecurityOrchestration|Timezone is invalid'), field: :timezone) if invalid_timezone?
-        return error_with_title(s_('SecurityOrchestration|Vulnerability age requires previously existing vulnerability states (detected, confirmed, resolved, or dismissed)'), field: :vulnerability_age) if invalid_vulnerability_age?
-        return error_with_title(s_('SecurityOrchestration|Invalid Compliance Framework ID(s)'), field: :compliance_frameworks) if invalid_compliance_framework_ids?
-        return error_with_title(s_('SecurityOrchestration|Invalid security report time window'), field: :security_report_time_window) if invalid_security_report_time_window?
+
+        if invalid_vulnerability_age?
+          return error_with_title(s_('SecurityOrchestration|Vulnerability age requires previously existing vulnerability states (detected, confirmed, resolved, or dismissed)'), field: :vulnerability_age)
+        end
+
+        if invalid_compliance_framework_ids?
+          return error_with_title(s_('SecurityOrchestration|Invalid Compliance Framework ID(s)'), field: :compliance_frameworks)
+        end
+
+        if invalid_security_report_time_window?
+          return error_with_title(s_('SecurityOrchestration|Invalid security report time window'), field: :security_report_time_window)
+        end
 
         if required_approvals_exceed_eligible_approvers?
           return errors_with_title(s_('SecurityOrchestration|Required approvals exceed eligible approvers.'), title: s_('SecurityOrchestration|Logic error'), field: :actions, indices: multiple_approvals_failed_action_indices)
         end
 
         return error_with_title(s_('SecurityOrchestration|Cadence is invalid'), field: :cadence) if invalid_cadence?
+
+        if invalid_package_version?
+          return error_with_title(format(s_('SecurityOrchestration|Invalid package version. Use an exact version, such as %{exact}, a wildcard at the end, such as %{wildcard}, or %{lt}, %{lte}, %{gt}, %{gte}, or %{eq} comparisons separated by spaces or commas, such as %{range}.'), exact: '4.17.20', wildcard: '1.*', lt: '<', lte: '<=', gt: '>', gte: '>=', eq: '=', range: '>=1.0.0 <2.0.0'))
+        end
+
+        if unreadable_package_version_range?
+          return error_with_title(format(s_('SecurityOrchestration|Invalid package version range. Use plain version numbers that every package type can read, such as %{range}.'), range: '>=1.0.0 <2.0.0'))
+        end
+
+        if impossible_package_version_range?
+          return error_with_title(s_('SecurityOrchestration|A package version range can never match. Check that all of its comparisons can be true at once.'))
+        end
+
+        if invalid_package_version_exception?
+          return error_with_title(format(s_('SecurityOrchestration|Invalid package version exception. Use an exact version, such as %{exact}.'), exact: '4.17.21'))
+        end
+
+        if agentic_scan_unavailable?
+          return error_with_title(s_('SecurityOrchestration|Business logic scans are not available for this project or group'), field: :actions)
+        end
+
+        if agentic_scan_with_non_schedule_rule?
+          return error_with_title(s_('SecurityOrchestration|Business logic scans can only be used with schedule rules'), field: :rules)
+        end
+
+        if agentic_scan_more_than_daily?
+          return error_with_title(s_('SecurityOrchestration|Business logic scans can run at most once a day. Set a fixed minute and hour in the cadence.'), field: :rules)
+        end
+
+        if agentic_scan_with_multiple_rules?
+          return error_with_title(s_('SecurityOrchestration|Business logic scans can only be used with one schedule rule'), field: :rules)
+        end
 
         success
       end
@@ -96,6 +169,11 @@ module Security
         return true if policy[:type].blank?
 
         Security::OrchestrationPolicyConfiguration::AVAILABLE_POLICY_TYPES.exclude?(policy_type)
+      end
+
+      def dependency_firewall_policy_unavailable?
+        policy_type == :dependency_firewall_policy &&
+          !::Security::DependencyFirewall::Availability.access_enabled?(container)
       end
 
       def exceeds_approver_action_limit?
@@ -293,17 +371,16 @@ module Security
       end
 
       def missing_branch_names
-        strong_memoize(:missing_branch_names) do
-          next [] if policy[:rules].blank?
+        return [] if policy[:rules].blank?
 
-          policy[:rules]
-            .select { |rule| rule[:agents].blank? }
-            .flat_map { |rule| rule[:branches] }
-            .compact
-            .uniq
-            .select { |pattern| RefMatcher.new(pattern).matching(branches_for_project).blank? }
-        end
+        policy[:rules]
+          .select { |rule| rule[:agents].blank? }
+          .flat_map { |rule| rule[:branches] }
+          .compact
+          .uniq
+          .select { |pattern| RefMatcher.new(pattern).matching(branches_for_project).blank? }
       end
+      strong_memoize_attr :missing_branch_names
 
       def policy
         @policy ||= params[:policy]
@@ -314,10 +391,9 @@ module Security
       end
 
       def branches_for_project
-        strong_memoize(:branches_for_project) do
-          container.repository.branch_names
-        end
+        container.repository.branch_names
       end
+      strong_memoize_attr :branches_for_project
 
       def invalid_branch_types?
         return false if container.blank? || !project_container? || policy[:rules].blank?
@@ -389,11 +465,6 @@ module Security
       end
       strong_memoize_attr :compliance_framework_ids
 
-      def approval_requiring_action
-        policy[:actions]&.find { |action| action[:type] == Security::ScanResultPolicy::REQUIRE_APPROVAL }
-      end
-      strong_memoize_attr :approval_requiring_action
-
       def approval_requiring_actions
         Array.wrap(policy[:actions]).select { |action| action[:type] == Security::ScanResultPolicy::REQUIRE_APPROVAL }
       end
@@ -436,6 +507,117 @@ module Security
         Security::ScanResultPolicy::APPROVERS_ACTIONS_LIMIT
       end
       strong_memoize_attr :approval_action_limit
+
+      def agentic_scan?
+        return false if removing_policy? || !scan_execution_policy?
+
+        Array.wrap(policy[:actions]).any? do |action|
+          action.is_a?(Hash) && ::Security::ScanExecutionPolicy.agentic_scan_type?(action[:scan])
+        end
+      end
+      strong_memoize_attr :agentic_scan?
+
+      def agentic_scan_unavailable?
+        agentic_scan? && !::Security::ScanExecutionPolicy.agentic_scan_available?(container)
+      end
+
+      def agentic_scan_more_than_daily?
+        agentic_scan? &&
+          Array.wrap(policy[:rules]).any? do |rule|
+            rule[:type] == ::Security::ScanExecutionPolicy::RULE_TYPES[:schedule] &&
+              !at_most_daily_cadence?(rule[:cadence].to_s)
+          end
+      end
+
+      def agentic_scan_with_multiple_rules?
+        agentic_scan? && Array.wrap(policy[:rules]).size > 1
+      end
+
+      def agentic_scan_with_non_schedule_rule?
+        agentic_scan? &&
+          Array.wrap(policy[:rules]).any? do |rule|
+            rule[:type] != ::Security::ScanExecutionPolicy::RULE_TYPES[:schedule]
+          end
+      end
+
+      # @return [Boolean]
+      def invalid_package_version?
+        package_versions.any? { |version| invalid_version?(version) }
+      end
+
+      # @return [Boolean]
+      def unreadable_package_version_range?
+        package_versions.any? { |version| unreadable_range?(version) }
+      end
+
+      # @return [Boolean]
+      def impossible_package_version_range?
+        package_versions.any? { |version| impossible_range?(version) }
+      end
+
+      def invalid_package_version_exception?
+        package_version_entries.any? do |entry|
+          Array.wrap(entry[:exceptions]).grep(String).any? do |version|
+            !::Security::DependencyFirewallPolicies::PackageVersionRule.valid_exact_version?(version)
+          end
+        end
+      end
+
+      # @note Runs before schema validation, so entries and versions may have any type.
+      def package_versions
+        package_version_entries.filter_map { |entry| entry[:version] if entry[:version].is_a?(String) }
+      end
+      strong_memoize_attr :package_versions
+
+      def package_version_entries
+        return [] if removing_policy?
+        return [] unless ::Security::DependencyFirewall::Availability.package_version_rules_enabled?(container)
+
+        Array.wrap(policy[:rules]).flat_map do |rule|
+          next [] unless rule[:type] == 'package_version'
+
+          (Array.wrap(rule[:denied]) + Array.wrap(rule[:allowed])).grep(Hash)
+        end
+      end
+      strong_memoize_attr :package_version_entries
+
+      # @param version [String]
+      # @return [Boolean]
+      def invalid_version?(version)
+        rule = ::Security::DependencyFirewallPolicies::PackageVersionRule
+        return !rule.valid_range?(version) if rule.range?(version)
+        return !rule.valid_wildcard?(version) if rule.wildcard?(version)
+
+        !rule.valid_exact_version?(version)
+      end
+
+      # @param version [String]
+      # @return [Boolean]
+      # @note An entry has no package type, so its range must parse for every package type.
+      def unreadable_range?(version)
+        ::Security::DependencyFirewallPolicies::PackageVersionRule.range?(version) &&
+          range_intervals(version).size < ::Security::DependencyFirewall::EvaluatePackageService::ECOSYSTEMS.size
+      end
+
+      # @param version [String]
+      # @return [Boolean]
+      def impossible_range?(version)
+        ::Security::DependencyFirewallPolicies::PackageVersionRule.range?(version) &&
+          range_intervals(version).all?(&:empty?)
+      end
+
+      # @param range [String]
+      # @return [Array<SemverDialects::Interval>] one interval per package type that can parse the range
+      def range_intervals(range)
+        strong_memoize_with(:range_intervals, range) do
+          ::Security::DependencyFirewall::EvaluatePackageService::ECOSYSTEMS.filter_map do |ecosystem|
+            ::Security::DependencyFirewallPolicies::PackageVersionRule
+              .parse_range(::Enums::Sbom.semver_dialects_purl_type(ecosystem), range)
+          rescue SemverDialects::Error
+            nil
+          end
+        end
+      end
 
       def invalid_cadence?
         return false unless scan_execution_policy?

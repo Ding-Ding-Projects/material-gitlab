@@ -23,9 +23,9 @@ Your caret can stop touching a `rawReference` can happen in a variety of ways:
    and hide the `AddIssuableForm` area.
 
 */
+import { HTTP_STATUS_NOT_FOUND } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
 import { TYPE_ISSUE } from '~/issues/constants';
-import { HTTP_STATUS_NOT_FOUND } from '~/lib/utils/http_status';
 import { __ } from '~/locale';
 import {
   relatedIssuesRemoveErrorMap,

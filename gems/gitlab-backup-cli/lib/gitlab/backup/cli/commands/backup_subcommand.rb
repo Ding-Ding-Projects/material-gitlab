@@ -41,10 +41,10 @@ module Gitlab
           end
 
           def measure_duration
-            start = Time.now
+            start = Time.current
             yield
 
-            ActiveSupport::Duration.build(Time.now - start)
+            ActiveSupport::Duration.build(Time.current - start)
           end
         end
       end

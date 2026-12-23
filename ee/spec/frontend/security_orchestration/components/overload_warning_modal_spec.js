@@ -32,8 +32,10 @@ describe('OverloadWarningModal', () => {
       });
     });
 
-    it('shows modal when visible property is true', () => {
-      expect(findModal().props('visible')).toBe(true);
+    describe('when visible property is true', () => {
+      it('shows modal', () => {
+        expect(findModal().props('visible')).toBe(true);
+      });
     });
 
     it('emits confirm event', () => {

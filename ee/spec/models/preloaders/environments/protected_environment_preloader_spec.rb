@@ -85,5 +85,34 @@ RSpec.describe Preloaders::Environments::ProtectedEnvironmentPreloader, :aggrega
 
       include_examples 'preloads and associates environments'
     end
+
+    context 'with the same tier protected in two ancestor groups' do
+      subject(:preload) { described_class.new([production]).execute(association_attributes) }
+
+      before_all do
+        create(
+          :protected_environment, :group_level,
+          group: root_group, name: production.tier, authorize_user_to_deploy: production_operator
+        )
+        create(
+          :protected_environment, :group_level,
+          group: subgroup, name: production.tier, authorize_user_to_deploy: staging_operator
+        )
+      end
+
+      it 'associates the protected environment of every ancestor group' do
+        preload
+
+        expect(production.associated_protected_environments.map(&:group_id))
+          .to match_array([root_group.id, subgroup.id])
+      end
+
+      it 'denies a user that only the subgroup authorises' do
+        preload
+
+        expect(production.protected_from?(staging_operator)).to be_truthy
+        expect(production.protected_by?(staging_operator)).to be_falsey
+      end
+    end
   end
 end

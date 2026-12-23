@@ -79,8 +79,10 @@ describe('Merge Request utilities', () => {
     const sha1Like = 'abcdef1234567890abcdef1234567890abcdef12';
     const sha1LikeToo = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
-    it('returns undefined when a SHA1-like string cannot be found in the input', () => {
-      expect(extractFileHash({ input: 'something' })).toBe(undefined);
+    describe('when a SHA1-like string cannot be found in the input', () => {
+      it('returns undefined', () => {
+        expect(extractFileHash({ input: 'something' })).toBe(undefined);
+      });
     });
 
     it('returns the first matching string of SHA1-like characters in the input', () => {

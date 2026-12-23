@@ -6,6 +6,7 @@ module Types
       graphql_name 'PackageLinks'
       description 'Represents links to perform actions on the package'
       authorize :read_package
+      authorize_granular_token parent_authorizes: :read_package
 
       include ::Routing::PackagesHelper
 

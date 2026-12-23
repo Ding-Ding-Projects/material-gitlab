@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Troubleshooting two-factor authentication
 ---
@@ -40,6 +40,11 @@ To resolve this error:
     requests: `read_registry` or `write_registry`
   - For [dependency proxy](../../packages/dependency_proxy/_index.md#authenticate-with-the-dependency-proxy-for-container-images)
     requests: `read_registry` and `write_registry`
+
+  These scopes apply to legacy personal access tokens. Fine-grained personal access tokens use
+  resources and permissions instead. For the fine-grained equivalents, see
+  [fine-grained permissions for Git and other operations](../../../auth/tokens/fine_grained_access_tokens_other.md).
+  You cannot use fine-grained personal access tokens to push container images.
 - If you configured LDAP, use an [LDAP password](../../../administration/auth/ldap/_index.md).
 - Use an [OAuth credential helper](two_factor_authentication.md#oauth-credential-helpers).
 
@@ -108,15 +113,13 @@ Allow a minute for the email to arrive, then check your spam folder.
 On GitLab.com, emails are sent from `gitlab@mg.gitlab.com` and can be
 [verified as genuine](https://handbook.gitlab.com/handbook/security/corporate/systems/google/mail/verification/#verify-an-email-from-gitlabcom-is-genuine).
 
-If the code doesn't arrive or has expired, select **Resend code** from
-the sign-in page. Each resend generates a new code and invalidates
-the previous one, so wait for each email before requesting another.
+If the code doesn't arrive or has expired, select **Resend code** from the sign-in screen. Each resend generates a new code and
+invalidates the previous one, so wait for each email before requesting another.
 
 ### Cannot access your email address
 
-If you cannot access your primary email address,
-use another email address associated with your account.
-From the sign-in page, select **Send a code to another address associated with this account**.
+If you cannot access your primary email address, you can send the code to
+another address associated with your account.
 
 If you cannot access any associated email address:
 
@@ -153,7 +156,8 @@ You can use these codes to sign in to your account.
 To use a recovery code:
 
 1. On the GitLab sign-in page, enter your username or email, and password.
-1. When prompted for a two-factor code, enter a recovery code.
+1. On the two-factor verification screen, select **Recover your account**.
+1. On the **Enter account recovery code** screen, enter a recovery code, then select **Verify code**.
 
 After you use a recovery code, you cannot use the same code again.
 Your other recovery codes remain valid.
@@ -206,7 +210,7 @@ To regenerate recovery codes with SSH:
    - On macOS and Linux, run the following command:
 
      ```shell
-     ssh-add <directory to private SSH key>
+     ssh-add <path to private SSH key file>
      ```
 
    For more information, see [Use SSH keys in another directory](../../ssh_advanced.md#use-ssh-keys-in-another-directory).
@@ -222,7 +226,8 @@ To regenerate recovery codes with SSH:
 1. On the confirmation message, enter `yes`.
 1. Save the recovery codes that GitLab generates. Your previous recovery codes are no longer valid.
 1. On the sign-in page, enter your username or email, and password.
-1. When prompted for a two-factor code, enter one of your new recovery codes.
+1. On the two-factor verification screen, select **Recover your account**.
+1. On the **Enter account recovery code** screen, enter a recovery code, then select **Verify code**.
 
 After signing in, immediately set up 2FA with a new device.
 
@@ -246,7 +251,7 @@ GitLab Support cannot assist with recovery issues related to third-party authent
 For more information, see the documentation for your specific authenticator app.
 Documentation for common authenticators is available through the following locations:
 
-- [Microsoft Authenticator](https://support.microsoft.com/en-us/account-billing/restore-account-credentials-from-microsoft-authenticator-ce53096e-1e1c-4840-9e32-1618bc33cd43)
+- [Microsoft Authenticator](https://support.microsoft.com/en-US/authenticator/restore-account-credentials-from-microsoft-authenticator)
 - [Google Authenticator](https://support.google.com/accounts/answer/1066447)
 - [Authy](https://www.twilio.com/en-us/blog/how-the-authy-two-factor-backups-work)
 - [1Password](https://support.1password.com/recovery-codes/?mac#recover-your-account)

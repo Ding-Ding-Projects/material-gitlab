@@ -54,7 +54,9 @@ module QA
         project.visit!
       end
 
-      it 'pushes project image to the container registry and deletes tag' do
+      # Container registry is not available on cells yet: https://gitlab.com/groups/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/-/epics/54
+      # Its CI job also needs an instance runner: https://gitlab.com/gitlab-org/ci-cd/shared-runners/infrastructure/-/work_items/224
+      it 'pushes project image to the container registry and deletes tag', :skip_cells do
         Flow::Pipeline.wait_for_pipeline_creation_via_api(project: project)
         project.visit_job('test')
         Page::Project::Job::Show.perform do |job|

@@ -10,11 +10,12 @@ import {
   GlFormInput,
   GlTooltipDirective,
   GlTruncate,
+  hideGlTooltip,
+  showGlTooltip,
 } from '@gitlab/ui';
 import { s__, __ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { editProjectPath } from '~/lib/utils/path_helpers/project';
-import { BV_SHOW_TOOLTIP, BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import RefSelector from '~/vue_shared/components/ref/components/ref_selector.vue';
 import GroupProjectsDropdown from 'ee/security_orchestration/components/shared/group_projects_dropdown.vue';
@@ -26,7 +27,6 @@ import CodeBlockStrategySelector from './code_block_strategy_selector.vue';
 
 export default {
   i18n: {
-    filePathInputCopy: s__('ScanExecutionPolicy|%{labelStart}File path:%{labelEnd} %{filePath}'),
     pipelineFilePathCopy: {
       [DEPRECATED_INJECT]: s__(
         'ScanExecutionPolicy|%{strategySelector}into the %{boldStart}.gitlab-ci.yml%{boldEnd} with the following %{boldStart}pipeline execution file%{boldEnd} from %{projectSelector}',
@@ -41,15 +41,7 @@ export default {
         'ScanExecutionPolicy|%{strategySelector} pipeline file to run from %{projectSelector}',
       ),
     },
-    filePathPrependLabel: __('No project selected'),
     fileRefLabel: s__('ScanExecutionPolicy|Select ref'),
-    fileRefCopy: s__('ScanExecutionPolicy|File reference (Optional) %{refSelector}'),
-    filePathInputPlaceholder: s__('ScanExecutionPolicy|Link existing CI file'),
-    filePathInputEmptyMessage: s__("ScanExecutionPolicy|The file path can't be empty"),
-    filePathInputDoesNotExistMessage: s__(
-      "ScanExecutionPolicy|The file at that project, ref, and path doesn't exist",
-    ),
-    formGroupLabel: s__('ScanExecutionPolicy|file path group'),
     selectedProjectInformation: {
       [INJECT]: s__(
         'ScanExecutionPolicy|The content of this pipeline execution YAML file is injected into the .gitlab-ci.yml file of the target project. All GitLab CI/CD features are supported.',
@@ -64,17 +56,6 @@ export default {
         'ScanExecutionPolicy|The content of this pipeline execution YAML file of the target project is run at the scheduled time. All GitLab CI/CD features are supported.',
       ),
     },
-    tooltipText: s__('ScanExecutionPolicy|Select project first, and then insert a file path'),
-    scheduleAccessAlertTitle: s__(
-      'ScanExecutionPolicy|Verify the file in the selected project is accessible',
-    ),
-    scheduleAccessAlertMessage: s__(
-      "ScanExecutionPolicy|For this schedule to run, %{project} needs to allow this project access to its configuration files, with an allowed file pattern that matches the file path. Check with whoever owns that project's settings, or modify the %{linkStart}settings%{linkEnd} directly.",
-    ),
-    scheduleAccessAlertMessageNoProject: s__(
-      "ScanExecutionPolicy|For this schedule to run, the selected project needs to allow this project access to its configuration files, with an allowed file pattern that matches the file path. Check with whoever owns that project's settings, or modify the settings directly.",
-    ),
-    scheduleAccessAlertLink: __('Learn more.'),
   },
   SCHEDULE_ACCESS_SETTING_HELP_PATH: helpPagePath(
     'user/application_security/policies/scheduled_pipeline_execution_policies',
@@ -162,11 +143,11 @@ export default {
     },
     filePathValidationError() {
       if (!this.isValidFilePath) {
-        return this.$options.i18n.filePathInputEmptyMessage;
+        return s__("ScanExecutionPolicy|The file path can't be empty");
       }
 
       if (!this.doesFileExist) {
-        return this.$options.i18n.filePathInputDoesNotExistMessage;
+        return s__("ScanExecutionPolicy|The file at that project, ref, and path doesn't exist");
       }
 
       return '';
@@ -179,10 +160,13 @@ export default {
       return value ? value.toString() : '';
     },
     selectedProjectFullPath() {
-      return this.selectedProject?.fullPath || this.$options.i18n.filePathPrependLabel;
+      return this.selectedProject?.fullPath || __('No project selected');
     },
     selectedProjectTooltip() {
-      return this.selectedProject?.fullPath || this.$options.i18n.tooltipText;
+      return (
+        this.selectedProject?.fullPath ||
+        s__('ScanExecutionPolicy|Select project first, and then insert a file path')
+      );
     },
     groupProjectsPath() {
       return isGroup(this.namespaceType) ? this.namespacePath : this.rootNamespacePath;
@@ -195,8 +179,12 @@ export default {
     },
     scheduleAccessAlertMessage() {
       return this.selectedProject?.fullPath
-        ? this.$options.i18n.scheduleAccessAlertMessage
-        : this.$options.i18n.scheduleAccessAlertMessageNoProject;
+        ? s__(
+            "ScanExecutionPolicy|For this schedule to run, %{project} needs to allow this project access to its configuration files, with an allowed file pattern that matches the file path. Check with whoever owns that project's settings, or modify the %{linkStart}settings%{linkEnd} directly.",
+          )
+        : s__(
+            "ScanExecutionPolicy|For this schedule to run, the selected project needs to allow this project access to its configuration files, with an allowed file pattern that matches the file path. Check with whoever owns that project's settings, or modify the settings directly.",
+          );
     },
     selectedProjectSettingsPath() {
       if (!this.selectedProject?.fullPath) {
@@ -225,8 +213,8 @@ export default {
       this.$emit('update-suffix', suffix);
     },
     triggerTooltip(state) {
-      const EVENT = state ? BV_SHOW_TOOLTIP : BV_HIDE_TOOLTIP;
-      this.$root.$emit(EVENT, this.$options.SELECTED_PROJECT_TOOLTIP);
+      const toggleTooltip = state ? showGlTooltip : hideGlTooltip;
+      toggleTooltip(this.$options.SELECTED_PROJECT_TOOLTIP);
     },
   },
 };
@@ -265,7 +253,7 @@ export default {
         <template #refSelector>
           <ref-selector
             v-if="selectedProjectId"
-            class="gl-max-w-20"
+            wrapper-class="gl-max-w-20"
             :project-id="selectedProjectIdShortFormat"
             :state="projectAndRefState"
             :translations="$options.refSelectorTranslations"
@@ -286,7 +274,9 @@ export default {
     </div>
 
     <div class="gl-flex gl-w-full gl-flex-nowrap gl-items-baseline gl-gap-3">
-      <gl-sprintf :message="$options.i18n.filePathInputCopy">
+      <gl-sprintf
+        :message="s__('ScanExecutionPolicy|%{labelStart}File path:%{labelEnd} %{filePath}')"
+      >
         <template #label="{ content }">
           <span class="gl-whitespace-nowrap">{{ content }}</span>
         </template>
@@ -296,14 +286,14 @@ export default {
             class="gl-mb-0 gl-w-full"
             label-sr-only
             data-testid="ci-file-path-text"
-            :label="$options.i18n.formGroupLabel"
+            :label="s__('ScanExecutionPolicy|file path group')"
             :optional="false"
             :invalid-feedback="filePathValidationError"
             :state="filePathState"
           >
             <gl-form-input-group
               id="file-path"
-              :placeholder="$options.i18n.filePathInputPlaceholder"
+              :placeholder="s__('ScanExecutionPolicy|Link existing CI file')"
               :state="filePathState"
               :disabled="!selectedProjectId"
               :value="filePath"
@@ -333,11 +323,11 @@ export default {
       data-testid="pipeline-execution-ref-selector"
       class="gl-flex gl-w-full gl-flex-nowrap gl-items-baseline gl-gap-3"
     >
-      <gl-sprintf :message="$options.i18n.fileRefCopy">
+      <gl-sprintf :message="s__('ScanExecutionPolicy|File reference (Optional) %{refSelector}')">
         <template #refSelector>
           <ref-selector
             v-if="selectedProjectId"
-            class="gl-max-w-20"
+            wrapper-class="gl-max-w-20"
             :project-id="selectedProjectIdShortFormat"
             :state="projectAndRefState"
             :translations="$options.refSelectorTranslations"
@@ -364,7 +354,7 @@ export default {
       data-testid="schedule-access-setting-alert"
       variant="info"
       :dismissible="false"
-      :title="$options.i18n.scheduleAccessAlertTitle"
+      :title="s__('ScanExecutionPolicy|Verify the file in the selected project is accessible')"
     >
       <gl-sprintf :message="scheduleAccessAlertMessage">
         <template #project>
@@ -383,7 +373,7 @@ export default {
         data-testid="schedule-access-docs-link"
         :href="$options.SCHEDULE_ACCESS_SETTING_HELP_PATH"
         target="_blank"
-        >{{ $options.i18n.scheduleAccessAlertLink }}</gl-link
+        >{{ __('Learn more.') }}</gl-link
       >
     </gl-alert>
   </div>

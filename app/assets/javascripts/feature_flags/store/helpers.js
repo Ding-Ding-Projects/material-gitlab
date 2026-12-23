@@ -62,7 +62,9 @@ export const mapStrategiesToRails = (params) => ({
     name: params.name,
     description: params.description,
     active: params.active,
-    strategies_attributes: (params.strategies || []).map(mapStrategyToRails),
+    strategies_attributes: (params.strategies || []).map((strategy) =>
+      mapStrategyToRails(strategy),
+    ),
     version: NEW_VERSION_FLAG,
   },
 });

@@ -5,7 +5,7 @@ action: view_group_security_inventory
 identifiers:
 - namespace
 - user
-product_group: security_platform_management
+product_group: security_controls
 product_categories:
 - security_asset_inventories
 milestone: '17.10'

@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Logged events
 ---
 
@@ -138,8 +138,7 @@ In addition to standard logging in the GitLab Rails Monolith instance, specializ
     - `response_from_llm: response_body`
     - `latency_seconds: latency_seconds`
     - `user_id: user.id`
-    - `input_tokens: integer` (when present in response)
-    - `output_tokens: integer` (when present in response)
+    - `token_usage: [{ model_name, input_tokens, output_tokens }]` (one entry for each model, when a non-streamed response reports usage)
   - Part of the system: abstraction_layer
   - Expanded logging?: yes
   - Rails: no
@@ -319,6 +318,7 @@ In addition to standard logging in the GitLab Rails Monolith instance, specializ
     - `prompt: prompt[:prompt]`
     - `response_from_llm: response`
     - `unit_primitive: unit_primitive`
+    - `token_usage: [{ model_name, input_tokens, output_tokens }]` (one entry for each model, when the streamed response reports usage)
   - Part of the system: duo_chat
   - Expanded logging?: yes
   - Rails: no
@@ -729,6 +729,41 @@ In addition to standard logging in the GitLab Rails Monolith instance, specializ
   - Expanded logging?: no
   - Rails: no
   - Sidekiq: yes
+
+### MCP tool call
+
+  - Description: result of a `tools/call` JSON-RPC request, written to `mcp.log`. Events for JSON-RPC methods are named after the method, with `/` replaced by `_`.
+  - Class: `API::Mcp::Handlers::CallTool`
+  - Ai_event_name: tools_call
+  - Level: info
+  - Arguments:
+    - `tool_name: tool_name`
+    - `canonical_tool_name: manager.resolve_alias(tool_name)` (only when the tool was called by an alias)
+    - `session_id: session_id`
+    - `tool_status: 'ok' on success, 'not_found' when the tool does not exist, the tool's error reason ('bad_request', 'unauthorized', 'not_found', or 'error') when the tool returns an error response, 'rate_limited' when the error response is a rate limited error, or 'error' when an exception is raised`
+    - `duration_s: duration_s`
+    - `argument_keys: arguments.keys`
+    - `root_namespace_id: namespace&.id` (EE only, nil when no namespace is resolved)
+    - `error_type: error.class.name` (only when an exception is raised or the tool is not found)
+    - `arguments: filtered arguments` (expanded logging only)
+    - `error_message: error.message` (expanded logging only, and only when an exception is raised or the tool is not found)
+  - Part of the system: mcp_server
+  - Expanded logging?: yes
+  - Rails: yes
+  - Sidekiq: no
+
+### MCP server not available
+
+  - Description: request rejected because the MCP server is disabled for the instance or not enabled for any of the user's groups, written to `mcp.log`
+  - Class: `API::Mcp::Base`
+  - Ai_event_name: permission_denied
+  - Level: info
+  - Arguments:
+    - `denial_reason: mcp_denial_reason`
+  - Part of the system: mcp_server
+  - Expanded logging?: no
+  - Rails: yes
+  - Sidekiq: no
 
 <!-- markdownlint-enable -->
 <!-- vale on -->

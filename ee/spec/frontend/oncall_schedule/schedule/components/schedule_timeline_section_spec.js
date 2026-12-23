@@ -11,7 +11,7 @@ import { getOncallSchedulesQueryResponse } from '../../mocks/apollo_mock';
 
 Vue.use(VueApollo);
 
-describe('TimelineSectionComponent', () => {
+describe('ScheduleTimelineSection', () => {
   let wrapper;
   const mockTimeframeInitialDate = new Date(2018, 0, 1);
   const mockTimeframeWeeks = getTimeframeForWeeksView(mockTimeframeInitialDate);

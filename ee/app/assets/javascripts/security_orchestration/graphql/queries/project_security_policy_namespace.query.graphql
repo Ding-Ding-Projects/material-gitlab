@@ -1,0 +1,11 @@
+# @feature_category: security_policy_management
+#import "../fragments/security_policy_project.fragment.graphql"
+
+query projectSecurityPolicyNamespace($fullPath: ID!) {
+  namespace: project(fullPath: $fullPath) {
+    id
+    securityPolicyProject {
+      ...SecurityPolicyProject
+    }
+  }
+}

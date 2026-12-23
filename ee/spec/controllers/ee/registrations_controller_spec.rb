@@ -279,10 +279,15 @@ RSpec.describe RegistrationsController, feature_category: :system_access do
       let_it_be(:free_group) { create(:group) }
       let_it_be(:ultimate_group) { create(:group_with_plan, plan: :ultimate_plan) }
       let_it_be(:ultimate_trial_group) { create(:group_with_plan, plan: :ultimate_trial_plan) }
+      let_it_be(:opensource_group) { create(:group_with_plan, plan: :opensource_plan) }
       let_it_be(:free_member) { create(:group_member, :invited, invite_email: new_user_email, group: free_group) }
       let_it_be(:paid_member) { create(:group_member, :invited, invite_email: new_user_email, group: ultimate_group) }
       let_it_be(:trial_member) do
         create(:group_member, :invited, invite_email: new_user_email, group: ultimate_trial_group)
+      end
+
+      let_it_be(:opensource_member) do
+        create(:group_member, :invited, invite_email: new_user_email, group: opensource_group)
       end
 
       before do
@@ -293,18 +298,35 @@ RSpec.describe RegistrationsController, feature_category: :system_access do
       end
 
       where(:member, :exempt) do
-        ref(:free_member)  | false
-        ref(:paid_member)  | true
-        ref(:trial_member) | false
+        ref(:free_member)       | false
+        ref(:paid_member)       | true
+        ref(:trial_member)      | false
+        ref(:opensource_member) | false
       end
 
       with_them do
         exempts = params[:exempt] ? 'exempts' : 'does not exempt'
 
         it "#{exempts} the user from identity verification" do
-          subject
+          post_create
 
           expect(identity_verification_exempt_for_user?).to eq(exempt)
+        end
+      end
+
+      context 'when the invited namespace has no actual plan' do
+        let(:member) { paid_member }
+
+        before do
+          allow_next_found_instance_of(Group) do |group|
+            allow(group).to receive(:actual_plan).and_return(nil)
+          end
+        end
+
+        it 'does not exempt the user from identity verification' do
+          post_create
+
+          expect(identity_verification_exempt_for_user?).to be(false)
         end
       end
     end
@@ -321,7 +343,7 @@ RSpec.describe RegistrationsController, feature_category: :system_access do
       end
 
       it "does not create an exemption for a user invited to a paid namespace" do
-        subject
+        post_create
 
         expect(identity_verification_exempt_for_user?).to be(false)
       end
@@ -381,7 +403,7 @@ RSpec.describe RegistrationsController, feature_category: :system_access do
 
         context 'when user registers for the instance' do
           it 'logs add email event and instance access request event' do
-            expect { subject }.to change { AuditEventReader.count }.by(2)
+            expect { post_create }.to change { AuditEventReader.count }.by(2)
           end
 
           it 'logs the audit event info', :aggregate_failures do
@@ -400,7 +422,7 @@ RSpec.describe RegistrationsController, feature_category: :system_access do
               }
             })).and_call_original
 
-            subject
+            post_create
 
             created_user = User.find_by(email: new_user_email)
             audit_event = AuditEventReader.where(author_id: created_user.id).last
@@ -436,7 +458,7 @@ RSpec.describe RegistrationsController, feature_category: :system_access do
             end
 
             it 'does not log registration failure' do
-              expect { subject }.not_to change { AuditEventReader.count }
+              expect { post_create }.not_to change { AuditEventReader.count }
               expect(response).to render_template(:new)
             end
           end
@@ -552,7 +574,6 @@ RSpec.describe RegistrationsController, feature_category: :system_access do
             prevent_enterprise_user_account_deletion: true
           )
           stub_saas_features(prevent_enterprise_user_account_deletion: true)
-          stub_feature_flags(deleting_account_disabled_for_enterprise_users: enterprise_group)
 
           enterprise_group.namespace_settings.update!(allow_enterprise_user_account_deletion: false)
         end

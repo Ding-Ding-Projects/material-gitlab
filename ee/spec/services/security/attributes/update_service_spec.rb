@@ -61,6 +61,7 @@ RSpec.describe Security::Attributes::UpdateService, feature_category: :security_
         audit_event = AuditEventReader.last
         expect(audit_event.details).to include(
           event_name: 'security_attribute_updated',
+          organization_id: namespace.organization_id,
           author_name: user.name,
           custom_message: "Updated security attribute Updated Name",
           attribute_name: 'Updated Name',
@@ -73,6 +74,15 @@ RSpec.describe Security::Attributes::UpdateService, feature_category: :security_
             color: '#FF0000'
           }
         )
+      end
+
+      context 'when saving identical values' do
+        let(:params) { { name: 'Original Name', description: 'Original Description', color: '#FF0000' } }
+
+        it 'returns success and creates no audit event' do
+          expect { execute }.not_to change { AuditEventReader.count }
+          expect(execute).to be_success
+        end
       end
 
       context 'when attribute is not editable' do

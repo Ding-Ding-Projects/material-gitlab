@@ -17,15 +17,13 @@
 #
 # TODO: Remove this file after upgrading to Rails >= 8.1.0
 
-if Gem::Version.new(Rails::VERSION::STRING) >= Gem::Version.new('8.1.0')
-  raise 'Remove this patch after upgrading to Rails 8.1.0+'
-end
+if Rails.gem_version < Gem::Version.new('8.1.0')
+  %w[main ci sec pm].each do |db_name|
+    schema_load_task_name = "db:schema:load:#{db_name}"
+    test_purge_task_name = "db:test:purge:#{db_name}"
 
-%w[main ci sec].each do |db_name|
-  schema_load_task_name = "db:schema:load:#{db_name}"
-  test_purge_task_name = "db:test:purge:#{db_name}"
+    next unless Rake::Task.task_defined?(schema_load_task_name)
 
-  next unless Rake::Task.task_defined?(schema_load_task_name)
-
-  Rake::Task[schema_load_task_name].prerequisites.delete(test_purge_task_name)
+    Rake::Task[schema_load_task_name].prerequisites.delete(test_purge_task_name)
+  end
 end

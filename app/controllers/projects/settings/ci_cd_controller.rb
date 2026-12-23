@@ -15,7 +15,6 @@ module Projects
 
       before_action do
         push_frontend_feature_flag(:ci_variables_pages, current_user)
-        push_frontend_feature_flag(:vue3_migrate_admin_runners, current_user)
         push_frontend_ability(ability: :admin_project, resource: @project, user: current_user)
         push_frontend_ability(ability: :admin_protected_environments, resource: @project, user: current_user)
       end
@@ -27,7 +26,7 @@ module Projects
 
       def show
         @entity = :project
-        @variable_limit = ::Plan.default.actual_limits.project_ci_variables
+        @variable_limit = ::Ci::Variable.max_variable_count_for(@project)
 
         triggers = ::Ci::TriggerSerializer.new.represent(
           @project.triggers.with_last_used, current_user: current_user, project: @project
@@ -46,12 +45,13 @@ module Projects
           if result[:status] == :success
             flash[:toast] = safe_format(_("Pipelines settings for '%{project_name}' were successfully updated."),
               project_name: @project.name)
+            flash_update_warnings(result)
 
             run_autodevops_pipeline(service)
 
             redirect_to project_settings_ci_cd_path(@project)
           else
-            redirect_to project_settings_ci_cd_path(@project), alert: result[:message]
+            redirect_to project_settings_ci_cd_path(@project), alert: update_failure_alert(result)
           end
         end
       end
@@ -101,6 +101,10 @@ module Projects
 
       private
 
+      def ref_param
+        params.permit(:ref)[:ref]
+      end
+
       def audit_project_cicd_settings_access
         audit_context = {
           name: 'project_ci_cd_settings_accessed',
@@ -123,16 +127,13 @@ module Projects
       end
 
       def authorize_reset_cache!
-        return if can_any?(current_user, [
-          :admin_pipeline,
-          :admin_runners
-        ], project)
+        return if can?(current_user, :clear_runner_cache, project)
 
         access_denied!
       end
 
       def authorize_show_cicd_settings!
-        return if can_any?(current_user, [
+        return if Ability.any_allowed?(current_user, [
           :admin_cicd_variables,
           :admin_protected_environments,
           :read_runners
@@ -142,7 +143,7 @@ module Projects
       end
 
       def authorize_update_cicd_settings!
-        return if can_any?(current_user, [
+        return if Ability.any_allowed?(current_user, [
           :admin_pipeline,
           :admin_protected_environments
         ], project)
@@ -175,7 +176,7 @@ module Projects
       def permitted_project_ci_cd_settings_params
         [:default_git_depth, :forward_deployment_enabled, :forward_deployment_rollback_allowed,
           :skip_branch_pipelines_for_mrs].tap do |list|
-          list << :delete_pipelines_in_human_readable if can?(current_user, :destroy_pipeline, project)
+          list << :delete_pipelines_in_human_readable if can?(current_user, :delete_pipeline, project)
         end
       end
 
@@ -195,7 +196,13 @@ module Projects
           ignore_skip_ci: true, save_on_errors: false)
         # rubocop:enable CodeReuse/Worker
 
-        flash[:toast] = _("A new Auto DevOps pipeline has been created, go to the Pipelines page for details")
+        # A notice rather than a toast: toasts cannot carry actions, and the
+        # pipeline is the thing the user wants to look at next.
+        pipelines_link = helpers.link_to('', project_pipelines_path(project))
+        flash[:notice] = safe_format(
+          _("A new Auto DevOps pipeline has been created. %{link_start}View pipelines%{link_end}."),
+          tag_pair(pipelines_link, :link_start, :link_end)
+        )
       end
 
       def define_variables
@@ -221,7 +228,7 @@ module Projects
       end
 
       def define_badges_variables
-        @ref = params[:ref] || @project.default_branch_or_main
+        @ref = ref_param || @project.default_branch_or_main
 
         @badges = [Gitlab::Ci::Badge::Pipeline::Status,
           Gitlab::Ci::Badge::Coverage::Report]

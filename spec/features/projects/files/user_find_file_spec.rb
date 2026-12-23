@@ -28,13 +28,13 @@ RSpec.describe 'User find project file', feature_category: :source_code_manageme
   it 'activates the global search modal by shortcut', :js do
     find('body').native.send_key('t')
 
-    expect(page).to have_selector(global_search_modal_selector, count: 1)
+    expect(page).to have_css(global_search_modal_selector, count: 1)
   end
 
   it 'activates the global search modal when find file button is clicked', :js do
     click_button 'Find file'
 
-    expect(page).to have_selector(global_search_modal_selector, count: 1)
+    expect(page).to have_css(global_search_modal_selector, count: 1)
   end
 
   it 'searches CHANGELOG file', :js do
@@ -43,9 +43,9 @@ RSpec.describe 'User find project file', feature_category: :source_code_manageme
     find_file 'change'
 
     page.within(global_search_modal_selector) do
-      expect(page).to have_content('CHANGELOG')
-      expect(page).not_to have_content('.gitignore')
-      expect(page).not_to have_content('VERSION')
+      expect(page).to have_text('CHANGELOG')
+      expect(page).to have_no_text('.gitignore')
+      expect(page).to have_no_text('VERSION')
     end
   end
 
@@ -55,9 +55,9 @@ RSpec.describe 'User find project file', feature_category: :source_code_manageme
     find_file 'asdfghjklqwertyuizxcvbnm'
 
     page.within(global_search_modal_selector) do
-      expect(page).not_to have_content('CHANGELOG')
-      expect(page).not_to have_content('.gitignore')
-      expect(page).not_to have_content('VERSION')
+      expect(page).to have_no_text('CHANGELOG')
+      expect(page).to have_no_text('.gitignore')
+      expect(page).to have_no_text('VERSION')
     end
   end
 
@@ -67,32 +67,32 @@ RSpec.describe 'User find project file', feature_category: :source_code_manageme
     find_file 'git'
 
     page.within(global_search_modal_selector) do
-      expect(page).to have_content('.gitignore')
-      expect(page).to have_content('.gitmodules')
-      expect(page).not_to have_content('CHANGELOG')
-      expect(page).not_to have_content('VERSION')
+      expect(page).to have_text('.gitignore')
+      expect(page).to have_text('.gitmodules')
+      expect(page).to have_no_text('CHANGELOG')
+      expect(page).to have_no_text('VERSION')
     end
   end
 
   context 'when refs are switched', :js do
     specify 'the ref switcher lists all the branches and tags' do
       ref = 'add-ipython-files'
-      expect(ref_selector_dropdown).not_to have_text(ref)
+      expect(ref_selector_dropdown).to have_no_text(ref)
 
       find('.ref-selector').click
       wait_for_requests
 
       page.within('.ref-selector') do
-        expect(page).to have_selector('li', text: ref)
-        expect(page).to have_selector('li', text: 'v1.0.0')
+        expect(page).to have_css('li', text: ref)
+        expect(page).to have_css('li', text: 'v1.0.0')
       end
     end
 
     specify 'the search result changes when refs switched' do
       ref = 'add-ipython-files'
-      expect(ref_selector_dropdown).not_to have_text(ref)
+      expect(ref_selector_dropdown).to have_no_text(ref)
 
-      find('.ref-selector button').click
+      find('.ref-selector').click_button
       wait_for_requests
 
       page.within('.ref-selector') do

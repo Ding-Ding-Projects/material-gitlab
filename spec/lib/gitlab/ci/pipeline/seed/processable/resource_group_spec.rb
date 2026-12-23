@@ -9,14 +9,14 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Processable::ResourceGroup do
   let(:seed) { described_class.new(job, resource_group_key) }
 
   describe '#to_resource' do
-    subject { seed.to_resource }
+    subject(:resource) { seed.to_resource }
 
     context 'when resource group key is specified' do
       let(:resource_group_key) { 'iOS' }
 
       it 'returns a resource group object' do
         is_expected.to be_a(Ci::ResourceGroup)
-        expect(subject.key).to eq('iOS')
+        expect(resource.key).to eq('iOS')
       end
 
       context 'when environment has an invalid URL' do
@@ -31,13 +31,13 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Processable::ResourceGroup do
         let!(:resource_group) { create(:ci_resource_group, project: project, key: 'iOS') }
 
         it 'does not create a new resource group' do
-          expect { subject }.not_to change { Ci::ResourceGroup.count }
+          expect { resource }.not_to change { Ci::ResourceGroup.count }
         end
       end
 
       context 'when creating a new resource group' do
         it 'uses the default process mode from project settings' do
-          expect(subject.process_mode).to eq('unordered')
+          expect(resource.process_mode).to eq('unordered')
         end
 
         context 'when project has a custom default process mode' do
@@ -46,7 +46,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Processable::ResourceGroup do
           end
 
           it 'uses the custom default process mode' do
-            expect(subject.process_mode).to eq('oldest_first')
+            expect(resource.process_mode).to eq('oldest_first')
           end
         end
 
@@ -66,7 +66,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Processable::ResourceGroup do
             end
 
             it "creates resource group with #{params[:expected_mode]} process mode" do
-              expect(subject.process_mode).to eq(expected_mode)
+              expect(resource.process_mode).to eq(expected_mode)
             end
           end
         end

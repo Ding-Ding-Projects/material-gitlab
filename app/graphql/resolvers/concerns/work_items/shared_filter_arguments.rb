@@ -7,6 +7,17 @@ module WorkItems
 
     MAX_FIELD_LIMIT = 100
 
+    def self.validate_relative_date_conflicts!(relative_filters, absolute_filters)
+      key = ::Gitlab::WorkItems::RelativeDateFilters.conflicting_key(relative_filters, absolute_filters)
+      raise_relative_date_conflict!(key) if key
+    end
+
+    def self.raise_relative_date_conflict!(key)
+      name = key.to_s.camelize(:lower)
+      raise Gitlab::Graphql::Errors::ArgumentError,
+        "Only one of `#{name}` or `relativeDateFilters.#{name}` can be provided."
+    end
+
     included do
       argument :ids,
         [::Types::GlobalIDType[::WorkItem]],
@@ -99,6 +110,13 @@ module WorkItems
         required: false,
         description: 'Work items closed after the date.'
 
+      argument :relative_date_filters, ::Types::WorkItems::RelativeDateFiltersInputType,
+        required: false,
+        experiment: { milestone: '19.6' },
+        description: 'Date filters relative to today, in the instance time zone. ' \
+          'Cannot be combined with the matching absolute argument, such as `createdAfter`.',
+        prepare: ->(value, _ctx) { value.to_h }
+
       argument :subscribed, ::Types::Issuables::SubscriptionStatusEnum,
         description: 'Work items the current user is subscribed to.',
         required: false
@@ -169,6 +187,8 @@ module WorkItems
     def prepare_finder_params(args)
       params = super
 
+      apply_relative_date_filters!(params)
+
       rewrite_param_name(params, :assignee_usernames, :assignee_username)
       rewrite_param_name(params[:or], :assignee_usernames, :assignee_username)
       rewrite_param_name(params[:not], :assignee_usernames, :assignee_username)
@@ -186,6 +206,15 @@ module WorkItems
       rewrite_param_name(params, :release_tag_wildcard_id, :release_tag)
 
       params
+    end
+
+    # Replaces `relative_date_filters` with the matching absolute filters. Safe to call more than once.
+    def apply_relative_date_filters!(params)
+      ::Gitlab::WorkItems::RelativeDateFilters.apply!(params)
+    rescue ::Gitlab::WorkItems::RelativeDateFilters::ConflictError => e
+      ::WorkItems::SharedFilterArguments.raise_relative_date_conflict!(e.key)
+    rescue ::Gitlab::RelativeDate::OutOfRangeError => e
+      raise Gitlab::Graphql::Errors::ArgumentError, e.message
     end
 
     def rewrite_param_name(params, old_name, new_name)

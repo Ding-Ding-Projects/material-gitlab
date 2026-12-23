@@ -1,57 +1,48 @@
 ---
 stage: AI Coding
-group: DAP Repository Flows
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: Code Suggestions contextual awareness
+group: DAP Adoption
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Understand what context Code Suggestions can use, and change which files it uses as context.
+title: Code Suggestions context
 ---
 
-Different information is available to help GitLab Duo make decisions and offer suggestions.
+Code Suggestions uses context to make decisions and offer suggestions.
+Context can be available always or based on your location.
+Context that depends on your location changes when you navigate.
 
-Information can be available:
+## Context available to Code Suggestions
 
-- Always.
-- Based on your location (the context changes when you navigate).
+| Context | Availability | Notes |
+|---------|--------------|-------|
+| General programming knowledge, best practices, and language specifics | Always | None |
+| The name, extension, and content of the file you're viewing or editing, including content before and after your cursor | Always | None |
+| Files open in tabs in the IDE | Based on location | Optional, on by default. Provides information about the standards and practices in your project. |
+| Files imported in the file you're viewing or editing | Based on location | Optional, off by default. Provides information about the classes and methods in your file. Supported for JavaScript and TypeScript files, including `.js`, `.jsx`, `.ts`, `.tsx`, and `.vue` file types. |
+| Code selected in your editor | Based on location | None |
+| Repository X-Ray files from Code Suggestions | Based on location | None |
 
-The following context is available to Code Suggestions.
+For files open in tabs:
 
-## Always available
+- You must use a supported extension. For optimal context weighting, use GitLab 17.2 or later.
+  For version requirements, see [using open files as context](#using-open-files-as-context).
+- The most recently opened or changed files are prioritized.
+- Close files you do not want used.
+- Code completion is aware of all languages supported by Code Suggestions.
+- Code generation is aware of files in these languages only:
+  Go, Java, JavaScript, Kotlin, Python, Ruby, Rust, TypeScript (`.ts` and `.tsx` files), Vue, and YAML.
 
-- General programming knowledge, best practices, and language specifics.
-- The name, extension, and content of the file you're viewing or editing,
-  including content before and after your cursor.
-
-## Based on location
-
-- Files you have open in tabs in the IDE. Optional, but on by default.
-  - Prerequisites:
-    - GitLab 17.2 or later for optimal context weighting.
-    - Supported IDE extensions. For version requirements, see
-      [using open files as context](#using-open-files-as-context).
-  - These files provide GitLab Duo with information about the standards and practices in your project.
-  - Close files if you do not want them used for context.
-  - The most recently opened or changed files are prioritized for context.
-  - Code completion is aware of all languages supported by Code Suggestions.
-  - Code generation is aware of files in these languages only:
-    Go, Java, JavaScript, Kotlin, Python, Ruby, Rust, TypeScript (`.ts` and `.tsx` files), Vue, and YAML.
-- Files imported in the file you're viewing or editing. Optional, and off by default.
-  - These files provide GitLab Duo with information about the classes and methods in your file.
-  - Supported for JavaScript and TypeScript files, including `.js`, `.jsx`, `.ts`, `.tsx`, and `.vue` file types.
-- Code selected in your editor.
-- Repository X-Ray files from Code Suggestions.
-
-> [!note]
-> Secrets and sensitive values that match known formats are redacted before
-> they are used to generate code.
-> This applies to files added by using `/include`.
+Secrets and sensitive values that match known formats are redacted before
+they are used to generate code.
+This applies to files added by using `/include`.
 
 For more information about how Code Suggestions uses context in IDEs, see the
 [GitLab Language Server documentation](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp#use-open-tabs-as-context).
 
-### Change what Code Suggestions uses for context
+## Change what Code Suggestions uses for context
 
 You can change whether or not Code Suggestions uses other files as context.
 
-#### Using open files as context
+### Using open files as context
 
 {{< history >}}
 
@@ -97,14 +88,15 @@ To change open files being used as context:
 
 1. Go to your IDE's top menu bar and select **Settings**.
 1. In the left sidebar, expand **Tools**, then select **GitLab Duo**.
-1. Below **Additional languages**, select or clear **Send open tabs as context**.
+1. Under **Features**, below **Enable Code Suggestions**, select or clear
+   **Send open tabs as context**.
 1. Select **Apply** or **Save**.
 
 {{< /tab >}}
 
 {{< /tabs >}}
 
-#### Using imported files as context
+### Using imported files as context
 
 {{< history >}}
 

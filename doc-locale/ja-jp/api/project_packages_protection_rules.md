@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabのパッケージ保護ルール用REST APIに関するドキュメント。
 title: 保護されたパッケージAPI
 ---
@@ -32,7 +32,7 @@ title: 保護されたパッケージAPI
 GET /api/v4/projects/:id/packages/protection/rules
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                     | 型            | 必須 | 説明                    |
 |-------------------------------|-----------------|----------|--------------------------------|
@@ -85,7 +85,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /api/v4/projects/:id/packages/protection/rules
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                             | 型            | 必須 | 説明                    |
 |---------------------------------------|-----------------|----------|--------------------------------|
@@ -129,7 +129,7 @@ curl --request POST \
 PATCH /api/v4/projects/:id/packages/protection/rules/:package_protection_rule_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                             | 型            | 必須 | 説明                    |
 |---------------------------------------|-----------------|----------|--------------------------------|
@@ -171,7 +171,7 @@ curl --request PATCH \
 DELETE /api/v4/projects/:id/packages/protection/rules/:package_protection_rule_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                     | 型            | 必須 | 説明                    |
 |-------------------------------|-----------------|----------|--------------------------------|

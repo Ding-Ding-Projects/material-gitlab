@@ -12,6 +12,7 @@ module Gitlab
         }.freeze
 
         TOP_LABELS_COUNT = 10
+        TOP_LABELS_SAMPLE_SIZE = 100
 
         def initialize(group:, params:, current_user:)
           @group = group
@@ -26,10 +27,12 @@ module Gitlab
 
         # top N commonly used labels for Issues or MergeRequests ordered by usage
         def top_labels(limit = TOP_LABELS_COUNT)
+          # Sample by created_at so the group + date index can serve the LIMIT;
+          # ordering by id would walk issues by id and filter the group afterwards.
           targets = finder
             .execute
-            .order_by(:id_desc)
-            .limit(100)
+            .order_by(:created_desc)
+            .limit(TOP_LABELS_SAMPLE_SIZE)
 
           GroupLabel
             .top_labels_by_target(targets)

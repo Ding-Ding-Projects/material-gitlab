@@ -5,6 +5,7 @@ module Mutations
     module VersionSets
       class Create < ::Mutations::BaseMutation
         graphql_name 'CdVersionSetCreate'
+        feature_category :continuous_delivery
         description 'Creates a continuous deployment version set in an application.'
 
         authorize :create_cd_version_set

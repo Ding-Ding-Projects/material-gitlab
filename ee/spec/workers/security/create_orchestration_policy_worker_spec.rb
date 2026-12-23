@@ -12,9 +12,26 @@ RSpec.describe Security::CreateOrchestrationPolicyWorker, feature_category: :sec
       let(:configured_at) { nil }
 
       it 'schedules Security::SyncScanPoliciesWorker job' do
-        expect(Security::SyncScanPoliciesWorker).to receive(:perform_async).with(configuration.id)
+        expect(Security::SyncScanPoliciesWorker).to receive(:perform_debounced).with(configuration)
 
         worker.perform
+      end
+    end
+
+    context 'with several outdated configurations' do
+      before do
+        allow(Security::SyncScanPoliciesWorker).to receive(:perform_debounced) do |config|
+          config.source.root_ancestor
+        end
+      end
+
+      it 'does not query the source per configuration' do
+        create(:security_orchestration_policy_configuration, configured_at: nil)
+        control = ActiveRecord::QueryRecorder.new { worker.perform }
+
+        create_list(:security_orchestration_policy_configuration, 2, configured_at: nil)
+
+        expect { worker.perform }.not_to exceed_query_limit(control)
       end
     end
 
@@ -26,7 +43,7 @@ RSpec.describe Security::CreateOrchestrationPolicyWorker, feature_category: :sec
       end
 
       it 'does not schedules Security::SyncScanPoliciesWorker job' do
-        expect(Security::SyncScanPoliciesWorker).not_to receive(:perform_async)
+        expect(Security::SyncScanPoliciesWorker).not_to receive(:perform_debounced)
 
         worker.perform
       end

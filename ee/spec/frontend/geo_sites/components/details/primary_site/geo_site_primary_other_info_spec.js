@@ -93,14 +93,17 @@ describe('GeoSitePrimaryOtherInfo', () => {
       ${{ lastEventId: null, lastEventTimestamp: null }}       | ${'Unknown'}
       ${{ lastEventId: 1, lastEventTimestamp: 0 }}             | ${'1'}
       ${{ lastEventId: 1, lastEventTimestamp: MOCK_JUST_NOW }} | ${'1 just now'}
-    `(`last event`, ({ lastEvent, text }) => {
-      beforeEach(() => {
-        createComponent({ site: { ...lastEvent } });
-      });
+    `(
+      'when lastEventId is $lastEvent.lastEventId and lastEventTimestamp is $lastEvent.lastEventTimestamp',
+      ({ lastEvent, text }) => {
+        beforeEach(() => {
+          createComponent({ site: { ...lastEvent } });
+        });
 
-      it(`renders correctly when lastEventId is ${lastEvent.lastEventId} and lastEventTimestamp is ${lastEvent.lastEventTimestamp}`, () => {
-        expect(findLastEvent().text().replace(/\s+/g, ' ')).toBe(text);
-      });
-    });
+        it('renders the last event correctly', () => {
+          expect(findLastEvent().text().replace(/\s+/g, ' ')).toBe(text);
+        });
+      },
+    );
   });
 });

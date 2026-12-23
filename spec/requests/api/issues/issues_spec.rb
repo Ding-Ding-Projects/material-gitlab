@@ -5,22 +5,22 @@ require 'spec_helper'
 RSpec.describe API::Issues, feature_category: :team_planning do
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be(:user, freeze: false) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, :public, :repository, creator_id: user.id, namespace: user.namespace, reporters: user) }
   let_it_be(:private_mrs_project) do
     create(:project, :public, :repository, creator_id: user.id, namespace: user.namespace, merge_requests_access_level: ProjectFeature::PRIVATE, reporters: user)
   end
 
-  let_it_be(:user2, freeze: false) { create(:user) }
+  let_it_be_with_reload(:user2) { create(:user) }
   let_it_be(:non_member) { create(:user) }
   let_it_be(:guest) { create(:user, guest_of: [project, private_mrs_project]) }
   let_it_be(:planner) { create(:user, planner_of: [project]) }
-  let_it_be(:owner, freeze: false) { create(:user, owner_of: [project]) }
-  let_it_be(:author, freeze: false)      { create(:author) }
-  let_it_be(:assignee, freeze: false)    { create(:assignee) }
+  let_it_be_with_reload(:owner) { create(:user, owner_of: [project]) }
+  let_it_be_with_reload(:author)      { create(:author) }
+  let_it_be_with_reload(:assignee)    { create(:assignee) }
   let_it_be(:admin) { create(:user, :admin) }
 
-  let_it_be(:milestone, freeze: false) { create(:milestone, title: '1.0.0', project: project) }
+  let_it_be_with_reload(:milestone) { create(:milestone, title: '1.0.0', project: project) }
   let_it_be(:empty_milestone) { create(:milestone, title: '2.0.0', project: project) }
 
   let_it_be(:closed_issue, freeze: false) do
@@ -151,6 +151,54 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       let(:request) { get api('/issues', personal_access_token: pat), params: { scope: 'all' } }
     end
 
+    context 'when on GitLab.com' do
+      before do
+        allow(Gitlab).to receive(:com?).and_return(true)
+      end
+
+      it 'rejects scope=all for an unauthenticated request', :aggregate_failures do
+        get api('/issues'), params: { scope: 'all' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('`scope=all` is not supported')
+      end
+
+      it 'rejects scope=all for an authenticated request', :aggregate_failures do
+        get api('/issues', user), params: { scope: 'all' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('`scope=all` is not supported')
+      end
+
+      it 'rejects scope=all on the issues_statistics endpoint', :aggregate_failures do
+        get api('/issues_statistics', user), params: { scope: 'all' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('`scope=all` is not supported')
+      end
+
+      it 'still allows scope=assigned_to_me', :aggregate_failures do
+        get api('/issues', user), params: { scope: 'assigned_to_me' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to be_an Array
+      end
+
+      it 'still returns an authentication error without any scope' do
+        get api('/issues')
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when not on GitLab.com' do
+      it 'allows scope=all' do
+        get api('/issues', user), params: { scope: 'all' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
     context 'when unauthenticated' do
       it 'returns an array of all issues', :aggregate_failures do
         get api('/issues'), params: { scope: 'all' }
@@ -196,7 +244,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         expect(response).to have_gitlab_http_status(:unauthorized)
       end
 
-      context 'issues_statistics' do
+      context 'for issues_statistics' do
         it 'returns authentication error without any scope' do
           get api('/issues_statistics')
 
@@ -220,28 +268,28 @@ RSpec.describe API::Issues, feature_category: :team_planning do
           let(:request) { get api('/issues_statistics', personal_access_token: pat), params: { scope: 'assigned_to_me' } }
         end
 
-        context 'no state is treated as all state' do
+        context 'when no state is passed, it is treated as all state' do
           let(:params) { {} }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
           it_behaves_like 'issues statistics'
         end
 
-        context 'statistics when all state is passed' do
+        context 'for statistics when all state is passed' do
           let(:params) { { state: :all } }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
           it_behaves_like 'issues statistics'
         end
 
-        context 'closed state is treated as all state' do
+        context 'when closed state is passed, it is treated as all state' do
           let(:params) { { state: :closed } }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
           it_behaves_like 'issues statistics'
         end
 
-        context 'opened state is treated as all state' do
+        context 'when opened state is passed, it is treated as all state' do
           let(:params) { { state: :opened } }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
@@ -276,7 +324,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
           it_behaves_like 'issues statistics'
         end
 
-        context 'sort does not affect statistics ' do
+        context 'when sorting, statistics are not affected' do
           let(:params) { { state: :opened, order_by: 'updated_at' } }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
@@ -443,7 +491,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         expect_paginated_array_response(issue.id)
       end
 
-      context 'filtering before a specific date' do
+      context 'when filtering before a specific date' do
         let!(:issue2) { create(:issue, project: project, author: user, created_at: Date.new(2000, 1, 1), updated_at: Date.new(2000, 1, 1)) }
 
         it 'returns issues created before a specific date' do
@@ -459,7 +507,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         end
       end
 
-      context 'filtering after a specific date' do
+      context 'when filtering after a specific date' do
         let!(:issue2) { create(:issue, project: project, author: user, created_at: 1.week.from_now, updated_at: 1.week.from_now) }
 
         it 'returns issues created after a specific date' do
@@ -475,7 +523,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         end
       end
 
-      context 'filtering by due date' do
+      context 'when filtering by due date' do
         # This date chosen because it is the beginning of a week + near the beginning of a month
         let_it_be(:frozen_time) { DateTime.parse('2020-08-03 12:00') }
 
@@ -590,8 +638,8 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         end
       end
 
-      context 'filter by labels or label_name param' do
-        context 'N+1' do
+      context 'when filtering by labels or label_name param' do
+        context 'for N+1 queries' do
           let(:label_b) { create(:label, title: 'foo', project: project) }
           let(:label_c) { create(:label, title: 'bar', project: project) }
 
@@ -707,7 +755,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         end
       end
 
-      context 'filter by milestone' do
+      context 'when filtering by milestone' do
         it 'returns an empty array if no issue matches milestone' do
           get api("/issues?milestone=#{empty_milestone.title}", user)
 
@@ -750,7 +798,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
           expect_paginated_array_response(confidential_issue.id)
         end
 
-        context 'negated' do
+        context 'when negated' do
           it 'returns all issues if milestone does not exist' do
             get api('/issues?not[milestone]=foo', user)
 
@@ -777,7 +825,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         end
       end
 
-      context 'filtering by milestone_id' do
+      context 'when filtering by milestone_id' do
         let_it_be(:upcoming_milestone) { create(:milestone, project: project, title: "upcoming milestone", start_date: 1.day.ago, due_date: 1.day.from_now) }
         let_it_be(:started_milestone) { create(:milestone, project: project, title: "started milestone", start_date: 2.days.ago, due_date: 1.day.ago) }
         let_it_be(:future_milestone) { create(:milestone, project: project, title: "future milestone", start_date: 7.days.from_now, due_date: 14.days.from_now) }
@@ -808,8 +856,10 @@ RSpec.describe API::Issues, feature_category: :team_planning do
           end
         end
 
-        context 'negated filtering' do
+        context 'with negated filtering' do
           where(:not_milestone_id, :expected_issues) do
+            ref(:wildcard_none)     | lazy { [issue_future.id, issue_started.id, issue_upcoming.id, issue.id, closed_issue.id] }
+            ref(:wildcard_any)      | lazy { [issue_none.id] }
             ref(:wildcard_started)  | lazy { [issue_future.id] }
             ref(:wildcard_upcoming) | lazy { [issue_started.id] }
           end
@@ -956,7 +1006,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       end
 
       it 'returns a related merge request count > 0 if there are related merge requests', :aggregate_failures do
-        create(:merge_requests_closing_issues, issue: issue)
+        create(:merge_request_issue, issue: issue)
 
         get api('/issues', user)
 
@@ -965,29 +1015,29 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         expect(json_response.first).to include('merge_requests_count' => 1)
       end
 
-      context 'issues_statistics' do
-        context 'no state is treated as all state' do
+      context 'for issues_statistics' do
+        context 'when no state is passed, it is treated as all state' do
           let(:params) { {} }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
           it_behaves_like 'issues statistics'
         end
 
-        context 'statistics when all state is passed' do
+        context 'for statistics when all state is passed' do
           let(:params) { { state: :all } }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
           it_behaves_like 'issues statistics'
         end
 
-        context 'closed state is treated as all state' do
+        context 'when closed state is passed, it is treated as all state' do
           let(:params) { { state: :closed } }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
           it_behaves_like 'issues statistics'
         end
 
-        context 'opened state is treated as all state' do
+        context 'when opened state is passed, it is treated as all state' do
           let(:params) { { state: :opened } }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
@@ -1022,7 +1072,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
           it_behaves_like 'issues statistics'
         end
 
-        context 'sort does not affect statistics ' do
+        context 'when sorting, statistics are not affected' do
           let(:params) { { state: :opened, order_by: 'updated_at' } }
           let(:counts) { { all: 2, closed: 1, opened: 1 } }
 
@@ -1030,7 +1080,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         end
       end
 
-      context 'filtering by assignee_username' do
+      context 'when filtering by assignee_username' do
         let(:another_assignee) { create(:assignee) }
         let!(:issue1) { create(:issue, author: user2, project: project, created_at: 3.days.ago) }
         let!(:issue2) { create(:issue, author: user2, project: project, created_at: 2.days.ago) }
@@ -1065,7 +1115,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         end
       end
 
-      context 'filtering by non_archived' do
+      context 'when filtering by non_archived' do
         let_it_be(:archived_project) { create(:project, :archived, creator_id: user.id, namespace: user.namespace) }
         let_it_be(:archived_issue) { create(:issue, author: user, project: archived_project) }
         let_it_be(:active_issue) { create(:issue, author: user, project: project) }
@@ -1080,6 +1130,28 @@ RSpec.describe API::Issues, feature_category: :team_planning do
           get api("/issues", user), params: { non_archived: false }
 
           expect_paginated_array_response(active_issue.id, archived_issue.id, issue.id, closed_issue.id)
+        end
+
+        context 'with archived ancestor groups' do
+          let_it_be(:archived_group) { create(:group, :archived) }
+          let_it_be(:project_in_archived_group) { create(:project, group: archived_group) }
+          let_it_be(:issue_in_archived_group) { create(:issue, author: user, project: project_in_archived_group) }
+
+          before_all do
+            project_in_archived_group.add_developer(user)
+          end
+
+          it 'excludes issues from projects in archived groups by default' do
+            get api('/issues', user)
+
+            expect_paginated_array_response(active_issue.id, issue.id, closed_issue.id)
+          end
+
+          it 'includes issues from projects in archived groups with non_archived set as false' do
+            get api('/issues', user), params: { non_archived: false }
+
+            expect_paginated_array_response(active_issue.id, archived_issue.id, issue_in_archived_group.id, issue.id, closed_issue.id)
+          end
         end
       end
     end
@@ -1126,10 +1198,10 @@ RSpec.describe API::Issues, feature_category: :team_planning do
     end
 
     context "when issues are filtered by authorization" do
-      let_it_be(:current_user, freeze: false) { create(:user) }
+      let_it_be_with_reload(:current_user) { create(:user) }
 
       let_it_be(:group) { create(:group) }
-      let_it_be(:project, freeze: false) { create(:project, namespace: group, developers: [current_user]) }
+      let_it_be_with_reload(:project) { create(:project, namespace: group, developers: [current_user]) }
 
       let_it_be(:restricted_issue) { create(:issue, project: project, assignees: [current_user]) }
       let_it_be(:unrestricted_issue) { create(:issue, project: project, assignees: [current_user]) }
@@ -1323,11 +1395,9 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       let(:new_issue) { create(:issue) }
       let!(:issue_closed_as_dup) { create(:issue, project: project, duplicated_to: new_issue) }
 
-      before do
-        project.add_developer(user)
-      end
+      before_all { project.add_developer(user) }
 
-      context 'user does not have permission to view new issue' do
+      context 'when user does not have permission to view new issue' do
         it 'does not return the issue as closed_as_duplicate_of', :aggregate_failures do
           get api("/projects/#{project.id}/issues/#{issue_closed_as_dup.iid}", user)
 
@@ -1401,6 +1471,58 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         expect(response).to have_gitlab_http_status(:created)
       end
     end
+
+    context 'with an mcp-scoped personal access token' do
+      let(:mcp_token) { create(:personal_access_token, user: user, scopes: [:mcp]) }
+
+      it 'creates the issue, since this route is a registered mcp tool' do
+        post api("/projects/#{project.id}/issues", personal_access_token: mcp_token),
+          params: { title: 'new issue' }, env: mcp_tool_dispatch_env
+
+        expect(response).to have_gitlab_http_status(:created)
+      end
+
+      it 'refuses quick actions in the description' do
+        expect do
+          post api("/projects/#{project.id}/issues", personal_access_token: mcp_token),
+            params: { title: 'new issue', description: "text\n/close" }, env: mcp_tool_dispatch_env
+        end.not_to change { project.issues.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to include('cannot be used with AI workflows')
+      end
+
+      context 'when the token also has the read_api scope' do
+        let(:mcp_token) { create(:personal_access_token, user: user, scopes: [:read_api, :mcp]) }
+
+        it 'refuses quick actions in the description' do
+          post api("/projects/#{project.id}/issues", personal_access_token: mcp_token),
+            params: { title: 'new issue', description: "text\n/close" }, env: mcp_tool_dispatch_env
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to include('cannot be used with AI workflows')
+        end
+      end
+
+      context 'when the token also has the api scope' do
+        let(:mcp_token) { create(:personal_access_token, user: user, scopes: [:api, :mcp]) }
+
+        it 'applies quick actions in the description' do
+          post api("/projects/#{project.id}/issues", personal_access_token: mcp_token),
+            params: { title: 'new issue', description: "text\n/close" }
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(project.issues.last).to be_closed
+        end
+      end
+
+      it 'is rejected on a sibling write route that is not a registered mcp tool' do
+        post api("/projects/#{project.id}/issues/#{issue.iid}/move", personal_access_token: mcp_token),
+          params: { to_project_id: project.id }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
   end
 
   describe 'PUT /projects/:id/issues/:issue_iid' do
@@ -1455,8 +1577,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
       end
 
       it 'does not allow other users to set the timestamp', :aggregate_failures do
-        reporter = create(:user)
-        project.add_developer(reporter)
+        reporter = create(:user, developer_of: project)
 
         put api("/projects/#{project.id}/issues/#{issue.iid}", reporter), params: { labels: 'label1', updated_at: updated_at }
 
@@ -1500,6 +1621,17 @@ RSpec.describe API::Issues, feature_category: :team_planning do
 
       delete api("/projects/#{project.id}/issues/#{issue_for_deletion.iid}", developer)
       expect(response).to have_gitlab_http_status(:forbidden)
+    end
+
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let(:oauth_token) { create(:oauth_access_token, user: owner, scopes: [:ai_workflows]) }
+
+      it 'is rejected, since DELETE is not an ai_workflows-scoped verb' do
+        delete api("/projects/#{project.id}/issues/#{issue_for_deletion.iid}", oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_scope')
+      end
     end
 
     context 'when the user is project owner' do
@@ -1580,8 +1712,8 @@ RSpec.describe API::Issues, feature_category: :team_planning do
   end
 
   describe 'PUT /projects/:id/issues/:issue_iid/reorder' do
-    let_it_be(:group, freeze: false) { create(:group) }
-    let_it_be(:project, freeze: false) { create(:project, group: group) }
+    let_it_be_with_reload(:group) { create(:group) }
+    let_it_be_with_reload(:project) { create(:project, group: group) }
     let_it_be(:issue1) { create(:issue, project: project, relative_position: 10) }
     let_it_be(:issue2) { create(:issue, project: project, relative_position: 20) }
     let_it_be(:issue3) { create(:issue, project: project, relative_position: 30) }
@@ -1635,9 +1767,7 @@ RSpec.describe API::Issues, feature_category: :team_planning do
     end
 
     context 'with unauthorized user' do
-      before do
-        project.add_guest(user)
-      end
+      before_all { project.add_guest(user) }
 
       it 'responds with 403 forbidden' do
         put api("/projects/#{project.id}/issues/#{issue1.iid}/reorder", user), params: { move_after_id: issue2.id, move_before_id: issue3.id }

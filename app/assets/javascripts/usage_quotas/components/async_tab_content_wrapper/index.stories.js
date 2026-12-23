@@ -1,13 +1,16 @@
 import { createAsyncTabContentWrapper } from './index';
 
 export default {
-  title: 'usage_quotas/async_tab_content_wrapper',
+  title: 'usage_quotas/components/async_tab_content_wrapper/index',
 };
 
 const Template = (component) => {
   const AsyncTabComponent = () => createAsyncTabContentWrapper(component);
 
   return {
+    // Vue 3 also reports a failed async component to the app error handler, which
+    // Storybook shows instead of the story. Stop it here, so the error component shows.
+    errorCaptured: () => false,
     render(h) {
       return h(AsyncTabComponent);
     },

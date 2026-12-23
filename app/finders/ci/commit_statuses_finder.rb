@@ -33,9 +33,21 @@ module Ci
     end
 
     def latest_pipeline_per_ref(pipelines)
-      ref_sha_pairs = refs.filter_map { |ref| [ref.name, ref.dereferenced_target.sha] if ref.dereferenced_target }
+      pipelines = if ref_type == :tags
+                    # Tag names are selective, while tag commits can have many non-tag pipelines.
+                    pipelines.for_ref(ref_sha_pairs.map(&:first).uniq)
+                  else
+                    # Implied by the (ref, sha) join, but lets PostgreSQL use the (project_id, sha) index.
+                    pipelines.for_sha(ref_sha_pairs.map(&:last).uniq)
+                  end
+
       pipelines.latest_pipeline_per_ref(ref_sha_pairs)
     end
+
+    def ref_sha_pairs
+      refs.filter_map { |ref| [ref.name, ref.dereferenced_target.sha] if ref.dereferenced_target }
+    end
+    strong_memoize_attr :ref_sha_pairs
 
     attr_reader :project, :repository, :current_user, :refs, :ref_type
   end

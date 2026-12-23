@@ -1,3 +1,4 @@
+# @feature_category: wiki
 #import "./wiki_page_note.fragment.graphql"
 
 mutation createWikiPageNote(
@@ -12,6 +13,9 @@ mutation createWikiPageNote(
       discussion {
         id
         resolvable
+        userPermissions {
+          resolveNote
+        }
         notes {
           nodes {
             ...WikiPageNote

@@ -11,7 +11,7 @@ RSpec.describe Tooling::Danger::RubocopNewTodo, feature_category: :tooling do
 
   let(:filename) { 'spec/foo_spec.rb' }
   let(:fake_danger) { DangerSpecHelper.fake_danger }
-  let(:fake_project_helper) { instance_double('Tooling::Danger::ProjectHelper') }
+  let(:fake_project_helper) { instance_double(Tooling::Danger::ProjectHelper) }
   let(:context) { fake_danger.new(helper: fake_helper) }
 
   let(:template) { described_class::SUGGESTION }

@@ -13,6 +13,11 @@ export default (graphQlClassID, graphQlFieldName, verificationEnabled) => {
             dataManagementDetailsPath @gl_introduced(version: "18.9.0")
             lastSyncFailure
             lastSyncedAt
+            links @gl_introduced(version: "19.8.0") {
+              type
+              text
+              path
+            }
             missingOnPrimary
             modelRecordId
             retryAt

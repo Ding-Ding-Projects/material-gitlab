@@ -3,7 +3,17 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Email::ServiceDeskReceiver, feature_category: :service_desk do
-  let(:email) { fixture_file('emails/service_desk_custom_address.eml') }
+  let(:service_desk_email) { 'support+project_slug-project_key@example.com' }
+  let(:email) do
+    <<~EMAIL
+    From: from@example.com
+    To: #{service_desk_email}
+    Subject: Issue title
+
+    Issue description
+    EMAIL
+  end
+
   let(:receiver) { described_class.new(email) }
 
   context 'when the email contains a valid email address' do
@@ -31,22 +41,47 @@ RSpec.describe Gitlab::Email::ServiceDeskReceiver, feature_category: :service_de
     end
 
     context 'when the email contains a valid email address in a header' do
-      let(:service_desk_email) { "support+project_slug-project_key@example.com" }
-
       context 'when in a Delivered-To header' do
-        let(:email) { fixture_file('emails/service_desk_custom_address_reply.eml') }
+        let(:email) do
+          <<~EMAIL
+          From: from@example.com
+          To: support@example.com
+          Delivered-To: #{service_desk_email}
+          Subject: Issue title
+
+          Issue description
+          EMAIL
+        end
 
         it_behaves_like 'received successfully'
       end
 
       context 'when in a Envelope-To header' do
-        let(:email) { fixture_file('emails/service_desk_custom_address_envelope_to.eml') }
+        let(:email) do
+          <<~EMAIL
+          From: from@example.com
+          To: support@example.com
+          Envelope-To: #{service_desk_email}
+          Subject: Issue title
+
+          Issue description
+          EMAIL
+        end
 
         it_behaves_like 'received successfully'
       end
 
       context 'when in a X-Envelope-To header' do
-        let(:email) { fixture_file('emails/service_desk_custom_address_x_envelope_to.eml') }
+        let(:email) do
+          <<~EMAIL
+          From: from@example.com
+          To: support@example.com
+          X-Envelope-To: #{service_desk_email}
+          Subject: Issue title
+
+          Issue description
+          EMAIL
+        end
 
         it_behaves_like 'received successfully'
       end
@@ -57,7 +92,7 @@ RSpec.describe Gitlab::Email::ServiceDeskReceiver, feature_category: :service_de
           From: from@example.com
           To: to@example.com
           X-Original-To: #{service_desk_email}
-          Subject: Issue titile
+          Subject: Issue title
 
           Issue description
           EMAIL
@@ -72,7 +107,7 @@ RSpec.describe Gitlab::Email::ServiceDeskReceiver, feature_category: :service_de
           From: from@example.com
           To: to@example.com
           X-Forwarded-To: #{service_desk_email}
-          Subject: Issue titile
+          Subject: Issue title
 
           Issue description
           EMAIL
@@ -87,7 +122,7 @@ RSpec.describe Gitlab::Email::ServiceDeskReceiver, feature_category: :service_de
           From: from@example.com
           To: to@example.com
           X-Delivered-To: #{service_desk_email}
-          Subject: Issue titile
+          Subject: Issue title
 
           Issue description
           EMAIL
@@ -102,7 +137,7 @@ RSpec.describe Gitlab::Email::ServiceDeskReceiver, feature_category: :service_de
           From: from@example.com
           To: to@example.com
           Cc: #{service_desk_email}
-          Subject: Issue titile
+          Subject: Issue title
 
           Issue description
           EMAIL
@@ -114,7 +149,16 @@ RSpec.describe Gitlab::Email::ServiceDeskReceiver, feature_category: :service_de
   end
 
   context 'when the email contains no key in the To header and contains reference header with no key' do
-    let(:email) { fixture_file('emails/service_desk_reference_headers.eml') }
+    let(:email) do
+      <<~EMAIL
+      From: from@example.com
+      To: some_unrelated_email@example.com
+      References: <topic/35@some.other.server.example.com> <abc123@discourse-app.mail>
+      Subject: Issue title
+
+      Issue description
+      EMAIL
+    end
 
     before do
       stub_service_desk_email_setting(enabled: true, address: 'support+%{key}@example.com')

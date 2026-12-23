@@ -42,6 +42,27 @@ RSpec.describe ::GitlabSubscriptions::PreviewBillableUserChangeService, feature_
                   group.add_developer(current_user)
                 end
 
+                context 'when the group has a subgroup and a project with other members' do
+                  before do
+                    create(:group, :private, parent: group, developers: [create(:user)])
+                    create(:project, group: group, developers: [create(:user)])
+                  end
+
+                  it 'does not count members of the subgroup or project' do
+                    expect(execute[:data][:new_billable_user_count]).to eq(4)
+                  end
+                end
+
+                context 'when the group has a parent with other members' do
+                  let_it_be(:parent_group) { create(:group, developers: [create(:user)]) }
+                  let_it_be(:group) { create(:group, :private, parent: parent_group, developers: [group_member_1]) }
+                  let_it_be(:add_group_id) { group.id }
+
+                  it 'counts members of the parent group' do
+                    expect(execute[:data][:new_billable_user_count]).to eq(4)
+                  end
+                end
+
                 it 'counts group members' do
                   expect(execute).to include({
                     success: true,
@@ -51,6 +72,29 @@ RSpec.describe ::GitlabSubscriptions::PreviewBillableUserChangeService, feature_
                       seats_in_subscription: 0
                     }
                   })
+                end
+
+                context 'when the group has a guest member' do
+                  before do
+                    group.add_guest(create(:user))
+                    allow(target_namespace).to receive(:exclude_guests?).and_return(exclude_guests)
+                  end
+
+                  context 'when the target namespace does not charge for guests' do
+                    let(:exclude_guests) { true }
+
+                    it 'does not count the guest' do
+                      expect(execute[:data][:new_billable_user_count]).to eq(4)
+                    end
+                  end
+
+                  context 'when the target namespace charges for guests' do
+                    let(:exclude_guests) { false }
+
+                    it 'counts the guest' do
+                      expect(execute[:data][:new_billable_user_count]).to eq(5)
+                    end
+                  end
                 end
 
                 context 'when group contains an existing user from target group' do

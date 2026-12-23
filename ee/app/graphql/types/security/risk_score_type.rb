@@ -6,6 +6,8 @@ module Types
       graphql_name 'RiskScore'
       description 'Total risk score information'
 
+      authorize_granular_token parent_authorizes: :read_vulnerability
+
       field :score, GraphQL::Types::Float,
         null: false,
         experiment: { milestone: '18.4' },

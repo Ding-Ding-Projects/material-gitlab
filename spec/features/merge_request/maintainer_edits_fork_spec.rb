@@ -31,10 +31,9 @@ RSpec.describe 'a maintainer edits files on a source-branch of an MR from a fork
     click_link 'Changes'
     wait_for_requests
 
-    page.within(first('.js-file-title')) do
-      find('.js-diff-more-actions').click
-      find('.js-edit-blob').click
-    end
+    page.assert_selector('diff-file diff-file-mounted', visible: :all, wait: 10)
+    find('diff-file', match: :first).find('button[aria-label="Show options"]').click
+    click_link 'Edit single file'
 
     wait_for_requests
   end
@@ -42,7 +41,7 @@ RSpec.describe 'a maintainer edits files on a source-branch of an MR from a fork
   it 'mentions commits will go to the source branch' do
     click_button 'Commit changes'
 
-    expect(page).to have_content('Your changes can be committed to fix because a merge request is open.')
+    expect(page).to have_text('Your changes can be committed to fix because a merge request is open.')
   end
 
   it 'allows committing to the source branch' do
@@ -57,10 +56,10 @@ RSpec.describe 'a maintainer edits files on a source-branch of an MR from a fork
 
     wait_for_requests
 
-    expect(page).to have_content('Your changes have been committed successfully')
+    expect(page).to have_text('Your changes have been committed successfully')
     page.within '.flash-container' do
       expect(page).to have_link 'changes'
     end
-    expect(page).to have_content(content)
+    expect(page).to have_text(content)
   end
 end

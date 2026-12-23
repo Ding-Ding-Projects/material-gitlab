@@ -1,0 +1,10 @@
+---
+name: ai_agent_identity_revoked
+description: A user revokes an external AI agent identity
+introduced_by_issue: https://gitlab.com/gitlab-org/gitlab/-/work_items/646034
+introduced_by_mr: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279314
+feature_category: ai_governance
+milestone: '19.8'
+saved_to_database: true
+streamed: true
+scope: [Project]

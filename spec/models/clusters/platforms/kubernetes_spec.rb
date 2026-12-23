@@ -7,6 +7,8 @@ RSpec.describe Clusters::Platforms::Kubernetes, feature_category: :deployment_ma
   include ReactiveCachingHelpers
 
   it { is_expected.to belong_to(:cluster) }
+  it { is_expected.to belong_to(:group).optional.class_name('::Group') }
+  it { is_expected.to belong_to(:project).optional.class_name('::Project') }
   it { is_expected.to be_kind_of(Gitlab::Kubernetes) }
   it { is_expected.to respond_to :ca_pem }
 
@@ -26,7 +28,7 @@ RSpec.describe Clusters::Platforms::Kubernetes, feature_category: :deployment_ma
   it_behaves_like 'having unique enum values'
 
   describe 'default values' do
-    let(:kubernetes) { create(:cluster_platform_kubernetes) }
+    let(:kubernetes) { build_stubbed(:cluster_platform_kubernetes) }
 
     it { expect(kubernetes.authorization_type).to eq("rbac") }
   end
@@ -211,6 +213,24 @@ RSpec.describe Clusters::Platforms::Kubernetes, feature_category: :deployment_ma
     end
 
     it { is_expected.to be_an_instance_of(Gitlab::Kubernetes::KubeClient) }
+
+    it 'raises without an API URL' do
+      kubernetes.api_url = nil
+
+      expect { subject }.to raise_error('Incomplete settings')
+    end
+
+    it 'raises without a token or username' do
+      kubernetes.assign_attributes(token: nil, username: nil)
+
+      expect { subject }.to raise_error('Either username/password or token is required to access API')
+    end
+
+    it 'raises with a username but without a password or token' do
+      kubernetes.assign_attributes(token: nil, password: nil)
+
+      expect { subject }.to raise_error('Either username/password or token is required to access API')
+    end
 
     context 'ca_pem is a single certificate' do
       let(:ca_pem) { File.read(Rails.root.join('spec/fixtures/clusters/root_certificate.pem')) }
@@ -578,8 +598,8 @@ RSpec.describe Clusters::Platforms::Kubernetes, feature_category: :deployment_ma
     let(:deployments) { [] }
     let(:pods) { [] }
     let(:ingresses) { [] }
-    let(:service) { create(:cluster_platform_kubernetes, :configured) }
-    let!(:cluster) { create(:cluster, :project, enabled: true, platform_kubernetes: service) }
+    let(:service) { build_stubbed(:cluster_platform_kubernetes, :configured) }
+    let(:cluster) { build_stubbed(:cluster, :project, enabled: true, platform_kubernetes: service) }
     let(:project) { cluster.project }
     let(:environment) { build(:environment, project: project, name: "env", slug: "env-000000") }
     let(:cache_data) { Hash(deployments: deployments, pods: pods, ingresses: ingresses) }
@@ -886,7 +906,7 @@ RSpec.describe Clusters::Platforms::Kubernetes, feature_category: :deployment_ma
   describe '#ingresses' do
     subject { service.ingresses(namespace) }
 
-    let(:service) { create(:cluster_platform_kubernetes, :configured) }
+    let(:service) { build_stubbed(:cluster_platform_kubernetes, :configured) }
     let(:namespace) { 'project-namespace' }
 
     context 'when there is an ingress in the namespace' do
@@ -915,7 +935,7 @@ RSpec.describe Clusters::Platforms::Kubernetes, feature_category: :deployment_ma
   describe '#patch_ingress' do
     subject { service.patch_ingress(namespace, ingress, data) }
 
-    let(:service) { create(:cluster_platform_kubernetes, :configured) }
+    let(:service) { build_stubbed(:cluster_platform_kubernetes, :configured) }
     let(:namespace) { 'project-namespace' }
     let(:ingress) { Gitlab::Kubernetes::Ingress.new(kube_ingress) }
     let(:data) { { metadata: { annotations: { name: 'test' } } } }

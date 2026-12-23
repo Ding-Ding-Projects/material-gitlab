@@ -9,33 +9,33 @@ RSpec.describe Counters::CleanupRefreshWorker, feature_category: :shared do
     let(:attribute) { :build_artifacts_size }
     let(:worker) { described_class.new }
 
-    subject { worker.perform(model.class.name, model.id, attribute) }
+    subject(:perform_worker) { worker.perform(model.class.name, model.id, attribute) }
 
     it 'calls cleanup_refresh on the counter' do
       expect_next_instance_of(Gitlab::Counters::BufferedCounter, model, attribute) do |counter|
         expect(counter).to receive(:cleanup_refresh)
       end
 
-      subject
+      perform_worker
     end
 
     context 'when model class does not exist' do
-      subject { worker.perform('NonExistentModel', 1, attribute) }
+      subject(:perform_worker) { worker.perform('NonExistentModel', 1, attribute) }
 
       it 'does nothing' do
         expect(Gitlab::Counters::BufferedCounter).not_to receive(:new)
 
-        subject
+        perform_worker
       end
     end
 
     context 'when record does not exist' do
-      subject { worker.perform(model.class.name, non_existing_record_id, attribute) }
+      subject(:perform_worker) { worker.perform(model.class.name, non_existing_record_id, attribute) }
 
       it 'does nothing' do
         expect(Gitlab::Counters::BufferedCounter).not_to receive(:new)
 
-        subject
+        perform_worker
       end
     end
   end

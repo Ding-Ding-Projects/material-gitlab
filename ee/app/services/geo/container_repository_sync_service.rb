@@ -15,10 +15,6 @@ module Geo
     end
 
     def execute
-      # We need this call to avoid possible race condition when new event has come but
-      # the other one still is in process.
-      registry.pending!
-
       try_obtain_lease do
         sync_repository
       end
@@ -63,7 +59,15 @@ module Geo
 
       Gitlab::ErrorTracking.track_exception(error, extra)
 
-      registry.failed!(message: message, error: error)
+      # start! sets the state only when it succeeds, so a failing start! is
+      # recorded with a retry time rather than rescheduled.
+      if registry.started?
+        persisted = registry.mark_failed_atomically(message: message, error: error)
+
+        reschedule_sync unless persisted
+      else
+        registry.failed!(message: message, error: error)
+      end
     end
 
     def primary_api_url_for_log

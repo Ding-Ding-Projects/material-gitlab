@@ -15,9 +15,11 @@ module Gitlab
         @rpc_response.each do |diff_blob_msg|
           if current_diff_blob.nil?
             diff_blobs_params = diff_blob_hash(diff_blob_msg)
+            # Copy the first chunk so later chunks append to our own string, never the caller's.
+            diff_blobs_params[:patch] = diff_blob_msg.patch.dup
             current_diff_blob = Gitlab::GitalyClient::DiffBlob.new(diff_blobs_params)
           else
-            current_diff_blob.patch = "#{current_diff_blob.patch}#{diff_blob_msg.patch}"
+            current_diff_blob.patch << diff_blob_msg.patch
             current_diff_blob.status = diff_blob_msg.status
           end
 

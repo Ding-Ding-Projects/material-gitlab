@@ -27,10 +27,10 @@ module Gitlab
 
             rpc :Health, ::Gitlab::Iam::Update::V1::HealthRequest, ::Gitlab::Iam::Update::V1::HealthResponse
             # Atomic upsert keyed by (subject, object, kind).
-            # Resolution failure on any input → NOT_FOUND, nothing written.
+            # Unknown subject → principal created.
             rpc :WriteRelationships, ::Gitlab::Iam::Update::V1::WriteRelationshipsRequest, ::Gitlab::Iam::Update::V1::WriteRelationshipsResponse
             # Atomic, idempotent key-based delete.
-            # Resolution failure on any input → NOT_FOUND, nothing deleted.
+            # Unknown subject → NOT_FOUND, nothing deleted.
             rpc :DeleteRelationships, ::Gitlab::Iam::Update::V1::DeleteRelationshipsRequest, ::Gitlab::Iam::Update::V1::DeleteRelationshipsResponse
             # Cascade delete by filter. Unscoped filter → INVALID_ARGUMENT.
             # Separate from key-based delete to allow independent auth and rate-limiting.

@@ -95,10 +95,9 @@ RSpec.describe 'Query.member_role_permissions', feature_category: :permissions d
   before do
     allow(MemberRole).to receive_messages(
       all_customizable_permissions: mock_standard_permissions.merge(mock_admin_permissions),
-      all_customizable_standard_permissions: mock_standard_permissions,
-      all_customizable_admin_permissions: mock_admin_permissions,
-      all_customizable_admin_permission_keys: mock_admin_permissions.keys
+      all_customizable_standard_permissions: mock_standard_permissions
     )
+    allow(::Gitlab::CustomRoles::Definition).to receive(:admin).and_return(mock_admin_permissions)
 
     redefine_enum!
 

@@ -15,15 +15,21 @@ describe('WorkItemToggleClosedItems', () => {
     });
   };
 
-  it('renders "Show Closed" button with plural text when number of closedItems are greater than 1', () => {
-    createComponent({ numberOfClosedItems: 1 });
+  describe('when there is 1 closed item', () => {
+    let button;
 
-    const button = findShowClosedButton();
-    expect(button.exists()).toBe(true);
-    expect(button.text()).toBe('Show 1 closed item');
+    beforeEach(() => {
+      createComponent({ numberOfClosedItems: 1 });
+      button = findShowClosedButton();
+    });
+
+    it('renders "Show Closed" button with singular text', () => {
+      expect(button.exists()).toBe(true);
+      expect(button.text()).toBe('Show 1 closed item');
+    });
   });
 
-  it('renders "Show Closed" button with plural textwhen closedItems is greater than 1', () => {
+  it('renders "Show Closed" button with plural text for more than 1 closed item', () => {
     createComponent({ numberOfClosedItems: 2 });
 
     const button = findShowClosedButton();

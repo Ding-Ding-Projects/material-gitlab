@@ -50,11 +50,16 @@ describe('content_editor/extensions/indent', () => {
       return tiptapEditor.state.doc.toJSON();
     };
 
-    it('should not indent when the content is not in a codeBlock', () => {
-      setRegularText(text, 0);
+    describe('when the content is not in a codeBlock', () => {
+      beforeEach(() => {
+        setRegularText(text, 0);
 
-      tiptapEditor.commands.setTextSelection(0);
-      expect(lineContentAfterTab()).toEqual(doc(p({}, text)).toJSON());
+        tiptapEditor.commands.setTextSelection(0);
+      });
+
+      it('should not indent', () => {
+        expect(lineContentAfterTab()).toEqual(doc(p({}, text)).toJSON());
+      });
     });
 
     it.each`
@@ -74,16 +79,21 @@ describe('content_editor/extensions/indent', () => {
         expect(lineContentAfterTab()).toEqual(expectedDoc(`${indentation}example text.`));
       });
 
-      it.each`
+      describe.each`
         input                                          | result                                                                                           | cursorPos              | tabs
         ${`${text}`}                                   | ${`${indentation.repeat(6)}${text}`}                                                             | ${{ from: 3, to: 10 }} | ${6}
         ${`${text}\n${text}`}                          | ${`${indentation}${text}\n${indentation}${text}`}                                                | ${{ from: 0, to: 24 }} | ${1}
         ${`${text}\n${' '.repeat(3)}${text}\n${text}`} | ${`${indentation.repeat(10)}${text}\n${indentation.repeat(10)}${' '.repeat(3)}${text}\n${text}`} | ${{ from: 0, to: 27 }} | ${10}
       `(
-        'indent correctly when text is highlighted and set selection correctly',
+        'when the selection spans $cursorPos.from to $cursorPos.to',
         ({ input, result, cursorPos, tabs }) => {
-          setCodeBlock(input, cursorPos);
-          expect(lineContentAfterTab(tabs)).toEqual(expectedDoc(result));
+          beforeEach(() => {
+            setCodeBlock(input, cursorPos);
+          });
+
+          it('indents correctly and sets the selection correctly', () => {
+            expect(lineContentAfterTab(tabs)).toEqual(expectedDoc(result));
+          });
         },
       );
     });
@@ -98,12 +108,19 @@ describe('content_editor/extensions/indent', () => {
       return tiptapEditor.state.doc.toJSON();
     };
 
-    it('should not outdent when the content is not in a codeBlock', () => {
-      const input = `${' '.repeat(2)}${text}`;
-      setRegularText(input, 0);
+    describe('when the content is not in a codeBlock', () => {
+      let input;
 
-      tiptapEditor.commands.setTextSelection(0);
-      expect(lineContentAfterShiftTab()).toEqual(doc(p({}, input)).toJSON());
+      beforeEach(() => {
+        input = `${' '.repeat(2)}${text}`;
+        setRegularText(input, 0);
+
+        tiptapEditor.commands.setTextSelection(0);
+      });
+
+      it('should not outdent', () => {
+        expect(lineContentAfterShiftTab()).toEqual(doc(p({}, input)).toJSON());
+      });
     });
 
     it('should never shift text into the previous line', () => {
@@ -116,19 +133,24 @@ describe('content_editor/extensions/indent', () => {
     });
 
     describe('basic outdent functionality', () => {
-      it.each`
+      describe.each`
         input                   | result
         ${' '.repeat(8)}        | ${' '.repeat(6)}
         ${' '.repeat(1)}        | ${''}
         ${text}                 | ${text}
         ${' '.repeat(4) + text} | ${' '.repeat(2) + text}
         ${' '.repeat(2) + text} | ${text}
-      `('should outdent correctly when the whitespace is after the cursor', ({ input, result }) => {
-        setCodeBlock(input);
-        expect(lineContentAfterShiftTab()).toEqual(expectedDoc(result));
+      `('when the whitespace is after the cursor', ({ input, result }) => {
+        beforeEach(() => {
+          setCodeBlock(input);
+        });
+
+        it('outdents correctly', () => {
+          expect(lineContentAfterShiftTab()).toEqual(expectedDoc(result));
+        });
       });
 
-      it.each`
+      describe.each`
         input                                 | result                  | cursorPos
         ${' '.repeat(8)}                      | ${' '.repeat(6)}        | ${9}
         ${' '.repeat(1)}                      | ${''}                   | ${3}
@@ -136,15 +158,17 @@ describe('content_editor/extensions/indent', () => {
         ${' '.repeat(4) + text}               | ${' '.repeat(2) + text} | ${5}
         ${' '.repeat(2) + text}               | ${text}                 | ${3}
         ${`${text}\n${' '.repeat(2)}${text}`} | ${`${text}\n${text}`}   | ${17}
-      `(
-        'should outdent correctly when the whitespace is before the cursor',
-        ({ input, result, cursorPos }) => {
+      `('when the whitespace is before the cursor', ({ input, result, cursorPos }) => {
+        beforeEach(() => {
           setCodeBlock(input, cursorPos);
-          expect(lineContentAfterShiftTab()).toEqual(expectedDoc(result));
-        },
-      );
+        });
 
-      it.each`
+        it('outdents correctly', () => {
+          expect(lineContentAfterShiftTab()).toEqual(expectedDoc(result));
+        });
+      });
+
+      describe.each`
         input                                   | result                  | cursorPos | tabs
         ${text}                                 | ${text}                 | ${13}     | ${1}
         ${' '.repeat(4) + text}                 | ${text}                 | ${18}     | ${3}
@@ -152,15 +176,17 @@ describe('content_editor/extensions/indent', () => {
         ${' '.repeat(2) + text}                 | ${text}                 | ${10}     | ${1}
         ${`${text}\n${' '.repeat(2)}${text}`}   | ${`${text}\n${text}`}   | ${25}     | ${1}
         ${`${text}\n\n${' '.repeat(1)}${text}`} | ${`${text}\n\n${text}`} | ${25}     | ${10}
-      `(
-        'should outdent correctly when the cursor is somewhere in the text',
-        ({ input, result, cursorPos, tabs }) => {
+      `('when the cursor is somewhere in the text', ({ input, result, cursorPos, tabs }) => {
+        beforeEach(() => {
           setCodeBlock(input, cursorPos);
-          expect(lineContentAfterShiftTab(tabs)).toEqual(expectedDoc(result));
-        },
-      );
+        });
 
-      it.each`
+        it('outdents correctly', () => {
+          expect(lineContentAfterShiftTab(tabs)).toEqual(expectedDoc(result));
+        });
+      });
+
+      describe.each`
         input                                                                 | result                                               | cursorPos              | tabs
         ${`${text}\n${text}`}                                                 | ${`${text}\n${text}`}                                | ${{ from: 7, to: 25 }} | ${1}
         ${`${' '.repeat(4)}${text}\n \n ${text}`}                             | ${`${' '.repeat(2)}${text}\n\n${text}`}              | ${{ from: 2, to: 28 }} | ${1}
@@ -169,13 +195,15 @@ describe('content_editor/extensions/indent', () => {
         ${`${' '.repeat(5)}${text}\n${' '}${text}`}                           | ${`${' '.repeat(3)}${text}\n${text}`}                | ${{ from: 3, to: 25 }} | ${1}
         ${`${text}\n${' '.repeat(10)}${text}${' '}`}                          | ${`${text}\n${' '.repeat(4)}${text}${' '}`}          | ${{ from: 3, to: 25 }} | ${3}
         ${`${' '.repeat(10)}${text}\n${' '.repeat(6)}${text}\n${' '}${text}`} | ${`${text}\n${text}\n${' '}${text}`}                 | ${{ from: 0, to: 40 }} | ${15}
-      `(
-        'should outdent correctly when the selection spans multiple lines',
-        ({ input, result, cursorPos, tabs }) => {
+      `('when the selection spans multiple lines', ({ input, result, cursorPos, tabs }) => {
+        beforeEach(() => {
           setCodeBlock(input, cursorPos);
+        });
+
+        it('outdents correctly', () => {
           expect(lineContentAfterShiftTab(tabs)).toEqual(expectedDoc(result));
-        },
-      );
+        });
+      });
     });
 
     describe('outdentation precedence', () => {

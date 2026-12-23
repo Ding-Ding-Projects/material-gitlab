@@ -5,10 +5,16 @@ require 'spec_helper'
 RSpec.describe GitlabSchema.types['Principal'], feature_category: :secrets_management do
   let_it_be(:project) { create(:project) }
   let_it_be(:users) { create_list(:user, 3) }
-  let_it_be(:groups) { create_list(:group, 2) }
 
   # Test the fields are defined correctly with proper camelCase names
-  it { expect(described_class).to have_graphql_fields(:id, :type, :user, :userRoleId, :group) }
+  it { expect(described_class).to have_graphql_fields(:id, :type, :user, :userRoleId) }
+
+  it 'skips granular token authorization because the parent authorizes', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_secrets_permission])
+  end
 
   # Test field types
   describe 'field types' do
@@ -19,10 +25,6 @@ RSpec.describe GitlabSchema.types['Principal'], feature_category: :secrets_manag
     it 'has correct type for user field' do
       expect(described_class.fields['user'].type.unwrap.name).to eq('Types::UserType')
     end
-
-    it 'has correct type for group field' do
-      expect(described_class.fields['group'].type.unwrap.name).to eq('Types::GroupType')
-    end
   end
 
   # Test field nullability
@@ -32,10 +34,9 @@ RSpec.describe GitlabSchema.types['Principal'], feature_category: :secrets_manag
       expect(described_class.fields['type'].type.non_null?).to be_truthy
     end
 
-    it 'has nullable user, userRoleId and group fields' do
+    it 'has nullable user and userRoleId fields' do
       expect(described_class.fields['user'].type.non_null?).to be_falsey
       expect(described_class.fields['userRoleId'].type.non_null?).to be_falsey
-      expect(described_class.fields['group'].type.non_null?).to be_falsey
     end
   end
 
@@ -43,10 +44,6 @@ RSpec.describe GitlabSchema.types['Principal'], feature_category: :secrets_manag
   describe 'field descriptions' do
     it 'has correct description for user field' do
       expect(described_class.fields['user'].description).to include('User who is provided access to')
-    end
-
-    it 'has correct description for group field' do
-      expect(described_class.fields['group'].description).to include('Group who is provided access to')
     end
   end
 

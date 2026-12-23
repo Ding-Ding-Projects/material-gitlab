@@ -11,6 +11,7 @@ module AuditEvents
     ALLOWED_EVENT_NAMES = %w[
       ai_agent_session_started
       ai_agent_session_ended
+      ai_agent_session_resumed
       ai_llm_input_sent
       ai_llm_response_received
       ai_llm_request_failed
@@ -18,9 +19,24 @@ module AuditEvents
       ai_tool_response_received
       ai_tool_execution_failed
       ai_tool_execution_retried
+      ai_tool_call_policy_matched
+      ai_tool_call_policy_evaluation_failed
+      ai_web_search_invoked
+      ai_web_fetch_invoked
       ai_user_input_received
       ai_user_output_displayed
+      ai_claude_agent_session_started
+      ai_claude_user_input_received
+      ai_claude_response_received
+      ai_claude_tool_invoked
+      ai_claude_tool_response_received
+      ai_claude_tool_execution_failed
+      ai_claude_content_unavailable
     ].freeze
+
+    # Written by GitLab itself, next to the call that broke a compliance control. Kept out of
+    # ALLOWED_EVENT_NAMES, which the ingest endpoints accept from clients, so a client cannot submit one.
+    COMPLIANCE_VIOLATION_EVENT_NAME = 'ai_compliance_violation_detected'
 
     # Attributes carried in the streamed payload and used to rebuild an
     # in-memory event in the streaming worker. Decoupled from `column_names`
@@ -37,8 +53,14 @@ module AuditEvents
       event_name
       ip_address
       workflow_id
+      ai_governance_session_id
       details
     ].freeze
+
+    # Mirrors the ClickHouse column DEFAULT's fallback (see
+    # db/click_house/schema_cache/main/ai_audit_events.yml) for when neither
+    # id resolves to a dictionary entry.
+    DEFAULT_TRAVERSAL_PATH = '0/'
 
     self.table_name = 'ai_audit_events'
     self.primary_key = :id
@@ -53,9 +75,15 @@ module AuditEvents
     validates :cloud_event_id, presence: true
     validates :event_name, presence: true
     validates :author_id, presence: true
-    validates :workflow_id, presence: true
+    # An event is keyed by a Duo workflow, an external agent session, or both while events are
+    # dual-written, so this is "at least one of", not "exactly one of" as on Ai::Governance::Session.
+    # Mirrored in the database by check_ai_audit_event_has_workflow_or_session.
+    validates_with AnyFieldValidator, fields: %w[workflow_id ai_governance_session_id]
 
     scope :for_workflow, ->(workflow_id) { where(workflow_id: workflow_id) }
+    # Served by idx_ai_audit_events_on_ai_governance_session_id_created_at_id with `recent_first`.
+    scope :for_ai_governance_session, ->(session_id) { where(ai_governance_session_id: session_id) }
+    scope :created_after, ->(time) { where(created_at: time..) }
     # Order by `created_at` first to align with the ClickHouse sort key
     # `(traversal_path, workflow_id, created_at, id)`, so the PG fallback returns
     # the same ordering as the CH-backed reader. `id` is the tiebreaker.
@@ -64,10 +92,38 @@ module AuditEvents
     # on `(workflow_id, created_at DESC, id DESC)`.
     scope :recent_first, -> { order(created_at: :desc, id: :desc) }
 
+    # @note Served by idx_ai_audit_events_on_cloud_event_id_created_at_unique, with the session key
+    #   applied as a filter, and the created_at range prunes partitions.
+    def self.find_session_event(session_key, cloud_event_id:, created_at:)
+      find_by(session_key.merge(cloud_event_id: cloud_event_id, created_at: created_at))
+    end
+
     def self.counts_for_workflows(workflow_ids, min_created_at: nil)
       scope = where(workflow_id: workflow_ids)
       scope = scope.where(created_at: min_created_at..) if min_created_at.present?
       scope.group(:workflow_id).count
+    end
+
+    # @note Events without a `created_at` are skipped, since `to_clickhouse_csv_row` needs it and one bad
+    #   event must not fail the batch.
+    # @param audit_events [Array<AuditEvents::AiAuditEvent>] unsaved events
+    # @return [Integer] rows sent
+    def self.bulk_store_to_clickhouse(audit_events)
+      rows = audit_events.filter_map { |event| event.to_clickhouse_csv_row if event.created_at && event.valid? }
+      return 0 if rows.empty?
+
+      mapping = rows.first.keys.index_with(&:itself)
+      query = format(
+        ::ClickHouse::DumpWriteBufferWorker::INSERT_QUERY_TEMPLATE,
+        table_name: CLICKHOUSE_TABLE_NAME,
+        fields: mapping.keys.join(', ')
+      )
+
+      CsvBuilder::Gzip.new(rows, mapping).render do |tempfile, rows_written|
+        File.open(tempfile.path) { |file| ::ClickHouse::Client.insert_csv(query, file, :main) }
+
+        rows_written
+      end
     end
 
     def store_to_clickhouse
@@ -80,13 +136,15 @@ module AuditEvents
       {
         id: clickhouse_id,
         event_name: event_name,
-        created_at: created_at.to_f.round(3),
+        created_at: created_at.utc.strftime('%Y-%m-%d %H:%M:%S.%6N'),
         author_id: author_id,
         project_id: project_id,
         group_id: namespace_id,
         ip_address: ip_address.to_s,
         workflow_id: workflow_id,
-        details: (details || {}).to_json
+        ai_governance_session_id: ai_governance_session_id,
+        details: (details || {}).to_json,
+        traversal_path: traversal_path_value
       }
     end
 
@@ -116,16 +174,20 @@ module AuditEvents
     end
 
     def target_id
-      workflow_id
+      workflow_id || ai_governance_session_id
     end
 
     def target_type
-      'Ai::DuoWorkflows::Workflow'
+      workflow_id ? 'Ai::DuoWorkflows::Workflow' : 'Ai::Governance::Session'
     end
 
     def target_details
-      definition = lazy_workflow_definition.__sync || 'Unknown'
-      "#{definition} session #{workflow_id}"
+      if workflow_id
+        definition = lazy_workflow_definition.__sync || 'Unknown'
+        "#{definition} session #{workflow_id}"
+      else
+        "External agent session #{ai_governance_session_id}"
+      end
     end
 
     def as_json(options = {})
@@ -201,6 +263,20 @@ module AuditEvents
       entity&.full_path
     end
 
+    # Must mirror the ClickHouse `traversal_path` DEFAULT's branch order exactly
+    # (see db/click_house/schema_cache/main/ai_audit_events.yml), or a cold-cache
+    # re-insert computes a different value and duplicates instead of collapsing.
+    def traversal_path_value
+      case entity
+      when ::Project
+        entity.project_namespace.traversal_path(with_organization: true)
+      when ::Group
+        entity.traversal_path(with_organization: true)
+      else
+        DEFAULT_TRAVERSAL_PATH
+      end
+    end
+
     def canonical_details(existing_details)
       base = existing_details.is_a?(Hash) ? existing_details.dup : {}
       base.merge(
@@ -217,7 +293,7 @@ module AuditEvents
 
     def lazy_project
       BatchLoader.for(project_id).batch(default_value: ::Gitlab::Audit::NullEntity.new) do |ids, loader|
-        ::Project.id_in(ids).find_each { |record| loader.call(record.id, record) }
+        ::Project.id_in(ids).preload(:project_namespace).find_each { |record| loader.call(record.id, record) }
       end
     end
 

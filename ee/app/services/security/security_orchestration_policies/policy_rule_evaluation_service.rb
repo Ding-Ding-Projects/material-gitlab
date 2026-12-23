@@ -8,17 +8,28 @@ module Security
       include ::Security::ScanResultPolicies::PolicyViolationCommentGenerator
       include ::Security::ScanResultPolicies::VulnerabilityStatesHelper
 
+      LATENCY_HISTOGRAM = :gitlab_security_policies_approval_evaluation_latency_seconds
+
       def initialize(merge_request)
         @merge_request = merge_request
         @passed_rules = Set.new
         @failed_rules = Set.new
+        @skipped = false
       end
 
-      def save
+      # @param pipeline [Ci::Pipeline, nil] pipeline that was evaluated; latency is only recorded when it is
+      #   completed or blocked on manual jobs
+      def save(pipeline: nil)
+        violations.capture_approval_state
         merge_request.reset_required_approvals(failed_rules) if failed_rules.any?
-        ApprovalMergeRequestRule.remove_required_approved(passed_rules) if passed_rules.any?
+        ApprovalMergeRequestRule.remove_required_approved(passed_rules, project: project) if passed_rules.any?
 
         violations.execute
+        log_policy_evaluation('evaluation_saved', 'Saved approval policy evaluation',
+          Labkit::Fields::GL_PROJECT_PATH => project.full_path,
+          merge_request_id: merge_request.id, merge_request_iid: merge_request.iid,
+          passed_approval_rule_ids: passed_rules.map(&:id), failed_approval_rule_ids: failed_rules.map(&:id))
+        record_metrics(pipeline)
         generate_policy_bot_comment(merge_request)
       end
 
@@ -60,9 +71,15 @@ module Security
       end
 
       def skip!(approval_rule)
+        @skipped = true
         process_default_behaviour(approval_rule)
         policy_source = approval_rule.approval_policy_source
         violations.skip(policy_source) if policy_source
+      end
+
+      # Memoized so a caller checking before error! doesn't track the unblock event twice.
+      def excluded?(rule)
+        strong_memoize_with(:excluded, rule) { rule_excluded?(rule) }
       end
 
       private
@@ -71,7 +88,7 @@ module Security
 
       delegate :project, to: :merge_request
 
-      def excluded?(rule)
+      def rule_excluded?(rule)
         return true unless rule_applies_to_target_branch?(rule)
         return false unless rule.approval_policy_source&.unblock_rules_using_execution_policies?
         return false unless rule_excludable?(rule)
@@ -94,6 +111,26 @@ module Security
         else
           failed_rules.add(rule)
         end
+      end
+
+      def record_metrics(pipeline)
+        return unless pipeline&.complete_or_manual?
+
+        # Pipelines blocked on manual jobs have no finished_at; updated_at approximates when they became manual.
+        completed_at = pipeline.manual? ? pipeline.updated_at : pipeline.finished_at
+        return unless completed_at
+
+        latency = Time.current - completed_at
+        # Re-evaluations of old pipelines (reopen, triage, policy resync) would otherwise flood the +Inf bucket.
+        return if latency > ObserveHistogramsService::HISTOGRAMS.dig(LATENCY_HISTOGRAM, :buckets).last
+
+        ObserveHistogramsService.histogram(LATENCY_HISTOGRAM).observe({ result: evaluation_result }, latency)
+      end
+
+      def evaluation_result
+        return 'skipped' if @skipped
+
+        failed_rules.any? ? 'violated' : 'approved'
       end
 
       def violations

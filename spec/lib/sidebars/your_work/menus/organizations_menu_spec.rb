@@ -8,10 +8,32 @@ RSpec.describe Sidebars::YourWork::Menus::OrganizationsMenu, feature_category: :
 
   subject(:menu) { described_class.new(context) }
 
-  describe '#render?' do
-    context 'when `ui_for_organizations` feature flag is disabled' do
+  describe '#badge' do
+    context 'on GitLab.com' do
       before do
-        stub_feature_flags(ui_for_organizations: false)
+        allow(Gitlab).to receive(:com?).and_return(true)
+      end
+
+      it 'returns a Beta badge' do
+        expect(menu.badge).to eq({ label: _('Beta') })
+      end
+    end
+
+    context 'when not on GitLab.com' do
+      before do
+        allow(Gitlab).to receive(:com?).and_return(false)
+      end
+
+      it 'returns no badge' do
+        expect(menu.badge).to be_nil
+      end
+    end
+  end
+
+  describe '#render?' do
+    context 'when `your_work_sidebar_org_menu_item` organization flag is disabled' do
+      before do
+        stub_organization_release(your_work_sidebar_org_menu_item: false)
       end
 
       it 'returns false' do
@@ -19,7 +41,7 @@ RSpec.describe Sidebars::YourWork::Menus::OrganizationsMenu, feature_category: :
       end
     end
 
-    context 'when `ui_for_organizations` feature flag is enabled' do
+    context 'when `your_work_sidebar_org_menu_item` organization flag is enabled' do
       context 'when `current_user` is not available' do
         let(:user) { nil }
 

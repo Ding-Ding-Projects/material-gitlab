@@ -2,8 +2,6 @@
 
 module Users
   class BannedUser < ApplicationRecord
-    include EachBatch
-
     self.primary_key = :user_id
 
     belongs_to :user

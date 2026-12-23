@@ -3,7 +3,7 @@
 require 'spec_helper'
 require 'support/shared_examples/lib/gitlab/local_and_remote_storage_migration_shared_examples'
 
-RSpec.describe Gitlab::LocalAndRemoteStorageMigration::PagesDeploymentMigrater do
+RSpec.describe Gitlab::LocalAndRemoteStorageMigration::PagesDeploymentMigrater, feature_category: :pages do
   before do
     stub_pages_object_storage(::Pages::DeploymentUploader, enabled: true)
   end

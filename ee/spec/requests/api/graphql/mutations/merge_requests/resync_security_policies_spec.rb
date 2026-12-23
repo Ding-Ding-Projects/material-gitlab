@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'Re-evaluating security policies for a merge request', feature_category: :security_policy_management do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }
 
   let(:mutation) do
@@ -30,7 +30,7 @@ RSpec.describe 'Re-evaluating security policies for a merge request', feature_ca
     # rate-limiter state; the throttling context overrides this for its scope.
     allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
     allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-      .with(:merge_request_resync_security_policies, scope: merge_request)
+      .with(:merge_request_resync_security_policies, scope: { merge_request: merge_request })
       .and_return(false)
   end
 
@@ -52,7 +52,7 @@ RSpec.describe 'Re-evaluating security policies for a merge request', feature_ca
     context 'when the merge request was re-evaluated too recently' do
       before do
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-          .with(:merge_request_resync_security_policies, scope: merge_request)
+          .with(:merge_request_resync_security_policies, scope: { merge_request: merge_request })
           .and_return(true)
       end
 
@@ -113,14 +113,14 @@ RSpec.describe 'Re-evaluating security policies for a merge request', feature_ca
       key = :merge_request_resync_security_policies
 
       # First re-evaluation of MR A is allowed (threshold is 1 per minute).
-      expect(limiter.throttled?(key, scope: mr_a)).to be(false)
+      expect(limiter.throttled?(key, scope: { merge_request: mr_a })).to be(false)
       # Second re-evaluation of the SAME MR within the interval is throttled.
-      expect(limiter.throttled?(key, scope: mr_a)).to be(true)
+      expect(limiter.throttled?(key, scope: { merge_request: mr_a })).to be(true)
 
       # A different MR keeps its own independent budget: if the limit were
       # per-instance this would already be throttled by the MR A calls above.
-      expect(limiter.throttled?(key, scope: mr_b)).to be(false)
-      expect(limiter.throttled?(key, scope: mr_b)).to be(true)
+      expect(limiter.throttled?(key, scope: { merge_request: mr_b })).to be(false)
+      expect(limiter.throttled?(key, scope: { merge_request: mr_b })).to be(true)
     end
   end
 

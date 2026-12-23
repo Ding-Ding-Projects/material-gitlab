@@ -11,11 +11,11 @@ module Ai
         deduplicate :until_executed
         worker_resource_boundary :cpu
         urgency :high
-        feature_category :duo_code_review
+        feature_category :dap_code_review
         data_consistency :sticky
-        defer_on_database_health_signal :gitlab_main
 
         sidekiq_options retry: 3
+        skip_composite_identity_passthrough!
 
         sidekiq_retries_exhausted do |jobhash, _exception|
           _workflow_id, merge_request_id, user_id, = jobhash['args']
@@ -30,7 +30,7 @@ module Ai
         end
 
         # Only dedup on the merge request, user, progress note, and workflow.
-        # Exclude review_output (large XML blob) since duplicate jobs should be prevented
+        # Exclude review_output (large JSON document) since duplicate jobs should be prevented
         # based on the review scope, not the contents.
         def self.idempotency_arguments(args)
           workflow_id, merge_request_id, user_id, progress_note_id, = args

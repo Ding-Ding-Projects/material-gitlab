@@ -3,8 +3,6 @@
 module WorkItems
   module Widgets
     class Weight < Base
-      include Gitlab::Utils::StrongMemoize
-
       class << self
         def quick_action_commands
           [:weight, :clear_weight]

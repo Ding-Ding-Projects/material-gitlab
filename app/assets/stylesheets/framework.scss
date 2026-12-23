@@ -2,13 +2,12 @@
 @import 'framework/variables_overrides';
 @import 'framework/mixins';
 
-@import '@gitlab/ui/src/scss/gitlab_ui_no_utils';
+@import '@gitlab/ui/src/scss/gitlab_ui';
 @import '@gitlab/duo-ui/src/scss/components';
 
 @import 'bootstrap_migration';
 @import 'framework/layout';
-@import 'framework/page_theme_background';
-@import 'framework/application_chrome_nav_item';
+@import 'framework/bloom';
 
 @import 'framework/animations';
 @import 'framework/vue_transitions';

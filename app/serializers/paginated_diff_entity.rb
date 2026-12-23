@@ -23,7 +23,7 @@ class PaginatedDiffEntity < Grape::Entity
   end
 
   expose :pagination do
-    expose :total_pages do |diffs, options|
+    expose :total_pages do |_diffs, options|
       options.dig(:pagination_data, :total_pages)
     end
   end

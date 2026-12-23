@@ -5,7 +5,7 @@ RSpec.shared_examples 'ee protected ref access' do
 
   let_it_be(:group, freeze: false) { project.group }
   let_it_be(:user, freeze: false) { create(:user, developer_of: project) }
-  let_it_be(:test_group, freeze: false) { create(:group) }
+  let_it_be(:test_group, freeze: false) { create(:group, :public) }
   let_it_be(:test_user, freeze: false) { create(:user) }
 
   describe 'Validations:' do
@@ -68,7 +68,7 @@ RSpec.shared_examples 'ee protected ref access' do
       context 'and group_id is present' do
         let(:access_group_id) { 0 }
 
-        it do
+        it 'is invalid with a blank group error' do
           is_expected.not_to be_valid
           expect(subject.errors.where(:group, :blank)).to be_present
         end
@@ -77,7 +77,7 @@ RSpec.shared_examples 'ee protected ref access' do
       context 'and user_id is present' do
         let(:access_user_id) { 0 }
 
-        it do
+        it 'is invalid with a blank user error' do
           is_expected.not_to be_valid
           expect(subject.errors.where(:user, :blank)).to be_present
         end
@@ -262,7 +262,7 @@ RSpec.shared_examples 'ee protected ref access' do
     using RSpec::Parameterized::TableSyntax
 
     where(
-      :group,            :group_id, :user,            :user_id, :expectation
+      :group, :group_id, :user, :user_id, :expectation
     ) do
       ref(:test_group) | nil      | nil             | nil     | :group
       nil              | 0        | nil             | nil     | :group
@@ -288,7 +288,7 @@ RSpec.shared_examples 'ee protected ref access' do
     using RSpec::Parameterized::TableSyntax
 
     where(
-      :group,            :group_id, :user,            :user_id, :expectation
+      :group, :group_id, :user, :user_id, :expectation
     ) do
       ref(:test_group) | nil      | nil             | nil     | lazy { test_group.name }
       nil              | 0        | nil             | nil     | 'Group'
@@ -328,7 +328,7 @@ RSpec.shared_examples 'ee protected ref access' do
         let(:user) { current_user }
 
         context 'when user is a project member' do
-          it { is_expected.to eq(true) }
+          it { is_expected.to be(true) }
         end
 
         context 'when user is not a project member' do
@@ -336,14 +336,14 @@ RSpec.shared_examples 'ee protected ref access' do
             allow(project).to receive(:member?).with(user).and_return(false)
           end
 
-          it { is_expected.to eq(false) }
+          it { is_expected.to be(false) }
         end
       end
 
       context 'when current_user is another user' do
         let(:user) { create(:user) }
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
     end
 
@@ -351,11 +351,11 @@ RSpec.shared_examples 'ee protected ref access' do
       let(:group) { create(:group) }
 
       context 'when the group is not invited' do
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
 
       context 'when current_user is not in the group' do
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
 
         context 'when group has no access to project' do
           context 'and the user is a developer in the group' do
@@ -363,7 +363,7 @@ RSpec.shared_examples 'ee protected ref access' do
               group.add_developer(current_user)
             end
 
-            it { is_expected.to eq(false) }
+            it { is_expected.to be(false) }
           end
         end
       end
@@ -381,7 +381,7 @@ RSpec.shared_examples 'ee protected ref access' do
               group.add_developer(current_user)
             end
 
-            it { is_expected.to eq(false) }
+            it { is_expected.to be(false) }
           end
         end
 
@@ -393,7 +393,7 @@ RSpec.shared_examples 'ee protected ref access' do
               group.add_developer(current_user)
             end
 
-            it { is_expected.to eq(true) }
+            it { is_expected.to be(true) }
           end
 
           context 'when current_user is a guest in the group' do
@@ -401,11 +401,11 @@ RSpec.shared_examples 'ee protected ref access' do
               group.add_guest(current_user)
             end
 
-            it { is_expected.to eq(false) }
+            it { is_expected.to be(false) }
           end
 
           context 'when current_user is not in the group' do
-            it { is_expected.to eq(false) }
+            it { is_expected.to be(false) }
           end
 
           context 'when current_user is a member of another group that has access to group' do
@@ -452,7 +452,7 @@ RSpec.shared_examples 'ee protected ref access' do
           context 'when user is a developer of the parent group' do
             let(:user) { parent_group_developer }
 
-            it { is_expected.to eq(false) }
+            it { is_expected.to be(false) }
           end
         end
       end

@@ -19,7 +19,7 @@ module Projects
     end
 
     def valid_fork_target?(namespace = target_namespace)
-      return true if current_user.admin?
+      return true if current_user.can_admin_all_resources?
 
       valid_fork_targets.include?(namespace)
     end
@@ -46,6 +46,13 @@ module Projects
         return ServiceResponse.error(message: _('Target project must belong to source project organization'), reason: :fork_organization_mismatch)
       end
 
+      if object_format_mismatch?(fork_to_project)
+        message = format(_('Target project must use the same object format as source project: %{object_format}'),
+          object_format: @project.repository.object_format)
+
+        return ServiceResponse.error(message: message, reason: :object_format_mismatch)
+      end
+
       build_fork_network_member(fork_to_project)
 
       if link_fork_network(fork_to_project)
@@ -55,12 +62,30 @@ module Projects
       end
     end
 
+    def object_format_mismatch?(fork_to_project)
+      source_format = @project.repository.object_format
+      target_format = fork_to_project.repository.object_format
+      # A project without a repository has no objects to share yet
+      return false if source_format.nil? || target_format.nil?
+
+      source_format != target_format
+    end
+
     def fork_new_project
+      if object_pool_required? && @project.repository.mvcc_reference_backend?
+        return ServiceResponse.error(
+          message: _(
+            "This project can't be forked because the source repository uses the MVCC " \
+              "reference backend, which doesn't support the object pools that forks use. " \
+              "Contact your administrator."
+          ),
+          reason: :mvcc_reference_backend
+        )
+      end
+
       new_project = CreateService.new(current_user, new_fork_params).execute
 
-      unless new_project.persisted?
-        return ServiceResponse.error(message: new_project.errors.full_messages)
-      end
+      return ServiceResponse.error(message: new_project.errors.full_messages) unless new_project.persisted?
 
       new_project.project_feature.update!(
         @project.project_feature.slice(ProjectFeature::FEATURES.map { |f| "#{f}_access_level" })
@@ -94,25 +119,25 @@ module Projects
         suggestion_commit_message: @project.suggestion_commit_message,
         merge_commit_template: @project.merge_commit_template,
         squash_commit_template: @project.squash_commit_template,
-        import_data: { data: { fork_branch: branch } },
+        import_data: { data: { ProjectImportData::FORK_BRANCH_KEY => branch } },
         repository_storage: @project.repository_storage
       }
 
-      if @project.avatar.present? && @project.avatar.image?
-        new_params[:avatar] = @project.avatar
-      end
+      new_params[:avatar] = @project.avatar if @project.avatar.present? && @project.avatar.image?
 
       new_params[:mr_default_target_self] = target_mr_default_target_self unless target_mr_default_target_self.nil?
 
-      if !@project.forked? && @project.git_objects_poolable?
-        new_params[:pool_repository] = @project.ensure_pool_repository
-      end
+      new_params[:pool_repository] = @project.ensure_pool_repository if object_pool_required?
 
       new_params
     end
 
+    def object_pool_required?
+      !@project.forked? && @project.git_objects_poolable? && @project.pool_repository_reusable?
+    end
+
     def allowed_fork?
-      current_user.can?(:fork_project, @project)
+      Ability.allowed?(current_user, :fork_project, @project)
     end
 
     def fork_network
@@ -168,7 +193,9 @@ module Projects
 
     def target_visibility_level
       target_level = [@project.visibility_level, target_namespace.visibility_level].min
-      target_level = [target_level, Gitlab::VisibilityLevel.level_value(params[:visibility])].min if params.key?(:visibility)
+      if params.key?(:visibility)
+        target_level = [target_level, Gitlab::VisibilityLevel.level_value(params[:visibility])].min
+      end
 
       Gitlab::VisibilityLevel.closest_allowed_level(target_level)
     end

@@ -64,4 +64,17 @@ RSpec.describe 'Creation of a new release asset link', feature_category: :releas
 
     let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
   end
+
+  context 'when a granular token creates the link' do
+    let(:pat) do
+      create(:granular_pat, user: developer, boundary: ::Authz::Boundary.for(project), permissions: %w[create_release])
+    end
+
+    it 'returns the link', :aggregate_failures do
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(graphql_errors).to be_nil
+      expect(mutation_response[:link]).to include(name: mutation_arguments[:name], url: mutation_arguments[:url])
+    end
+  end
 end

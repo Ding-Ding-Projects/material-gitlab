@@ -8,7 +8,8 @@ module Types
 
       argument :length, GraphQL::Types::Int,
         required: true,
-        description: 'Rotation length of the on-call rotation.'
+        description: 'Rotation length of the on-call rotation. ' \
+          'Must be at most one year: 8760 hours, 365 days, or 52 weeks.'
 
       argument :unit, Types::IncidentManagement::OncallRotationLengthUnitEnum,
         required: true,

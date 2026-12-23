@@ -1,12 +1,7 @@
 <script>
 import { GlTooltipDirective, GlIcon, GlSprintf } from '@gitlab/ui';
-import { __ } from '~/locale';
 
 export default {
-  i18n: {
-    textTemplate: __('%{loadedProjects} of %{totalProjectsCount} %{projects} loaded'),
-    tooltipText: __('Scroll to the bottom to load more items'),
-  },
   name: 'ProjectsCountMessage',
   directives: { GlTooltip: GlTooltipDirective },
   components: {
@@ -41,7 +36,7 @@ export default {
 <template>
   <div>
     <span data-testid="message">
-      <gl-sprintf :message="$options.i18n.textTemplate">
+      <gl-sprintf :message="__('%{loadedProjects} of %{totalProjectsCount} %{projects} loaded')">
         <template #loadedProjects>
           <strong>{{ count }}</strong>
         </template>
@@ -59,7 +54,7 @@ export default {
         v-gl-tooltip
         name="information-o"
         variant="info"
-        :title="$options.i18n.tooltipText"
+        :title="__('Scroll to the bottom to load more items')"
       />
     </span>
   </div>

@@ -28,6 +28,26 @@ RSpec.describe Tooling::Danger::BulkDatabaseActions, feature_category: :tooling 
 
   subject(:bulk_database_actions) { fake_danger.new(helper: fake_helper) }
 
+  describe 'ROUTE_FILE_REGEX' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:file_diff) { [] }
+
+    where(:filename, :route_file) do
+      'config/routes.rb'                   | true
+      'config/routes/group.rb'             | true
+      'ee/config/routes/group.rb'          | true
+      'config/routes/directs/work_item.rb' | true
+      'app/models/route.rb'                | false
+      'lib/gitlab/config/routes_helper.rb' | false
+      'config/routes_spec.rb'              | false
+    end
+
+    with_them do
+      it { expect(filename.match?(described_class::ROUTE_FILE_REGEX)).to be(route_file) }
+    end
+  end
+
   context 'for single line method call' do
     let(:file_diff) do
       <<~DIFF.split("\n")
@@ -51,7 +71,8 @@ RSpec.describe Tooling::Danger::BulkDatabaseActions, feature_category: :tooling 
             'destroy_all',
             'delete_all',
             'update(revoked: true)',
-            'delete',
+            'User.last.delete',
+            ' .delete',
             'upsert',
             'upsert_all',
             'User.upsert',
@@ -81,6 +102,9 @@ RSpec.describe Tooling::Danger::BulkDatabaseActions, feature_category: :tooling 
             'we update bob',
             'update_two_factor',
             'delete_keys(key)',
+            'delete',
+            "delete ':id' do",
+            "delete '/', action: :destroy",
             'destroy_hook(hook)',
             'destroy_all_merged',
             'update_all_mirrors',

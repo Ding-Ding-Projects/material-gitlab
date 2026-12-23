@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::ImportExport::AttributeCleaner do
+RSpec.describe Gitlab::ImportExport::AttributeCleaner, feature_category: :importers do
   let(:relation_class) { double('relation_class').as_null_object }
   let(:unsafe_hash) do
     {
@@ -60,7 +60,7 @@ RSpec.describe Gitlab::ImportExport::AttributeCleaner do
 
   let(:excluded_keys) { %w[import_source import_type] }
 
-  subject { described_class.clean(relation_hash: unsafe_hash, relation_class: relation_class, excluded_keys: excluded_keys) }
+  subject(:cleaned_hash) { described_class.clean(relation_hash: unsafe_hash, relation_class: relation_class, excluded_keys: excluded_keys) }
 
   before do
     allow(relation_class).to receive(:attribute_method?).and_return(true)
@@ -68,15 +68,15 @@ RSpec.describe Gitlab::ImportExport::AttributeCleaner do
   end
 
   it 'removes unwanted attributes from the hash' do
-    expect(subject).to eq(post_safe_hash)
+    expect(cleaned_hash).to eq(post_safe_hash)
   end
 
   it 'removes attributes not present in relation_class' do
-    expect(subject.keys).not_to include 'non_existent_attr'
+    expect(cleaned_hash.keys).not_to include 'non_existent_attr'
   end
 
   it 'removes excluded keys from the hash' do
-    expect(subject.keys).not_to include excluded_keys
+    expect(cleaned_hash.keys).not_to include excluded_keys
   end
 
   it 'does not remove excluded key if not listed' do

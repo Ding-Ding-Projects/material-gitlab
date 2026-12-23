@@ -8,6 +8,6 @@ RSpec.describe Packages::AuditEventsBaseService, feature_category: :package_regi
   describe '#execute' do
     subject(:execute) { service.execute }
 
-    it { expect { execute }.to raise_error(NotImplementedError) }
+    it { expect { execute }.to raise_error(::Gitlab::AbstractMethodError) }
   end
 end

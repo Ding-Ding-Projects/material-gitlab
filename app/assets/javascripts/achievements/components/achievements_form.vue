@@ -282,9 +282,9 @@ export default {
       @close="close(false)"
     >
       <template #title>
-        <div class="gl-text-size-h2 gl-font-bold">
+        <h2 class="gl-heading-scale-500 gl-m-0">
           {{ drawerTitle }}
-        </div>
+        </h2>
       </template>
       <gl-alert v-if="errorMessages.length" variant="danger" @dismiss="errorMessages = []">
         <ul class="!gl-mb-0 gl-ml-5">

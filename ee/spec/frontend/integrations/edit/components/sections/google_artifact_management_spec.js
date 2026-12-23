@@ -38,29 +38,37 @@ describe('IntegrationSectionGoogleArtifactManagement', () => {
       propsData: {
         isValidated: false,
       },
-      pinia,
+      global: { plugins: [pinia] },
       stubs: { SettingsSection },
     });
   };
 
-  it('renders EmptyState when editable is false & workloadIdentityFederationPath is defined', () => {
-    createComponent({
-      editable: false,
-      googleArtifactManagementProps: {
-        ...mockIntegrationProps.googleArtifactManagementProps,
-        workloadIdentityFederationPath: '/path/to/wlif',
-      },
+  describe('when editable is false & workloadIdentityFederationPath is defined', () => {
+    beforeEach(() => {
+      createComponent({
+        editable: false,
+        googleArtifactManagementProps: {
+          ...mockIntegrationProps.googleArtifactManagementProps,
+          workloadIdentityFederationPath: '/path/to/wlif',
+        },
+      });
     });
 
-    expect(findEmptyState().props()).toMatchObject({
-      path: '/path/to/wlif',
+    it('renders EmptyState', () => {
+      expect(findEmptyState().props()).toMatchObject({
+        path: '/path/to/wlif',
+      });
     });
   });
 
-  it('does not render EmptyState when editable is true', () => {
-    createComponent();
+  describe('when editable is true', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findEmptyState().exists()).toBe(false);
+    it('does not render EmptyState', () => {
+      expect(findEmptyState().exists()).toBe(false);
+    });
   });
 
   it('renders a button to view artifacts', () => {
@@ -71,10 +79,14 @@ describe('IntegrationSectionGoogleArtifactManagement', () => {
     expect(findViewArtifactsButton().attributes('href')).toBe('/path/to/artifact/registry');
   });
 
-  it('hides button to view artifacts when `operating=false`', () => {
-    createComponent({ operating: false });
+  describe('when `operating=false`', () => {
+    beforeEach(() => {
+      createComponent({ operating: false });
+    });
 
-    expect(findViewArtifactsButton().exists()).toBe(false);
+    it('hides button to view artifacts', () => {
+      expect(findViewArtifactsButton().exists()).toBe(false);
+    });
   });
 
   it('renders connection component', () => {
@@ -83,12 +95,16 @@ describe('IntegrationSectionGoogleArtifactManagement', () => {
     expect(findConnection().exists()).toBe(true);
   });
 
-  it('emits toggle-integration-active event when connection component emits event', () => {
-    createComponent();
+  describe('when connection component emits event', () => {
+    beforeEach(() => {
+      createComponent();
 
-    findConnection().vm.$emit('toggle-integration-active', true);
+      findConnection().vm.$emit('toggle-integration-active', true);
+    });
 
-    expect(wrapper.emitted('toggle-integration-active')).toEqual([[true]]);
+    it('emits toggle-integration-active event', () => {
+      expect(wrapper.emitted('toggle-integration-active')).toEqual([[true]]);
+    });
   });
 
   it('renders form title', () => {
@@ -118,16 +134,20 @@ describe('IntegrationSectionGoogleArtifactManagement', () => {
     expect(findConfigurationInstructions().props('id')).toBe('project-id');
   });
 
-  it('updates configuration instructions id prop when configuration component emits update event', async () => {
-    createComponent();
+  describe('when configuration component emits update event', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    findConfiguration().vm.$emit('update', {
-      value: 'project-id',
-      field: mockIntegrationProps.fields[0],
+      findConfiguration().vm.$emit('update', {
+        value: 'project-id',
+        field: mockIntegrationProps.fields[0],
+      });
+
+      await nextTick();
     });
 
-    await nextTick();
-
-    expect(findConfigurationInstructions().props('id')).toBe('project-id');
+    it('updates configuration instructions id prop', () => {
+      expect(findConfigurationInstructions().props('id')).toBe('project-id');
+    });
   });
 });

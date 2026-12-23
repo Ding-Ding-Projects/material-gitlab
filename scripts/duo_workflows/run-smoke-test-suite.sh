@@ -96,9 +96,9 @@ function run_jest {
   trap onexit_err ERR
 
   printf "Running Jest, use SKIP_JEST=1 to skip this check\n"
-  printf "\n\n${BBlue}Running 'yarn check --integrity' and 'yarn install' if needed${Color_Off}\n\n"
+  printf "\n\n${BBlue}Running 'yarn install'${Color_Off}\n\n"
 
-  yarn check --integrity || yarn install
+  yarn install
 
   printf "\n\n${BBlue}Running Duo workflows frontend Jest specs${Color_Off}\n\n"
   git ls-files -- '*/ai/*_spec.js'  | xargs yarn jest

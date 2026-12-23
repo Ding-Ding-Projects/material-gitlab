@@ -15,7 +15,7 @@ RSpec.shared_examples 'a Geo framework registry' do
 
   context 'obligatory fields check' do
     it 'has expected fields or methods' do
-      registry = create(registry_class_factory) # rubocop:disable Rails/SaveBang
+      registry = create_registry_without_model_record
       expected_fields = %i[
         state retry_count last_sync_failure retry_at last_synced_at created_at
       ]
@@ -29,18 +29,18 @@ RSpec.shared_examples 'a Geo framework registry' do
   context 'scopes' do
     describe 'sync_timed_out' do
       it 'return correct records' do
-        record = create(registry_class_factory, :started, last_synced_at: expired_timeout.ago)
-        create(registry_class_factory, :started, last_synced_at: 1.hour.ago)
-        create(registry_class_factory, :failed, last_synced_at: expired_timeout.ago)
+        record = create_registry_without_model_record(:started, last_synced_at: expired_timeout.ago)
+        create_registry_without_model_record(:started, last_synced_at: 1.hour.ago)
+        create_registry_without_model_record(:failed, last_synced_at: expired_timeout.ago)
 
         expect(described_class.sync_timed_out).to eq [record]
       end
     end
 
     describe 'not_pending' do
-      let(:registry1) { create(registry_class_factory, :started) }
-      let(:registry2) { create(registry_class_factory, :failed) }
-      let(:registry3) { create(registry_class_factory) } # rubocop:disable Rails/SaveBang
+      let(:registry1) { create_registry_without_model_record(:started) }
+      let(:registry2) { create_registry_without_model_record(:failed) }
+      let(:registry3) { create_registry_without_model_record }
 
       it 'returns registries that are not pending' do
         expect(described_class.not_pending).to match_array([registry1, registry2])
@@ -49,10 +49,10 @@ RSpec.shared_examples 'a Geo framework registry' do
   end
 
   context 'finders' do
-    let!(:failed_item1) { create(registry_class_factory, :failed, retry_at: 1.minute.ago) }
-    let!(:failed_item2) { create(registry_class_factory, :failed, retry_at: 1.minute.ago) }
-    let!(:unsynced_item1) { create(registry_class_factory) } # rubocop:disable Rails/SaveBang
-    let!(:unsynced_item2) { create(registry_class_factory) } # rubocop:disable Rails/SaveBang
+    let!(:failed_item1) { create_registry_without_model_record(:failed, retry_at: 1.minute.ago) }
+    let!(:failed_item2) { create_registry_without_model_record(:failed, retry_at: 1.minute.ago) }
+    let!(:unsynced_item1) { create_registry_without_model_record }
+    let!(:unsynced_item2) { create_registry_without_model_record }
 
     describe '.find_registries_pending' do
       it 'returns pending items' do
@@ -100,20 +100,18 @@ RSpec.shared_examples 'a Geo framework registry' do
 
   describe '.ordered_by_id' do
     it 'orders records by id ASC' do
-      registry1 = create(registry_class_factory, :started)
-      registry2 = create(registry_class_factory, :failed)
-      registry3 = create(registry_class_factory) # rubocop:disable Rails/SaveBang
+      registry1 = create_registry_without_model_record(:started)
+      registry2 = create_registry_without_model_record(:failed)
+      registry3 = create_registry_without_model_record
 
       expect(described_class.ordered_by_id.to_a).to eq([registry1, registry2, registry3])
     end
   end
 
   describe '.ordered_by' do
-    let!(:registry1) { create(registry_class_factory, last_synced_at: 3.hours.ago, verified_at: 6.hours.ago) }
-    let!(:registry2) { create(registry_class_factory, last_synced_at: 6.hours.ago, verified_at: 3.hours.ago) }
-    # rubocop:disable Rails/SaveBang -- Rubocop believes this is a record creation, not factory :(
-    let!(:registry3) { create(registry_class_factory) }
-    # rubocop:enable Rails/SaveBang
+    let!(:registry1) { create_registry_without_model_record(last_synced_at: 3.hours.ago, verified_at: 6.hours.ago) }
+    let!(:registry2) { create_registry_without_model_record(last_synced_at: 6.hours.ago, verified_at: 3.hours.ago) }
+    let!(:registry3) { create_registry_without_model_record }
 
     it 'orders records by id ASC by default' do
       expect(described_class.ordered_by('').to_a).to eq([registry1, registry2, registry3])
@@ -140,6 +138,7 @@ RSpec.shared_examples 'a Geo framework registry' do
     end
   end
 
+  # Uses real model records, because the timestamps are read from the model table.
   describe '.oldest_unsynced_time' do
     before do
       if described_class == Geo::GroupWikiRepositoryRegistry
@@ -277,8 +276,8 @@ RSpec.shared_examples 'a Geo framework registry' do
 
   describe '.fail_sync_timeouts' do
     it 'marks started records as failed if they are expired' do
-      record1 = create(registry_class_factory, :started, last_synced_at: expired_timeout.ago)
-      record2 = create(registry_class_factory, :started, last_synced_at: 1.hour.ago) # not yet expired
+      record1 = create_registry_without_model_record(:started, last_synced_at: expired_timeout.ago)
+      record2 = create_registry_without_model_record(:started, last_synced_at: 1.hour.ago) # not yet expired
 
       described_class.fail_sync_timeouts
 
@@ -288,7 +287,7 @@ RSpec.shared_examples 'a Geo framework registry' do
   end
 
   describe '#failed!' do
-    let(:registry) { create(registry_class_factory, :started) }
+    let(:registry) { create_registry_without_model_record(:started) }
     let(:message) { 'Foo' }
 
     it 'sets last_sync_failure with message' do
@@ -407,6 +406,7 @@ RSpec.shared_examples 'a Geo framework registry' do
     end
   end
 
+  # Uses a real model record, because after_synced loads it through ready_to_verify?.
   describe '#synced!' do
     let(:registry) { create(registry_class_factory, :started) }
 
@@ -464,9 +464,9 @@ RSpec.shared_examples 'a Geo framework registry' do
   end
 
   describe '.unsynced' do
-    let(:unsynced_item1) { create(registry_class_factory) } # rubocop:disable Rails/SaveBang -- This is factory bot create
-    let(:unsynced_item2) { create(registry_class_factory, :failed) }
-    let(:synced_item1) { create(registry_class_factory, :synced) }
+    let(:unsynced_item1) { create_registry_without_model_record }
+    let(:unsynced_item2) { create_registry_without_model_record(:failed) }
+    let(:synced_item1) { create_registry_without_model_record(:synced) }
 
     it 'includes unsynced items in its response' do
       result = described_class.unsynced
@@ -477,7 +477,7 @@ RSpec.shared_examples 'a Geo framework registry' do
 
   describe '#pending!' do
     context 'when a sync is currently running' do
-      let(:registry) { create(registry_class_factory, :started) }
+      let(:registry) { create_registry_without_model_record(:started) }
 
       it 'successfully moves state to pending' do
         expect do
@@ -503,7 +503,7 @@ RSpec.shared_examples 'a Geo framework registry' do
     end
 
     context 'when the registry has recorded a failure' do
-      let(:registry) { create(registry_class_factory, :failed) }
+      let(:registry) { create_registry_without_model_record(:failed) }
 
       it 'clears failure retry fields' do
         expect do
@@ -516,7 +516,7 @@ RSpec.shared_examples 'a Geo framework registry' do
   end
 
   describe '#start!' do
-    let(:registry) { create(registry_class_factory, :failed) }
+    let(:registry) { create_registry_without_model_record(:failed) }
 
     it 'successfully moves state to started' do
       expect do

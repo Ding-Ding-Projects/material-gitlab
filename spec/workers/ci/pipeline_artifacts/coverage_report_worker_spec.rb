@@ -10,7 +10,7 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportWorker, feature_category: :c
   describe '#perform' do
     let(:pipeline_id) { pipeline.id }
 
-    subject { described_class.new.perform(pipeline_id) }
+    subject(:perform) { described_class.new.perform(pipeline_id) }
 
     context 'when pipeline exists' do
       let(:pipeline) { create(:ci_pipeline, :success) }
@@ -20,7 +20,7 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportWorker, feature_category: :c
           expect(service).to receive(:execute)
         end
 
-        subject
+        perform
       end
     end
 
@@ -35,7 +35,7 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportWorker, feature_category: :c
             expect(service).to receive(:execute)
           end
 
-          subject
+          perform
         end
       end
 
@@ -45,7 +45,7 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportWorker, feature_category: :c
         it 'does not call pipeline coverage report service' do
           expect(Ci::PipelineArtifacts::CoverageReportService).not_to receive(:new)
 
-          subject
+          perform
         end
       end
 
@@ -57,7 +57,7 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportWorker, feature_category: :c
             expect(service).to receive(:execute)
           end
 
-          subject
+          perform
         end
       end
     end
@@ -68,7 +68,7 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportWorker, feature_category: :c
       it 'does not call pipeline create artifact service' do
         expect(Ci::PipelineArtifacts::CoverageReportService).not_to receive(:new)
 
-        subject
+        perform
       end
     end
   end

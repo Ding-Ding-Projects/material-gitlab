@@ -10,7 +10,7 @@ RSpec.describe Dashboard::Projects::CreateService, feature_category: :groups_and
   let(:project) { create(:project) }
 
   describe '#execute' do
-    let(:projects_finder) { double(ProjectsFinder) }
+    let(:projects_finder) { instance_double(ProjectsFinder) }
     let(:result) { service.execute(input) }
     let(:feature_available) { true }
     let(:permission_available) { false }
@@ -21,7 +21,8 @@ RSpec.describe Dashboard::Projects::CreateService, feature_category: :groups_and
       allow(projects_finder)
         .to receive(:execute).and_return(output)
       allow(project).to receive(:feature_available?).and_return(feature_available)
-      allow(user).to receive(:can?).and_return(permission_available)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, any_args).and_return(permission_available)
     end
 
     context 'with projects' do
@@ -64,7 +65,7 @@ RSpec.describe Dashboard::Projects::CreateService, feature_category: :groups_and
           end
 
           it 'does not check if user has access to the project with given ability' do
-            expect(user).not_to receive(:can?).with(ability, project)
+            expect(Ability).not_to receive(:allowed?).with(user, ability, project)
             result
           end
 
@@ -87,7 +88,7 @@ RSpec.describe Dashboard::Projects::CreateService, feature_category: :groups_and
           end
 
           it 'checks if user has access to the project with given ability' do
-            expect(user).to receive(:can?).with(ability, project).and_return(false)
+            expect(Ability).to receive(:allowed?).with(user, ability, project).and_return(false)
             result
           end
 
@@ -159,7 +160,7 @@ RSpec.describe Dashboard::Projects::CreateService, feature_category: :groups_and
 
       context 'when user has :read_all_resources permission (admin)' do
         before do
-          allow(user).to receive(:can?).with(:read_all_resources).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :read_all_resources).and_return(true)
           allow(ProjectsFinder)
             .to receive(:new)
             .with(

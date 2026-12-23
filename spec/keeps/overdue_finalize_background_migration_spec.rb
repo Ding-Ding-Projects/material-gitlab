@@ -36,7 +36,7 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
         batched_background_migrations: { yaml_file => migration_yaml },
         migration_finalized?: false,
         fetch_migration_status: migration_record,
-        last_migration_for_job: last_migration_file
+        last_queueing_migration: last_migration_file
       )
     end
 
@@ -84,13 +84,30 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
       end
     end
 
-    context 'when last_migration_for_job returns nil' do
+    context 'when the migration file does not queue the migration' do
       before do
-        allow(keep).to receive(:last_migration_for_job).and_return(nil)
+        allow(keep).to receive_messages(
+          last_queueing_migration: nil,
+          migration_files_for_job: ['db/post_migrate/20230101000000_noop_migration.rb']
+        )
       end
 
       it 'does not yield' do
         expect { |b| keep.each_identified_change(&b) }.not_to yield_control
+      end
+    end
+
+    context 'when the queueing migration has been squashed' do
+      before do
+        allow(keep).to receive_messages(last_queueing_migration: nil, migration_files_for_job: [])
+      end
+
+      it 'still yields, so the migration can be finalized from the archived record' do
+        changes = []
+        keep.each_identified_change { |change| changes << change }
+
+        expect(changes.size).to eq(1)
+        expect(changes.first.context[:last_migration_file]).to be_nil
       end
     end
   end
@@ -124,6 +141,13 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
     let(:queue_method_node) { instance_double(RuboCop::AST::SendNode) }
     let(:generator) { instance_double(PostDeploymentMigration::PostDeploymentMigrationGenerator) }
     let(:generated_migration_file) { tmp_dir.join('db/post_migrate/20230601000000_finalize_hk_test.rb').to_s }
+    let(:migration_rewriter) do
+      instance_double(
+        Keeps::OverdueFinalizeBackgroundMigrations::MigrationRewriter,
+        find_queue_method_node: queue_method_node,
+        add_ensure_call_to_migration: nil
+      )
+    end
 
     after do
       FileUtils.rm_rf(tmp_dir)
@@ -133,14 +157,15 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
       File.write(migration_yaml_file, YAML.dump(migration))
 
       allow(keep).to receive(:initialize_change_details)
-      allow(keep).to receive_messages(find_queue_method_node: queue_method_node,
-        unique_migration_name: 'FinalizeHKTestBackgroundMigration')
+      allow(keep).to receive_messages(
+        migration_rewriter: migration_rewriter,
+        unique_migration_name: 'FinalizeHKTestBackgroundMigration'
+      )
       allow(PostDeploymentMigration::PostDeploymentMigrationGenerator)
         .to receive(:source_root)
       allow(PostDeploymentMigration::PostDeploymentMigrationGenerator)
         .to receive(:new).and_return(generator)
       allow(generator).to receive_messages(invoke_all: [generated_migration_file], migration_number: '20230601000000')
-      allow(keep).to receive(:add_ensure_call_to_migration)
       allow(::Gitlab::Housekeeper::Shell).to receive(:rubocop_autocorrect)
       allow(File).to receive(:open).and_call_original
       allow(File).to receive(:open).with(anything, 'w').and_yield(StringIO.new)
@@ -164,7 +189,7 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
     it 'generates migration and runs rubocop autocorrect' do
       keep.make_change!(change)
 
-      expect(keep).to have_received(:add_ensure_call_to_migration)
+      expect(migration_rewriter).to have_received(:add_ensure_call_to_migration)
         .with(generated_migration_file, queue_method_node, job_name, migration_record)
       expect(::Gitlab::Housekeeper::Shell).to have_received(:rubocop_autocorrect)
         .with(generated_migration_file)
@@ -190,15 +215,18 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
     end
   end
 
-  describe '#last_migration_for_job' do
+  describe '#last_queueing_migration' do
     let(:job_name) { 'TestBackgroundMigration' }
+    let(:grep_args) do
+      ['git', 'grep', '--name-only', "MIGRATION = .#{job_name}.", '--', 'db/migrate/*.rb', 'db/post_migrate/*.rb']
+    end
 
-    subject(:result) { keep.send(:last_migration_for_job, job_name) }
+    subject(:result) { keep.send(:last_queueing_migration, keep.send(:migration_files_for_job, job_name)) }
 
     context 'when matching files exist with queue_batched_background_migration' do
       before do
         allow(::Gitlab::Housekeeper::Shell).to receive(:execute)
-          .with('git', 'grep', '--name-only', "MIGRATION = .#{job_name}.")
+          .with(*grep_args)
           .and_return("db/post_migrate/20230101_queue_test.rb\ndb/post_migrate/20230201_queue_test2.rb\n")
 
         allow(File).to receive(:read).and_call_original
@@ -216,7 +244,7 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
     context 'when no files contain queue_batched_background_migration' do
       before do
         allow(::Gitlab::Housekeeper::Shell).to receive(:execute)
-          .with('git', 'grep', '--name-only', "MIGRATION = .#{job_name}.")
+          .with(*grep_args)
           .and_return("db/post_migrate/20230101_some_file.rb\n")
 
         allow(File).to receive(:read).and_call_original
@@ -232,7 +260,7 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
     context 'when git grep finds no results' do
       before do
         allow(::Gitlab::Housekeeper::Shell).to receive(:execute)
-          .with('git', 'grep', '--name-only', "MIGRATION = .#{job_name}.")
+          .with(*grep_args)
           .and_raise(::Gitlab::Housekeeper::Shell::Error)
       end
 
@@ -240,28 +268,34 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
         expect(result).to be_nil
       end
     end
-  end
 
-  describe '#strip_comments' do
-    it 'removes comment lines except the first line' do
-      code = "# frozen_string_literal: true\n# this is a comment\nclass Foo\nend\n"
-      result = keep.send(:strip_comments, code)
+    context 'when a documentation file also mentions the job' do
+      let(:tmp_dir) { Pathname(Dir.mktmpdir) }
 
-      expect(result).to eq("# frozen_string_literal: true\nclass Foo\nend\n")
-    end
+      subject(:result) do
+        Dir.chdir(tmp_dir) { keep.send(:last_queueing_migration, keep.send(:migration_files_for_job, job_name)) }
+      end
 
-    it 'preserves non-comment lines' do
-      code = "line1\nline2\nline3\n"
-      result = keep.send(:strip_comments, code)
+      before do
+        FileUtils.mkdir_p(tmp_dir.join('db', 'post_migrate'))
+        FileUtils.mkdir_p(tmp_dir.join('doc'))
 
-      expect(result).to eq("line1\nline2\nline3\n")
-    end
+        contents = "MIGRATION = '#{job_name}'\nqueue_batched_background_migration\n"
+        File.write(tmp_dir.join('db', 'post_migrate', '20230101_queue_test.rb'), contents)
+        # Sorts after the migration file, so it wins `max` unless it is excluded from the search
+        File.write(tmp_dir.join('doc', 'documentation.md'), contents)
 
-    it 'preserves the first line even if it is a comment' do
-      code = "# first line comment\n# second line comment\ncode\n"
-      result = keep.send(:strip_comments, code)
+        Dir.chdir(tmp_dir) { ::Gitlab::Housekeeper::Shell.execute('git', 'init', '--quiet', '.') }
+        Dir.chdir(tmp_dir) { ::Gitlab::Housekeeper::Shell.execute('git', 'add', '--all') }
+      end
 
-      expect(result).to eq("# first line comment\ncode\n")
+      after do
+        FileUtils.rm_rf(tmp_dir)
+      end
+
+      it 'returns the migration file' do
+        expect(result).to eq('db/post_migrate/20230101_queue_test.rb')
+      end
     end
   end
 
@@ -287,6 +321,27 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
 
         expect(migration_model).to be_a(::Gitlab::Database::BackgroundMigration::BatchedMigration)
         expect(migration_model).to be_finished
+      end
+    end
+
+    context 'when job_arguments is a JSON string' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:job_arguments, :expected) do
+        '[]'     | []
+        '[4, 5]' | [4, 5]
+      end
+
+      with_them do
+        before do
+          result = [{ 'id' => 1, 'status' => 3, 'gitlab_schema' => 'gitlab_main', 'job_arguments' => job_arguments }]
+          allow(result).to receive(:count).and_return(1)
+          allow(postgres_ai).to receive(:fetch_background_migration_status).with(job_name).and_return(result)
+        end
+
+        it 'parses it into an array' do
+          expect(keep.send(:fetch_migration_status, job_name).job_arguments).to eq(expected)
+        end
       end
     end
 
@@ -471,130 +526,6 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
     end
   end
 
-  describe '#find_queue_method_node' do
-    let(:tmp_dir) { Pathname(Dir.mktmpdir) }
-    let(:migration_file) { tmp_dir.join('queue_migration.rb').to_s }
-
-    after do
-      FileUtils.rm_rf(tmp_dir)
-    end
-
-    it 'returns the queue_batched_background_migration send node' do
-      File.write(migration_file, <<~RUBY)
-        class QueueTestMigration < Gitlab::Database::Migration[2.2]
-          MIGRATION = 'TestMigration'
-
-          def up
-            queue_batched_background_migration(
-              MIGRATION,
-              :users,
-              :id,
-              job_interval: 2.minutes
-            )
-          end
-
-          def down; end
-        end
-      RUBY
-
-      node = keep.send(:find_queue_method_node, migration_file)
-
-      expect(node).to be_a(RuboCop::AST::SendNode)
-      expect(node.method_name).to eq(:queue_batched_background_migration)
-    end
-  end
-
-  describe '#add_ensure_call_to_migration' do
-    let(:tmp_dir) { Pathname(Dir.mktmpdir) }
-    let(:migration_file) { tmp_dir.join('finalize_migration.rb').to_s }
-    let(:queue_migration_file) { tmp_dir.join('queue_migration.rb').to_s }
-    let(:migration_record) do
-      MigrationRecord.new(id: 1, finished_at: '2023-01-01', updated_at: '2023-01-01', gitlab_schema: 'gitlab_main')
-    end
-
-    after do
-      FileUtils.rm_rf(tmp_dir)
-    end
-
-    it 'replaces the up method with ensure_batched_background_migration_is_finished call' do
-      File.write(migration_file, <<~RUBY)
-        # frozen_string_literal: true
-        class FinalizeHKTestMigration < Gitlab::Database::Migration[2.2]
-          def up
-            # placeholder
-          end
-
-          def down; end
-        end
-      RUBY
-
-      File.write(queue_migration_file, <<~RUBY)
-        class QueueTestMigration < Gitlab::Database::Migration[2.2]
-          MIGRATION = 'TestMigration'
-
-          def up
-            queue_batched_background_migration(
-              MIGRATION,
-              :users,
-              :id,
-              job_interval: 2.minutes
-            )
-          end
-
-          def down; end
-        end
-      RUBY
-
-      queue_node = keep.send(:find_queue_method_node, queue_migration_file)
-      keep.send(:add_ensure_call_to_migration, migration_file, queue_node, 'TestMigration', migration_record)
-
-      content = File.read(migration_file)
-      expect(content).to include('ensure_batched_background_migration_is_finished')
-      expect(content).to include("job_class_name: 'TestMigration'")
-      expect(content).to include('table_name: :users')
-      expect(content).to include('column_name: :id')
-      expect(content).to include('disable_ddl_transaction!')
-      expect(content).to include('restrict_gitlab_migration gitlab_schema: :gitlab_main')
-    end
-
-    it 'includes job_arguments when present in the queue call' do
-      File.write(migration_file, <<~RUBY)
-        # frozen_string_literal: true
-        class FinalizeHKTestMigration < Gitlab::Database::Migration[2.2]
-          def up
-            # placeholder
-          end
-
-          def down; end
-        end
-      RUBY
-
-      File.write(queue_migration_file, <<~RUBY)
-        class QueueTestMigration < Gitlab::Database::Migration[2.2]
-          MIGRATION = 'TestMigration'
-
-          def up
-            queue_batched_background_migration(
-              MIGRATION,
-              :users,
-              :id,
-              :email,
-              job_interval: 2.minutes
-            )
-          end
-
-          def down; end
-        end
-      RUBY
-
-      queue_node = keep.send(:find_queue_method_node, queue_migration_file)
-      keep.send(:add_ensure_call_to_migration, migration_file, queue_node, 'TestMigration', migration_record)
-
-      content = File.read(migration_file)
-      expect(content).to include('job_arguments: [:email]')
-    end
-  end
-
   describe '#postgres_ai' do
     it 'memoizes the PostgresAi instance' do
       postgres_ai_instance = instance_double(Keeps::Helpers::PostgresAi)
@@ -698,6 +629,19 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
 
       it 'falls back to updated_at in the description' do
         expect(description).to include('2023-06-15 10:00:00')
+      end
+    end
+
+    context 'when the queueing migration has been squashed' do
+      let(:last_migration_file) { nil }
+
+      before do
+        allow(keep).to receive(:migration_code_present?).and_return(true)
+      end
+
+      it 'says the arguments came from the archived record' do
+        expect(description).to include('has since been squashed')
+        expect(description).not_to include('/-/blob/master/')
       end
     end
   end
@@ -838,6 +782,18 @@ RSpec.describe Keeps::OverdueFinalizeBackgroundMigration, feature_category: :too
     it 'memoizes the checker' do
       checker = keep.outdated_migration_checker
       expect(keep.outdated_migration_checker).to be(checker)
+    end
+  end
+
+  describe '#migration_rewriter' do
+    it 'returns a MigrationRewriter instance' do
+      expect(keep.migration_rewriter)
+        .to be_a(Keeps::OverdueFinalizeBackgroundMigrations::MigrationRewriter)
+    end
+
+    it 'memoizes the rewriter' do
+      rewriter = keep.migration_rewriter
+      expect(keep.migration_rewriter).to be(rewriter)
     end
   end
 

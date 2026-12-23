@@ -21,6 +21,11 @@ module Geo
         STATE_VALUES[state_string]
       end
 
+      # Raw `state` column values matched by `with_state(state)`.
+      def raw_state_values(state)
+        [STATE_VALUES[state]]
+      end
+
       def model_updated_scope(ids)
         model_class.where(id: ids)
       end
@@ -34,6 +39,39 @@ module Geo
         end
 
         oldest
+      end
+
+      # Synced registries in an ID range that have no blob location yet
+      #
+      # @param [Range] range registry IDs
+      # @return [Hash] registry ID by model record ID
+      def synced_without_blob_location(range)
+        synced.where(id: range, blob_path: nil).limit(range.size).pluck(model_foreign_key, :id).to_h
+      end
+
+      # Sets the blob location on registries that still have none, so a value written by a
+      # concurrent sync wins. Sets uploader_class only on tables that have the column.
+      #
+      # @param [Array<Hash>] locations { id:, blob_path:, uploader_class: } per registry
+      # @return [Integer] number of updated registries
+      def fill_missing_blob_locations(locations)
+        return 0 if locations.empty?
+
+        with_uploader_class = column_names.include?('uploader_class')
+        columns = with_uploader_class ? %w[blob_path uploader_class] : %w[blob_path]
+        rows = locations.map do |location|
+          values = [Integer(location[:id])] + columns.map { |column| connection.quote(location[column.to_sym]) }
+          "(#{values.join(', ')})"
+        end
+
+        assignments = columns.map { |column| "#{column} = locations.#{column}" }.join(', ')
+
+        connection.exec_update(<<~SQL, "#{name} fill blob locations")
+          UPDATE #{quoted_table_name}
+          SET #{assignments}
+          FROM (VALUES #{rows.join(', ')}) AS locations(id, #{columns.join(', ')})
+          WHERE #{quoted_table_name}.id = locations.id AND #{quoted_table_name}.blob_path IS NULL
+        SQL
       end
 
       def for_model_record_id(id)
@@ -178,9 +216,9 @@ module Geo
       # @param [StandardError] error exception
       # @param [Boolean] missing_on_primary if the resource is missing on the primary
       def failed!(message:, error: nil, missing_on_primary: nil)
-        self.last_sync_failure = message
-        self.last_sync_failure += ": #{error.message}" if error.respond_to?(:message)
-        self.last_sync_failure = self.last_sync_failure.truncate(255)
+        failure = message
+        failure += ": #{error.message}" if error.respond_to?(:message)
+        self.last_sync_failure = failure.truncate(255)
         self.custom_max_retry_wait_time = missing_on_primary ? 4.hours : nil
 
         super()

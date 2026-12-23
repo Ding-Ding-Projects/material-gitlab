@@ -57,7 +57,7 @@ describe('SamlSettingsForm', () => {
   };
 
   describe('updateView', () => {
-    it('disables Test button when form has changes and re-enables when returned to starting state', () => {
+    it('disables the Test button while the form has changes and re-enables it once returned to the starting state', () => {
       expectTestButtonEnabled();
 
       uncheckSetting(findEnforcedSsoSetting());
@@ -69,7 +69,7 @@ describe('SamlSettingsForm', () => {
       expectTestButtonEnabled();
     });
 
-    it('keeps Test button disabled when SAML disabled for the group', () => {
+    it('disables the Test button after SAML is disabled for the group', () => {
       expectTestButtonEnabled();
 
       uncheckSetting(findGroupSamlSetting());
@@ -89,7 +89,7 @@ describe('SamlSettingsForm', () => {
     expect(findEnforcedSsoSetting().value).toBe(false);
   });
 
-  it('correctly shows warning text when checkbox is unchecked', () => {
+  it('shows the warning text once the checkbox is unchecked', () => {
     expect(findEnforcedSsoSetting().warning.classList.contains('gl-hidden')).toBe(true);
 
     uncheckSetting(findEnforcedSsoSetting());

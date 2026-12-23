@@ -32,16 +32,12 @@ RSpec.describe 'User visits issue boards', :js, feature_category: :planning_view
   shared_examples "visiting board path" do
     before do
       visit board_path
-
-      wait_for_requests
-
-      if board_path.include?('group_by')
-        load_unassigned_issues
-      end
     end
 
     it 'displays all issues satisfiying filter params and correctly sets url params' do
-      expect(query_strings(current_url)).to match_array(query_strings(expected_board_path))
+      expect(page).to have_current_path_with_normalized_query(expected_board_path)
+
+      reveal_board_issues
 
       page.assert_selector('[data-testid="board-card"]', count: expected_issues.length)
 
@@ -98,8 +94,15 @@ RSpec.describe 'User visits issue boards', :js, feature_category: :planning_view
   end
 
   %w[project group].each do |workspace|
-    context "visiting #{workspace} boards with search params" do
-      let_it_be(:board) { workspace == "project" ? create(:board, project: project) : create(:board, group: group) }
+    context "when visiting #{workspace} boards with search params" do
+      let_it_be(:board) do
+        case workspace
+        when "project"
+          create(:board, project: project)
+        else
+          create(:board, group: group)
+        end
+      end
 
       context 'in list view' do
         let(:board_path) { board_path_helper(workspace, params) }
@@ -107,6 +110,8 @@ RSpec.describe 'User visits issue boards', :js, feature_category: :planning_view
 
         include_context "scoped to labels"
         include_context "scoped to an assignee"
+
+        def reveal_board_issues; end
       end
 
       context 'in epic swimlanes' do
@@ -117,20 +122,47 @@ RSpec.describe 'User visits issue boards', :js, feature_category: :planning_view
           stub_licensed_features(epics: true, swimlanes: true)
         end
 
-        include_context "scoped to labels"
-        include_context "scoped to an assignee"
+        # Both views get the same merged filters, so the list view contexts cover the other combinations.
+        context 'when board is scoped to labels' do
+          let(:params) { {} }
+          let(:expected_params) { { "label_name" => [label_name, scoped_label_name] } }
+          let(:expected_issues) { [issue_with_all_filters] }
+
+          before_all do
+            clear_board_scope(board)
+            board.update!(label_ids: [label.id, scoped_label.id])
+          end
+
+          include_examples "visiting board path"
+        end
+
+        context 'when board is scoped to an assignee and the URL filters by label' do
+          let(:params) { { "label_name" => [scoped_label_name] } }
+          let(:expected_params) { params.merge("assignee_username" => assignee_username) }
+          let(:expected_issues) { [issue_with_all_filters] }
+
+          before_all do
+            clear_board_scope(board)
+            board.update!(assignee: assignee)
+          end
+
+          include_examples "visiting board path"
+        end
+
+        def reveal_board_issues
+          load_unassigned_issues
+        end
       end
     end
   end
 
   def board_path_helper(workspace, params)
-    return project_boards_path(project, params) if workspace == "project"
-
-    group_boards_path(group, params)
-  end
-
-  def query_strings(url)
-    URI.decode_www_form_component(URI.parse(url).query).split('&')
+    case workspace
+    when "project"
+      project_boards_path(project, params)
+    else
+      group_boards_path(group, params)
+    end
   end
 
   def clear_board_scope(board)

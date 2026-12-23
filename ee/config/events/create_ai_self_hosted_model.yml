@@ -10,7 +10,7 @@ additional_properties:
     description: The model family being used (e.g. mistral, llama3, etc.)
   property:
     description: The model identifier being used (eg. custom_openai/Mistral-7B-v0.1)
-product_group: custom_models
+product_group: ai_model_services
 product_categories:
 - self-hosted_models
 milestone: '17.9'

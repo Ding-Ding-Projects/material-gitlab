@@ -19,7 +19,7 @@ module Resolvers
       private
 
       def unconditional_includes
-        [:add_on, :assigned_users]
+        [:assigned_users]
       end
     end
   end

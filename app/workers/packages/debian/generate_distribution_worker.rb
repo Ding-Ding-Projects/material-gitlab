@@ -37,10 +37,9 @@ module Packages
       end
 
       def distribution
-        strong_memoize(:distribution) do
-          container_class.find_by_id(@distribution_id)
-        end
+        container_class.find_by_id(@distribution_id)
       end
+      strong_memoize_attr :distribution
     end
   end
 end

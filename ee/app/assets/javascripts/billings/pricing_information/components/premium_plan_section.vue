@@ -1,6 +1,5 @@
 <script>
 import { GlIcon, GlLink, GlSprintf } from '@gitlab/ui';
-import { InternalEvents } from '~/tracking';
 import { s__ } from '~/locale';
 import { PREMIUM_PLAN_PRICE } from 'ee/billings/constants';
 
@@ -19,7 +18,6 @@ export default {
     GlLink,
     GlSprintf,
   },
-  mixins: [InternalEvents.mixin()],
   i18n: {
     premiumFeatures: [
       s__('Billings|GitLab Duo Agent Platform'),
@@ -29,7 +27,6 @@ export default {
       s__('Billings|10,000 compute minutes per month'),
       s__('Billings|Unlimited licensed users'),
     ],
-    priceLabel: s__('Billings|%{price} per user/month'),
   },
   formattedPrice,
   props: {
@@ -50,7 +47,7 @@ export default {
     <div class="gl-pb-6">
       <h3 class="gl-heading-3 gl-mb-1 gl-text-default">{{ s__('Billings|Premium') }}</h3>
       <p class="gl-font-weight-semibold gl-m-0 gl-text-default">
-        <gl-sprintf :message="$options.i18n.priceLabel">
+        <gl-sprintf :message="s__('Billings|%{price} per user/month')">
           <template #price>{{ $options.formattedPrice }}</template>
         </gl-sprintf>
       </p>

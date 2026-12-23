@@ -7,6 +7,7 @@ module Types
       description 'Represents a requirement test report'
 
       authorize :read_work_item
+      authorize_granular_token parent_authorizes: :read_work_item
 
       field :id, GraphQL::Types::ID, null: false, description: 'ID of the test report.'
 

@@ -6,8 +6,9 @@ RSpec.describe GitlabSchema.types['DuoSettings'], feature_category: :"self-hoste
   it 'has specific fields' do
     expected_fields = %w[
       aiGatewayUrl aiGatewayTimeoutSeconds duoAgentPlatformServiceUrl updatedAt duoCoreFeaturesEnabled
+      duoProjectMemoryEnabled
       minimumAccessLevelExecute minimumAccessLevelExecuteAsync minimumAccessLevelManage
-      minimumAccessLevelEnableOnProjects
+      minimumAccessLevelEnableOnProjects claudeOauthApplicationId
     ]
 
     expect(described_class).to include_graphql_fields(*expected_fields)

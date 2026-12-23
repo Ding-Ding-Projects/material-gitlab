@@ -39,12 +39,16 @@ describe('RunnerJobFailure', () => {
       expect(findTimeAgo().props('time')).toBe(mockFailedJob.finishedAt);
     });
 
-    it('when data is not present, shows no job finish time', () => {
-      createComponent({
-        job: { finishedAt: null },
+    describe('when data is not present', () => {
+      beforeEach(() => {
+        createComponent({
+          job: { finishedAt: null },
+        });
       });
 
-      expect(findTimeAgo().exists()).toBe(false);
+      it('shows no job finish time', () => {
+        expect(findTimeAgo().exists()).toBe(false);
+      });
     });
   });
 
@@ -55,12 +59,16 @@ describe('RunnerJobFailure', () => {
       expect(findCiIcon().props('status')).toBe(mockFailedJob.detailedStatus);
     });
 
-    it('when data is not present, shows no status badge', () => {
-      createComponent({
-        job: { detailedStatus: null },
+    describe('when data is not present', () => {
+      beforeEach(() => {
+        createComponent({
+          job: { detailedStatus: null },
+        });
       });
 
-      expect(findCiIcon().exists()).toBe(false);
+      it('shows no status badge', () => {
+        expect(findCiIcon().exists()).toBe(false);
+      });
     });
   });
 
@@ -74,12 +82,16 @@ describe('RunnerJobFailure', () => {
       expect(findRunnerLink().attributes('href')).toBe(mockFailedJob.runner.adminUrl);
     });
 
-    it('when runner is not present, shows runner link', () => {
-      createComponent({
-        job: { runner: null },
+    describe('when runner is not present', () => {
+      beforeEach(() => {
+        createComponent({
+          job: { runner: null },
+        });
       });
 
-      expect(findRunnerLink().exists()).toBe(false);
+      it('does not show the runner link', () => {
+        expect(findRunnerLink().exists()).toBe(false);
+      });
     });
   });
 
@@ -90,20 +102,28 @@ describe('RunnerJobFailure', () => {
       expect(findLog().html()).toContain(mockFailedJob.trace.htmlSummary);
     });
 
-    it('when no job is present, shows no job log', () => {
-      createComponent({
-        job: { trace: null },
+    describe('when the job has no log', () => {
+      beforeEach(() => {
+        createComponent({
+          job: { trace: null },
+        });
       });
 
-      expect(findLog().html()).toContain('No job log');
+      it('shows the no job log placeholder', () => {
+        expect(findLog().html()).toContain('No job log');
+      });
     });
 
-    it('when permissions are not available shows job log', () => {
-      createComponent({
-        job: { userPermissions: { readBuild: false } },
+    describe('when permissions are not available', () => {
+      beforeEach(() => {
+        createComponent({
+          job: { userPermissions: { readBuild: false } },
+        });
       });
 
-      expect(findLog().exists()).toBe(false);
+      it('does not show the job log', () => {
+        expect(findLog().exists()).toBe(false);
+      });
     });
   });
 });

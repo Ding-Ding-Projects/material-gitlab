@@ -415,20 +415,148 @@ RSpec.describe Resolvers::Security::NamespaceSecurityProjectsResolver, feature_c
         end
       end
 
-      context 'with sort_by argument' do
-        context 'when sort_by is provided' do
-          let(:params) { { sort_by: 'sast' } }
+      context 'with trigger_type filter' do
+        let_it_be(:triage_project) { create(:project, name: 'triage-project', namespace: group) }
+        let_it_be(:triage_filter) do
+          create(:security_inventory_filters, project: triage_project,
+            triage_capabilities: { sast_false_positive: [true, false] })
+        end
 
-          it 'forwards sort_by to the projects finder service' do
-            expect(::Security::InventoryFilters::ProjectsFinderService)
-              .to receive(:new)
-              .with(namespace: group, params: hash_including(sort_by: 'sast'))
-              .and_call_original
+        let(:params) { { trigger_type: 'sast_false_positive' } }
 
-            resolved
+        before do
+          stub_licensed_features(security_inventory: true, security_scan_profiles: true)
+        end
+
+        it 'returns only projects with that trigger type attached' do
+          expect(resolved.nodes).to contain_exactly(triage_project)
+        end
+
+        context 'when security scan profiles are not available' do
+          before do
+            stub_licensed_features(security_inventory: true, security_scan_profiles: false)
+          end
+
+          it 'raises a resource not available error' do
+            expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) { resolved }
           end
         end
 
+        context 'when user does not have read_security_scan_profiles permission' do
+          before do
+            stub_ability(current_user, namespace, read_security_scan_profiles: false)
+          end
+
+          it 'raises a resource not available error' do
+            expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) { resolved }
+          end
+        end
+
+        context 'when the user is an auditor' do
+          let_it_be(:auditor) { create(:user, :auditor) }
+
+          let(:current_user) { auditor }
+
+          it 'returns only projects with that trigger type attached' do
+            expect(resolved.nodes).to contain_exactly(triage_project)
+          end
+        end
+      end
+
+      context 'with has_triage_coverage filter' do
+        let_it_be(:triage_project) { create(:project, name: 'triage-project', namespace: group) }
+        let_it_be(:triage_filter) do
+          create(:security_inventory_filters, project: triage_project,
+            triage_capabilities: { sast_false_positive: [true, false] })
+        end
+
+        before do
+          stub_licensed_features(security_inventory: true, security_scan_profiles: true)
+        end
+
+        context 'when true' do
+          let(:params) { { has_triage_coverage: true } }
+
+          it 'returns only projects with a triage capability on' do
+            expect(resolved.nodes).to contain_exactly(triage_project)
+          end
+        end
+
+        context 'when false' do
+          let(:params) { { has_triage_coverage: false } }
+
+          it 'returns only projects without a triage capability on' do
+            expect(resolved.nodes).to contain_exactly(project1, project2, project3, project4)
+          end
+        end
+
+        context 'when security scan profiles are not available' do
+          let(:params) { { has_triage_coverage: false } }
+
+          before do
+            stub_licensed_features(security_inventory: true, security_scan_profiles: false)
+          end
+
+          it 'raises a resource not available error' do
+            expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) { resolved }
+          end
+        end
+      end
+
+      context 'with security_scan_profile_id filter' do
+        let_it_be(:scan_profile) { create(:security_scan_profile, namespace: group) }
+        let_it_be(:profile_project) do
+          create(:project, name: 'profile-project', namespace: group).tap do |project|
+            create(:security_inventory_filters, project: project)
+          end
+        end
+
+        let(:params) { { security_scan_profile_id: scan_profile.to_global_id } }
+
+        before_all do
+          create(:security_scan_profile_project, scan_profile: scan_profile, project: profile_project)
+        end
+
+        before do
+          stub_licensed_features(security_inventory: true, security_scan_profiles: true)
+        end
+
+        it 'returns only projects attached to that profile' do
+          expect(resolved.nodes).to contain_exactly(profile_project)
+        end
+
+        context 'when security scan profiles are not available' do
+          before do
+            stub_licensed_features(security_inventory: true, security_scan_profiles: false)
+          end
+
+          it 'raises a resource not available error' do
+            expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) { resolved }
+          end
+        end
+
+        context 'when user does not have read_security_scan_profiles permission' do
+          before do
+            stub_ability(current_user, namespace, read_security_scan_profiles: false)
+          end
+
+          it 'raises a resource not available error' do
+            expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) { resolved }
+          end
+        end
+
+        context 'when scan_profile_projects_tab feature flag is disabled' do
+          before do
+            stub_feature_flags(scan_profile_projects_tab: false)
+          end
+
+          it 'raises a resource not available error' do
+            expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) { resolved }
+          end
+        end
+      end
+
+      context 'with sort_by argument' do
         context 'when sorting by analyzer status' do
           def create_project_with_sast(status)
             create(:project, namespace: sort_group).tap do |project|

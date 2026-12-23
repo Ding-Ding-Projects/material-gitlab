@@ -22,6 +22,22 @@ RSpec.describe ImportFailure, feature_category: :importers do
       expect(described_class.with_external_identifiers).to match_array([github_import_failure])
     end
 
+    it 'returns failures with the given source whose external_identifiers include the given ones' do
+      identifiers = github_import_failure.external_identifiers.except('title')
+      create(:import_failure, :github_import_failure, project: project, source: 'OtherSource')
+      create(:import_failure, project: project, source: github_import_failure.source,
+        external_identifiers: identifiers.merge('iid' => 3))
+
+      expect(described_class.with_source_and_external_identifiers_including(github_import_failure.source, identifiers))
+        .to contain_exactly(github_import_failure)
+    end
+
+    it 'returns failures with the given source' do
+      other_source_failure = create(:import_failure, project: project, source: 'OtherSource')
+
+      expect(described_class.with_source('OtherSource')).to contain_exactly(other_source_failure)
+    end
+
     it 'returns failures for the given correlation ID' do
       expect(described_class.failures_by_correlation_id(correlation_id)).to match_array([hard_failure, soft_failure])
     end
@@ -40,6 +56,32 @@ RSpec.describe ImportFailure, feature_category: :importers do
     end
   end
 
+  describe '.counts_by_relation_and_exception' do
+    let_it_be(:project) { create(:project) }
+
+    before_all do
+      create_list(
+        :import_failure, 2, :hard_failure,
+        project: project, relation_key: 'labels', exception_class: 'StandardError'
+      )
+      create(
+        :import_failure,
+        project: project, relation_key: 'labels', exception_class: 'RuntimeError', retry_count: nil
+      )
+      create(
+        :import_failure, :soft_failure,
+        project: project, relation_key: 'labels', exception_class: 'StandardError'
+      )
+    end
+
+    it 'counts failures with a nil or zero retry count per relation key and exception class' do
+      expect(project.import_failures.counts_by_relation_and_exception).to eq(
+        %w[labels StandardError] => 2,
+        %w[labels RuntimeError] => 1
+      )
+    end
+  end
+
   describe 'Associations' do
     it { is_expected.to belong_to(:project) }
     it { is_expected.to belong_to(:group) }
@@ -47,13 +89,15 @@ RSpec.describe ImportFailure, feature_category: :importers do
   end
 
   describe 'Validations' do
+    subject(:import_failure) { described_class.new }
+
     let_it_be(:group) { build(:group) }
     let_it_be(:project) { build(:project) }
     let_it_be(:user) { build(:user) }
 
     context 'has project' do
       before do
-        allow(subject).to receive(:project).and_return(project)
+        allow(import_failure).to receive(:project).and_return(project)
       end
 
       it { is_expected.to validate_absence_of(:group) }
@@ -62,7 +106,7 @@ RSpec.describe ImportFailure, feature_category: :importers do
 
     context 'has group' do
       before do
-        allow(subject).to receive(:group).and_return(group)
+        allow(import_failure).to receive(:group).and_return(group)
       end
 
       it { is_expected.to validate_absence_of(:project) }
@@ -71,7 +115,7 @@ RSpec.describe ImportFailure, feature_category: :importers do
 
     context 'has user' do
       before do
-        allow(subject).to receive(:user).and_return(user)
+        allow(import_failure).to receive(:user).and_return(user)
       end
 
       it { is_expected.to validate_absence_of(:project) }

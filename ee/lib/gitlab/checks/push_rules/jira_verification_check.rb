@@ -4,8 +4,6 @@ module Gitlab
   module Checks
     module PushRules
       class JiraVerificationCheck < ::Gitlab::Checks::BaseBulkChecker
-        include Gitlab::Utils::StrongMemoize
-
         def validate!
           return unless jira_enabled?
           return if skip_for_empty_project?
@@ -51,7 +49,15 @@ module Gitlab
           # Extract Jira issues from commit message - do this only once
           jira_issue_keys = extract_jira_issue_keys(commit.safe_message)
 
-          raise ::Gitlab::GitAccess::ForbiddenError, "No Jira issue found in commit message" if jira_issue_keys.empty?
+          if jira_issue_keys.empty?
+            # Only "Check issue exists" requires a Jira key. The assignee and
+            # status checks have nothing to verify when no key is referenced.
+            if jira_exists_check_enabled?
+              raise ::Gitlab::GitAccess::ForbiddenError, "No Jira issue found in commit message"
+            end
+
+            return
+          end
 
           issue_key = jira_issue_keys.first
 
@@ -149,7 +155,7 @@ module Gitlab
           end
 
           # Try instance-level integration
-          ::Integrations::Jira.instance_level
+          ::Integrations::Jira.instance_level(project.organization)
         end
 
         def jira_check_enabled?

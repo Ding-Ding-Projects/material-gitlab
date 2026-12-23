@@ -6,7 +6,7 @@ RSpec.describe Mutations::Projects::UpdateComplianceFrameworks, feature_category
   include GraphqlHelpers
   let_it_be(:group) { create(:group) }
   let_it_be(:framework) { create(:compliance_framework, :sox, namespace: group) }
-  let_it_be(:project) { create(:project, :repository, :with_compliance_framework, group: group) }
+  let_it_be(:project) { create(:project, :with_compliance_framework, group: group) }
   let_it_be(:current_user) { create(:user) }
   let_it_be(:existing_framework) { project.compliance_management_frameworks.first }
 
@@ -68,6 +68,47 @@ RSpec.describe Mutations::Projects::UpdateComplianceFrameworks, feature_category
               format(_("Framework id(s) [%{record_id}] are invalid."), record_id: non_existing_record_id))
           end
         end
+      end
+    end
+
+    context 'when current_user is a security manager and a framework has a pipeline path' do
+      let_it_be(:framework_with_path) do
+        create(:compliance_framework, :with_pipeline, name: 'with path', namespace: group)
+      end
+
+      subject(:resolve_removal) do
+        mutation.resolve(project_id: GitlabSchema.id_from_object(project),
+          compliance_framework_ids: [GitlabSchema.id_from_object(existing_framework)])
+      end
+
+      before_all do
+        group.add_member(current_user, Gitlab::Access::SECURITY_MANAGER)
+      end
+
+      before do
+        stub_licensed_features(
+          compliance_framework: true, custom_compliance_frameworks: true,
+          evaluate_group_level_compliance_pipeline: true)
+
+        create(:compliance_framework_project_setting, project: project,
+          compliance_management_framework: framework_with_path)
+      end
+
+      it 'returns an error and keeps the framework', :aggregate_failures do
+        expect(resolve_removal[:errors]).to contain_exactly(
+          'You are not allowed to remove framework with path because it has a compliance pipeline configured.')
+        expect(project.reload.compliance_management_frameworks).to include(framework_with_path)
+      end
+
+      it 'does not change the compliance pipeline of the project after remove and add back' do
+        expect { resolve_removal }.not_to change { project.reload.pipeline_configuration_full_path }
+
+        mutation.resolve(project_id: GitlabSchema.id_from_object(project),
+          compliance_framework_ids: [GitlabSchema.id_from_object(existing_framework),
+            GitlabSchema.id_from_object(framework_with_path)])
+
+        expect(project.reload.pipeline_configuration_full_path)
+          .to eq(framework_with_path.pipeline_configuration_full_path)
       end
     end
 

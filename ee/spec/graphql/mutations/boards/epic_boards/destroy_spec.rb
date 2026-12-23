@@ -12,13 +12,13 @@ RSpec.describe ::Mutations::Boards::EpicBoards::Destroy, feature_category: :plan
 
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
-  subject { mutation.resolve(id: board.to_global_id) }
+  subject(:resolve_mutation) { mutation.resolve(id: board.to_global_id) }
 
   before do
     stub_licensed_features(epics: true)
   end
 
-  context 'field tests' do
+  context 'with field tests' do
     subject { described_class }
 
     it { is_expected.to have_graphql_arguments(:clientMutationId, :id) }
@@ -26,7 +26,7 @@ RSpec.describe ::Mutations::Boards::EpicBoards::Destroy, feature_category: :plan
   end
 
   it 'raises error when user does not have permission to destroy the board' do
-    expect { subject }
+    expect { resolve_mutation }
       .to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
   end
 

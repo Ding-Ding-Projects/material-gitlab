@@ -40,6 +40,12 @@ module Geo
           raise Gitlab::AbstractMethodError
         end
 
+        # @param count_label [String] affected_count for display, "+" suffixed when capped
+        # @return [String] the message for a dry run
+        def dry_run_message(count_label)
+          "Dry run: #{count_label} records would be affected. Re-run with DRY_RUN=false to resolve."
+        end
+
         # @return [String] success message for a completed real run
         def summary(...)
           raise Gitlab::AbstractMethodError
@@ -49,9 +55,7 @@ module Geo
 
         attr_reader :error_type, :options
 
-        # uniq: several replicators can share one registry class (for example every upload
-        # replicator maps to Geo::UploadRegistry), and scanning the same registry twice would
-        # double-count affected rows.
+        # uniq guards against two replicators sharing a registry class, which would double-count.
         def registry_classes
           Gitlab::Geo.replication_enabled_replicator_classes.map(&:registry_class).uniq
         end

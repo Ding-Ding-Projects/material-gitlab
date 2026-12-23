@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabのエピックボードで、グループエピックを管理、可視化します。ラベルとウェイトを使用して、進捗状況を作成、整理、フィルタリング、追跡します。
 title: エピックボード
 ---
@@ -40,7 +40,7 @@ title: エピックボード
 
 ## エピックボードを作成 {#create-an-epic-board}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナー以上のロールが必要です。
 
@@ -61,7 +61,7 @@ title: エピックボード
 
 ## エピックボードを削除 {#delete-an-epic-board}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナー以上のロールが必要です。
 - グループに2つ以上のボードが存在する必要があります。
@@ -91,7 +91,7 @@ title: エピックボード
 
 {{< /history >}}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナー以上のロールが必要です。
 
@@ -117,7 +117,7 @@ title: エピックボード
 
 リストを削除しても、エピックとラベルには影響しません。削除されるのはリストビューのみです。必要に応じて、いつでも後で再作成できます。
 
-前提要件: 
+前提条件: 
 
 - グループのプランナー以上のロールが必要です。
 
@@ -129,7 +129,7 @@ title: エピックボード
 
 ### エピックボードからエピックを作成 {#create-an-epic-from-an-epic-board}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナー以上のロールが必要です。
 - 最初に[リストを作成](#create-a-new-list)する必要があります。
@@ -163,7 +163,7 @@ title: エピックボード
 
 エピックとリストは、ドラッグして移動できます。
 
-前提要件: 
+前提条件: 
 
 - グループのプランナー以上のロールが必要です。
 
@@ -183,7 +183,7 @@ title: エピックボード
 
 別のエピックがフィルターで非表示になっている場合でも、エピックはリストの一番上に移動されます。
 
-前提要件: 
+前提条件: 
 
 - グループのプランナー以上のロールが必要です。
 
@@ -204,7 +204,7 @@ title: エピックボード
 
 別のエピックがフィルターで非表示になっている場合でも、エピックはリストの一番下に移動されます。
 
-前提要件: 
+前提条件: 
 
 - グループのプランナー以上のロールが必要です。
 
@@ -225,7 +225,7 @@ title: エピックボード
 
 ### エピックボードのスコープを編集 {#edit-the-scope-of-an-epic-board}
 
-前提要件: 
+前提条件: 
 
 - グループのプランナー以上のロールが必要です。
 

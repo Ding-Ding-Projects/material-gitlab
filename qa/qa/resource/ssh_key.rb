@@ -12,7 +12,8 @@ module QA
 
       def initialize
         self.title = Time.now.to_f
-        @expires_at = Date.today + 2
+        # Expire in 2 days just in case the key is created just before midnight
+        @expires_at = Time.now.utc.to_date + 2
       end
 
       def key

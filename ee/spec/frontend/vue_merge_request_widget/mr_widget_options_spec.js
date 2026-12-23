@@ -4,21 +4,23 @@ import VueApollo from 'vue-apollo';
 import { createMockSubscription as createMockApolloSubscription } from 'mock-apollo-client';
 import { GlSprintf } from '@gitlab/ui';
 
-import readyToMergeResponse from 'test_fixtures/graphql/merge_requests/states/ready_to_merge.query.graphql.json';
+import readyToMergeResponse from 'test_fixtures/graphql/merge_requests/states/merge_widget.query.graphql.json';
 import approvedByCurrentUser from 'test_fixtures/graphql/merge_requests/approvals/approvals.query.graphql.json';
 import getStateQueryResponse from 'test_fixtures/graphql/merge_requests/get_state.query.graphql.json';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 
 import MrWidgetOptions from 'ee/vue_merge_request_widget/mr_widget_options.vue';
 import WidgetContainer from 'ee/vue_merge_request_widget/components/widget/app.vue';
+import MrRiskAssessmentWidget from 'ee/vue_merge_request_widget/widgets/risk_assessment/app.vue';
 import MrWidgetSecurityPolicyPipelineNote from 'ee/vue_merge_request_widget/components/mr_widget_security_policy_pipeline_note.vue';
 import MrWidgetApprovals from 'ee_else_ce/vue_merge_request_widget/components/approvals/approvals.vue';
 import mergeChecksQuery from '~/vue_merge_request_widget/queries/merge_checks.query.graphql';
-import mergeChecksSubscription from '~/vue_merge_request_widget/queries/merge_checks.subscription.graphql';
 import Loading from '~/vue_merge_request_widget/components/loading.vue';
+import MergeChecks from '~/vue_merge_request_widget/components/merge_checks.vue';
 import eventHub from '~/vue_merge_request_widget/event_hub';
 
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { stubComponent } from 'helpers/stub_component';
 import { TEST_HOST } from 'helpers/test_constants';
 import waitForPromises from 'helpers/wait_for_promises';
 
@@ -32,15 +34,16 @@ import { SUCCESS } from '~/vue_merge_request_widget/components/deployment/consta
 import _Deployment from '~/vue_merge_request_widget/components/deployment/deployment.vue';
 
 import getStateQuery from 'ee/vue_merge_request_widget/queries/get_state.query.graphql';
-import getStateSubscription from '~/vue_merge_request_widget/queries/get_state.subscription.graphql';
-import readyToMergeSubscription from '~/vue_merge_request_widget/queries/states/ready_to_merge.subscription.graphql';
-import readyToMergeQuery from '~/vue_merge_request_widget/queries/states/ready_to_merge.query.graphql';
-import mergeQuery from '~/vue_merge_request_widget/queries/states/new_ready_to_merge.query.graphql';
+import getStateSubscription from 'ee/vue_merge_request_widget/queries/get_state.subscription.graphql';
+import blockingMergeRequestsStatusSubscription from 'ee/vue_merge_request_widget/queries/blocking_merge_requests_status.subscription.graphql';
+import readyToMergeSubscription from '~/vue_merge_request_widget/queries/states/merge_widget.subscription.graphql';
+import readyToMergeQuery from '~/vue_merge_request_widget/queries/states/merge_widget.query.graphql';
+import mergeQuery from '~/vue_merge_request_widget/queries/states/ready_to_merge.query.graphql';
 import approvalsQuery from 'ee_else_ce/vue_merge_request_widget/components/approvals/queries/approvals.query.graphql';
 import approvedBySubscription from 'ee_else_ce/vue_merge_request_widget/components/approvals/queries/approvals.subscription.graphql';
 import blockingMergeRequestsQuery from 'ee/vue_merge_request_widget/queries/blocking_merge_requests.query.graphql';
 
-import mockData from './mock_data';
+import mockData, { mockEeMrWidgetData } from './mock_data';
 
 jest.mock('~/vue_shared/components/help_popover.vue');
 
@@ -52,10 +55,12 @@ describe('ee merge request widget options', () => {
   let mock;
 
   const findWidgetContainer = () => wrapper.findComponent(WidgetContainer);
+  const findRiskAssessmentWidget = () => wrapper.findComponent(MrRiskAssessmentWidget);
   const findApprovalsWidget = () => wrapper.findComponent(MrWidgetApprovals);
   const findPipelineContainer = () => wrapper.findComponentByTestId('pipeline-container');
   const findMergedPipelineContainer = () => wrapper.findByTestId('merged-pipeline-container');
   const findLoadingComponent = () => wrapper.findComponent(Loading);
+  const findMergeChecks = () => wrapper.findComponent(MergeChecks);
   const findMergeError = () => wrapper.findByTestId('merge-error');
   const findManageStorageDocsLink = () => wrapper.findByText('manage your storage usage');
   const findSecurityPolicyPipelineNote = () =>
@@ -78,8 +83,10 @@ describe('ee merge request widget options', () => {
     mountFn = shallowMountExtended,
     updatedMrData = {},
     mergeChecks = [],
+    mergeChecksHandler = jest.fn().mockResolvedValue(createMergeChecksResponse(mergeChecks)),
   } = {}) => {
-    gl.mrWidgetData = { ...mockData, ...updatedMrData };
+    const mrData = mockEeMrWidgetData(updatedMrData);
+    gl.mrWidgetData = { ...mrData };
     const queryResponse = {
       data: {
         project: {
@@ -110,7 +117,7 @@ describe('ee merge request widget options', () => {
           data: { project: { id: 1, mergeRequest: { id: 1, blockingMergeRequests: null } } },
         }),
       ],
-      [mergeChecksQuery, jest.fn().mockResolvedValue(createMergeChecksResponse(mergeChecks))],
+      [mergeChecksQuery, mergeChecksHandler],
     ];
     const subscriptionHandlers = [
       [
@@ -132,8 +139,8 @@ describe('ee merge request widget options', () => {
         },
       ],
       [getStateSubscription, () => createMockApolloSubscription()],
+      [blockingMergeRequestsStatusSubscription, () => createMockApolloSubscription()],
       [readyToMergeSubscription, () => createMockApolloSubscription()],
-      [mergeChecksSubscription, () => createMockApolloSubscription()],
     ];
     const apolloProvider = createMockApollo(queryHandlers);
 
@@ -143,12 +150,12 @@ describe('ee merge request widget options', () => {
 
     wrapper = mountFn(MrWidgetOptions, {
       propsData: {
-        mrData: {
-          ...mockData,
-          ...updatedMrData,
-        },
+        mrData,
       },
-      stubs: { GlSprintf },
+      stubs: {
+        GlSprintf,
+        MrRiskAssessmentWidget: stubComponent(MrRiskAssessmentWidget),
+      },
       apolloProvider,
     });
   };
@@ -174,41 +181,47 @@ describe('ee merge request widget options', () => {
 
   describe('computed', () => {
     describe('shouldRenderApprovals', () => {
-      it('should return false when in empty state', async () => {
-        createComponent({
-          updatedMrData: {
-            has_approvals_available: true,
-          },
+      describe('when in empty state', () => {
+        beforeEach(async () => {
+          createComponent({
+            updatedMrData: {
+              has_approvals_available: true,
+            },
+          });
+          await waitForPromises();
+          wrapper.vm.mr = {
+            ...wrapper.vm.mr,
+            setGraphqlData: jest.fn(),
+            state: 'nothingToMerge',
+          };
+          await nextTick();
         });
-        await waitForPromises();
 
-        wrapper.vm.mr = {
-          ...wrapper.vm.mr,
-          setGraphqlData: jest.fn(),
-          state: 'nothingToMerge',
-        };
-
-        await nextTick();
-        expect(findLoadingComponent().exists()).toBe(false);
-        expect(findApprovalsWidget().exists()).toBe(false);
+        it('should return false', () => {
+          expect(findLoadingComponent().exists()).toBe(false);
+          expect(findApprovalsWidget().exists()).toBe(false);
+        });
       });
 
-      it('should return true when requiring approvals and in non-empty state', async () => {
-        createComponent({
-          updatedMrData: {
-            has_approvals_available: true,
-          },
+      describe('when requiring approvals and in non-empty state', () => {
+        beforeEach(async () => {
+          createComponent({
+            updatedMrData: {
+              has_approvals_available: true,
+            },
+          });
+          await waitForPromises();
+          wrapper.vm.mr = {
+            ...wrapper.vm.mr,
+            setGraphqlData: jest.fn(),
+            state: 'readyToMerge',
+          };
+          await nextTick();
         });
-        await waitForPromises();
 
-        wrapper.vm.mr = {
-          ...wrapper.vm.mr,
-          setGraphqlData: jest.fn(),
-          state: 'readyToMerge',
-        };
-
-        await nextTick();
-        expect(findApprovalsWidget().exists()).toBe(true);
+        it('should return true', () => {
+          expect(findApprovalsWidget().exists()).toBe(true);
+        });
       });
     });
   });
@@ -235,12 +248,12 @@ describe('ee merge request widget options', () => {
     ];
 
     it('renders multiple deployments container', async () => {
-      createComponent({
-        updatedMrData: {
-          deployments: deploymentsMockData,
-        },
-      });
+      mock.onGet(mockData.ci_environments_status_path).reply(HTTP_STATUS_OK, deploymentsMockData);
+      createComponent();
       await waitForPromises();
+      eventHub.$emit('fetch-deployments', {});
+      await waitForPromises();
+
       expect(findPipelineContainer().exists()).toBe(true);
       expect(findPipelineContainer().props('mr').deployments).toEqual(deploymentsMockData);
       expect(findPipelineContainer().props('mr').postMergeDeployments).toHaveLength(0);
@@ -249,12 +262,10 @@ describe('ee merge request widget options', () => {
     // gitlab:quarantine_issue_url=https://gitlab.com/gitlab-org/gitlab/-/issues/426129
     // eslint-disable-next-line jest/no-disabled-tests
     it.skip('renders multiple deployments', async () => {
-      createComponent({
-        mountFn: mountExtended,
-        updatedMrData: {
-          deployments: deploymentsMockData,
-        },
-      });
+      mock.onGet(mockData.ci_environments_status_path).reply(HTTP_STATUS_OK, deploymentsMockData);
+      createComponent({ mountFn: mountExtended });
+      await waitForPromises();
+      eventHub.$emit('fetch-deployments', {});
       await waitForPromises();
       expect(wrapper.findAll('.deploy-heading')).toHaveLength(2);
     });
@@ -265,6 +276,24 @@ describe('ee merge request widget options', () => {
       createComponent();
       await waitForPromises();
       expect(findWidgetContainer().exists()).toBe(true);
+    });
+  });
+
+  describe('risk assessment widget', () => {
+    it('renders the widget with the merge request', async () => {
+      createComponent({ updatedMrData: { risk_classification_available: true } });
+      await waitForPromises();
+
+      expect(findRiskAssessmentWidget().props('mergeRequest').iid).toBe(mockData.iid);
+    });
+
+    describe('when risk assessment is not available', () => {
+      it('does not render the widget', async () => {
+        createComponent({ updatedMrData: { risk_classification_available: false } });
+        await waitForPromises();
+
+        expect(findRiskAssessmentWidget().exists()).toBe(false);
+      });
     });
   });
 
@@ -317,15 +346,25 @@ describe('ee merge request widget options', () => {
   });
 
   describe('loading state', () => {
-    it('displays when waiting for API requests to process', () => {
-      createComponent();
-      expect(findLoadingComponent().exists()).toBe(true);
+    describe('when waiting for API requests to process', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('displays', () => {
+        expect(findLoadingComponent().exists()).toBe(true);
+      });
     });
 
-    it('does not display when the API requests are processed', async () => {
-      createComponent();
-      await waitForPromises();
-      expect(findLoadingComponent().exists()).toBe(false);
+    describe('when the API requests are processed', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('does not display', () => {
+        expect(findLoadingComponent().exists()).toBe(false);
+      });
     });
   });
 
@@ -333,7 +372,7 @@ describe('ee merge request widget options', () => {
     const setupMergeError = async (error) => {
       createComponent();
       await waitForPromises();
-      eventHub.$emit('FailedToMerge', error);
+      eventHub.$emit('failed-to-merge', error);
       await nextTick();
     };
 
@@ -345,98 +384,213 @@ describe('ee merge request widget options', () => {
       expect(findMergeError().element.querySelector('.xss')).toBe(null);
     });
 
-    it('renders a docs link when storage is full', async () => {
-      const storageFullError = 'Your namespace storage is full';
-      await setupMergeError(storageFullError);
+    describe('when storage is full', () => {
+      let storageFullError;
 
-      expect(findMergeError().text()).toContain(storageFullError);
-      expect(findManageStorageDocsLink().attributes('href')).toBe(
-        '/help/user/storage_usage_quotas',
-      );
+      beforeEach(async () => {
+        storageFullError = 'Your namespace storage is full';
+        await setupMergeError(storageFullError);
+      });
+
+      it('renders a docs link', () => {
+        expect(findMergeError().text()).toContain(storageFullError);
+        expect(findManageStorageDocsLink().attributes('href')).toBe(
+          '/help/user/storage_usage_quotas',
+        );
+      });
+    });
+  });
+
+  describe('merge pipeline fork warning', () => {
+    const findForkWarning = () => wrapper.findByTestId('merge-pipeline-fork-warning');
+
+    beforeEach(async () => {
+      createComponent({
+        updatedMrData: {
+          merge_pipelines_enabled: true,
+          source_project_id: 1,
+          target_project_id: 2,
+        },
+      });
+      await waitForPromises();
+    });
+
+    it('keeps its top corners rounded without a merge error', () => {
+      expect(findForkWarning().classes()).not.toContain('gl-rounded-t-none');
+    });
+
+    describe('with a merge error above it', () => {
+      beforeEach(async () => {
+        eventHub.$emit('failed-to-merge', 'Rebase failed');
+        await nextTick();
+      });
+
+      it('squares its top corners', () => {
+        expect(findMergeError().exists()).toBe(true);
+        expect(findForkWarning().classes()).toContain('gl-rounded-t-none');
+      });
     });
   });
 
   describe('shouldShowSecurityPolicyPipelineNote', () => {
-    it('renders note when pipeline is passing and check is blocking', async () => {
-      createComponent({
-        updatedMrData: {
-          security_policies_path: '/group/project/-/security/policies',
-        },
-        mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'FAILED' }],
+    describe('when pipeline is passing and check is blocking', () => {
+      beforeEach(async () => {
+        createComponent({
+          updatedMrData: {
+            security_policies_path: '/group/project/-/security/policies',
+          },
+          mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'FAILED' }],
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findSecurityPolicyPipelineNote().exists()).toBe(true);
+      it('renders note', () => {
+        expect(findSecurityPolicyPipelineNote().exists()).toBe(true);
+      });
     });
 
-    it('renders note when check has WARNING status', async () => {
-      createComponent({
-        updatedMrData: {
-          security_policies_path: '/group/project/-/security/policies',
-        },
-        mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'WARNING' }],
+    describe('when check has WARNING status', () => {
+      beforeEach(async () => {
+        createComponent({
+          updatedMrData: {
+            security_policies_path: '/group/project/-/security/policies',
+          },
+          mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'WARNING' }],
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findSecurityPolicyPipelineNote().exists()).toBe(true);
+      it('renders note', () => {
+        expect(findSecurityPolicyPipelineNote().exists()).toBe(true);
+      });
     });
 
-    it('does not render note when pipeline is not passing', async () => {
-      createComponent({
-        updatedMrData: {
-          ci_status: 'failed',
-          security_policies_path: '/group/project/-/security/policies',
-        },
-        mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'FAILED' }],
+    describe('when pipeline is not passing', () => {
+      beforeEach(async () => {
+        createComponent({
+          updatedMrData: {
+            ci_status: 'failed',
+            security_policies_path: '/group/project/-/security/policies',
+          },
+          mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'FAILED' }],
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findSecurityPolicyPipelineNote().exists()).toBe(false);
+      it('does not render note', () => {
+        expect(findSecurityPolicyPipelineNote().exists()).toBe(false);
+      });
     });
 
-    it('does not render note when securityPoliciesPath is empty', async () => {
-      createComponent({
-        mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'FAILED' }],
+    describe('when securityPoliciesPath is empty', () => {
+      beforeEach(async () => {
+        createComponent({
+          mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'FAILED' }],
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findSecurityPolicyPipelineNote().exists()).toBe(false);
+      it('does not render note', () => {
+        expect(findSecurityPolicyPipelineNote().exists()).toBe(false);
+      });
     });
 
-    it('does not render note when check status is SUCCESS', async () => {
-      createComponent({
-        updatedMrData: {
-          security_policies_path: '/group/project/-/security/policies',
-        },
-        mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'SUCCESS' }],
+    describe('when check status is SUCCESS', () => {
+      beforeEach(async () => {
+        createComponent({
+          updatedMrData: {
+            security_policies_path: '/group/project/-/security/policies',
+          },
+          mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'SUCCESS' }],
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findSecurityPolicyPipelineNote().exists()).toBe(false);
+      it('does not render note', () => {
+        expect(findSecurityPolicyPipelineNote().exists()).toBe(false);
+      });
     });
 
-    it('does not render note when no security policy pipeline check exists', async () => {
-      createComponent({
-        updatedMrData: {
-          security_policies_path: '/group/project/-/security/policies',
-        },
-        mergeChecks: [],
+    describe('when no security policy pipeline check exists', () => {
+      beforeEach(async () => {
+        createComponent({
+          updatedMrData: {
+            security_policies_path: '/group/project/-/security/policies',
+          },
+          mergeChecks: [],
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findSecurityPolicyPipelineNote().exists()).toBe(false);
+      it('does not render note', () => {
+        expect(findSecurityPolicyPipelineNote().exists()).toBe(false);
+      });
     });
 
-    it('applies !gl-rounded-b-none to pipeline container when note is shown', async () => {
+    describe('when note is shown', () => {
+      beforeEach(async () => {
+        createComponent({
+          updatedMrData: {
+            security_policies_path: '/group/project/-/security/policies',
+          },
+          mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'FAILED' }],
+        });
+        await waitForPromises();
+      });
+
+      it('applies !gl-rounded-b-none to pipeline container', () => {
+        expect(findPipelineContainer().classes()).toContain('!gl-rounded-b-none');
+      });
+    });
+  });
+
+  describe('merge checks', () => {
+    const openMrData = { state: 'opened', source_branch_exists: true, target_branch_sha: 'abc123' };
+
+    describe('when the widget state is refetched', () => {
+      let mergeChecksHandler;
+
+      beforeEach(async () => {
+        mergeChecksHandler = jest.fn().mockResolvedValue(createMergeChecksResponse());
+        createComponent({ updatedMrData: openMrData, mergeChecksHandler });
+        await waitForPromises();
+        eventHub.$emit('mr-widget-update-requested');
+        await waitForPromises();
+      });
+
+      it('refetches the merge checks', () => {
+        expect(mergeChecksHandler).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('shows the merge checks as loading until the merge checks query resolves', async () => {
       createComponent({
-        updatedMrData: {
-          security_policies_path: '/group/project/-/security/policies',
-        },
-        mergeChecks: [{ identifier: 'SECURITY_POLICY_PIPELINE_CHECK', status: 'FAILED' }],
+        updatedMrData: openMrData,
+        mergeChecksHandler: jest.fn(() => new Promise(() => {})),
       });
       await waitForPromises();
 
-      expect(findPipelineContainer().classes()).toContain('!gl-rounded-b-none');
+      expect(findMergeChecks().props('isLoadingMergeChecks')).toBe(true);
+      expect(findMergeChecks().props('mr').state).toBeNull();
+    });
+
+    describe.each`
+      status       | expectedState
+      ${'FAILED'}  | ${'mergeChecksFailed'}
+      ${'SUCCESS'} | ${'readyToMerge'}
+    `('when a merge check has the status $status', ({ status, expectedState }) => {
+      beforeEach(async () => {
+        createComponent({
+          updatedMrData: openMrData,
+          mergeChecks: [{ identifier: 'DRAFT_STATUS', status }],
+        });
+        await waitForPromises();
+      });
+
+      it(`sets the state to ${expectedState}`, () => {
+        expect(findMergeChecks().props('isLoadingMergeChecks')).toBe(false);
+        expect(findMergeChecks().props('mr').state).toBe(expectedState);
+      });
     });
   });
 });

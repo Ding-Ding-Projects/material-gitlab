@@ -93,6 +93,55 @@ RSpec.describe Gitlab::ContributionsCalendar, feature_category: :user_profile do
     end
   end
 
+  describe 'with organization isolation' do
+    let_it_be(:other_organization) { create(:organization) }
+    let_it_be(:other_organization_group) do
+      create(:group, :public, organization: other_organization) do |group|
+        create(:group_member, user: contributor, group: group)
+      end
+    end
+
+    let!(:other_organization_event) { create_epic_event(other_organization_group, today) }
+
+    context 'when the organization is isolated' do
+      before do
+        allow(::Gitlab::Organizations::Isolation).to receive(:isolated_organization)
+          .and_return(public_group.organization)
+      end
+
+      it 'limits contributed groups to the isolated organization' do
+        expect(calendar.groups).to contain_exactly(public_group)
+      end
+
+      it 'counts only group events from the isolated organization' do
+        expect(calendar.activity_dates[today]).to eq(3)
+      end
+
+      it 'returns only group events from the isolated organization' do
+        expect(calendar.events_by_date(today)).to contain_exactly(
+          public_group_epic_created_event, public_group_epic_closed_event, public_group_epic_commented_event
+        )
+      end
+    end
+
+    context 'when the organization is not isolated' do
+      before do
+        allow(::Gitlab::Organizations::Isolation).to receive(:isolated_organization).and_return(nil)
+      end
+
+      it 'counts group events from all organizations' do
+        expect(calendar.activity_dates[today]).to eq(4)
+      end
+
+      it 'returns group events from all organizations' do
+        expect(calendar.events_by_date(today)).to contain_exactly(
+          public_group_epic_created_event, public_group_epic_closed_event, public_group_epic_commented_event,
+          other_organization_event
+        )
+      end
+    end
+  end
+
   def create_note_event(group, day, hour = 0)
     epic = create(:epic, group: group, author: contributor)
     note = create(:note, author: contributor, noteable: epic)

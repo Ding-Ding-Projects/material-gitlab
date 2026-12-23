@@ -17,77 +17,13 @@
 }
 
 .milestone-sidebar {
-  .milestone-progress {
-    .title {
-      padding-top: 5px;
-    }
-
-    .progress {
-      height: 6px;
-      margin: 0;
-    }
-
-    .sidebar-collapsed-icon .progress {
-      margin: 5px 0;
-      width: calc( 100% - 1.5rem );
-    }
-  }
-
-  .collapsed-milestone-date {
-    font-size: 12px;
-  }
-
-  .milestone-date {
-    display: block;
-  }
-
-  .date-separator {
-    line-height: 5px;
+  .milestone-progress .progress {
+    height: 6px;
   }
 
   .remaining-days strong {
     font-weight: $gl-font-weight-normal;
   }
-
-  .milestone-stat {
-    float: left;
-    margin-right: 14px;
-  }
-
-  .milestone-stat:last-child {
-    margin-right: 0;
-  }
-
-  .right-sidebar-expanded & {
-    .gutter-toggle {
-      margin-bottom: $sidebar-milestone-toggle-bottom-margin;
-    }
-  }
-
-  .right-sidebar-collapsed & {
-    .milestone-progress {
-      padding-top: 0;
-    }
-
-    .reference {
-      @apply gl-border-t;
-    }
-  }
-}
-
-// Aligns collapsed sidebar toggle height and border color with topbar
-.panels-container {
-  .milestone-sidebar {
-    // stylelint-disable-next-line gitlab/no-js-class
-    .js-sidebar-toggle.gutter-toggle {
-      height: 49px;
-    }
-  }
-}
-
-// stylelint-disable-next-line gitlab/no-js-class
-.js-right-sidebar.right-sidebar-expanded {
-    display: block !important;
 }
 
 .milestone-issues-list,

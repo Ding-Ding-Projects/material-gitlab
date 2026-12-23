@@ -22,7 +22,7 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
     create(:deploy_token, read_package_registry: false, write_package_registry: true, projects: [project])
   end
 
-  let(:user) { personal_access_token.user }
+  let_it_be(:user) { personal_access_token.user }
   let(:ci_build) { create(:ci_build, :running, user: user, project: project) }
   let(:snowplow_gitlab_standard_context) do
     { user: user, project: project, namespace: project.namespace, property: 'i_package_generic_user' }
@@ -79,8 +79,8 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
   end
 
   shared_examples 'secure endpoint' do
-    before do
-      project.add_developer(user) # -- Does not work in before_all
+    before_all do
+      project.add_developer(user)
     end
 
     it 'rejects malicious request' do
@@ -180,9 +180,17 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       it_behaves_like 'updating personal access token last used' do
         subject { authorize_upload_file(workhorse_headers.merge(personal_access_token_header)) }
       end
+
+      context 'with a deploy token' do
+        it_behaves_like 'package final store path authorize rate limit' do
+          def send_final_store_path_request(extra_headers = {})
+            authorize_upload_file(workhorse_headers.merge(deploy_token_header(deploy_token_rw.token), extra_headers))
+          end
+        end
+      end
     end
 
-    context 'application security' do
+    context 'with application security' do
       using RSpec::Parameterized::TableSyntax
 
       where(:param_name, :param_value) do
@@ -202,8 +210,8 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
     end
 
     context 'for use_final_store_path' do
-      before do
-        project.add_developer(user) # -- Does not work in before_all
+      before_all do
+        project.add_developer(user)
       end
 
       it 'sends use_final_store_path with true' do
@@ -215,7 +223,20 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       end
     end
 
-    context 'with package protection rule for different roles and package_name_patterns' do
+    context 'for the maximum file size' do
+      let(:maximum_size) { project.actual_limits.generic_packages_max_file_size }
+
+      subject { authorize_upload_file(workhorse_headers.merge(personal_access_token_header)) }
+
+      before_all do
+        project.add_developer(user)
+      end
+
+      it_behaves_like 'sending the maximum size and its error response to Workhorse'
+    end
+
+    context 'with package protection rule for different roles and package_name_patterns',
+      :clean_gitlab_redis_shared_state do
       let_it_be(:pat_developer) { create(:personal_access_token, user: create(:user, developer_of: project)) }
       let_it_be(:pat_developer_auth_header) { personal_access_token_header(pat_developer.token) }
       let_it_be(:pat_maintainer) { create(:personal_access_token, user: create(:user, maintainer_of: project)) }
@@ -241,6 +262,8 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       end
 
       before do
+        stub_package_file_object_storage(direct_upload: true)
+
         package_protection_rule.update!(
           package_name_pattern: package_name_pattern,
           minimum_access_level_for_push: minimum_access_level_for_push
@@ -248,12 +271,16 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       end
 
       shared_examples 'authorized package' do
-        it { is_expected.to have_gitlab_http_status(:ok) }
+        it 'responds with ok and prepares a pending direct upload', :aggregate_failures do
+          expect { subject }.to change { ObjectStorage::PendingDirectUpload.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
       end
 
       shared_examples 'protected package' do
-        it 'responds with forbidden' do
-          subject
+        it 'responds with forbidden without preparing a pending direct upload', :aggregate_failures do
+          expect { subject }.not_to change { ObjectStorage::PendingDirectUpload.count }
 
           expect(response).to have_gitlab_http_status(:forbidden)
           expect(json_response).to include 'message' => '403 Forbidden - Package protected.'
@@ -310,12 +337,12 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
         upload_file(params, workhorse_headers.merge(personal_access_token_header(pat.token)))
       end
 
-      before do
-        project.add_developer(user) # -- Does not work in before_all
+      before_all do
+        project.add_developer(user)
       end
     end
 
-    context 'authentication' do
+    context 'with authentication' do
       where(:project_visibility, :user_role, :member?, :authenticate_with, :expected_status) do
         'PUBLIC'  | :guest     | true  | :personal_access_token         | :forbidden
         'PUBLIC'  | :guest     | true  | :user_basic_auth               | :forbidden
@@ -388,9 +415,29 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       end
     end
 
-    context 'when user can upload packages and has valid credentials' do
+    # #security The same stale legacy column also left create_package authorized, so publishing kept
+    # working after the package registry had been disabled through the project API.
+    context 'when the package registry is disabled through the project API' do
+      before_all do
+        project.add_developer(user)
+      end
+
       before do
-        project.add_developer(user) # -- Does not work in before_all
+        # The flat attribute write performed by the REST project update endpoint.
+        project.update!(package_registry_access_level: 'disabled')
+      end
+
+      it 'rejects the upload' do
+        expect { upload_file(params, workhorse_headers.merge(personal_access_token_header)) }
+          .to not_change { ::Packages::PackageFile.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
+    context 'when user can upload packages and has valid credentials' do
+      before_all do
+        project.add_developer(user)
       end
 
       shared_examples 'creates a package and package file' do
@@ -422,7 +469,7 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
 
         context 'with select' do
           context 'with a valid value' do
-            context 'package_file' do
+            context 'with package_file' do
               let(:params) { super().merge(select: 'package_file') }
 
               it 'returns a package file' do
@@ -452,7 +499,7 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
         end
 
         context 'with a status' do
-          context 'valid status' do
+          context 'with valid status' do
             let(:params) { super().merge(status: 'hidden') }
 
             it 'assigns the status to the package' do
@@ -469,7 +516,7 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
             end
           end
 
-          context 'invalid status' do
+          context 'with invalid status' do
             let(:params) { super().merge(status: 'processing') }
 
             it 'rejects the package' do
@@ -483,7 +530,7 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
             end
           end
 
-          context 'different versions' do
+          context 'with different versions' do
             where(:version, :expected_status) do
               '1.3.350-20201230123456'                   | :created
               '1.2.3'                                    | :created
@@ -611,7 +658,7 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
         end
       end
 
-      context 'event tracking' do
+      context 'with event tracking' do
         subject { upload_file(params, workhorse_headers.merge(personal_access_token_header)) }
 
         it_behaves_like 'a package tracking event', described_class.name, 'push_package'
@@ -660,12 +707,26 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
           expect(response).to have_gitlab_http_status(:created)
         end
 
+        it_behaves_like 'keeping a stored final store path upload', status: :created do
+          def upload_final_store_path_file
+            upload_file({ file: final_store_path_file }, headers, package_name: package_name,
+              package_version: package_version)
+          end
+        end
+
         context 'when package duplicates are not allowed' do
           before do
             package_settings.update!(generic_duplicates_allowed: false, generic_duplicate_exception_regex: '')
           end
 
           it_behaves_like 'returns a bad request'
+
+          it_behaves_like 'discarding a rejected final store path upload', status: :bad_request do
+            def upload_final_store_path_file
+              upload_file({ file: final_store_path_file }, headers, package_name: package_name,
+                package_version: package_version)
+            end
+          end
 
           context 'when regex matches package name' do
             before do
@@ -736,7 +797,7 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
           end
         end
 
-        context 'marked as pending_destruction' do
+        context 'when marked as pending_destruction' do
           it 'does create a new package' do
             existing_package.pending_destruction!
             expect { upload_file(params, headers, package_name: package_name, package_version: package_version) }
@@ -746,10 +807,51 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
             expect(response).to have_gitlab_http_status(:created)
           end
         end
+
+        context 'when changing the status of the existing package' do
+          let(:params) { super().merge(status: 'hidden') }
+
+          shared_examples 'rejecting the status change' do
+            it 'returns forbidden and leaves the package untouched' do
+              expect { upload_api_call }
+                .to not_change { existing_package.reload.status }
+                .and not_change { Packages::PackageFile.count }
+
+              aggregate_failures do
+                expect(response).to have_gitlab_http_status(:forbidden)
+                expect(json_response['message'])
+                  .to eq('403 Forbidden - Insufficient permissions to change the package status')
+              end
+            end
+          end
+
+          context 'when the user can update packages' do
+            before_all do
+              project.add_maintainer(user)
+            end
+
+            it 'hides the package' do
+              expect { upload_api_call }.to change { existing_package.reload.status }.to('hidden')
+
+              expect(response).to have_gitlab_http_status(:created)
+            end
+          end
+
+          context 'when the user cannot update packages' do
+            it_behaves_like 'rejecting the status change'
+          end
+
+          context 'when a deploy token is used' do
+            let(:headers) { workhorse_headers.merge(deploy_token_header(deploy_token_wo.token)) }
+
+            it_behaves_like 'rejecting the status change'
+          end
+        end
       end
 
       shared_examples 'handling a race condition' do
         let(:headers) { workhorse_headers.merge(personal_access_token_header) }
+
         it 'retries and creates the package and package file successfully' do
           call_count = 0
 
@@ -885,7 +987,7 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       end
     end
 
-    context 'application security' do
+    context 'with application security' do
       where(:param_name, :param_value) do
         :package_name | 'my-package/../'
         :package_name | 'my-package%2f%2e%2e%2f'
@@ -1020,12 +1122,12 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
         download_file(personal_access_token_header(pat.token))
       end
 
-      before do
-        project.add_developer(user) # -- Does not work in before_all
+      before_all do
+        project.add_developer(user)
       end
     end
 
-    context 'authentication' do
+    context 'with authentication' do
       where(:project_visibility, :user_role, :member?, :authenticate_with, :expected_status) do
         'PUBLIC'  | :developer | true  | :personal_access_token         | :success
         'PUBLIC'  | :guest     | true  | :personal_access_token         | :success
@@ -1114,6 +1216,37 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
           end
         end
       end
+
+      context 'with a deploy token the lookup finds but that has expired' do
+        # The token is found through the DeployToken.active scope, in the
+        # database, and is then checked again with DeployToken#expired?, in
+        # Ruby. This stands for the two disagreeing.
+        before do
+          allow_next_found_instance_of(DeployToken) do |token|
+            allow(token).to receive(:expired?).and_return(true)
+          end
+        end
+
+        it 'responds with forbidden and says why' do
+          download_file(deploy_token_header(deploy_token_ro.token))
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to eq('403 Forbidden - This deploy token has expired.')
+        end
+      end
+
+      context 'with a deploy token that expires in an hour' do
+        let(:deploy_token) do
+          create(:deploy_token, read_package_registry: true, expires_at: 1.hour.from_now.to_datetime,
+            projects: [project])
+        end
+
+        it 'responds with success' do
+          download_file(deploy_token_header(deploy_token.token))
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+      end
     end
 
     context 'with access to package registry for everyone' do
@@ -1129,6 +1262,73 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
 
         expect(response).to have_gitlab_http_status(:success)
       end
+
+      context 'with a job token from a project outside the allowlist' do
+        let(:other_job) { create(:ci_build, :running, user: user) }
+
+        before do
+          project.update!(ci_inbound_job_token_scope_enabled: true)
+        end
+
+        it 'responds with success' do
+          download_file(job_token_header(other_job.token))
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+
+        context 'when the job project is on the allowlist without read_packages' do
+          before do
+            create(:ci_job_token_project_scope_link,
+              source_project: project,
+              target_project: other_job.project,
+              direction: :inbound,
+              job_token_policies: [],
+              default_permissions: false
+            )
+          end
+
+          it 'responds with forbidden' do
+            download_file(job_token_header(other_job.token))
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+          end
+        end
+
+        context 'when the package registry is only open to project members' do
+          before_all do
+            project.add_developer(user)
+          end
+
+          before do
+            project.project_feature.update!(package_registry_access_level: ProjectFeature::ENABLED)
+          end
+
+          it 'responds with not found' do
+            download_file(job_token_header(other_job.token))
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+      end
+    end
+
+    # #security Disabling the package registry through PUT /projects/:id left the legacy
+    # projects.packages_enabled column true, so anonymous downloads from a public project kept
+    # succeeding after the owner had disabled the registry.
+    context 'when the package registry is disabled through the project API' do
+      let_it_be(:user_role) { :anonymous }
+
+      before do
+        project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+        # The flat attribute write performed by the REST project update endpoint.
+        project.update!(package_registry_access_level: 'disabled')
+      end
+
+      it 'does not serve the package file to an anonymous user' do
+        download_file(auth_header)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
     end
 
     context 'with package status' do
@@ -1139,8 +1339,11 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       end
 
       with_them do
+        before_all do
+          project.add_developer(user)
+        end
+
         before do
-          project.add_developer(user) # -- Does not work in before_all
           package.update!(status: package_status)
         end
 
@@ -1158,9 +1361,9 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       end
     end
 
-    context 'event tracking' do
-      before do
-        project.add_developer(user) # -- Does not work in before_all
+    context 'with event tracking' do
+      before_all do
+        project.add_developer(user)
       end
 
       subject { download_file(personal_access_token_header) }
@@ -1200,7 +1403,7 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       expect(response).to have_gitlab_http_status(:bad_request)
     end
 
-    context 'application security' do
+    context 'with application security' do
       where(:param_name, :param_value) do
         :package_name | 'my-package/../'
         :package_name | 'my-package%2f%2e%2e%2f'
@@ -1234,8 +1437,11 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
     context 'when file has path' do
       let_it_be(:file_path) { "path/to/#{package_file.file_name}" }
 
+      before_all do
+        project.add_developer(user)
+      end
+
       before do
-        project.add_developer(user) # -- Does not work in before_all
         package_file.update_column(:file_name, URI.encode_uri_component(file_path))
       end
 
@@ -1249,8 +1455,11 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
     context 'when there is + sign is in filename' do
       let(:file_name) { 'my+file.tar.gz' }
 
+      before_all do
+        project.add_developer(user)
+      end
+
       before do
-        project.add_developer(user) # -- Does not work in before_all
         package_file.update_column(:file_name, file_name)
       end
 
@@ -1264,8 +1473,8 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
     context 'for checksum headers' do
       let(:expected_checksum) { Digest::SHA256.hexdigest('test content') }
 
-      before do
-        project.add_developer(user) # -- Does not work in before_all
+      before_all do
+        project.add_developer(user)
       end
 
       context 'when package file has a checksum' do
@@ -1299,8 +1508,8 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
 
       subject(:download) { download_file(personal_access_token_header) }
 
-      before do
-        project.add_developer(user) # -- Does not work in before_all
+      before_all do
+        project.add_developer(user)
       end
 
       context 'when direct download is enabled' do
@@ -1319,6 +1528,13 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
 
           expect(response.parsed_body).to include(disposition_param, content_type_param)
           expect(response).to have_gitlab_http_status(:redirect)
+        end
+
+        it 'includes X-Checksum-SHA256 header in the redirect response', :aggregate_failures do
+          download
+
+          expect(response).to have_gitlab_http_status(:redirect)
+          expect(response.headers['X-Checksum-SHA256']).to eq(package_file.file_sha256)
         end
       end
 
@@ -1354,6 +1570,134 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
         end
 
         it_behaves_like 'package registry SSRF protection'
+
+        context 'when allowed_download_modes includes direct' do
+          before do
+            stub_package_file_object_storage(proxy_download: true, allowed_download_modes: %w[proxy direct])
+          end
+
+          context 'when download_mode=direct is requested' do
+            subject(:download) { download_file(personal_access_token_header, params: { download_mode: 'direct' }) }
+
+            it 'redirects to object storage', :aggregate_failures do
+              download
+
+              expect(response).to have_gitlab_http_status(:redirect)
+              expect(response.headers['X-Checksum-SHA256']).to eq(package_file.file_sha256)
+            end
+          end
+
+          context 'when download_mode is not requested' do
+            it 'proxies the file' do
+              expect(::Gitlab::Workhorse).to receive(:send_url)
+                .with(instance_of(String), expected_headers).and_call_original
+
+              download
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+          end
+
+          context 'when the HTTP Router accepts a cached redirect' do
+            let(:request_headers) do
+              personal_access_token_header.merge('X-Gitlab-Http-Router-Accept' => 'cached-redirect')
+            end
+
+            let(:params) { {} }
+
+            subject(:download) { download_file(request_headers, params: params) }
+
+            it 'redirects to object storage with the cache header', :aggregate_failures do
+              download
+
+              id = "project-#{project.id}-package-file-#{package_file.id}"
+              expect(response).to have_gitlab_http_status(:redirect)
+              expect(response.headers['X-Gitlab-Http-Router-Cache']).to match(
+                /\Attl=2592000, key="#{id}-\h{64}", tags="gitlab-packages gitlab-packages-project-#{project.id}"\z/
+              )
+              expect(response.headers['X-Checksum-SHA256']).to eq(package_file.file_sha256)
+              expect(response.headers['Location']).to include('response-content-disposition=attachment')
+            end
+
+            # The packages cache of the HTTP Router adds download_mode=direct. Such a request must not
+            # receive the cache header, or both caches would act on it.
+            context 'when the client requests a download mode' do
+              where(:download_mode, :expected_status) do
+                'direct' | :redirect
+                'proxy'  | :ok
+              end
+
+              with_them do
+                let(:params) { { download_mode: download_mode } }
+
+                it 'sends no cache header', :aggregate_failures do
+                  download
+
+                  expect(response).to have_gitlab_http_status(expected_status)
+                  expect(response.headers).not_to have_key('X-Gitlab-Http-Router-Cache')
+                end
+              end
+            end
+
+            context 'when the package file has no checksum' do
+              before do
+                package_file.update_column(:file_sha256, nil)
+              end
+
+              it 'proxies the file', :aggregate_failures do
+                download
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(response.headers).not_to have_key('X-Gitlab-Http-Router-Cache')
+              end
+            end
+
+            context 'when http_router_cached_redirect_generic_packages is disabled' do
+              before do
+                stub_feature_flags(http_router_cached_redirect_generic_packages: false)
+              end
+
+              it 'proxies the file', :aggregate_failures do
+                download
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(response.headers).not_to have_key('X-Gitlab-Http-Router-Cache')
+              end
+            end
+          end
+        end
+
+        context 'when allowed_download_modes only allows proxy' do
+          before do
+            stub_package_file_object_storage(proxy_download: true, allowed_download_modes: %w[proxy])
+          end
+
+          context 'when download_mode=direct is requested' do
+            subject(:download) { download_file(personal_access_token_header, params: { download_mode: 'direct' }) }
+
+            it 'proxies the file' do
+              expect(::Gitlab::Workhorse).to receive(:send_url)
+                .with(instance_of(String), expected_headers).and_call_original
+
+              download
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+          end
+
+          context 'when the HTTP Router accepts a cached redirect' do
+            subject(:download) do
+              download_file(personal_access_token_header.merge('X-Gitlab-Http-Router-Accept' => 'cached-redirect'))
+            end
+
+            it 'proxies the file', :aggregate_failures do
+              download
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(response.headers).not_to have_key('X-Gitlab-Http-Router-Cache')
+            end
+          end
+        end
       end
     end
 
@@ -1362,8 +1706,11 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
     end
 
     context 'for head request' do
+      before_all do
+        project.add_developer(user)
+      end
+
       before do
-        project.add_developer(user) # -- Does not work in before_all
         download_file(personal_access_token_header, method: :head)
       end
 
@@ -1372,12 +1719,12 @@ RSpec.describe API::GenericPackages, feature_category: :package_registry do
       end
     end
 
-    def download_file(request_headers, package_name: nil, file_name: nil, method: :get)
+    def download_file(request_headers, package_name: nil, file_name: nil, method: :get, params: {})
       package_name ||= package.name
       file_name ||= package_file.file_name
       url = "/projects/#{project.id}/packages/generic/#{package_name}/#{package.version}/#{file_name}"
 
-      public_send(method, api(url), headers: request_headers)
+      public_send(method, api(url), headers: request_headers, params: params)
     end
   end
 end

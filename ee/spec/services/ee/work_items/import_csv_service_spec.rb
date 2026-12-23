@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
+  include WorkItemTypeVisibilityHelpers
+
   let_it_be(:user) { create(:user) }
   let_it_be(:author) { create(:user, username: 'csv_author') }
   let_it_be(:project) { create(:project, maintainers: user) }
@@ -19,7 +21,7 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
 
   let(:work_items) { ::WorkItems::WorkItemsFinder.new(user, project: project).execute }
 
-  subject { service.execute }
+  subject(:import_result) { service.execute }
 
   describe '#execute', :aggregate_failures do
     before do
@@ -29,11 +31,11 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
     context 'when file is valid' do
       context 'when all types are available' do
         it 'creates the expected number of work items' do
-          expect { subject }.to change { work_items.count }.by 2
+          expect { import_result }.to change { work_items.count }.by 2
         end
 
         it 'sets work item attributes' do
-          result = subject
+          result = import_result
 
           expect(work_items.reload).to contain_exactly(
             have_attributes(
@@ -57,7 +59,7 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
         let(:file) { fixture_file_upload('ee/spec/fixtures/work_items_invalid_types.csv') }
 
         it 'throws an error and does not import' do
-          result = subject
+          result = import_result
 
           expect(result[:parse_error]).to be(false)
           expect(result[:type_errors]).to match({
@@ -67,7 +69,8 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
               "issue!!!" => [2],
               "requirement🔨" => [3],
               "nonsense??" => [4]
-            }
+            },
+            unavailable: {}
           })
         end
       end
@@ -76,18 +79,32 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
         let(:file) { fixture_file_upload('ee/spec/fixtures/work_items_epic_type.csv') }
 
         it 'does not import' do
-          expect { subject }.not_to change { work_items.count }
+          expect { import_result }.not_to change { work_items.count }
         end
 
         it 'classifies epic as disallowed' do
-          result = subject
+          result = import_result
 
           expect(result[:parse_error]).to be(false)
           expect(result[:type_errors]).to match({
             blank: [],
             disallowed: { "epic" => [2] },
-            missing: {}
+            missing: {},
+            unavailable: {}
           })
+        end
+
+        context 'when project-level epics are enabled' do
+          before do
+            stub_licensed_features(requirements: true, epics: true)
+            stub_feature_flags(project_work_item_epics: true)
+          end
+
+          it 'still classifies epic as disallowed' do
+            expect(import_result[:type_errors]).to match({
+              blank: [], disallowed: { "epic" => [2] }, missing: {}, unavailable: {}
+            })
+          end
         end
       end
 
@@ -100,7 +117,7 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
         end
 
         it 'returns the correct result' do
-          result = subject
+          result = import_result
 
           expect(result[:success]).to eq(1)
           expect(result[:error_lines]).to be_empty
@@ -114,7 +131,7 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
       context 'when types include Requirement' do
         shared_examples 'does not create requirement' do
           specify do
-            result = subject
+            result = import_result
 
             expect(work_items.reload).not_to include(
               have_attributes(
@@ -126,7 +143,8 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
             expect(result[:type_errors]).to match({
               blank: [],
               disallowed: { "requirement" => [3] },
-              missing: {}
+              missing: {},
+              unavailable: {}
             })
           end
         end
@@ -171,11 +189,11 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
       end
 
       it 'creates work items with the custom type, matching case-insensitively and stripping whitespace' do
-        expect { subject }.to change { work_items.count }.by(1)
+        expect { import_result }.to change { work_items.count }.by(1)
       end
 
       it 'sets the correct custom work item type' do
-        result = subject
+        result = import_result
 
         expect(work_items.reload).to contain_exactly(
           have_attributes(title: 'Story work item')
@@ -190,26 +208,85 @@ RSpec.describe WorkItems::ImportCsvService, feature_category: :team_planning do
 
       context 'when the custom type is disabled for the namespace via Visibility' do
         before do
-          create(:work_item_settings, namespace: group, customizable_type_visibility: true)
-          create(:work_item_type_visibility,
-            namespace: group,
-            work_item_type_id: custom_type.id,
-            enabled: false,
-            propagate: true)
+          disable_work_item_types(group, custom_type)
         end
 
         it 'does not import' do
-          expect { subject }.not_to change { work_items.count }
+          expect { import_result }.not_to change { work_items.count }
         end
 
-        it 'returns the type as disallowed' do
-          result = subject
+        it 'returns the type as unavailable' do
+          result = import_result
 
           expect(result[:parse_error]).to be(false)
           expect(result[:type_errors]).to match({
             blank: [],
-            disallowed: { "story" => [2] },
-            missing: {}
+            disallowed: {},
+            missing: {},
+            unavailable: { "Story" => [2] }
+          })
+        end
+      end
+    end
+
+    context 'when the issue type is disabled at the project level' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:project_in_group) { create(:project, group: group, maintainers: user) }
+
+      let(:service) do
+        uploader = FileUploader.new(project_in_group)
+        uploader.store!(file)
+
+        described_class.new(user, project_in_group, uploader)
+      end
+
+      before do
+        disable_work_item_types(project_in_group.project_namespace, issue_type)
+      end
+
+      it 'reports the explicit issue rows as unavailable and creates nothing' do
+        result = nil
+
+        expect { result = import_result }.not_to change { WorkItem.count }
+
+        expect(result[:success]).to eq(0)
+        expect(result[:type_errors]).to match({
+          blank: [],
+          disallowed: {},
+          missing: {},
+          unavailable: { "Issue" => [2] }
+        })
+      end
+
+      context 'when the type column is missing' do
+        let(:file) { fixture_file_upload('spec/fixtures/work_items_no_type.csv') }
+
+        it 'reports the fallback issue rows as unavailable and creates nothing' do
+          result = nil
+
+          expect { result = import_result }.not_to change { WorkItem.count }
+
+          expect(result[:type_errors]).to match({
+            blank: [],
+            disallowed: {},
+            missing: {},
+            unavailable: { "Issue" => [2, 3] }
+          })
+        end
+      end
+
+      context 'when the csv contains epic type and epic is disabled' do
+        let(:file) { fixture_file_upload('ee/spec/fixtures/work_items_epic_type.csv') }
+
+        before do
+          stub_licensed_features(requirements: true, epics: true)
+          stub_feature_flags(project_work_item_epics: true)
+          disable_work_item_types(project_in_group.project_namespace, :epic)
+        end
+
+        it 'reports epic as disallowed, not unavailable' do
+          expect(import_result[:type_errors]).to match({
+            blank: [], disallowed: { "epic" => [2] }, missing: {}, unavailable: {}
           })
         end
       end

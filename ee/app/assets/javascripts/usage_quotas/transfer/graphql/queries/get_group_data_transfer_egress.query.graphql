@@ -1,3 +1,4 @@
+# @feature_category: usage_visibility
 query getGroupDataTransferEgress(
   $fullPath: ID!
   $first: Int

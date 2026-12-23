@@ -28,13 +28,17 @@ describe('ForksButton', () => {
       expect(findForksCountButton().text()).toBe('10');
     });
 
-    it('is disabled when the user cannot read code', () => {
-      mountComponent({ injections: { canReadCode: false } });
+    describe('when the user cannot read code', () => {
+      beforeEach(() => {
+        mountComponent({ injections: { canReadCode: false } });
+      });
 
-      expect(findForksCountButton().props('disabled')).toBe(true);
+      it('is disabled', () => {
+        expect(findForksCountButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('is enabled when the user can read code and has the correct link', () => {
+    it('is enabled and has the correct link for a user who can read code', () => {
       mountComponent();
 
       expect(findForksCountButton().props('disabled')).toBe(false);

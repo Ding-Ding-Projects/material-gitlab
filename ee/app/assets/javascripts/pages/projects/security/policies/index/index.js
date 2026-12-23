@@ -1,5 +1,5 @@
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
-import initSecurityPoliciesList from 'ee/security_orchestration/security_policies_list';
+import initSecurityPoliciesList from 'ee/security_orchestration/init_security_policies_list';
 
 initSecurityPoliciesList(
   document.getElementById('js-security-policies-list'),

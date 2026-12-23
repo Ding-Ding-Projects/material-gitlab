@@ -40,7 +40,7 @@ describe('IssueField', () => {
       expect(findEditableItem().props('title')).toBe(defaultProps.title);
     });
 
-    it('renders GlIcon (when collapsed)', () => {
+    it('renders GlIcon in the collapsed state', () => {
       expect(findGlIcon().props('name')).toBe(defaultProps.icon);
     });
 
@@ -58,7 +58,7 @@ describe('IssueField', () => {
       expect(findFieldValue().text()).toBe('None');
     });
 
-    it('renders tooltip (when collapsed) with "value" = title', () => {
+    it('renders tooltip in the collapsed state with "value" = title', () => {
       const tooltip = findFieldCollapsedTooltip();
 
       expect(tooltip).toBeDefined();
@@ -79,7 +79,7 @@ describe('IssueField', () => {
       expect(findFieldValue().text()).toBe(value);
     });
 
-    it('renders tooltip (when collapsed) with "value" = value', () => {
+    it('renders tooltip in the collapsed state with "value" = value', () => {
       const tooltip = findFieldCollapsedTooltip();
 
       expect(tooltip).toBeDefined();

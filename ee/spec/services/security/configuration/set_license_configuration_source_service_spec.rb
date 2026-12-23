@@ -28,7 +28,7 @@ RSpec.describe Security::Configuration::SetLicenseConfigurationSourceService, fe
     context 'with invalid source type' do
       it 'returns the error message' do
         expect(described_class.execute(project: project,
-          source: 'invalid').message).to eq("'invalid' is not a valid license_configuration_source")
+          source: 'invalid').message).to start_with("'invalid' is not a valid license_configuration_source")
       end
     end
 

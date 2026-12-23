@@ -3,29 +3,52 @@
 module Ai
   module Catalog
     module Flows
+      # Synchronizes a container's materialized foundational-flow consumers and triggers.
+      #
+      # Normal calls remain authorized by +current_user+. Project creation and post-import
+      # repair may opt into the explicit system-provisioned mode, where a validated root-group
+      # consumer and project allowlist authorize only actor-role bypasses. Synchronization is
+      # idempotent for sequential retries, removes stale consumers, records per-item failures,
+      # and never elevates the initiating user's permissions.
       class SyncFoundationalFlowsService
         include ::Gitlab::Utils::StrongMemoize
         include ::Gitlab::Loggable
 
-        def initialize(container, current_user: nil)
+        SYSTEM_PROVISIONED = :system_provisioned
+
+        def initialize(container, current_user: nil, provisioning_mode: nil, initiating_user_id: nil)
           @container = container
           @current_user = current_user
+          @provisioning_mode = provisioning_mode
+          @initiating_user_id = initiating_user_id || current_user&.id
+
+          validate_provisioning_mode!
         end
 
         def execute
-          return remove_all_flows unless foundational_flows_enabled?
+          unless foundational_flows_enabled?
+            remove_all_flows
+            return synchronization_response(successful_count: 0, failures: [])
+          end
 
+          sync_flow_selection_from_group if system_provisioned?
           sync_flows
         end
 
         private
 
-        attr_reader :container, :current_user
+        attr_reader :container, :current_user, :provisioning_mode, :initiating_user_id
+
+        def sync_flow_selection_from_group
+          ::Ai::Catalog::FoundationalFlows::SyncService.new(
+            container: container, target_ids: container.enabled_flow_catalog_item_ids
+          ).execute!
+        end
 
         def foundational_flows_enabled?
           case container
           when Project
-            container.project_setting&.duo_foundational_flows_enabled
+            !SystemProvisioningAuthorization.disabled_by_settings?(container)
           when Group, Namespace
             container.namespace_settings&.duo_foundational_flows_enabled
           else
@@ -38,42 +61,61 @@ module Ai
         end
 
         def sync_flows
-          target_ids = enabled_flow_catalog_item_ids
+          target_ids = enabled_flow_catalog_item_ids - opted_out_item_ids.to_a
           items_by_id = Item.with_ids(target_ids).index_by(&:id)
+          target_ids = target_ids.reject do |id|
+            enablement_not_required?(items_by_id[id]) || deleted_without_consumer?(items_by_id[id])
+          end
+          failures = []
 
-          unless provision_ai_catalog_allowed?
-            log_sync_failure
+          unless system_provisioned? || provision_ai_catalog_allowed?
+            failures = target_ids.map do |catalog_item_id|
+              record_failure(catalog_item_id, items_by_id[catalog_item_id], :actor_not_allowed)
+            end
             remove_consumers_not_in(target_ids)
-            return
+            return synchronization_response(successful_count: 0, failures: failures)
           end
 
           target_ids.each do |catalog_item_id|
             item = items_by_id[catalog_item_id]
             unless item
               track_missing_item(catalog_item_id)
-              log_sync_failure
+              failures << record_failure(catalog_item_id, nil, :catalog_item_missing)
               next
             end
 
-            create_consumer_for_catalog_item(item)
+            result = create_consumer_for_catalog_item(item)
+            failures << record_failure(catalog_item_id, item, result.reason) if result.error?
+          rescue StandardError => error
+            raise unless system_provisioned?
+
+            ::Gitlab::ErrorTracking.track_exception(
+              error,
+              catalog_item_id: catalog_item_id,
+              container_id: container.id
+            )
+            failures << record_failure(catalog_item_id, item, :unexpected_error)
           end
 
           remove_consumers_not_in(target_ids)
+
+          synchronization_response(successful_count: target_ids.size - failures.size, failures: failures)
         end
 
         def create_consumer_for_catalog_item(item)
           parent_consumer = find_parent_consumer_if_needed(item)
-          return log_sync_failure unless should_create_consumer?(parent_consumer)
-          return log_sync_failure unless authorized_to_create_consumer?(item)
+          authorization_context = system_provisioning_authorization(item, parent_consumer)
+          failure_reason = consumer_authorization_failure(parent_consumer, item)
+          return synchronization_error(failure_reason) if failure_reason
 
-          result = create_or_find_consumer(item, parent_consumer)
+          result = create_or_find_consumer(item, parent_consumer, authorization_context)
           consumer = extract_consumer_from_result(result, item)
+          return synchronization_error(result.reason || :consumer_creation_failed) unless consumer
 
-          log_sync_failure unless consumer
+          trigger_result = create_trigger_if_needed(consumer, item, authorization_context)
+          return synchronization_error(trigger_result.reason || :trigger_creation_failed) if trigger_result.error?
 
-          create_trigger_if_needed(consumer, item) if consumer
-
-          result
+          ServiceResponse.success(payload: { item_consumer: consumer })
         end
 
         def find_parent_consumer_if_needed(item)
@@ -99,18 +141,20 @@ module Ai
         end
         strong_memoize_attr :provision_ai_catalog_allowed?
 
-        def create_or_find_consumer(item, parent_consumer)
+        def create_or_find_consumer(item, parent_consumer, authorization_context)
           params = build_consumer_params(item, parent_consumer)
-
-          ::Ai::Catalog::ItemConsumers::CreateService.new(
+          service_arguments = {
             container: container,
             current_user: current_user,
             params: params
-          ).execute
+          }
+          service_arguments[:authorization_context] = authorization_context if authorization_context
+
+          ::Ai::Catalog::ItemConsumers::CreateService.new(**service_arguments).execute
         end
 
         def build_consumer_params(item, parent_consumer)
-          params = { item: item }
+          params = { item: item, kind: :direct }
           params[:parent_item_consumer] = parent_consumer if parent_consumer
           params
         end
@@ -126,6 +170,10 @@ module Ai
           result.error? && result.reason == :already_configured
         end
 
+        def deleted_without_consumer?(item)
+          item&.deleted? && find_existing_consumer(item, container).nil?
+        end
+
         def find_existing_consumer(item, target_container)
           existing_consumers_by_item_id(target_container)[item.id]
         end
@@ -134,24 +182,28 @@ module Ai
           @existing_consumers_cache ||= {}
           cache_key = [target_container.class.name, target_container.id]
           @existing_consumers_cache[cache_key] ||= target_container
-            .configured_ai_catalog_items
+            .ai_catalog_item_consumers
+            .direct
             .index_by(&:ai_catalog_item_id)
         end
 
-        def create_trigger_if_needed(consumer, item)
-          return unless container.is_a?(Project)
+        def create_trigger_if_needed(consumer, item, authorization_context)
+          return ServiceResponse.success unless container.is_a?(Project)
 
-          create_trigger_for_consumer(consumer, item)
+          create_trigger_for_consumer(consumer, item, authorization_context)
         end
 
-        def create_trigger_for_consumer(consumer, item)
+        def create_trigger_for_consumer(consumer, item, authorization_context)
           trigger_params = build_trigger_params(consumer, item)
-          return unless trigger_params.present?
+          return ServiceResponse.success unless trigger_params.present?
 
-          ::Ai::FlowTriggers::CreateService.new(
+          service_arguments = {
             project: container,
             current_user: current_user
-          ).execute(trigger_params)
+          }
+          service_arguments[:authorization_context] = authorization_context if authorization_context
+
+          ::Ai::FlowTriggers::CreateService.new(**service_arguments).execute(trigger_params)
         end
 
         def build_trigger_params(consumer, item)
@@ -160,21 +212,45 @@ module Ai
           event_types = fetch_event_type_for_flow(item.foundational_flow_reference, consumer)
           return if event_types.empty?
 
-          {
-            description: "Foundational flow trigger for #{item.name}",
+          params = {
+            description: format(SystemProvisioningAuthorization::TRIGGER_DESCRIPTION, item.name),
             ai_catalog_item_consumer_id: consumer.id,
             event_types: event_types
           }
+
+          default_filter = ::Ai::Catalog::FoundationalFlow[item.foundational_flow_reference]&.default_trigger_filter
+          params[:filter] = default_filter if default_filter.present?
+
+          params
+        end
+
+        # Such a flow runs in a Slack workspace's Duo group without a consumer.
+        def enablement_not_required?(item)
+          return false unless item
+
+          ::Ai::Catalog::FoundationalFlow[item.foundational_flow_reference]&.requires_enablement == false
         end
 
         def remove_consumers_not_in(catalog_item_ids)
-          ids_to_remove = foundational_flow_ids - catalog_item_ids
-
-          container.remove_foundational_flow_consumers(ids_to_remove)
+          remove_consumers(foundational_flow_ids - catalog_item_ids)
         end
 
         def remove_all_flows
-          container.remove_foundational_flow_consumers(foundational_flow_ids)
+          remove_consumers(foundational_flow_ids)
+        end
+
+        def remove_consumers(catalog_item_ids)
+          return if catalog_item_ids.empty?
+
+          if container.is_a?(Project)
+            RemoveProjectFoundationalFlowsService.new(
+              [container], catalog_item_ids: catalog_item_ids, current_user: current_user
+            ).execute
+          else
+            RemoveGroupFoundationalFlowsService.new(
+              container, catalog_item_ids: catalog_item_ids, current_user: current_user
+            ).execute
+          end
         end
 
         def foundational_flow_ids
@@ -203,15 +279,86 @@ module Ai
           )
         end
 
-        def log_sync_failure
+        # Logs only stable identifiers and failure reasons, not downstream responses.
+        def log_sync_failure(failure)
           payload = {
             Labkit::Fields::LOG_MESSAGE => 'Foundational flow was not synchronized',
-            Labkit::Fields::GL_USER_ID => current_user&.id
+            Labkit::Fields::GL_USER_ID => current_user&.id,
+            catalog_item_id: failure[:catalog_item_id],
+            foundational_flow_reference: failure[:foundational_flow_reference],
+            failure_reason: failure[:reason].to_s
           }
           container_id_field = container.is_a?(Project) ? Labkit::Fields::GL_PROJECT_ID : Labkit::Fields::GL_NAMESPACE_ID
           payload[container_id_field] = container.id
 
           Gitlab::AppLogger.warn(build_structured_payload_labkit(**payload.compact))
+
+          nil
+        end
+
+        def validate_provisioning_mode!
+          unless provisioning_mode.nil? || system_provisioned?
+            raise ArgumentError, "Unknown provisioning mode: #{provisioning_mode.inspect}"
+          end
+
+          if system_provisioned? && !container.is_a?(Project)
+            raise ArgumentError, 'System provisioning requires a project'
+          end
+
+          nil
+        end
+
+        def system_provisioned?
+          provisioning_mode == SYSTEM_PROVISIONED
+        end
+
+        def system_provisioning_authorization(item, parent_consumer)
+          return unless system_provisioned?
+
+          SystemProvisioningAuthorization.new(
+            project: container,
+            item: item,
+            parent_consumer: parent_consumer,
+            initiating_user: current_user,
+            initiating_user_id: initiating_user_id,
+            opted_out_item_ids: opted_out_item_ids
+          )
+        end
+
+        def opted_out_item_ids
+          return Set.new unless container.is_a?(Project)
+
+          ::Ai::Catalog::FoundationalFlowOptOut.catalog_item_ids_for_project(container.id).to_set
+        end
+        strong_memoize_attr :opted_out_item_ids
+
+        # System-provisioned calls revalidate in the downstream typed authorization context.
+        def consumer_authorization_failure(parent_consumer, item)
+          return if system_provisioned?
+
+          return :parent_consumer_missing unless should_create_consumer?(parent_consumer)
+          return :actor_not_allowed unless authorized_to_create_consumer?(item)
+
+          nil
+        end
+
+        def synchronization_error(reason)
+          ServiceResponse.error(message: 'Foundational flow was not synchronized', reason: reason)
+        end
+
+        def record_failure(catalog_item_id, item, reason)
+          failure = {
+            catalog_item_id: catalog_item_id,
+            foundational_flow_reference: item&.foundational_flow_reference,
+            reason: reason
+          }.compact
+
+          log_sync_failure(failure)
+          failure
+        end
+
+        def synchronization_response(successful_count:, failures:)
+          ServiceResponse.success(payload: { successful_count: successful_count, failures: failures })
         end
       end
     end

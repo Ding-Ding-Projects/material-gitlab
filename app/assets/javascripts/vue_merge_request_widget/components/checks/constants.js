@@ -1,26 +1,36 @@
+import { defineAsyncComponent } from 'vue';
 import { __, s__ } from '~/locale';
 
 export const COMPONENTS = {
-  conflict: () => import('./conflicts.vue'),
-  discussions_not_resolved: () => import('./unresolved_discussions.vue'),
-  draft_status: () => import('./draft.vue'),
-  merge_time: () => import('./merge_time.vue'),
-  need_rebase: () => import('./rebase.vue'),
-  title_regex: () =>
-    import('ee_component/vue_merge_request_widget/components/checks/title_regex.vue'),
-  default: () => import('./message.vue'),
-  requested_changes: () =>
-    import('ee_component/vue_merge_request_widget/components/checks/requested_changes.vue'),
-  locked_paths: () =>
-    import('ee_component/vue_merge_request_widget/components/checks/locked_paths.vue'),
-  locked_lfs_files: () =>
-    import('ee_component/vue_merge_request_widget/components/checks/locked_paths.vue'),
-  not_approved: () =>
-    import('ee_component/vue_merge_request_widget/components/checks/not_approved.vue'),
-  security_policy_violations: () =>
-    import('ee_component/vue_merge_request_widget/components/checks/security_policy_violations.vue'),
-  security_policy_pipeline_check: () =>
-    import('ee_component/vue_merge_request_widget/components/checks/security_policy_pipeline_check.vue'),
+  conflict: defineAsyncComponent(() => import('./conflicts.vue')),
+  discussions_not_resolved: defineAsyncComponent(() => import('./unresolved_discussions.vue')),
+  draft_status: defineAsyncComponent(() => import('./draft.vue')),
+  merge_time: defineAsyncComponent(() => import('./merge_time.vue')),
+  need_rebase: defineAsyncComponent(() => import('./rebase.vue')),
+  title_regex: defineAsyncComponent(
+    () => import('ee_component/vue_merge_request_widget/components/checks/title_regex.vue'),
+  ),
+  default: defineAsyncComponent(() => import('./message.vue')),
+  requested_changes: defineAsyncComponent(
+    () => import('ee_component/vue_merge_request_widget/components/checks/requested_changes.vue'),
+  ),
+  locked_paths: defineAsyncComponent(
+    () => import('ee_component/vue_merge_request_widget/components/checks/locked_paths.vue'),
+  ),
+  locked_lfs_files: defineAsyncComponent(
+    () => import('ee_component/vue_merge_request_widget/components/checks/locked_paths.vue'),
+  ),
+  not_approved: defineAsyncComponent(
+    () => import('ee_component/vue_merge_request_widget/components/checks/not_approved.vue'),
+  ),
+  security_policy_violations: defineAsyncComponent(
+    () =>
+      import('ee_component/vue_merge_request_widget/components/checks/security_policy_violations.vue'),
+  ),
+  security_policy_pipeline_check: defineAsyncComponent(
+    () =>
+      import('ee_component/vue_merge_request_widget/components/checks/security_policy_pipeline_check.vue'),
+  ),
 };
 
 export const FAILURE_REASONS = {
@@ -46,8 +56,14 @@ export const FAILURE_REASONS = {
   security_policy_pipeline_check: __(
     'When security policies are enforced, all pipelines for the latest commit must succeed before merge.',
   ),
-  merge_time: __('Cannot merge until this date and time.'),
+  merge_time: __('Cannot merge outside the merge schedule.'),
   title_regex: s__('mrWidget|Title must match required pattern'),
+};
+
+export const CHECKING_REASONS = {
+  conflict: __('Checking for merge conflicts.'),
+  need_rebase: __('Checking if a fast-forward merge is possible.'),
+  need_rebase_merge_train: __('Checking if a fast-forward merge is possible.'),
 };
 
 export const ICON_NAMES = Object.freeze({

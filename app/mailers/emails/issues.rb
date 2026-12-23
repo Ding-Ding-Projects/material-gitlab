@@ -136,7 +136,7 @@ module Emails
 
       @new_issue = new_issue
       @new_project = new_issue.project
-      @can_access_project = recipient.can?(:read_project, @new_project)
+      @can_access_project = Ability.allowed?(recipient, :read_project, @new_project)
       mail_answer_thread(
         issue,
         issue_thread_options(
@@ -153,7 +153,7 @@ module Emails
       @author = updated_by_user
       @issue = issue
       @new_issue = new_issue
-      @can_access_project = recipient.can?(:read_project, @new_issue.project)
+      @can_access_project = Ability.allowed?(recipient, :read_project, @new_issue.project)
       mail_answer_thread(
         issue,
         issue_thread_options(
@@ -162,16 +162,6 @@ module Emails
           confidentiality: @issue.confidential?
         )
       )
-    end
-
-    def import_issues_csv_email(user_id, project_id, results)
-      @user = User.find(user_id)
-      @project = Project.find(project_id)
-      @results = results
-
-      email_with_layout(
-        to: @user.notification_email_for(@project.group),
-        subject: subject('Imported issues'))
     end
 
     def issues_csv_email(user, project, csv_data, export_status)

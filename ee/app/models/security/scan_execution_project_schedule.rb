@@ -44,8 +44,6 @@ module Security
       result.rows.any?
     end
 
-    delegate :time_window, :cron, :cron_timezone, to: :policy_rule_schedule, allow_nil: true
-
-    alias_method :time_window_seconds, :time_window
+    delegate :time_window, :time_window_seconds, :cron, :cron_timezone, to: :policy_rule_schedule, allow_nil: true
   end
 end

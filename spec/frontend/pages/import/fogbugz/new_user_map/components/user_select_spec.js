@@ -67,17 +67,21 @@ describe('fogbugz user select component', () => {
     expect(wrapper.get('input').attributes('value')).toBe(id.toString());
   });
 
-  it('filters users when search is performed in listbox', async () => {
-    createComponent();
-    jest.runOnlyPendingTimers();
+  describe('when search is performed in listbox', () => {
+    beforeEach(async () => {
+      createComponent();
+      jest.runOnlyPendingTimers();
 
-    wrapper.findComponent(GlCollapsibleListbox).vm.$emit('search', 'test');
-    await nextTick();
-    jest.runOnlyPendingTimers();
+      wrapper.findComponent(GlCollapsibleListbox).vm.$emit('search', 'test');
+      await nextTick();
+      jest.runOnlyPendingTimers();
+    });
 
-    expect(searchQueryHandlerSuccess).toHaveBeenCalledWith({
-      first: expect.anything(),
-      search: 'test',
+    it('filters users', () => {
+      expect(searchQueryHandlerSuccess).toHaveBeenCalledWith({
+        first: expect.anything(),
+        search: 'test',
+      });
     });
   });
 });

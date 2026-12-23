@@ -21,7 +21,9 @@ module RuboCop
           return if second_argument(node)&.false_type?
 
           add_offense(node.loc.selector) do |corrector|
-            if arg = second_argument(node)
+            arg = second_argument(node)
+
+            if arg
               corrector.replace(arg, 'false')
             else
               first_argument = node.first_argument

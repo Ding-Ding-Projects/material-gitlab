@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Resolvers::Security::VulnerabilitiesPerSeverityResolver, :elastic_delete_by_query, :sidekiq_inline, feature_category: :vulnerability_management do
+  before do
+    allow(Ability).to receive(:allowed?).and_call_original
+  end
+
   include GraphqlHelpers
 
   subject(:resolved_metrics) do

@@ -63,8 +63,8 @@ RSpec.describe Ai::Messaging::WorkspaceProjectService, feature_category: :duo_ag
       end
 
       before do
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:duo_workflow, group).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :duo_workflow, group).and_return(false)
       end
 
       it 'returns an error' do
@@ -87,8 +87,8 @@ RSpec.describe Ai::Messaging::WorkspaceProjectService, feature_category: :duo_ag
       end
 
       before do
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:duo_workflow, group).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :duo_workflow, group).and_return(true)
       end
 
       it 'returns the existing project' do
@@ -109,8 +109,8 @@ RSpec.describe Ai::Messaging::WorkspaceProjectService, feature_category: :duo_ag
       end
 
       before do
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:duo_workflow, group).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :duo_workflow, group).and_return(true)
       end
 
       it 'creates a new private project' do
@@ -134,6 +134,19 @@ RSpec.describe Ai::Messaging::WorkspaceProjectService, feature_category: :duo_ag
         expect(readme.data).to include('default execution environment')
         expect(readme.data).to include('AGENTS.md')
         expect(readme.data).to include('agent-config.yml')
+      end
+
+      it 'links the README to the help pages of this instance' do
+        result = service.execute
+        readme = result.payload[:project].repository.blob_at(result.payload[:project].default_branch, 'README.md')
+        help_url = Rails.application.routes.url_helpers.method(:help_page_url)
+
+        expect(readme.data).to include(
+          help_url.call('user/duo_agent_platform/customize/agents_md.md'),
+          help_url.call('user/duo_agent_platform/flows/execution/_index.md'),
+          help_url.call('user/duo_agent_platform/_index.md')
+        )
+        expect(readme.data).not_to include('docs.gitlab.com')
       end
 
       it 'disables unnecessary features' do
@@ -161,8 +174,8 @@ RSpec.describe Ai::Messaging::WorkspaceProjectService, feature_category: :duo_ag
         end
 
         before do
-          allow(guest_user).to receive(:can?).and_call_original
-          allow(guest_user).to receive(:can?).with(:duo_workflow, group).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(guest_user, :duo_workflow, group).and_return(true)
         end
 
         subject(:service) { described_class.new(namespace: group, current_user: guest_user) }

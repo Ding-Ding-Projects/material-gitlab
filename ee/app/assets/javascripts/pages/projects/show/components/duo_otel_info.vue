@@ -28,35 +28,24 @@ export default {
       this.isLoading = true;
       try {
         await axios.post(this.createWorkflowPath);
-        toast(this.$options.i18n.successMessage);
+        toast(s__('Observability|OpenTelemetry workflow started'));
       } catch (error) {
         Sentry.captureException(error);
         createAlert({
-          message: this.$options.i18n.errorMessage,
+          message: s__('Observability|Failed to start workflow'),
         });
       } finally {
         this.isLoading = false;
       }
     },
   },
-  i18n: {
-    buttonText: s__('Observability|Add OpenTelemetry with Duo'),
-    successMessage: s__('Observability|OpenTelemetry workflow started'),
-    errorMessage: s__('Observability|Failed to start workflow'),
-  },
 };
 </script>
 
 <template>
   <div class="project-page-sidebar-block gl-border-b gl-border-subtle gl-py-4">
-    <gl-button
-      category="primary"
-      variant="confirm"
-      icon="tanuki-ai"
-      :loading="isLoading"
-      @click="startOtelWorkflow"
-    >
-      {{ $options.i18n.buttonText }}
+    <gl-button icon="tanuki-ai" :loading="isLoading" @click="startOtelWorkflow">
+      {{ s__('Observability|Add OpenTelemetry with Duo') }}
     </gl-button>
   </div>
 </template>

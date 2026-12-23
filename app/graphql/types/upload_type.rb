@@ -6,6 +6,8 @@ module Types
 
     authorize :read_upload
 
+    authorize_granular_token parent_authorizes: :read_markdown_upload
+
     field :id, Types::GlobalIDType[::Upload],
       null: false,
       description: 'Global ID of the upload.'

@@ -9,7 +9,7 @@ import { mockData } from 'jest/admin/signup_restrictions/mock_data';
 import SignupForm from '~/pages/admin/application_settings/general/components/signup_form.vue';
 import BeforeSubmitApproveUsersModal from '~/pages/admin/application_settings/general/components/before_submit_approve_users_modal.vue';
 
-describe('SignUpRestrictionsApp', () => {
+describe('SignupForm', () => {
   /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
   let wrapper;
   let formSubmitSpy;
@@ -50,7 +50,7 @@ describe('SignUpRestrictionsApp', () => {
       await waitForPromises();
     });
 
-    it.each`
+    describe.each`
       prop                                 | propValue                                   | elementSelector                                                       | formElementPassedDataType | formElementKey | expected
       ${'passwordNumberRequired'}          | ${mockData.passwordNumberRequired}          | ${'[name="application_setting[password_number_required]"]'}           | ${'prop'}                 | ${'value'}     | ${mockData.passwordNumberRequired}
       ${'passwordLowercaseRequired'}       | ${mockData.passwordLowercaseRequired}       | ${'[name="application_setting[password_lowercase_required]"]'}        | ${'prop'}                 | ${'value'}     | ${mockData.passwordLowercaseRequired}
@@ -58,24 +58,27 @@ describe('SignUpRestrictionsApp', () => {
       ${'passwordSymbolRequired'}          | ${mockData.passwordSymbolRequired}          | ${'[name="application_setting[password_symbol_required]"]'}           | ${'prop'}                 | ${'value'}     | ${mockData.passwordSymbolRequired}
       ${'enableMemberPromotionManagement'} | ${mockData.enableMemberPromotionManagement} | ${'[name="application_setting[enable_member_promotion_management]"]'} | ${'prop'}                 | ${'value'}     | ${mockData.enableMemberPromotionManagement}
     `(
-      'form element $elementSelector gets $expected value for $formElementKey $formElementPassedDataType when prop $prop is set to $propValue',
+      'when prop $prop is set to $propValue',
       ({ elementSelector, expected, formElementKey, formElementPassedDataType }) => {
-        const formElement = wrapper.find(elementSelector);
+        it(`sets ${formElementKey} of ${elementSelector} to ${expected}`, () => {
+          // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
+          const formElement = wrapper.find(elementSelector);
 
-        switch (formElementPassedDataType) {
-          case 'attribute':
-            expect(formElement.attributes(formElementKey)).toBe(expected);
-            break;
-          case 'prop':
-            expect(wrapper.findComponent(elementSelector).props(formElementKey)).toBe(expected);
-            break;
-          case 'value':
-            expect(formElement.element.value).toBe(expected);
-            break;
-          default:
-            expect(wrapper.findComponent(elementSelector).props(formElementKey)).toBe(expected);
-            break;
-        }
+          switch (formElementPassedDataType) {
+            case 'attribute':
+              expect(formElement.attributes(formElementKey)).toBe(expected);
+              break;
+            case 'prop':
+              expect(wrapper.findComponent(elementSelector).props(formElementKey)).toBe(expected);
+              break;
+            case 'value':
+              expect(formElement.element.value).toBe(expected);
+              break;
+            default:
+              expect(wrapper.findComponent(elementSelector).props(formElementKey)).toBe(expected);
+              break;
+          }
+        });
       },
     );
   });

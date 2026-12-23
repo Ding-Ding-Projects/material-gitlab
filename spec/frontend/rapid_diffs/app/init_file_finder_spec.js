@@ -1,8 +1,12 @@
+import { nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { useFileBrowser } from '~/diffs/stores/file_browser';
-import { DiffFile } from '~/rapid_diffs/web_components/diff_file';
 import { initFileFinder } from '~/rapid_diffs/app/init_file_finder';
+import { addShortcutsExtension } from '~/behaviors/shortcuts';
+import { Mousetrap } from '~/lib/mousetrap';
+
+jest.mock('~/behaviors/shortcuts');
 
 jest.mock('~/vue_shared/components/file_finder/index.vue', () => ({
   name: 'FindFile',
@@ -14,7 +18,12 @@ jest.mock('~/vue_shared/components/file_finder/index.vue', () => ({
     clearSearchOnClose: { type: Boolean, default: true },
   },
   render(h) {
-    return h('div', { attrs: { 'data-testid': 'mock-find-file' } }, [
+    const attrs = {
+      'data-testid': 'mock-find-file',
+      'data-visible': String(this.visible),
+      'data-loading': String(this.loading),
+    };
+    return h('div', { attrs }, [
       h('button', {
         attrs: { 'data-testid': 'mock-toggle' },
         on: { click: () => this.$emit('toggle', !this.visible) },
@@ -30,9 +39,15 @@ jest.mock('~/vue_shared/components/file_finder/index.vue', () => ({
 }));
 
 const findFileFinder = () => document.querySelector('[data-testid="mock-find-file"]');
+const isFinderVisible = () => findFileFinder().dataset.visible === 'true';
 
 describe('initFileFinder', () => {
+  let goToFile;
+
+  const createFileFinder = () => initFileFinder({ goToFile });
+
   beforeEach(() => {
+    goToFile = jest.fn();
     createTestingPinia({ stubActions: false });
     setHTMLFixture('<div id="js-diff-file-finder"></div>');
   });
@@ -42,49 +57,58 @@ describe('initFileFinder', () => {
   });
 
   it('mounts the file finder on the target element', () => {
-    initFileFinder();
+    createFileFinder();
 
     expect(findFileFinder()).not.toBeNull();
   });
 
-  it('does nothing when the mount element is absent', () => {
-    resetHTMLFixture();
+  describe('when the mount element is absent', () => {
+    beforeEach(() => {
+      resetHTMLFixture();
+    });
 
-    expect(() => initFileFinder()).not.toThrow();
+    it('does nothing', () => {
+      expect(createFileFinder()).toBeNull();
+    });
   });
 
-  it('navigates to the selected file when the component emits click', () => {
-    const selectFile = jest.fn();
-    jest.spyOn(DiffFile, 'findByFileHash').mockReturnValue({ selectFile });
+  describe('when the component emits click', () => {
+    beforeEach(() => {
+      createFileFinder();
+      document.querySelector('[data-testid="mock-click-file"]').click();
+    });
 
-    initFileFinder();
-    document.querySelector('[data-testid="mock-click-file"]').click();
-
-    expect(DiffFile.findByFileHash).toHaveBeenCalledWith('abc123');
-    expect(selectFile).toHaveBeenCalled();
+    it('goes to the selected file', () => {
+      expect(goToFile).toHaveBeenCalledWith('abc123');
+    });
   });
 
-  it('does not throw when the diff file is not found', () => {
-    jest.spyOn(DiffFile, 'findByFileHash').mockReturnValue(null);
-
-    const vm = initFileFinder();
-
-    expect(() => vm.openFile({ fileHash: 'missing', path: 'gone.js' })).not.toThrow();
-  });
-
-  it('toggles visibility when the component emits toggle', () => {
-    const vm = initFileFinder();
-    expect(vm.visible).toBe(false);
+  it('toggles visibility on the component toggle event', async () => {
+    createFileFinder();
+    expect(isFinderVisible()).toBe(false);
 
     document.querySelector('[data-testid="mock-toggle"]').click();
-    expect(vm.visible).toBe(true);
+    await nextTick();
+
+    expect(isFinderVisible()).toBe(true);
   });
 
   it('passes loading state from the file browser store', () => {
     useFileBrowser().isLoadingFileBrowser = true;
 
-    const vm = initFileFinder();
+    createFileFinder();
 
-    expect(vm.isLoadingFileBrowser).toBe(true);
+    expect(findFileFinder().dataset.loading).toBe('true');
+  });
+
+  it('binds the go-to-file hotkey through a shortcuts extension', async () => {
+    createFileFinder();
+    const [[Extension]] = addShortcutsExtension.mock.calls;
+
+    new Extension(); // eslint-disable-line no-new
+    Mousetrap.trigger('t');
+    await nextTick();
+
+    expect(isFinderVisible()).toBe(true);
   });
 });

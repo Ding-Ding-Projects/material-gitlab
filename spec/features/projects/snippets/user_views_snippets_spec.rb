@@ -5,13 +5,13 @@ require 'spec_helper'
 RSpec.describe 'Projects > Snippets > User views snippets', feature_category: :source_code_management do
   let_it_be(:project) { create(:project) }
 
-  let(:user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
 
   def visit_project_snippets
     visit(project_snippets_path(project))
   end
 
-  context 'snippets list' do
+  context 'for snippets list' do
     let!(:project_snippet) { create(:project_snippet, project: project, author: user) }
     let!(:snippet) { create(:project_snippet, author: user) }
     let(:snippets) { [project_snippet, snippet] } # Used by the shared examples
@@ -21,7 +21,7 @@ RSpec.describe 'Projects > Snippets > User views snippets', feature_category: :s
       sign_in(user)
     end
 
-    context 'pagination' do
+    context 'with pagination' do
       before do
         create(:project_snippet, project: project, author: user)
         allow(Snippet).to receive(:default_per_page).and_return(1)
@@ -32,7 +32,7 @@ RSpec.describe 'Projects > Snippets > User views snippets', feature_category: :s
       it_behaves_like 'paginated snippets'
     end
 
-    context 'filtering by visibility' do
+    context 'when filtering by visibility' do
       before do
         visit_project_snippets
       end
@@ -46,13 +46,16 @@ RSpec.describe 'Projects > Snippets > User views snippets', feature_category: :s
       visit_project_snippets
 
       expect(page).to have_link(project_snippet.title, href: project_snippet_path(project, project_snippet))
-      expect(page).not_to have_content(snippet.title)
+      expect(page).to have_no_text(snippet.title)
     end
   end
 
   context 'when current user is a guest' do
-    before do
+    before_all do
       project.add_guest(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -61,7 +64,7 @@ RSpec.describe 'Projects > Snippets > User views snippets', feature_category: :s
         visit_project_snippets
 
         page.within(find('.gl-empty-state')) do
-          expect(page).not_to have_link('New snippet')
+          expect(page).to have_no_link('New snippet')
         end
       end
     end
@@ -73,15 +76,18 @@ RSpec.describe 'Projects > Snippets > User views snippets', feature_category: :s
         visit_project_snippets
 
         page.within(find('.top-area')) do
-          expect(page).not_to have_link('New snippet')
+          expect(page).to have_no_link('New snippet')
         end
       end
     end
   end
 
   context 'when current user is not a guest' do
-    before do
+    before_all do
       project.add_developer(user)
+    end
+
+    before do
       sign_in(user)
     end
 

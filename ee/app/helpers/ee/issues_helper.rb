@@ -23,8 +23,6 @@ module EE
         has_issuable_health_status_feature: License.feature_available?(:issuable_health_status).to_s,
         has_issue_weights_feature: License.feature_available?(:issue_weights).to_s,
         has_iterations_feature: License.feature_available?(:iterations).to_s,
-        has_okrs_feature: License.feature_available?(:okrs).to_s,
-        has_quality_management_feature: License.feature_available?(:quality_management).to_s,
         has_scoped_labels_feature: License.feature_available?(:scoped_labels).to_s,
         has_status_feature: License.feature_available?(:work_item_status).to_s
       )

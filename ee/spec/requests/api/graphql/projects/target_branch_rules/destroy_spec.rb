@@ -36,6 +36,22 @@ RSpec.describe 'Destroy project target branch rule', feature_category: :code_rev
         post_graphql_mutation(mutation, current_user: current_user)
       end.to change { ::Projects::TargetBranchRule.count }.by(-1)
     end
+
+    context 'when the target branch rule cannot be destroyed' do
+      before do
+        allow_next_found_instance_of(::Projects::TargetBranchRule) do |rule|
+          allow(rule).to receive(:destroy).and_return(false)
+        end
+      end
+
+      it 'returns the service error and keeps the rule', :aggregate_failures do
+        expect do
+          post_graphql_mutation(mutation, current_user: current_user)
+        end.not_to change { ::Projects::TargetBranchRule.count }
+
+        expect(mutation_response['errors']).to eq([_('Failed to delete branch target')])
+      end
+    end
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_target_branch_rule do

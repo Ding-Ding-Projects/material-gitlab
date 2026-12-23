@@ -104,7 +104,7 @@ module CommitsHelper
     end
 
     render Pajamas::ButtonComponent.new(href: url,
-      button_options: { title: tooltip, class: 'has-tooltip btn-icon', data: { container: 'body' } }) do
+      button_options: { title: tooltip, class: 'has-tooltip btn-icon' }) do
       sprite_icon('folder-open')
     end
   end
@@ -134,22 +134,14 @@ module CommitsHelper
     }
   end
 
-  def conditionally_paginate_diff_files(diffs, paginate:, page:, per:)
-    if paginate
-      diff_files = diffs.diff_files.to_a
-      project = diffs.project
-      repo = project.repository
+  def commit_pipeline_summary_data(project, pipeline)
+    return unless pipeline&.iid && can?(current_user, :read_pipeline, pipeline)
 
-      Gitlab::Utils::BatchLoader.clear_key([:repository_blobs, repo,
-        Gitlab::Diff::FileCollection::MergeRequestDiffBase.max_blob_size])
-      Gitlab::Utils::BatchLoader.clear_key([:repository_blobs, repo, Gitlab::Git::Blob::MAX_DATA_DISPLAY_SIZE])
-
-      Kaminari.paginate_array(diff_files).page(page).per(per).tap do |diff_files|
-        diff_files.each(&:add_blobs_to_batch_loader)
-      end
-    else
-      diffs.diff_files
-    end
+    {
+      full_path: project.full_path,
+      iid: pipeline.iid,
+      graphql_resource_etag: graphql_etag_pipeline_path(pipeline)
+    }
   end
 
   def local_committed_date(commit, user)
@@ -283,8 +275,7 @@ module CommitsHelper
       button_options: {
         rel: 'noopener noreferrer',
         title: "View on #{environment.formatted_external_url}",
-        class: 'has-tooltip gl-ml-3',
-        data: { container: 'body' }
+        class: 'has-tooltip gl-ml-3'
       }
     )
   end
@@ -307,3 +298,5 @@ module CommitsHelper
     end
   end
 end
+
+CommitsHelper.prepend_mod_with('CommitsHelper')

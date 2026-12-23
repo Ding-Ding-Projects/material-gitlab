@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Documentation site architecture
 ---
 
@@ -17,21 +17,23 @@ page.
 
 The documentation source files are in the same repositories as the product code.
 
-| Project | Path |
-| --- | --- |
-| [GitLab](https://gitlab.com/gitlab-org/gitlab/) | [`/doc`](https://gitlab.com/gitlab-org/gitlab/-/tree/master/doc) |
-| [GitLab Runner](https://gitlab.com/gitlab-org/gitlab-runner/) | [`/docs`](https://gitlab.com/gitlab-org/gitlab-runner/-/tree/main/docs) |
-| [Omnibus GitLab](https://gitlab.com/gitlab-org/omnibus-gitlab/) | [`/doc`](https://gitlab.com/gitlab-org/omnibus-gitlab/tree/master/doc) |
-| [Charts](https://gitlab.com/gitlab-org/charts/gitlab) | [`/doc`](https://gitlab.com/gitlab-org/charts/gitlab/tree/master/doc) |
-| [GitLab Operator](https://gitlab.com/gitlab-org/cloud-native/gitlab-operator) | [`/doc`](https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tree/master/doc) |
-| [GitLab CLI (glab)](https://gitlab.com/gitlab-org/cli/) | [`/docs/source`](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source) |
-| [Artifact Registry](https://gitlab.com/gitlab-org/ops/artifact-registry/) | [`/docs`](https://gitlab.com/gitlab-org/ops/artifact-registry/-/tree/main/docs) |
+| Project                                                                          | Path |
+|----------------------------------------------------------------------------------|------|
+| [GitLab](https://gitlab.com/gitlab-org/gitlab/)                                  | [`/doc`](https://gitlab.com/gitlab-org/gitlab/-/tree/master/doc) |
+| [GitLab Runner](https://gitlab.com/gitlab-org/gitlab-runner/)                    | [`/docs`](https://gitlab.com/gitlab-org/gitlab-runner/-/tree/main/docs) |
+| [Omnibus GitLab](https://gitlab.com/gitlab-org/omnibus-gitlab/)                  | [`/doc`](https://gitlab.com/gitlab-org/omnibus-gitlab/tree/master/doc) |
+| [Charts](https://gitlab.com/gitlab-org/charts/gitlab)                            | [`/doc`](https://gitlab.com/gitlab-org/charts/gitlab/tree/master/doc) |
+| [GitLab Operator](https://gitlab.com/gitlab-org/cloud-native/gitlab-operator)    | [`/doc`](https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tree/master/doc) |
+| [GitLab CLI (glab)](https://gitlab.com/gitlab-org/cli/)                          | [`/docs/source`](https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source) |
+| [Artifact Central](https://gitlab.com/gitlab-org/ops/artifact-registry/)         | [`/docs/user`](https://gitlab.com/gitlab-org/ops/artifact-registry/-/tree/main/docs/user) |
+| [Orbit](https://gitlab.com/gitlab-org/orbit/knowledge-graph)                     | [`/docs/docs-gitlab-com`](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/tree/main/docs/docs-gitlab-com) |
+| [Patch release notes](https://gitlab.com/gitlab-org/release/patch-release-blogs) | [`/doc/releases`](https://gitlab.com/gitlab-org/release/patch-release-blogs/-/tree/main/doc/releases) |
 
 Documentation issues and merge requests are part of their respective repositories and all have the label `Documentation`.
 
 ## Publication
 
-Documentation for GitLab, GitLab Runner, GitLab Operator, Omnibus GitLab, and Charts is published to <https://docs.gitlab.com>.
+Documentation for GitLab, GitLab Runner, GitLab Operator, Omnibus GitLab, Charts, GitLab Orbit, Artifact Central is published to <https://docs.gitlab.com>.
 
 The same documentation is included in the application. To view the in-product help,
 go to the URL and add `/help` at the end.

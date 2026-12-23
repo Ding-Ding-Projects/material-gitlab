@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 単一の集中管理された場所から、複数のグループやプロジェクトにセキュリティポリシーを適用する方法について説明します。
 title: ポリシーの適用
 ---
@@ -27,7 +27,7 @@ title: ポリシーの適用
 
 ### 適用 {#enforcement}
 
-要件を満たすようにポリシーを適用するには、次の要素を考慮します:
+要件を満たすようにポリシーを適用するには、次の要素を考慮します。
 
 - **Inheritance**（継承）: デフォルトでは、ポリシーは、リンクされている組織単位、およびそのすべての子孫サブグループとそのプロジェクトに適用されます。
 - **スコープ**: 要件に合わせてポリシーのスコープを定義し、ポリシーの適用をカスタマイズできます。

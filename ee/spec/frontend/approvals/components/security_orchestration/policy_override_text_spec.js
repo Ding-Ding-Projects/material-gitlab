@@ -111,9 +111,14 @@ describe('PolicyOverrideText', () => {
   });
 
   describe('empty policies array', () => {
-    it('does not render when policies array is empty', () => {
-      createComponent({ policies: [] });
-      expect(wrapper.text()).toBe('');
+    describe('when policies array is empty', () => {
+      beforeEach(() => {
+        createComponent({ policies: [] });
+      });
+
+      it('does not render', () => {
+        expect(wrapper.text()).toBe('');
+      });
     });
   });
 });

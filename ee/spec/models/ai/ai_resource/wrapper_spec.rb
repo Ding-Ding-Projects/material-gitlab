@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::AiResource::Wrapper, feature_category: :duo_chat do
+RSpec.describe Ai::AiResource::Wrapper, feature_category: :chat_engine do
   describe "#wrap" do
     subject(:wrap) { described_class.new(user, resource).wrap }
 
@@ -37,6 +37,21 @@ RSpec.describe Ai::AiResource::Wrapper, feature_category: :duo_chat do
           it 'returns nil' do
             is_expected.to be_nil
           end
+        end
+      end
+
+      context 'when resource is a pipeline' do
+        let(:project) { create(:project, developers: user) }
+        let(:resource) { build_stubbed(:ci_pipeline, project: project) }
+
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_features, project).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_entry_point).and_return(true)
+        end
+
+        it 'returns wrapped pipeline' do
+          is_expected.to be_kind_of(Ai::AiResource::Ci::Pipeline)
         end
       end
 

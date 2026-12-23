@@ -495,6 +495,21 @@ RSpec.describe WorkItems::SavedViews::FilterNormalizerService, feature_category:
               custom: true
             )
           end
+
+          context 'when the status object is wrapped in an ID hash' do
+            let(:filter_data) { { status: { id: status } } }
+
+            it 'preserves the status filter', :aggregate_failures do
+              result = service.execute
+
+              expect(result).to be_success
+              expect(result.payload[:status]).to eq(
+                id: status.id,
+                input_format: :id,
+                custom: true
+              )
+            end
+          end
         end
 
         context 'when status is a system-defined status' do
@@ -513,6 +528,21 @@ RSpec.describe WorkItems::SavedViews::FilterNormalizerService, feature_category:
               input_format: :id,
               custom: false
             )
+          end
+
+          context 'when the status object is wrapped in an ID hash' do
+            let(:filter_data) { { status: { id: system_defined_status } } }
+
+            it 'preserves the status filter', :aggregate_failures do
+              result = service.execute
+
+              expect(result).to be_success
+              expect(result.payload[:status]).to eq(
+                id: system_defined_status.id,
+                input_format: :id,
+                custom: false
+              )
+            end
           end
         end
       end
@@ -577,7 +607,7 @@ RSpec.describe WorkItems::SavedViews::FilterNormalizerService, feature_category:
         end
       end
 
-      context 'when status is provided as a hash without name' do
+      context 'when status is provided as an unresolved numeric ID' do
         let(:filter_data) { { status: { id: status.id } } }
 
         it 'does not set status filter' do
@@ -585,6 +615,85 @@ RSpec.describe WorkItems::SavedViews::FilterNormalizerService, feature_category:
 
           expect(result).to be_success
           expect(result.payload).not_to have_key(:status)
+        end
+      end
+    end
+
+    context 'with scoped label wildcard filters' do
+      let(:filter_data) { { label_name: ['workflow::*'] } }
+
+      context 'when scoped_labels is licensed' do
+        before do
+          stub_licensed_features(scoped_labels: true)
+        end
+
+        it 'stores the wildcard as label_wildcard_ids instead of resolving to IDs' do
+          result = service.execute
+
+          expect(result).to be_success
+          expect(result.payload[:label_wildcard_ids]).to eq(['workflow::*'])
+          expect(result.payload).not_to have_key(:label_ids)
+        end
+
+        context 'with a regular label name alongside the wildcard' do
+          let_it_be(:bug_label) { create(:label, project: project, title: 'bug') }
+          let(:filter_data) { { label_name: ['workflow::*', 'bug'] } }
+
+          it 'stores the wildcard and resolves the remaining label to an ID' do
+            result = service.execute
+
+            expect(result).to be_success
+            expect(result.payload[:label_wildcard_ids]).to eq(['workflow::*'])
+            expect(result.payload[:label_ids]).to eq([bug_label.id])
+          end
+        end
+
+        context 'with more than one scoped wildcard' do
+          let(:filter_data) { { label_name: ['workflow::*', 'priority::*'] } }
+
+          it 'stores every wildcard' do
+            result = service.execute
+
+            expect(result).to be_success
+            expect(result.payload[:label_wildcard_ids]).to match_array(['workflow::*', 'priority::*'])
+            expect(result.payload).not_to have_key(:label_ids)
+          end
+        end
+
+        context 'with a scoped wildcard in the negated context' do
+          let(:filter_data) { { not: { label_name: ['workflow::*'] } } }
+
+          it 'stores the wildcard under not' do
+            result = service.execute
+
+            expect(result).to be_success
+            expect(result.payload[:not][:label_wildcard_ids]).to eq(['workflow::*'])
+          end
+        end
+
+        context 'with a scoped wildcard in the unioned context' do
+          let(:filter_data) { { or: { label_names: ['workflow::*'] } } }
+
+          it 'stores the wildcard under or' do
+            result = service.execute
+
+            expect(result).to be_success
+            expect(result.payload[:or][:label_wildcard_ids]).to eq(['workflow::*'])
+          end
+        end
+      end
+
+      context 'when scoped_labels is not licensed' do
+        before do
+          stub_licensed_features(scoped_labels: false)
+        end
+
+        it 'attempts to resolve the wildcard as a literal label name and finds none' do
+          result = service.execute
+
+          expect(result).to be_success
+          expect(result.payload).not_to have_key(:label_wildcard_id)
+          expect(result.payload[:label_ids]).to eq([])
         end
       end
     end

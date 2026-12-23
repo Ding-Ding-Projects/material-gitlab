@@ -62,6 +62,8 @@ module Ai
           return 'foundational_external_agent' if item.foundational_third_party_flow?
           return 'custom_flow' if item.custom_flow?
           return 'custom_external_agent' if item.custom_third_party_flow?
+          return 'custom_skill' if item.skill?
+          return 'software_factory' if item.software_factory?
 
           'custom_agent' if item.custom_agent?
         end

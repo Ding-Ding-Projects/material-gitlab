@@ -7,6 +7,8 @@ module Types
       graphql_name 'AuditEvent'
       description 'Audit event.'
 
+      authorize_granular_token parent_authorizes: :read_compliance_violations_report
+
       field :id, GraphQL::Types::ID,
         null: false, description: 'Audit Event ID.'
 

@@ -58,10 +58,12 @@ module Gitlab
               hello_steps: {
                 artifacts: { access: 'developer' },
                 run: [
-                  name: 'hello_steps',
-                  step: 'some_step_reference',
-                  inputs: {
-                    echo: 'hello steps!!'
+                  {
+                    name: 'hello_steps',
+                    step: 'some_step_reference',
+                    inputs: {
+                      echo: 'hello steps!!'
+                    }
                   }
                 ]
               }
@@ -442,6 +444,26 @@ module Gitlab
         it 'returns stages seed attributes' do
           expect(subject.stages_attributes).to eq attributes
         end
+
+        context 'when a stage is listed more than once' do
+          let(:config) do
+            YAML.dump(
+              stages: %w[build test build],
+              compile: { script: 'make', stage: 'build' },
+              rspec: { script: 'rspec', stage: 'test' },
+              package: { script: 'pack', stage: 'build' }
+            )
+          end
+
+          it 'returns one entry per stage using its first position', :aggregate_failures do
+            stages = subject.stages_attributes
+
+            expect(stages.pluck(:name)).to eq(%w[.pre build test .post])
+            expect(stages.pluck(:index)).to eq([0, 1, 2, 4])
+            expect(stages.find { |stage| stage[:name] == 'build' }[:builds].pluck(:name)).to eq(%w[compile package])
+            expect(stages.flat_map { |stage| stage[:builds] }.pluck(:stage_idx)).to eq([1, 1, 2])
+          end
+        end
       end
 
       describe 'workflow attributes' do
@@ -633,6 +655,79 @@ module Gitlab
 
           it 'is propagated all the way up to the processor' do
             expect(subject.warnings).to contain_exactly(/jobs:rspec may allow multiple pipelines to run/)
+          end
+        end
+
+        context 'when a job uses a deprecated `retry:when` value' do
+          let(:config) do
+            <<-YAML
+            rspec:
+              script: echo
+              retry:
+                max: 2
+                when: stuck_or_timeout_failure
+            YAML
+          end
+
+          it 'is propagated all the way up to the processor' do
+            expect(subject.warnings).to contain_exactly(
+              /retry uses deprecated `when` value\(s\): stuck_or_timeout_failure/
+            )
+          end
+        end
+
+        context 'when a job uses `artifacts:reports:lsif`' do
+          let(:config) do
+            <<-YAML
+            code_navigation:
+              script: echo
+              artifacts:
+                reports:
+                  lsif: dump.lsif
+            YAML
+          end
+
+          it 'is propagated all the way up to the processor', :aggregate_failures do
+            expect(subject).to be_valid
+            expect(subject.warnings).to contain_exactly(
+              /jobs:code_navigation:artifacts:reports uses `lsif`/
+            )
+          end
+        end
+
+        context 'when `artifacts:reports:lsif` comes from the Auto DevOps template' do
+          let(:config) do
+            <<-YAML
+            include:
+              - template: Auto-DevOps.gitlab-ci.yml
+            YAML
+          end
+
+          it 'does not warn about lsif', :aggregate_failures do
+            expect(subject).to be_valid
+            expect(subject.builds.map { |build| build[:name] }).to include('code_intelligence_go')
+            expect(subject.warnings).not_to include(a_string_including('`lsif`'))
+          end
+
+          context 'when a user job also uses `artifacts:reports:lsif`' do
+            let(:config) do
+              <<-YAML
+              include:
+                - template: Auto-DevOps.gitlab-ci.yml
+              code_navigation:
+                script: echo
+                artifacts:
+                  reports:
+                    lsif: dump.lsif
+              YAML
+            end
+
+            it 'warns only for the user job', :aggregate_failures do
+              expect(subject).to be_valid
+              expect(subject.warnings.grep(/`lsif`/)).to contain_exactly(
+                /\Ajobs:code_navigation:artifacts:reports uses `lsif`/
+              )
+            end
           end
         end
 
@@ -971,6 +1066,47 @@ module Gitlab
         end
       end
 
+      describe 'artifacts:reports validation' do
+        context 'when codequality is a hash' do
+          let(:config) do
+            <<~YAML
+              test:
+                script: echo
+                artifacts:
+                  reports:
+                    codequality:
+                      path: gl-code-quality-report.json
+            YAML
+          end
+
+          it_behaves_like 'returns errors', 'jobs:test:artifacts:reports codequality should be an array of strings or a string'
+
+          it { expect(processor).not_to be_valid }
+
+          context 'when the ci_validate_codequality_report_type feature flag is disabled' do
+            before do
+              stub_feature_flags(ci_validate_codequality_report_type: false)
+            end
+
+            it { expect(processor).to be_valid }
+          end
+        end
+
+        context 'when codequality is a string' do
+          let(:config) do
+            <<~YAML
+              test:
+                script: echo
+                artifacts:
+                  reports:
+                    codequality: gl-code-quality-report.json
+            YAML
+          end
+
+          it { expect(processor).to be_valid }
+        end
+      end
+
       describe "Scripts handling" do
         let(:config_data) { YAML.dump(config) }
         let(:config_processor) { described_class.new(config_data).execute }
@@ -1094,7 +1230,7 @@ module Gitlab
           context "in default context" do
             let(:config) do
               {
-                after_script: ["after_script"],
+                default: { after_script: ["after_script"] },
                 test: { script: ["script"] }
               }
             end
@@ -1508,7 +1644,7 @@ module Gitlab
 
           it 'returns global variables' do
             expect(job_variables).to eq([])
-            expect(root_variables_inheritance).to eq(true)
+            expect(root_variables_inheritance).to be(true)
           end
         end
 
@@ -1531,7 +1667,7 @@ module Gitlab
                 { key: 'VAR1', value: 'value1' },
                 { key: 'VAR2', value: 'value2' }
               )
-              expect(root_variables_inheritance).to eq(true)
+              expect(root_variables_inheritance).to be(true)
             end
           end
 
@@ -1567,7 +1703,7 @@ module Gitlab
                 # configuration, see issue #18775
                 #
                 expect(job_variables).to eq([])
-                expect(root_variables_inheritance).to eq(true)
+                expect(root_variables_inheritance).to be(true)
               end
             end
           end
@@ -1585,7 +1721,7 @@ module Gitlab
 
           it 'returns empty array' do
             expect(job_variables).to eq([])
-            expect(root_variables_inheritance).to eq(true)
+            expect(root_variables_inheritance).to be(true)
           end
         end
 
@@ -1609,7 +1745,7 @@ module Gitlab
               { key: 'VAR2', value: 'value2' },
               { key: 'VAR3', value: '123' }
             )
-            expect(root_variables_inheritance).to eq(true)
+            expect(root_variables_inheritance).to be(true)
           end
         end
 
@@ -1796,6 +1932,12 @@ module Gitlab
 
           context "when an array is provided" do
             let(:include_content) { ["/local.gitlab-ci.yml"] }
+
+            it_behaves_like 'returns errors', /does not have project/
+          end
+
+          context "when a wildcard path is provided" do
+            let(:include_content) { [{ local: "/templates/*.yml" }] }
 
             it_behaves_like 'returns errors', /does not have project/
           end
@@ -2038,13 +2180,15 @@ module Gitlab
 
           expect(rspec_build[:cache]).to eq(
             [
-              paths: ["logs/", "binaries/"],
-              untracked: true,
-              key: 'key',
-              policy: 'pull-push',
-              when: 'on_success',
-              unprotect: false,
-              fallback_keys: []
+              {
+                paths: ["logs/", "binaries/"],
+                untracked: true,
+                key: 'key',
+                policy: 'pull-push',
+                when: 'on_success',
+                unprotect: false,
+                fallback_keys: []
+              }
             ])
         end
 
@@ -2064,13 +2208,15 @@ module Gitlab
 
           expect(rspec_build[:cache]).to eq(
             [
-              paths: ["logs/", "binaries/"],
-              untracked: true,
-              key: { files: ['file'] },
-              policy: 'pull-push',
-              when: 'on_success',
-              unprotect: false,
-              fallback_keys: []
+              {
+                paths: ["logs/", "binaries/"],
+                untracked: true,
+                key: { files: ['file'] },
+                policy: 'pull-push',
+                when: 'on_success',
+                unprotect: false,
+                fallback_keys: []
+              }
             ])
         end
 
@@ -2130,14 +2276,31 @@ module Gitlab
 
           expect(rspec_build[:cache]).to eq(
             [
-              paths: ['binaries/'],
-              untracked: true,
-              key: { files: ['file'] },
-              policy: 'pull-push',
-              when: 'on_success',
-              unprotect: false,
-              fallback_keys: []
+              {
+                paths: ['binaries/'],
+                untracked: true,
+                key: { files: ['file'] },
+                policy: 'pull-push',
+                when: 'on_success',
+                unprotect: false,
+                fallback_keys: []
+              }
             ])
+        end
+
+        it 'returns cache files when ten files are given' do
+          files = Array.new(10) { |i| "file#{i}" }
+          config = YAML.dump(
+            rspec: {
+              cache: { paths: ['binaries/'], key: { files: files } },
+              script: 'rspec'
+            }
+          )
+
+          config_processor = described_class.new(config).execute
+          rspec_build = config_processor.builds.find { |build| build[:name] == 'rspec' }
+
+          expect(rspec_build[:cache].first[:key]).to eq({ files: files })
         end
 
         it 'returns cache files with prefix' do
@@ -2157,13 +2320,15 @@ module Gitlab
 
           expect(rspec_build[:cache]).to eq(
             [
-              paths: ['logs/', 'binaries/'],
-              untracked: true,
-              key: { files: ['file'], prefix: 'prefix' },
-              policy: 'pull-push',
-              when: 'on_success',
-              unprotect: false,
-              fallback_keys: []
+              {
+                paths: ['logs/', 'binaries/'],
+                untracked: true,
+                key: { files: ['file'], prefix: 'prefix' },
+                policy: 'pull-push',
+                when: 'on_success',
+                unprotect: false,
+                fallback_keys: []
+              }
             ])
         end
 
@@ -2196,13 +2361,15 @@ module Gitlab
 
           expect(rspec_build[:cache]).to eq(
             [
-              paths: ["test/"],
-              untracked: false,
-              key: 'local',
-              policy: 'pull-push',
-              when: 'on_success',
-              unprotect: false,
-              fallback_keys: []
+              {
+                paths: ["test/"],
+                untracked: false,
+                key: 'local',
+                policy: 'pull-push',
+                when: 'on_success',
+                unprotect: false,
+                fallback_keys: []
+              }
             ])
         end
       end
@@ -2249,6 +2416,33 @@ module Gitlab
 
           it 'overrides default and returns defined on job level' do
             expect(build[:id_tokens]).to eq(job_id_tokens_vars)
+          end
+        end
+
+        context 'when defined with a target audience' do
+          let(:id_tokens_vars) { { ID_TOKEN_1: { aud: 'http://gcp.com', target_audience: 'registry' } } }
+          let(:config) do
+            YAML.dump({
+              rspec: { script: 'rspec', id_tokens: id_tokens_vars }
+            })
+          end
+
+          it 'returns the target audience with the id_tokens' do
+            expect(build[:id_tokens]).to eq(id_tokens_vars)
+          end
+        end
+
+        context 'when the target audience is not a string' do
+          let(:config) do
+            YAML.dump({
+              rspec: { script: 'rspec', id_tokens: { ID_TOKEN_1: { aud: 'http://gcp.com', target_audience: ['registry'] } } }
+            })
+          end
+
+          it 'returns a validation error' do
+            expect(execute.errors).to include(
+              'jobs:rspec:id_tokens:id_token_1 target audience should be a string'
+            )
           end
         end
       end
@@ -2551,6 +2745,88 @@ module Gitlab
             expect(builds.first[:options]).to include(job_timeout: 63)
           end
         end
+
+        context 'when timeout is defined in default' do
+          before do
+            config[:default] = { timeout: '2m' }
+          end
+
+          it 'uses the default timeout' do
+            expect(builds.size).to eq(1)
+            expect(builds.first[:options]).to include(job_timeout: 120)
+          end
+
+          context 'when the ci_default_timeout_inheritance feature flag is disabled' do
+            before do
+              stub_feature_flags(ci_default_timeout_inheritance: false)
+            end
+
+            it 'does not include job_timeout' do
+              expect(builds.first[:options]).not_to include(:job_timeout)
+            end
+
+            context 'when the job defines its own timeout' do
+              before do
+                config[:deploy_to_production][:timeout] = '1m 3s'
+              end
+
+              it 'uses the job timeout' do
+                expect(builds.first[:options]).to include(job_timeout: 63)
+              end
+            end
+          end
+
+          context 'when the job defines its own timeout' do
+            before do
+              config[:deploy_to_production][:timeout] = '1m 3s'
+            end
+
+            it 'uses the job timeout' do
+              expect(builds.first[:options]).to include(job_timeout: 63)
+            end
+          end
+
+          context 'when the job does not inherit default' do
+            before do
+              config[:deploy_to_production][:inherit] = { default: false }
+            end
+
+            it 'does not include job_timeout' do
+              expect(builds.first[:options]).not_to include(:job_timeout)
+            end
+          end
+
+          context 'when the job inherits only timeout from default' do
+            before do
+              config[:deploy_to_production][:inherit] = { default: ['timeout'] }
+            end
+
+            it 'uses the default timeout' do
+              expect(builds.first[:options]).to include(job_timeout: 120)
+            end
+          end
+
+          context 'when the job inherits other keys but not timeout from default' do
+            before do
+              config[:deploy_to_production][:inherit] = { default: ['image'] }
+            end
+
+            it 'does not include job_timeout' do
+              expect(builds.first[:options]).not_to include(:job_timeout)
+            end
+          end
+
+          context 'when the job extends a template that defines timeout' do
+            before do
+              config[:'.template'] = { timeout: '1m 3s' }
+              config[:deploy_to_production][:extends] = '.template'
+            end
+
+            it 'uses the template timeout' do
+              expect(builds.first[:options]).to include(job_timeout: 63)
+            end
+          end
+        end
       end
 
       describe "Dependencies" do
@@ -2718,7 +2994,7 @@ module Gitlab
           end
         end
 
-        context 'needs two builds' do
+        context 'needs a parallel job and two builds' do
           let(:needs) do
             [
               { job: 'parallel', artifacts: false },
@@ -2998,6 +3274,42 @@ module Gitlab
             )
           end
         end
+
+        context 'when expanded needs exceed the needs size limit' do
+          let_it_be(:project) { create(:project, :small_repo) }
+
+          let(:needs) { %w[parallel] }
+
+          subject { described_class.new(YAML.dump(config), project: project, sha: project.commit.sha).execute }
+
+          before do
+            project.actual_limits.update!(ci_needs_size_limit: 1)
+          end
+
+          it_behaves_like 'returns errors',
+            'test1: one job can only need 1 others, but you have listed 2. ' \
+              'See needs keyword documentation for more details'
+
+          context 'when ci_check_limits_during_job_normalization is disabled' do
+            before do
+              stub_feature_flags(ci_check_limits_during_job_normalization: false)
+            end
+
+            it { is_expected.to be_valid }
+          end
+        end
+
+        context 'when jobs in different stages have the same needs' do
+          let(:config) do
+            {
+              test: { stage: 'test', script: 'test', parallel: 2 },
+              deploy: { stage: 'deploy', script: 'test', needs: %w[test] },
+              lint: { stage: 'build', script: 'test', needs: %w[test] }
+            }
+          end
+
+          it_behaves_like 'returns errors', 'lint job: need test 1/2 is not defined in current or prior stages'
+        end
       end
 
       context 'with when/rules' do
@@ -3068,12 +3380,12 @@ module Gitlab
             YAML
           end
 
-          it 'returns a valid configuration and sets artifacts: true by default' do
+          it 'returns a valid configuration and sets artifacts: true and optional: false by default' do
             expect(subject).to be_valid
 
             rspec_build = subject.builds.find { |build| build[:name] == 'rspec' }
             expect(rspec_build.dig(:options, :cross_dependencies)).to eq(
-              [{ pipeline: '$THE_PIPELINE_ID', job: 'dependency-job', artifacts: true }]
+              [{ pipeline: '$THE_PIPELINE_ID', job: 'dependency-job', artifacts: true, optional: false }]
             )
           end
 
@@ -3089,12 +3401,35 @@ module Gitlab
               YAML
             end
 
-            it 'returns a valid configuration and sets artifacts: true by default' do
+            it 'returns a valid configuration and sets artifacts: true and optional: false by default' do
               expect(subject).to be_valid
 
               rspec_build = subject.builds.find { |build| build[:name] == 'rspec' }
               expect(rspec_build.dig(:options, :cross_dependencies)).to eq(
-                [{ pipeline: '123', job: 'dependency-job', artifacts: true }]
+                [{ pipeline: '123', job: 'dependency-job', artifacts: true, optional: false }]
+              )
+            end
+          end
+
+          context 'when optional: true is set' do
+            let(:config) do
+              <<~YAML
+              rspec:
+                stage: test
+                script: rspec
+                needs:
+                  - pipeline: $THE_PIPELINE_ID
+                    job: dependency-job
+                    optional: true
+              YAML
+            end
+
+            it 'returns a valid configuration and sets optional: true' do
+              expect(subject).to be_valid
+
+              rspec_build = subject.builds.find { |build| build[:name] == 'rspec' }
+              expect(rspec_build.dig(:options, :cross_dependencies)).to eq(
+                [{ pipeline: '$THE_PIPELINE_ID', job: 'dependency-job', artifacts: true, optional: true }]
               )
             end
           end
@@ -3318,6 +3653,18 @@ module Gitlab
           it_behaves_like 'returns errors', /Invalid configuration format/
         end
 
+        context 'when workflow:name is not a string' do
+          let(:config) { YAML.dump({ workflow: { name: 123 }, rspec: { script: "test" } }) }
+
+          it_behaves_like 'returns errors', 'workflow name should be a string'
+        end
+
+        context 'when include:local is not a string' do
+          let(:config) { YAML.dump({ include: [{ local: true }], rspec: { script: "test" } }) }
+
+          it_behaves_like 'returns errors', 'Included file `true` does not have YAML extension!'
+        end
+
         context 'returns errors if tags parameter is invalid' do
           let(:config) { YAML.dump({ rspec: { script: "test", tags: "mysql" } }) }
 
@@ -3430,6 +3777,31 @@ module Gitlab
           let(:config) { YAML.dump({ rspec: { script: "test", stage: 1 } }) }
 
           it_behaves_like 'returns errors', 'jobs:rspec:stage config should be a string'
+        end
+
+        context 'returns errors if job description is not a string' do
+          let(:config) { YAML.dump({ rspec: { script: "test", description: 1 } }) }
+
+          it_behaves_like 'returns errors', 'jobs:rspec job description should be a string'
+        end
+
+        context 'returns errors if job description is longer than 128 characters' do
+          let(:config) { YAML.dump({ rspec: { script: "test", description: 'a' * 129 } }) }
+
+          it_behaves_like 'returns errors', 'jobs:rspec job description is too long (maximum is 128 characters)'
+        end
+
+        context 'when the job description is inherited with extends' do
+          let(:config) do
+            YAML.dump({
+              '.base': { script: 'test', description: 'Base description' },
+              rspec: { extends: '.base' }
+            })
+          end
+
+          it 'keeps the description in the job options' do
+            expect(subject.builds.first[:options][:description]).to eq('Base description')
+          end
         end
 
         context 'returns errors if job stage is not a pre-defined stage' do
@@ -3546,6 +3918,34 @@ module Gitlab
           it_behaves_like 'returns errors', 'jobs:rspec:cache:key:files config requires at least 1 item'
         end
 
+        context 'returns errors if job cache:key:files has more than ten items' do
+          let(:files) { Array.new(11) { |i| "file#{i}" } }
+          let(:config) { YAML.dump({ stages: %w[build test], rspec: { script: "test", cache: { key: { files: files } } } }) }
+
+          it_behaves_like 'returns errors', 'jobs:rspec:cache:key:files config has too many items (maximum is 10)'
+        end
+
+        context 'returns errors if job cache:key:files has more than two items and the flag is disabled' do
+          let(:files) { Array.new(3) { |i| "file#{i}" } }
+          let(:config) { YAML.dump({ stages: %w[build test], rspec: { script: "test", cache: { key: { files: files } } } }) }
+
+          before do
+            stub_feature_flags(increase_ci_cache_key_files_limit: false)
+          end
+
+          it_behaves_like 'returns errors', 'jobs:rspec:cache:key:files config has too many items (maximum is 2)'
+        end
+
+        context 'returns errors if job cache:key:files_commits has more than two items' do
+          let(:files) { Array.new(3) { |i| "file#{i}" } }
+          let(:config) do
+            YAML.dump({ stages: %w[build test], rspec: { script: "test", cache: { key: { files_commits: files } } } })
+          end
+
+          it_behaves_like 'returns errors',
+            'jobs:rspec:cache:key:files_commits config has too many items (maximum is 2)'
+        end
+
         context 'returns errors if job uses both cache:key:files and cache:key:files_commits' do
           let(:config) { YAML.dump({ stages: %w[build test], rspec: { script: "test", cache: { key: { files: ['yarn.lock'], files_commits: ['package.json'] } } } }) }
 
@@ -3644,6 +4044,57 @@ module Gitlab
 
             it_behaves_like 'returns errors', 'The pipeline has circular dependencies: self-dependency: job'
           end
+
+          context 'when parallel jobs that share a needs list are in the cycle' do
+            let(:config) do
+              <<~YAML
+              build:
+                stage: test
+                script: build
+                parallel: 2
+                needs: [deploy]
+
+              deploy:
+                stage: test
+                script: deploy
+                needs: [build]
+              YAML
+            end
+
+            it_behaves_like 'returns errors',
+              'The pipeline has circular dependencies: topological sort failed: ["build 1/2", "deploy", "build 2/2"]'
+
+            it 'checks the graph with shared needs nodes' do
+              expect(Gitlab::Ci::YamlProcessor::Dag).to receive(:check_circular_dependencies!)
+                .with(anything, shared_needs: true).and_call_original
+
+              processor
+            end
+
+            context 'when ci_dag_shared_needs_nodes is disabled' do
+              before do
+                stub_feature_flags(ci_dag_shared_needs_nodes: false)
+              end
+
+              it_behaves_like 'returns errors',
+                'The pipeline has circular dependencies: topological sort failed: ["build 1/2", "deploy", "build 2/2"]'
+
+              it 'checks the graph without shared needs nodes' do
+                expect(Gitlab::Ci::YamlProcessor::Dag).to receive(:check_circular_dependencies!)
+                  .with(anything, shared_needs: false).and_call_original
+
+                processor
+              end
+            end
+          end
+
+          context 'when ci_dag_shared_needs_nodes is disabled' do
+            before do
+              stub_feature_flags(ci_dag_shared_needs_nodes: false)
+            end
+
+            it_behaves_like 'returns errors', 'The pipeline has circular dependencies: topological sort failed: ["job_a", "job_c", "job_b"]'
+          end
         end
       end
 
@@ -3741,9 +4192,25 @@ module Gitlab
         context 'when the YAML could not be parsed' do
           let(:content) { YAML.dump('invalid: yaml: test') }
 
-          it 'returns errors and empty configuration' do
-            expect(subject.valid?).to eq(false)
+          it 'returns errors and empty configuration', :aggregate_failures do
+            expect(subject.valid?).to be(false)
+            expect(subject.timed_out?).to be(false)
             expect(subject.errors).to eq(['Invalid configuration format'])
+          end
+        end
+
+        context 'when resolving includes times out' do
+          let(:content) { YAML.dump(include: 'other.yml') }
+
+          before do
+            allow(Gitlab::Ci::Config).to receive(:new)
+              .and_raise(Gitlab::Ci::Config::TimeoutError, Gitlab::Ci::Config::TIMEOUT_MESSAGE)
+          end
+
+          it 'returns an invalid result flagged as timed out', :aggregate_failures do
+            expect(subject.valid?).to be(false)
+            expect(subject.timed_out?).to be(true)
+            expect(subject.errors).to eq([Gitlab::Ci::Config::TIMEOUT_MESSAGE])
           end
         end
 
@@ -3751,7 +4218,7 @@ module Gitlab
           let(:content) { YAML.dump({ rspec: { script: 'test', tags: 'mysql' } }) }
 
           it 'returns errors and empty configuration' do
-            expect(subject.valid?).to eq(false)
+            expect(subject.valid?).to be(false)
             expect(subject.errors).to eq(['jobs:rspec:tags config should be an array of strings'])
           end
         end
@@ -3760,7 +4227,7 @@ module Gitlab
           let(:content) { YAML.dump({ rspec: { script: 'test', bad_tags: 'mysql', rules: { wrong: 'format' } } }) }
 
           it 'returns errors and empty configuration' do
-            expect(subject.valid?).to eq(false)
+            expect(subject.valid?).to be(false)
             expect(subject.errors).to contain_exactly(
               'jobs:rspec config contains unknown keys: bad_tags',
               'jobs:rspec rules should be an array containing hashes and arrays of hashes')
@@ -3771,7 +4238,7 @@ module Gitlab
           let(:content) { '' }
 
           it 'returns errors and empty configuration' do
-            expect(subject.valid?).to eq(false)
+            expect(subject.valid?).to be(false)
             expect(subject.errors).to eq(['Please provide content of .gitlab-ci.yml'])
           end
         end
@@ -3780,7 +4247,7 @@ module Gitlab
           let(:content) { 'steps: *bad_alias' }
 
           it 'returns errors and empty configuration' do
-            expect(subject.valid?).to eq(false)
+            expect(subject.valid?).to be(false)
             expect(subject.errors).to all match(%r{unknown .+ bad_alias}i)
           end
         end
@@ -3789,7 +4256,7 @@ module Gitlab
           let(:content) { File.read(Rails.root.join('spec/support/gitlab_stubs/gitlab_ci.yml')) }
 
           it 'returns errors and empty configuration' do
-            expect(subject.valid?).to eq(true)
+            expect(subject.valid?).to be(true)
             expect(subject.errors).to be_empty
             expect(subject.builds).to be_present
           end

@@ -13,10 +13,6 @@ module EE
 
         ::Namespaces::Preloaders::GroupRootAncestorPreloader.new(groups, root_ancestor_preloads).execute
 
-        if ::Feature.enabled?(:preload_member_roles, current_user)
-          ::Preloaders::UserMemberRolesInGroupsPreloader.new(groups: groups, user: current_user).execute
-        end
-
         ::Gitlab::GroupPlansPreloader.new.preload(groups)
       end
 

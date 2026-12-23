@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SAML Group Sync
 description: Automate group membership with role assignment and synchronized access controls.
 ---
@@ -18,8 +18,8 @@ based on the users' group assignment in the SAML identity provider (IdP).
 With SAML group sync you can create a many-to-many mapping between SAML IdP groups and GitLab groups.
 
 For example, if the user `@amelia` is assigned to the `security` group in the SAML IdP,
-you can use SAML group sync to assign `@amelia` to the `security-gitlab` group with Maintainer role,
-and to the `vulnerability` group with Reporter role.
+you can use SAML group sync to assign `@amelia` to the `security-gitlab` group with the Maintainer role,
+and to the `vulnerability` group with the Reporter role.
 
 SAML group sync does not create groups.
 You have to first [create a group](../_index.md#create-a-group), then create the mapping.
@@ -86,6 +86,14 @@ If through group sync the user was assigned:
 After a group sync, users who are not members of a mapped SAML group are removed from the group.
 On GitLab.com, users in the top-level group are assigned the
 default membership role instead of being removed.
+
+Group sync does not remove the last Owner of a group, and does not lower their role.
+Each group must always have at least one [human member with the Owner role](../manage.md#change-the-owner-of-a-group).
+Service accounts and bots do not count toward this requirement.
+
+This protection applies only to the last Owner.
+If a group has more than one Owner, group sync can remove an Owner or lower their role
+the next time they sign in, if they do not belong to a SAML group that maps to the Owner role.
 
 For example, in the following diagram:
 
@@ -224,12 +232,21 @@ To configure SAML Group Sync:
    ]
    ```
 
+   In this example, `groups_attribute` is a key of the provider hash, at the same level as
+   `name` and `label`, not inside `args`.
+   If it's inside `args`, group sync does not run.
+   Users still sign in and the SAML response still carries the groups, but GitLab changes no
+   memberships and logs no error.
+   For more information, see
+   [SAML group links exist but no memberships change](troubleshooting.md#saml-group-links-exist-but-no-memberships-change).
+
 {{< /tab >}}
 
 {{< /tabs >}}
 
 The value for `Groups` or `groups` in the SAML response may be either the group name or an ID.
-For example, Azure AD sends the Azure Group Object ID instead of the name. Use the ID value when configuring [SAML Group Links](#configure-saml-group-links).
+By default, Azure AD sends the group Object ID instead of the name.
+Use the ID value, or configure Azure to send group names.
 
 ```xml
 <saml:AttributeStatement>
@@ -253,7 +270,7 @@ SAML Group Sync only manages a group if that group has one or more SAML group li
 
 Prerequisites:
 
-- Your GitLab Self-Managed instance must have configured SAML Group Sync.
+- SAML Group Sync configured for your GitLab Self-Managed instance.
 
 When SAML is enabled, users with the Owner role see a new menu
 item in group **Settings** > **SAML Group Links**.
@@ -304,7 +321,7 @@ SAML Group Sync can manage GitLab Duo seat assignment and removal based on IdP g
 
 To configure for GitLab.com:
 
-1. When [configuring a SAML Group Link](#configure-saml-group-links), select the **Assign GitLab Duo seats to users in this group** checkbox.
+1. When configuring a SAML Group Link, select the **Assign GitLab Duo seats to users in this group** checkbox.
 1. Select **Save**.
 1. Repeat to add additional group links for all SAML users that should be assigned a GitLab Duo Pro or GitLab Duo Enterprise seat.
    GitLab Duo seats are unassigned for users whose identity provider group memberships do not match a group link with this setting enabled.
@@ -315,7 +332,7 @@ The checkbox does not appear for groups without an active GitLab Duo add-on subs
 
 {{< tab title="GitLab Self-Managed" >}}
 
-To configure Self-Managed:
+To configure GitLab Self-Managed:
 
 1. Configure the [SAML OmniAuth Provider](../../../integration/saml.md).
 1. Ensure your configuration includes `groups_attribute` and `duo_add_on_groups`. Any users who are a member of one or more of the `duo_add_on_groups` will have a GitLab Duo seat assigned, if a seat is available. See the following provider configuration example in `/etc/gitlab/gitlab.rb` for reference:
@@ -345,7 +362,7 @@ To configure Self-Managed:
 ## Microsoft Azure Active Directory integration
 
 > [!note]
-> Microsoft has [announced](https://azure.microsoft.com/en-us/updates/azure-ad-is-becoming-microsoft-entra-id/) that Azure Active Directory (AD) is being renamed to Entra ID.
+> Microsoft has [announced](https://azure.microsoft.com/en-us/updates?id=azure-ad-is-becoming-microsoft-entra-id) that Azure Active Directory (AD) is being renamed to Entra ID.
 
 <i class="fa-youtube-play" aria-hidden="true"></i>
 For a demo of group sync using Microsoft Azure, see [Demo: SAML Group Sync](https://youtu.be/Iqvo2tJfXjg).
@@ -360,7 +377,7 @@ To avoid this issue, you can use the Azure AD integration, which:
 - Is not limited to 150 groups.
 - Uses the Microsoft Graph API to obtain all user memberships.
   The [Graph API endpoint](https://learn.microsoft.com/en-us/graph/api/user-list-transitivememberof?view=graph-rest-1.0&tabs=http#http-request) accepts only a
-  [user object ID](https://learn.microsoft.com/en-us/partner-center/find-ids-and-domain-names#find-the-user-object-id) or
+  [user object ID](https://learn.microsoft.com/en-us/partner-center/account-settings/find-ids-and-domain-names#find-the-user-object-id) or
   [userPrincipalName](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/plan-connect-userprincipalname#what-is-userprincipalname)
   as the [Azure-configured](_index.md#azure) Unique User Identifier (Name identifier) attribute.
 - Supports only Group Links configured with group unique identifiers (like `12345678-9abc-def0-1234-56789abcde`)
@@ -458,8 +475,8 @@ You can enforce a global lock on SAML group memberships. This lock limits who ca
 
 When global group memberships lock is enabled:
 
-- You cannot set a group or subgroup as a [Code Owner](../../project/codeowners/_index.md).
-  For more information, see [Incompatibility with Global group memberships locks](../../project/codeowners/troubleshooting.md#incompatibility-with-global-group-memberships-locks).
+- To use a group or subgroup as a [Code Owner](../../project/codeowners/_index.md), see
+  [Incompatibility with Global group memberships locks](../../project/codeowners/troubleshooting.md#incompatibility-with-global-group-memberships-locks).
 - Only administrators can manage group members and change their access levels.
 - Group members cannot:
   - Share a project with other groups.

@@ -14,14 +14,16 @@ module EE
 
       # for general settings certain features can be enabled via custom roles
       skip_before_action :authorize_admin_group!, only: [:edit]
-      before_action :authorize_view_edit_page!, only: [:edit]
+      before_action :authorize_edit_page!, only: [:edit]
 
       # We have to redefine the before_action :enforce_step_up_auth_for_namespace
-      # because otherwise it would run before :authorize_view_edit_page!
+      # because otherwise it would run before :authorize_edit_page!
       # due to the order of before_actions in the inheritance chain.
       # In general, step-up auth should be enforced after authorization checks.
       before_action :enforce_step_up_auth_for_namespace, except: [:index, :new, :create]
       skip_before_action :enforce_step_up_auth_for_namespace, if: :skip_step_up_auth_for_owner_on_edit_and_update?
+      # Redefined so it runs after the step-up authentication check above.
+      before_action :check_transfer_rate_limit!, only: [:transfer]
 
       before_action do
         push_frontend_feature_flag(:saas_user_caps_auto_approve_pending_users_on_cap_increase, @group)
@@ -33,11 +35,8 @@ module EE
       end
 
       before_action only: [:edit] do
-        push_frontend_feature_flag(:secrets_manager_paid_experience, @group.root_ancestor)
-      end
-
-      before_action only: :issues do
-        push_force_frontend_feature_flag(:okrs_mvc, !!@group&.okrs_mvc_feature_flag_enabled?)
+        push_frontend_feature_flag(:duo_auto_mode, @group.root_ancestor)
+        push_frontend_feature_flag(:ai_catalog_flow_variables, @group)
       end
     end
 
@@ -72,7 +71,7 @@ module EE
       strong_memoize(:redirect_show_path) do
         case group_view
         when 'security_dashboard'
-          helpers.group_security_dashboard_path(group) if can?(current_user, :read_group_security_dashboard, group)
+          helpers.group_security_dashboard_path(group) if can?(current_user, :read_vulnerability, group)
         end
       end
     end
@@ -98,16 +97,6 @@ module EE
       update_user_setup_for_company
 
       invite_members(group, invite_source: 'group-creation-page')
-    end
-
-    override :redirect_if_epic_params
-    def redirect_if_epic_params
-      # To handle legacy urls with epic filters, translate these to the parent filter equivalents and redirect
-      return unless has_epic_filter?
-
-      redirect_to issues_group_path(group, params: convert_epic_params)
-
-      true
     end
 
     override :work_items_redirect_params

@@ -19,9 +19,16 @@ module EE
             ['wiki_blobs', 'blobs', 'commits', 'notes', *super]
           end
 
+          # The merge request filters come from EE::API::Search's constants so that
+          # what gets forwarded cannot drift from what gets validated there.
           override :search_param_keys
           def search_param_keys
-            [*super, :exclude_forks, :fields, :num_context_lines, :regex]
+            [*super, :exclude_forks, :fields, :num_context_lines, :regex, *::EE::API::Search::MR_FILTER_PARAMS]
+          end
+
+          override :search_negated_param_keys
+          def search_negated_param_keys
+            [*super, *::EE::API::Search::MR_FILTER_NEGATABLE_PARAMS]
           end
 
           override :work_item_type_filter_desc

@@ -6,14 +6,3 @@ export function diffLineToString(line) {
   if (text) return text;
   return unescape(stripHtml(richText).replace(/\\n/g, '\uE000').replace(/\n/g, ''));
 }
-
-export function pickDirection({ line, code } = {}) {
-  const { left, right } = line;
-  let direction = left || right;
-
-  if (right?.line_code === code) {
-    direction = right;
-  }
-
-  return direction;
-}

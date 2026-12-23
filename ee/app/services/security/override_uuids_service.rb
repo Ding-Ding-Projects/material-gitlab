@@ -67,25 +67,48 @@ module Security
       end
 
       def override_context_unaware_uuid_for(finding, existing_findings)
-        existing_finding = existing_findings.first
+        existing_finding = existing_finding_from_default_branch(existing_findings) || existing_findings.first
 
-        if context_unaware_uuids.add?(existing_finding.context_unaware_uuid)
-          finding.context_unaware_uuid = existing_finding.context_unaware_uuid
-        end
+        return unless context_unaware_uuids.add?(existing_finding.context_unaware_uuid)
+
+        finding.context_unaware_uuid = existing_finding.context_unaware_uuid
       end
 
       def override_uuid_for(finding, existing_findings)
         same_context_finding = same_context_finding_from(existing_findings)
 
-        if same_context_finding && known_uuids.add?(same_context_finding.uuid)
-          finding.overridden_uuid = finding.uuid
-          finding.uuid = same_context_finding.uuid
-        end
+        return unless same_context_finding && known_uuids.add?(same_context_finding.uuid)
+
+        finding.overridden_uuid = finding.uuid
+        finding.uuid = same_context_finding.uuid
       end
 
       def same_context_finding_from(existing_findings)
+        # Untracked branches get default branch UUIDs, so they have to pick the finding the default branch
+        # picks rather than a legacy one without a tracked context.
+        if tracked_context.nil?
+          default_branch_finding = existing_findings.find { |finding| finding.project_tracked_context&.is_default? }
+          return default_branch_finding if default_branch_finding
+        end
+
         existing_findings.find do |existing_finding|
           existing_finding.project_tracked_context&.id == tracked_context&.id
+        end
+      end
+
+      def existing_finding_from_default_branch(existing_findings)
+        existing_findings.find do |existing_finding|
+          # Until the BBM to backfill tracked contexts on legacy data has been run we need this nil check. Why?
+          #
+          # A finding can have a nil tracked context IFF it is on the default branch AND a pipeline hasn't been run on the default branch since VAC was introduced.
+          #   1.  Ingested data after VAC will always have a tracked context set. This covers the default branch and any additional tracked branches.
+          #   2.  There could only ever be ONE matching entry with a nil tracked context (no prior duplication)
+          #   3.  A finding with a nil tracked context can only ever be on the default branch - additional tracked branches will always set the tracked context.
+          #
+          # Therefore we need this nil check to be extra safe, but will remove it after the backfill tracked context BBM completes.
+          existing_context = existing_finding.project_tracked_context
+
+          existing_context.nil? || existing_context.is_default?
         end
       end
 
@@ -97,7 +120,7 @@ module Security
           #  gives precedence to algorithm with better deduplication performance.
           finding.signatures.sort_by { |sig| -sig.priority }.map(&:signature_hex)
 
-        existing_signatures.values_at(*signature_keys).compact.map(&:finding).select do |existing_finding|
+        existing_signatures.values_at(*signature_keys).compact.flatten.map(&:finding).select do |existing_finding|
           compare_with_existing_finding(existing_finding, finding)
         end
       end
@@ -118,10 +141,14 @@ module Security
       end
 
       def existing_signatures
+        # Duplicated findings can share a signature, so we sort by `finding_id` to always pick the
+        # same one; without it the database order decides and head and base pipelines can calibrate
+        # the same reported finding to two different identities.
         @existing_signatures ||= ::Vulnerabilities::FindingSignature.by_signature_sha(finding_signature_shas)
             .by_project(project)
             .eager_load_comparison_entities
-            .index_by(&:signature_hex)
+            .sort_by(&:finding_id)
+            .group_by(&:signature_hex)
       end
 
       def finding_signature_shas
@@ -133,11 +160,12 @@ module Security
                                                   .by_report_types([report_type])
                                                   .by_location_fingerprints(location_fingerprints)
                                                   .eager_load_comparison_entities
+                                                  .sort_by(&:id)
                                                   .group_by(&:location_fingerprint)
       end
 
       def location_fingerprints
-        findings.map(&:location).compact.map(&:fingerprint)
+        findings.filter_map(&:location).map(&:fingerprint)
       end
 
       def report_type

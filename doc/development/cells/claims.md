@@ -1,17 +1,13 @@
 ---
-stage: Runtime
+stage: Tenant Scale
 group: Cells Infrastructure
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Claiming an attribute for a cell
 ---
 
 > [!flag]
-> Both [cells](https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/doc/howto/cells.md#setting-up-cells-locally)
-> and feature flag `Feature.enabled?(:cells_unique_claims)` have to be enabled
-> for this to take effect.
->
-> Additionally, individual model claiming is controlled by model-specific feature flags.
-> See [Feature flags](#feature-flags) for the complete list.
+> [Cells](https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/doc/howto/cells.md#setting-up-cells-locally)
+> must be enabled for claiming to take effect.
 
 ## Why we need to claim attributes
 
@@ -29,6 +25,10 @@ claim the same attribute.
 
 ## What attributes to claim
 
+A unique index on a table whose schema requires a sharding key must meet one of the
+rules in [unique constraints](_index.md#unique-constraints). One of them is that every
+column of the index is declared with `cells_claims_attribute`.
+
 Consider whether the attribute is:
 
 - Used for routing?
@@ -39,15 +39,16 @@ Consider whether the attribute is:
 
 ## Rollout lifecycle
 
-Claiming a new attribute requires two phases. Each phase has its own
-feature flag and serves a distinct purpose.
+Claiming a new attribute requires two phases, each serving a distinct purpose.
+The per-attribute `feature_flag:` gates both phases: live claiming skips a
+disabled attribute, and so does verification.
 
 ### Phase 1: Live request claiming
 
-Add the `Cells::Claimable` concern to the model and create a
-model-specific feature flag. When enabled, Rails `after_save` and
-`before_destroy` callbacks claim and release attributes in Topology
-Service for every create, update, and delete.
+Add the `Cells::Claimable` concern to the model and, optionally, a temporary
+`feature_flag:` for the new attribute's rollout. When claiming is enabled,
+Rails `after_save` and `before_destroy` callbacks claim and release
+attributes in Topology Service for every create, update, and delete.
 
 This phase only covers new writes. Existing records in the database are
 not claimed until phase 2.
@@ -65,9 +66,8 @@ For details on how to configure the model, see
 
 ### Phase 2: Backfilling and verification
 
-Enable the verification worker feature flag
-(`cells_claims_verification_worker_<model_name>`) to start the
-verification service. On its first run, the service scans every local
+The verification service starts automatically once the model has at least one
+claimable attribute enabled. On its first run, the service scans every local
 record in the model, finds no matching claims in Topology Service, and
 creates them. This acts as the backfill for existing data.
 
@@ -76,72 +76,37 @@ on a cron schedule. It reconciles local records with Topology Service
 claims to detect and correct drift, such as missing claims, orphaned
 claims, or changed values.
 
+The service only reconciles attributes that are currently enabled. An
+attribute still behind its `feature_flag:` is skipped by backfill and
+drift correction, the same as it is by live claiming.
+
 For details on verification, see
 [Verification and backfilling](#verification-and-backfilling).
 
 ### Rollout ownership
 
 The feature-owning team owns the rollout of both phases. This includes
-creating the feature flags, enabling them, and monitoring that claims
-work correctly after enablement.
+creating any temporary rollout feature flag, enabling it, and monitoring
+that claims work correctly after enablement.
 
 The Cells Infrastructure team is available to help, but ownership of the
 rollout and ensuring correctness belongs to the feature-owning team.
 
-## Feature flags
+## Enabling claims
 
-The claims system uses a hierarchical feature flag structure for
-granular control:
-
-### Global feature flag
-
-| Feature flag | Description |
-|--------------|-------------|
-| `cells_unique_claims` | Primary switch for the entire claims system. Must be enabled for any claims to work. |
-
-### Model-specific feature flags
-
-Each claimable model type has its own feature flag, allowing independent rollout:
-
-| Feature flag | Models | Description |
-|--------------|----------|-------------|
-| `cells_claims_users` | `User` | Controls claiming of user IDs and usernames |
-| `cells_claims_emails` | `Email` | Controls claiming of email addresses |
-| `cells_claims_organizations` | `Organization` | Controls claiming of organization paths |
-| `cells_claims_namespaces` | `Namespace`, `Group`, `UserNamespace` | Controls claiming of namespace/group IDs |
-| `cells_claims_projects` | `Project` | Controls claiming of project IDs |
-| `cells_claims_routes` | `Route`, `RedirectRoute` | Controls claiming of route and redirect route paths |
-| `cells_claims_keys` | `Key`, `GpgKey`, `DeployKey` | Controls claiming of SSH, GPG and Deploy keys |
-
-### Verification worker feature flags
-
-Each model has a separate feature flag for the verification worker:
-
-| Feature flag | Description |
-|--------------|-------------|
-| `cells_claims_verification_worker_<model_name>` | Controls whether the verification worker runs for a specific model. Replace `<model_name>` with the [`param_key`](https://gitlab.com/gitlab-org/gitlab/blob/3b96a040fd0a8b8155e77ef733f8cc1275068379/gems/gitlab-utils/lib/gitlab/utils.rb#L75-77). Example: `cells_claims_verification_worker_user` |
-
-### Enabling claims
-
-To enable claims for a specific model, both the global flag and the
-model-specific flag must be enabled:
+With cells enabled, a model's attributes are claimed without any further
+configuration, unless an individual attribute still carries a temporary
+`feature_flag:` for rollout (see
+[How to claim attributes](#how-to-claim-attributes)).
+The verification worker for a model runs automatically when at least one of
+the model's attributes is enabled, so there's no separate step to
+enable it. See
+[Enable the verification worker](#enable-the-verification-worker).
 
 ```ruby
 # In Rails console
 
-# 1. Enable the global claims system
-Feature.enable(:cells_unique_claims)
-
-# 2. Enable claims for specific models
-Feature.enable(:cells_claims_users)
-Feature.enable(:cells_claims_emails)
-Feature.enable(:cells_claims_organizations)
-
-# 3. Enable verification workers for backfilling and ongoing consistency
-Feature.enable(:cells_claims_verification_worker_user)
-Feature.enable(:cells_claims_verification_worker_email)
-
-# Check all cells claims feature flags
+# Check for any temporary per-attribute rollout flags
 Feature.all.select { |f| f.name.start_with?('cells_claims') }
 ```
 
@@ -149,16 +114,17 @@ Feature.all.select { |f| f.name.start_with?('cells_claims') }
 
 We claim three things for each attribute:
 
-- **The value of the attribute** (defined by `cells_claims_attribute` with required `type` and `feature_flag` parameters)
+- **The value of the attribute** (defined by `cells_claims_attribute` with a
+  required `type` parameter and an optional `feature_flag` parameter)
 - **The subject of the record** (defined by `cells_claims_metadata`)
 - **The source of the record** (defined by `cells_claims_metadata`)
 
 >[!note]
-> Every `cells_claims_attribute` must specify a `type` (bucket type). A
-> `feature_flag` (model-specific control flag) is added for deployment safety
-> when first rolling out claims for an attribute. It is part of the rollout
-> lifecycle, not a permanent requirement, and can be removed once the attribute
-> has been validated and stable in production. See
+> Every `cells_claims_attribute` must specify a `type` (claim type). An
+> optional `feature_flag` can be added for deployment safety when first
+> rolling out claims for a new attribute. It is part of the rollout
+> lifecycle, not a permanent requirement, and should be removed once the
+> attribute has been validated and stable in production. See
 > [Removing the feature flag](#removing-the-feature-flag).
 
 ### Rails
@@ -169,8 +135,8 @@ Using `User` as an example:
 class User < ApplicationRecord
   include Cells::Claimable
 
-  cells_claims_attribute :id, type: CLAIMS_BUCKET_TYPE::USER_IDS, feature_flag: :cells_claims_users
-  cells_claims_attribute :username, type: CLAIMS_BUCKET_TYPE::USERNAMES, feature_flag: :cells_claims_users
+  cells_claims_attribute :id, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_USER_ID
+  cells_claims_attribute :username, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_USERNAME
 
   cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::USER, subject_key: :id
 end
@@ -178,10 +144,12 @@ end
 
 First, include `Cells::Claimable` in the model.
 
-Here we claim two attributes: `id` and `username`. Each attribute requires:
-
-- A `type` (bucket type), which is defined in Topology Service (covered below)
-- A `feature_flag` to control when this claim is active (follows naming convention `cells_claims_<model>s`)
+Here we claim two attributes: `id` and `username`. Each attribute requires a
+`type` (claim type), which is defined in Topology Service (covered below).
+Neither attribute has a `feature_flag` here because both were validated in
+production and their temporary rollout flags were removed. See
+[Adding a new claimable model](#adding-a-new-claimable-model) for an example
+that still uses `feature_flag`.
 
 Second, define the metadata with `cells_claims_metadata`. Normally you only
 need to set `subject_type` and `subject_key`; `source_type` and the source
@@ -195,31 +163,81 @@ judgment when the sharding key doesn't apply.
 > Changes to associations are also claimed automatically in the same
 > transaction when saving.
 
+#### Sending `organization_id` with a claim
+
+Every claimable model can supply `organization_id` alongside its claim.
+In most cases, you do not need to configure anything. `Cells::Claimable` derives
+the `organization_id` from the table's `sharding_key` in its `db/docs/` file:
+
+- If the sharding key references `organizations`, the sharding key column is
+  read directly. For example, `keys` has `organization_id: organizations`.
+- If the sharding key references another table that is sharded by
+  `organization_id`, the organization is read through the matching
+  `belongs_to` association. For example, `gpg_keys` has `user_id: users`, so
+  the organization is `user.organization_id`. `cells_claims_scope` also
+  preloads that association to avoid an N+1 in bulk and verification scans.
+
+To override the derived value, or when no value can be derived, set the
+`organization_key:` keyword on `cells_claims_metadata` (parallel to
+`subject_key:`). Like `subject_key`, `organization_key` accepts either a `Symbol`
+(a column read with `read_attribute`) or a `Proc` (`instance_exec`'d on the
+record). Set `organization_key:` explicitly when:
+
+- The table has more than one sharding key column.
+- No `belongs_to` association matches the sharding key column.
+- The parent table is not sharded by `organization_id`.
+
+An explicit `organization_key` disables the derived preload, so add any
+preload the `Proc` needs to `cells_claims_scope` yourself:
+
+```ruby
+class Snippet < ApplicationRecord
+  include Cells::Claimable
+
+  # The table has two sharding keys (organization_id and project_id), so
+  # nothing is derived.
+  cells_claims_scope { includes(:project) }
+
+  cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::ORGANIZATION,
+    subject_key: -> { organization_id || project&.organization_id },
+    organization_key: -> { organization_id || project&.organization_id }
+end
+```
+
+If no `organization_key` is derived or set, the model sends no
+`organization_id`. That legacy behavior remains fully backward-compatible.
+
+Each create record carries its own `organization_id`, so one `BeginUpdate`
+call can hold claims from many organizations.
+Destroy records carry no `organization_id`, because the Topology Service
+ignores it on destroys.
+The verification service compares `organization_id` with the Topology Service
+and fixes claims that are missing it or have a different value.
+
+The whole `organization_id` plumbing is additionally gated by the
+`cells_claims_organization_id_in_begin_update` feature flag (disabled by
+default). When the flag is disabled, `organization_id` resolution returns
+`nil` for every model, and claim records carry no `organization_id`.
+The verification service does not treat a `nil` local `organization_id` as
+drift, so disabling the flag does not recreate existing claims.
+
+##### Models that set `organization_key` explicitly
+
+| Model | Reason |
+| ----- | ------ |
+| `RedirectRoute` | No `belongs_to :namespace` association exists on this model, and `namespace_id` must be re-read from the database because a trigger sets it. One memoized query returns both `namespace_id` (the subject) and `organization_id`. |
+| `Snippet` | The table has two sharding keys. The subject is the organization, so `organization_key` reuses the `subject_key` `Proc`. |
+
 #### Adding a new claimable model
 
 When adding claims to a new model:
 
-1. **Create a feature flag** for the model if one doesn't exist:
+1. **Create a temporary feature flag** for the new attribute's rollout:
 
    ```yaml
    # config/feature_flags/beta/cells_claims_<model>s.yml
    ---
    name: cells_claims_<model>s
-   feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/XXX
-   introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/XXX
-   rollout_issue_url: https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/issues/XXX
-   milestone: 'XX.X'
-   group: group::cells infrastructure
-   type: beta
-   default_enabled: false
-   ```
-
-1. **Create a feature flag** for the verification worker:
-
-   ```yaml
-   # config/feature_flags/beta/cells_claims_verification_worker_<model_name>.yml
-   ---
-   name: cells_claims_verification_worker_<model_name>
    feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/XXX
    introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/XXX
    rollout_issue_url: https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/issues/XXX
@@ -235,9 +253,10 @@ When adding claims to a new model:
    class YourModel < ApplicationRecord
      include Cells::Claimable
 
-     cells_claims_attribute :id, type: CLAIMS_BUCKET_TYPE::YOUR_MODEL_IDS, feature_flag: :cells_claims_your_model
-     cells_claims_attribute :unique_attr, type: CLAIMS_BUCKET_TYPE::YOUR_MODEL_ATTRS, feature_flag: :cells_claims_your_model
+     cells_claims_attribute :id, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_YOUR_MODEL_ID, feature_flag: :cells_claims_your_model
+     cells_claims_attribute :unique_attr, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_YOUR_MODEL_ATTR, feature_flag: :cells_claims_your_model
 
+     # organization_key is derived from the sharding key. See #sending-organization_id-with-a-claim.
      cells_claims_metadata subject_type: CLAIMS_SUBJECT_TYPE::YOUR_MODEL, subject_key: :id
    end
    ```
@@ -248,7 +267,12 @@ When adding claims to a new model:
 
 #### Removing the feature flag
 
-The per-attribute `feature_flag:` exists for deployment safety during rollout.
+A new claimable attribute should always be introduced behind a temporary
+`feature_flag:`, so the rollout can be controlled and reverted independently
+of the rest of the model. This is a step in the rollout lifecycle, not a
+permanent requirement: the flag exists for deployment safety and is removed
+once the attribute has been validated in production.
+
 After enabling the flag globally in production, validate that the attribute
 lifecycle works end to end:
 
@@ -262,8 +286,36 @@ only `Gitlab.config.cell.enabled` controls claiming, as
 `cells_claims_enabled_for_attribute?` returns `true` when no `feature_flag` is
 set. See [`Cells::Claimable`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/models/concerns/cells/claimable.rb).
 
+Because the same flag gates verification, removing it also starts backfill
+and drift correction for the attribute, in addition to live claiming. See
+[Enable the verification worker](#enable-the-verification-worker).
+
 For an example of this cleanup, see [merge request 240942](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240942),
 which removed the `cells_claims_service_desk_settings` flag from `ServiceDeskSetting`.
+
+#### Claim built from two columns
+
+Some values are unique only together with a second column. For example, the
+`extern_uid` of an identity is unique only for one `provider`.
+
+Use the `with:` option on `cells_claims_attribute` to name the second column:
+
+```ruby
+class Identity < ApplicationRecord
+  include Cells::Claimable
+
+  cells_claims_attribute :extern_uid, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_IDENTITY, with: :provider
+end
+```
+
+The claim then holds both values. For an identity with the provider `github` and
+the `extern_uid` `12345`, the claim is `{ provider: "github", extern_uid: "12345" }`.
+
+- The claim is replaced when either column changes.
+- No claim is created when either column is blank.
+- In Topology Service, the claim type must be a message with one field for each
+  column, named after the column.
+- You cannot use `with:` together with the `value:` option on the same attribute.
 
 #### Skip claiming for specific values
 
@@ -280,24 +332,38 @@ When `if:` returns `false`, the value is not sent to Topology Service on create 
 class Route < ApplicationRecord
   include Cells::Claimable
 
-  cells_claims_attribute :path, type: CLAIMS_BUCKET_TYPE::ROUTES,
-    feature_flag: :cells_claims_routes,
-    if: ->(record) { record.path.exclude?('/') }
+  cells_claims_attribute :path, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_ROUTE,
+    value: ->(path) { Gitlab::Routing::OrganizationsHelper.unprefixed_route_path(path) },
+    if: ->(record) { Gitlab::Routing::OrganizationsHelper.unprefixed_route_path(record.path).exclude?('/') }
 end
 ```
 
-In this example, only routes without a `/` in the path are claimed.
+In this example, only top-level routes are claimed.
+A top-level group in an organization that scopes its paths is stored as `o/<organization>/<group>`,
+so both options test the path with that prefix removed.
+For the `value:` option, see [Claim a value derived from a column](#claim-a-value-derived-from-a-column).
 
 ##### Behavior with `if:`
 
 - **Save (create):** A new claim is created only when `if:` returns `true`.
-- **Save (update):** The old value is always destroyed, even if `if:` returned
-  `false` when the old value was saved. The new value is created only when
-  `if:` returns `true`.
+- **Save (update):** With a one-argument lambda, the old value is always
+  destroyed, even if `if:` returned `false` when the old value was saved.
+  With a two-argument lambda, the old value is destroyed only when `if:`
+  returns `true` for it. The new value is created only when `if:` returns
+  `true`.
 - **Record destroy:** Destroy requests are sent only when `if:` returns true.
 - **Verification:** `cells_claims_metadata` excludes entries where `if:`
   returns `false`, so the verification service does not create claims for
   non-claimable values.
+
+When the rule depends only on the claimed value, the lambda can take that value
+as a second argument. Rails then also applies the rule to the old value on
+update, and sends no destroy request for an old value that was never claimed:
+
+```ruby
+cells_claims_attribute :extern_uid, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_IDENTITY, with: :provider,
+  if: ->(_identity, value) { Authn::IdentityClaimRules.new(**value).accept? }
+```
 
 ##### Scope filtering with `cells_claims_scope`
 
@@ -310,14 +376,19 @@ class Route < ApplicationRecord
   include Cells::Claimable
 
   cells_claims_scope do
-    where("strpos(path, '/') = 0")
+    where("path ~ '^(o/[^/]+/)?[^/]+$'")
   end
 
-  cells_claims_attribute :path, type: CLAIMS_BUCKET_TYPE::ROUTES,
-    feature_flag: :cells_claims_routes,
-    if: ->(record) { record.path.exclude?('/') }
+  cells_claims_attribute :path, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_ROUTE,
+    value: ->(path) { Gitlab::Routing::OrganizationsHelper.unprefixed_route_path(path) },
+    if: ->(record) { Gitlab::Routing::OrganizationsHelper.unprefixed_route_path(record.path).exclude?('/') }
 end
 ```
+
+The scope must select the same rows that `if:` claims, because the verification
+service does not call `if:` when it decides which records to scan.
+A row that holds a claim but falls outside the scope looks deleted to the
+verification service, which then releases its claim.
 
 The block must return an `ActiveRecord::Relation`. When no block is
 provided, the default scope is `all`. Define a block only when you need
@@ -336,10 +407,69 @@ class ServiceDeskSetting < ApplicationRecord
   include Cells::Claimable
 
   cells_claims_attribute :custom_email,
-    type: CLAIMS_BUCKET_TYPE::SERVICE_DESK_CUSTOM_EMAILS,
+    type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_SERVICE_DESK_CUSTOM_EMAIL,
     if: ->(record) { record.custom_email.present? }
 end
 ```
+
+#### Claim a value derived from a column
+
+Some models must claim a value that the column does not hold directly.
+For example, `Route` stores a top-level group in an organization that scopes its
+paths as `o/<organization>/<group>`, but the claimed value is the path without
+that prefix.
+
+Use the `value:` option on `cells_claims_attribute` to transform the column value
+into the value that is claimed.
+The option accepts a lambda.
+
+```ruby
+cells_claims_attribute :path, type: CLAIMS_CLAIM_TYPE::CLAIM_TYPE_ROUTE,
+  value: ->(path) { Gitlab::Routing::OrganizationsHelper.unprefixed_route_path(path) }
+```
+
+The lambda receives the column value, not the record.
+A previous column value from dirty tracking passes through the same lambda, so
+the claim that is released on a rename is the transformed previous value.
+A lambda that received the record could not reach that value.
+The `if:` option still receives the record.
+
+The lambda is never called with `nil`.
+A `nil` column value, such as the previous value when a record is created, stays
+`nil`, so the lambda does not have to handle `nil`.
+
+The transform applies everywhere a column value becomes a claim, so no path claims
+an untransformed value:
+
+| Method | Path |
+|--------|------|
+| `cells_claims_save_changes` | Claims and releases on save |
+| `cells_claims_destroy_changes` | Releases on destroy |
+| `cells_claims_metadata` | Verification |
+| `cells_claims_metadata_for_attribute` | Verification |
+| `build_destroy_metadata_for_worker` | `Cells::BulkClaimsWorker` |
+
+On update, `cells_claims_save_changes` compares the previous and current values
+after the transform.
+When a column changes but the claimed value does not, the record neither releases
+nor re-claims the value.
+Topology Service rejects a release and a claim of one value in the same lease as a
+conflict with the pending claim of the cell, and the existing claim is still correct.
+Without a `value:` transform the two values always differ, because the column
+itself changed.
+
+On save and destroy, the current value is read through the attribute reader, so a
+model that overrides that reader claims what the reader returns.
+`GpgKey` overrides `fingerprint` to return an upper-case value, for example.
+Verification and `Cells::BulkClaimsWorker` read the raw column, so a reader override
+does not apply there.
+
+Two options remain untransformed:
+
+- `if:` tests the record, so test the transformed value inside the lambda when the
+  condition depends on it.
+- `cells_claims_scope` queries the database, so express the transform in SQL. For
+  an example, see [Scope filtering with `cells_claims_scope`](#scope-filtering-with-cells_claims_scope).
 
 #### Bulk claiming for ActiveRecord-bypassing code paths
 
@@ -408,10 +538,15 @@ it_behaves_like 'cells claimable model',
   subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::USER,
   subject_key: :id,
   source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_USERS,
-  claiming_attributes: [:id, :username]
+  claiming_attributes: [:id, :username],
+  organization_key: :organization_id
 ```
 
 We can see `source_type` is inferred to `Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_USERS`.
+`organization_key:` defaults to `nil`. Omit it only if the model has no
+`organization_key`, either derived or declared. When `organization_key` is a `Proc`, pass the constant `Proc`
+itself as the shared example's argument value (a sentinel indicating the key
+is proc-based), following the same convention used for `subject_key:`.
 
 Next we add a new test file in `spec/cells/claims/user_spec.rb`:
 
@@ -471,18 +606,20 @@ tests can be omitted.
 
 ##### Testing feature flag behavior
 
-To test that claims respect feature flags:
+If your new attribute is introduced behind a temporary `feature_flag:`, test
+that claims respect it. Replace `cells_claims_your_new_attribute` with the
+flag you created:
 
 ```ruby
 RSpec.describe 'Claim for YourModel', feature_category: :cell do
-  context 'when cells_claims_your_model feature flag is enabled' do
+  context 'when cells_claims_your_new_attribute feature flag is enabled' do
     it_behaves_like 'creating new claims'
     it_behaves_like 'deleting existing claims'
   end
 
-  context 'when cells_claims_your_model feature flag is disabled' do
+  context 'when cells_claims_your_new_attribute feature flag is disabled' do
     before do
-      stub_feature_flags(cells_claims_your_model: false)
+      stub_feature_flags(cells_claims_your_new_attribute: false)
     end
 
     it_behaves_like 'not creating claims'
@@ -491,26 +628,47 @@ RSpec.describe 'Claim for YourModel', feature_category: :cell do
 end
 ```
 
+Once the flag is removed, these examples for the disabled state no longer apply.
+
 ### Topology Service
 
-The types we're using are defined in Topology Service, under:
-[`proto/claims/v1/messages.proto`](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/f1a172d3c09e3aac7d3242c088a0261c9c01f5f7/proto/claims/v1/messages.proto)
+The types we're using are defined in Topology Service. The claim type lives in
+[`proto/types/v1/claim.proto`](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/f3dbc2c643df244162f7144f24579fc5651f5db8/proto/types/v1/claim.proto),
+and the subject and source types live in
+[`proto/claims/v1/messages.proto`](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/f1a172d3c09e3aac7d3242c088a0261c9c01f5f7/proto/claims/v1/messages.proto).
 
 For each new claim, we want to add a new type under:
 
-- [Bucket::Type](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/977b7144a5ef619f626b9b2bab1ea2d53ad40552/proto/claims/v1/messages.proto#L11)
+- [`oneof claim`](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/f3dbc2c643df244162f7144f24579fc5651f5db8/proto/types/v1/claim.proto#L12)
+- [ClaimType](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/f3dbc2c643df244162f7144f24579fc5651f5db8/proto/types/v1/claim.proto#L77)
 - [Subject::Type](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/977b7144a5ef619f626b9b2bab1ea2d53ad40552/proto/claims/v1/messages.proto#L31) (might exist already)
 - [Source::Type](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/977b7144a5ef619f626b9b2bab1ea2d53ad40552/proto/claims/v1/messages.proto#L44)
 
 Here's the workflow to make new types available for Rails:
 
 - Create a merge request in [Topology Service](https://gitlab.com/gitlab-org/cells/topology-service)
-  to add new types in `proto/claims/v1/messages.proto`
-- **Add validation rules** for the new bucket type in the [validation.go](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/977b7144a5ef619f626b9b2bab1ea2d53ad40552/internal/services/claim/rules/validation.go#L10) file to prevent incorrect usage (see [validation docs](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/977b7144a5ef619f626b9b2bab1ea2d53ad40552/docs/claims.md#validation))
+  to add the new claim type in `proto/types/v1/claim.proto` (and the subject or
+  source type in `proto/claims/v1/messages.proto` if needed)
+- **Add validation rules** for the new claim type in the [validation.go](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/977b7144a5ef619f626b9b2bab1ea2d53ad40552/internal/services/claim/rules/validation.go#L10) file to prevent incorrect usage (see [validation docs](https://gitlab.com/gitlab-org/cells/topology-service/-/blob/977b7144a5ef619f626b9b2bab1ea2d53ad40552/docs/claims.md#validation))
 - After it's reviewed and merged, create a merge request in [GitLab](https://gitlab.com/gitlab-org/gitlab)
   to update the Topology Service client, by running
   `scripts/update-topology-service-gem.sh` in the merge request branch
 - After it's reviewed and merged, it should be available in the GitLab
+  default branch
+
+### HTTP Router
+
+The [HTTP router](https://gitlab.com/gitlab-org/cells/http-router) is a
+separate consumer of the same claim types: it routes requests by matching
+claims returned from Topology Service.
+It consumes the generated TypeScript client the same way Rails consumes the
+gem, so a new claim type is only available to the router after its vendored
+client is re-synced:
+
+- Create a merge request in the HTTP router to update the
+  vendored Topology Service client, by running
+  `scripts/update-topology-service-client.sh` in the merge request branch
+- After it's reviewed and merged, it should be available in the router's
   default branch
 
 ## Verification and backfilling
@@ -524,6 +682,11 @@ two purposes:
   creates them.
 - **Ongoing consistency:** After backfilling, the service continues to run
   on a cron schedule to detect and correct drift.
+
+The service only reconciles attributes where `cells_claims_enabled_for_attribute?`
+is `true`. If every attribute of a model is disabled, the service logs a
+warning and skips the model. Claims already written for an attribute that is
+later disabled are left in place. They are not fetched or destroyed.
 
 ### How verification works
 
@@ -551,17 +714,28 @@ Each worker run:
 
 ### Enable the verification worker
 
-Create a feature flag for the verification worker and enable it after
-the model-specific claiming flag is active:
+There's no separate step to enable the verification worker.
+`Cells::ClaimsVerificationWorker#enabled?` determines whether verification
+runs for a model:
 
 ```ruby
-# Enable after the model claiming flag is already enabled
-Feature.enable(:cells_claims_verification_worker_user)
+def enabled?(model)
+  return false unless Cells::Claimable.models_with_claims.include?(model)
+
+  model.cells_claims_attributes.any? { |attribute, _| model.cells_claims_enabled_for_attribute?(attribute) }
+end
 ```
 
-The verification worker flag follows the naming convention
-`cells_claims_verification_worker_<model_name>`, where `<model_name>`
-is the parameterized model name (for example, `user`, `email`, `route`).
+Verification runs for a model when the model is registered in
+`Cells::Claimable.models_with_claims` (declaring a `cells_claims_attribute`
+registers it) and at least one of its attributes is currently claimable, as
+determined by `cells_claims_enabled_for_attribute?`. Within a run, the service
+reconciles only the attributes that are enabled, so an attribute still behind a
+`feature_flag:` is skipped without holding back the rest of the model.
+
+For a model whose attributes carry no temporary `feature_flag:`, verification
+runs as soon as `Gitlab.config.cell.enabled` is `true`, with no further
+configuration.
 
 ## Validation
 
@@ -584,17 +758,22 @@ working as expected.
 
 ### Claims not being created
 
-1. **Check global feature flag:**
+1. **Check the cell configuration:**
 
    ```ruby
-   Feature.enabled?(:cells_unique_claims)
+   Gitlab.config.cell.enabled
    ```
 
-1. **Check model-specific feature flag:**
+1. **Check whether the attribute is claimable:**
 
    ```ruby
-   Feature.enabled?(:cells_claims_users)  # Replace with your model's flag
+   # Replace User and :id with your model and attribute
+   User.cells_claims_enabled_for_attribute?(:id)
    ```
+
+   This returns `false` unless `Gitlab.config.cell.enabled` is `true`, and,
+   if the attribute still has a temporary `feature_flag:`, unless that flag
+   is also enabled.
 
 1. **Verify Topology Service is running:**
 
@@ -608,13 +787,37 @@ working as expected.
    gdk tail gitlab-topology-service
    ```
 
+### Claims are slow or time out
+
+When cells are enabled, request logs (`production_json.log` and `api_json.log`) and Sidekiq logs
+include fields for Topology Service gRPC calls:
+
+- `topology_service_calls`: Total number of calls to the Topology Service
+- `topology_service_duration_s`: Total time taken by calls to the Topology Service
+- `topology_service_begin_update_calls`: Total number of `BeginUpdate` calls
+- `topology_service_begin_update_duration_s`: Total time taken by `BeginUpdate` calls
+- `topology_service_begin_update_create_records`: Total number of claim records to create sent in `BeginUpdate` calls
+- `topology_service_begin_update_destroy_records`: Total number of claim records to destroy sent in `BeginUpdate` calls
+
+GitLab logs the `topology_service_begin_update_*` fields only when the request made at least one `BeginUpdate` call.
+Calls that fail, for example with `GRPC::DeadlineExceeded`, are also counted.
+To find claims that are close to the request deadline, compare `topology_service_begin_update_duration_s`
+with `Cells::TransactionRecord::TIMEOUT_IN_SECONDS`.
+
 ### Backfill not progressing
 
-1. **Check the verification worker feature flag:**
+1. **Check whether verification is enabled for the model:**
 
    ```ruby
-   Feature.enabled?(:cells_claims_verification_worker_user)  # Replace with your model
+   # Replace User with your model
+   User.cells_claims_attributes.each do |attribute, _|
+     puts "#{attribute}: #{User.cells_claims_enabled_for_attribute?(attribute)}"
+   end
    ```
+
+   Verification only runs when if at least one attribute prints `true`. A single
+   attribute stuck behind a temporary `feature_flag:` pauses verification
+   for the whole model.
 
 1. **Check verification worker logs** for batch progress. Look for
    `Cells::Claims::VerificationService batch processed` log entries

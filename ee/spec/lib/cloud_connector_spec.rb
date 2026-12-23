@@ -48,7 +48,7 @@ RSpec.describe ::CloudConnector, feature_category: :system_access do
 
     subject(:headers) { described_class.headers(user) }
 
-    context 'when the the user is present' do
+    context 'when the user is present' do
       let(:user) { build(:user, id: 1) }
 
       it 'generates a hash with the required fields based on the user' do
@@ -60,7 +60,7 @@ RSpec.describe ::CloudConnector, feature_category: :system_access do
       end
     end
 
-    context 'when the the user argument is nil' do
+    context 'when the user argument is nil' do
       let(:user) { nil }
 
       it 'generates a hash without `X-Gitlab-Global-User-Id` and `X-Gitlab-User-Id`' do
@@ -102,10 +102,27 @@ RSpec.describe ::CloudConnector, feature_category: :system_access do
       it 'sets x-gitlab-subject-type to empty string' do
         expect(ai_headers['x-gitlab-subject-type']).to eq('')
       end
+
+      it 'leaves out the billing subject headers' do
+        expect(ai_headers.keys)
+          .not_to include('x-gitlab-billing-subject-id', 'x-gitlab-billing-subject-global-user-id')
+      end
+    end
+
+    context 'when no subject is provided' do
+      let(:user) { build_stubbed(:user) }
+
+      it 'sends the user as the billing subject' do
+        expect(ai_headers).to include(
+          'x-gitlab-billing-subject-id' => user.id.to_s,
+          'x-gitlab-billing-subject-global-user-id' => Gitlab::GlobalAnonymousId.user_id(user)
+        )
+      end
     end
 
     context 'when a subject is provided' do
-      let(:service_account) { build(:user, :service_account) }
+      let(:user) { build_stubbed(:user) }
+      let(:service_account) { build_stubbed(:user, :service_account) }
 
       subject(:ai_headers) do
         described_class.ai_headers(user, namespace_ids: namespace_ids, subject: service_account)
@@ -117,6 +134,13 @@ RSpec.describe ::CloudConnector, feature_category: :system_access do
         expect(ai_headers).to include(
           'x-gitlab-user-id' => user.id.to_s,
           'x-gitlab-global-user-id' => Gitlab::GlobalAnonymousId.user_id(user)
+        )
+      end
+
+      it 'sends the subject as the billing subject' do
+        expect(ai_headers).to include(
+          'x-gitlab-billing-subject-id' => service_account.id.to_s,
+          'x-gitlab-billing-subject-global-user-id' => Gitlab::GlobalAnonymousId.user_id(service_account)
         )
       end
     end

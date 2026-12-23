@@ -7,7 +7,9 @@ module PathLocks
     def execute(path_lock)
       return unless path_lock
 
-      raise AccessDenied, _('You have no permissions') unless can?(current_user, :destroy_path_lock, path_lock)
+      unless Ability.allowed?(current_user, :delete_path_lock, path_lock)
+        raise AccessDenied, _('You have no permissions')
+      end
 
       path = path_lock.path
       path_lock.destroy

@@ -17,11 +17,13 @@ describe('removeIds', () => {
 });
 
 describe('createSourceBranchPatternObject', () => {
-  it('creates object with generated id when no id provided', () => {
-    const result = createSourceBranchPatternObject();
-    expect(result.id).toMatch(/^pattern_/);
-    expect(result.source).toEqual({});
-    expect(result.target).toEqual({});
+  describe('when no id provided', () => {
+    it('creates object with generated id', () => {
+      const result = createSourceBranchPatternObject();
+      expect(result.id).toMatch(/^pattern_/);
+      expect(result.source).toEqual({});
+      expect(result.target).toEqual({});
+    });
   });
 
   it('uses provided id', () => {
@@ -47,10 +49,12 @@ describe('createSourceBranchPatternObject', () => {
     expect(result.target).toEqual({ pattern: 'main' });
   });
 
-  it('prefers target.pattern over target.name when both exist', () => {
-    const result = createSourceBranchPatternObject({
-      target: { pattern: 'release/*', name: 'main' },
+  describe('when both target.pattern and target.name exist', () => {
+    it('prefers target.pattern over target.name', () => {
+      const result = createSourceBranchPatternObject({
+        target: { pattern: 'release/*', name: 'main' },
+      });
+      expect(result.target).toEqual({ pattern: 'release/*', name: 'main' });
     });
-    expect(result.target).toEqual({ pattern: 'release/*', name: 'main' });
   });
 });

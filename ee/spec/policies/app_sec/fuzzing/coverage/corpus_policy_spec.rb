@@ -1,7 +1,8 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
-RSpec.describe AppSec::Fuzzing::Coverage::CorpusPolicy do
+RSpec.describe AppSec::Fuzzing::Coverage::CorpusPolicy, feature_category: :fuzz_testing do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:user) { create(:user) }
@@ -14,65 +15,21 @@ RSpec.describe AppSec::Fuzzing::Coverage::CorpusPolicy do
     stub_licensed_features(coverage_fuzzing: true)
   end
 
-  describe 'coverage_fuzzing policies' do
-    let(:policies) { [:read_coverage_fuzzing] }
+  it { is_expected.to delegate_to(ProjectPolicy) }
 
-    context 'when a user does not have access to the project' do
-      it { is_expected.to be_disallowed(*policies) }
+  context 'when the user is a developer' do
+    before_all do
+      project.add_developer(user)
     end
 
-    context 'when the user is a developer' do
-      before_all do
-        project.add_developer(user)
+    it { expect_allowed(:read_coverage_fuzzing_corpus) }
+
+    context 'when coverage_fuzzing licensed feature is not available' do
+      before do
+        stub_licensed_features(coverage_fuzzing: false)
       end
 
-      it { is_expected.to be_allowed(*policies) }
-    end
-
-    context 'when the user is a guest' do
-      before_all do
-        project.add_guest(user)
-      end
-
-      it { is_expected.to be_disallowed(*policies) }
-    end
-
-    context 'when the user is a reporter' do
-      before_all do
-        project.add_reporter(user)
-      end
-
-      it { is_expected.to be_disallowed(*policies) }
-    end
-
-    context 'when the user is a maintainer' do
-      before_all do
-        project.add_maintainer(user)
-      end
-
-      it { is_expected.to be_allowed(*policies) }
-    end
-
-    context 'when the user is an owner' do
-      before_all do
-        group.add_owner(user)
-      end
-
-      it { is_expected.to be_allowed(*policies) }
-    end
-
-    context 'when the user is allowed' do
-      before_all do
-        project.add_developer(user)
-      end
-
-      context 'coverage_fuzzing licensed feature is not available' do
-        before do
-          stub_licensed_features(coverage_fuzzing: false)
-        end
-
-        it { is_expected.to be_disallowed(*policies) }
-      end
+      it { expect_disallowed(:read_coverage_fuzzing_corpus) }
     end
   end
 end

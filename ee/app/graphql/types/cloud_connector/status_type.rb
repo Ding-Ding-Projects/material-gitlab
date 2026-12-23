@@ -6,6 +6,9 @@ module Types
     class StatusType < Types::BaseObject
       graphql_name 'CloudConnectorStatus'
 
+      authorize_granular_token permissions: :read_cloud_connector_status, boundary: :instance,
+        boundary_type: :instance, assignable_when: [:admin, :self_managed]
+
       field :success, GraphQL::Types::Boolean,
         null: true,
         method: :success?,

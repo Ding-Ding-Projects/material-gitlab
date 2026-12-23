@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージレジストリ内のMavenパッケージ
 ---
 
@@ -140,9 +140,9 @@ gitLabPrivateToken=REPLACE_WITH_YOUR_TOKEN
 
 {{< /tabs >}}
 
-##### 基本HTTP認証 {#basic-http-authentication}
+##### Basic HTTP認証 {#basic-http-authentication}
 
-基本HTTP認証を使用してMavenパッケージレジストリに対して認証することもできます。
+Basic HTTP認証を使用してMavenパッケージレジストリに対して認証することもできます。
 
 {{< tabs >}}
 
@@ -238,7 +238,7 @@ gitLabPrivateToken=REPLACE_WITH_YOUR_TOKEN
 | デプロイトークン          | デプロイトークンのユーザー名 | トークンをそのまま貼り付けるか、トークンを保持するための環境変数を定義します |
 | CIジョブトークン          | `gitlab-ci-token`            | `sys.env.get("CI_JOB_TOKEN").get`                                      |
 
-[SBT](https://www.scala-sbt.org/index.html)の認証は、[基本HTTP認証](https://developer.mozilla.org/en-US/docs/Web/HTTP/Authentication)に基づいています。名前とパスワードを入力する必要があります。
+[SBT](https://www.scala-sbt.org/index.html)の認証は、[Basic HTTP認証](https://developer.mozilla.org/en-US/docs/Web/HTTP/Authentication)に基づいています。名前とパスワードを入力する必要があります。
 
 {{< alert type="note" >}}
 
@@ -890,7 +890,7 @@ publish:
 
 ユーザーがMavenパッケージを重複して公開することを防ぐには、[GraphQl API](../../../api/graphql/reference/_index.md#packagesettings)またはUIを使用します。
 
-UIの場合:
+UIで、次の操作を行います:
 
 1. 左側のサイドバーで、**検索または移動先**を選択して、グループを見つけます。
 1. **設定** > **パッケージとレジストリ**を選択します。
@@ -991,7 +991,7 @@ Maven用のパッケージリポジトリを使用するようにリポジトリ
    </settings>
    ```
 
-1. `pom.xml`ファイルに以下が含まれていることを確認してください。この例に示すように、Mavenで[定義済みのCI/CD変数](../../../ci/variables/predefined_variables.md)を使用するるか、サーバーのホスト名とプロジェクトのIDをハードコードすることができます。
+1. `pom.xml`ファイルに以下が含まれていることを確認してください。この例に示すように、Mavenで[定義済みのCI/CD変数](../../../ci/variables/predefined_variables.md)を使用するか、サーバーのホスト名とプロジェクトのIDをハードコードすることができます。
 
    ```xml
    <repositories>

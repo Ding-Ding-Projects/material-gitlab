@@ -115,7 +115,8 @@ export default {
       ];
     },
     formattedData() {
-      return this.data.nodes.map((group) => ({
+      // The parent passes an empty object until its query resolves.
+      return (this.data.nodes ?? []).map((group) => ({
         group,
         adoption: DEVOPS_ADOPTION_TABLE_CONFIGURATION.map((item) => {
           const total = item.cols.length;
@@ -138,6 +139,10 @@ export default {
   methods: {
     setSelectedNamespace(namespace) {
       this.selectedNamespace = namespace;
+    },
+    onSortChanged({ sortBy, sortDesc }) {
+      this.sortBy = sortBy;
+      this.sortDesc = sortDesc;
     },
     isCurrentGroup(item) {
       return item.namespace?.id === this.groupGid;
@@ -169,8 +174,9 @@ export default {
       :items="formattedData"
       thead-class="gl-border-t-0 gl-border-b-solid gl-border-b-1 gl-border-b-default"
       stacked="md"
-      :sort-by.sync="sortBy"
-      :sort-desc.sync="sortDesc"
+      :sort-by="sortBy"
+      :sort-desc="sortDesc"
+      @sort-changed="onSortChanged"
     >
       <template v-for="header in tableHeaderFields" #[headerSlotName(header.key)]>
         {{ header.label }}

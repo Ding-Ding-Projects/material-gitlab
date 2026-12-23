@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerability_management do
+  before do
+    allow(Ability).to receive(:allowed?).and_call_original
+  end
+
   include GraphqlHelpers
 
   describe '#resolve' do
@@ -262,7 +266,7 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
         project.add_developer(user)
       end
 
-      let(:vulnerable) { InstanceSecurityDashboard.new(user, project_ids: [project.id]) }
+      let(:vulnerable) { InstanceSecurityDashboard.new(user) }
 
       context 'when user has valid projects' do
         it "returns vulnerabilities for all projects on the current user's instance security dashboard" do
@@ -400,7 +404,7 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
           )
           ensure_elasticsearch_index!
 
-          allow(current_user).to receive(:can?).with(:access_advanced_vulnerability_management, vulnerable).and_return(true)
+          allow(Ability).to receive(:allowed?).with(current_user, :access_advanced_vulnerability_management, vulnerable).and_return(true)
         end
 
         it 'only returns vulnerabilities with matching owasp_top_10_2021 values in identifier_names' do
@@ -517,7 +521,7 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
           )
           ensure_elasticsearch_index!
 
-          allow(current_user).to receive(:can?).with(:access_advanced_vulnerability_management, vulnerable).and_return(true)
+          allow(Ability).to receive(:allowed?).with(current_user, :access_advanced_vulnerability_management, vulnerable).and_return(true)
         end
 
         it 'only returns vulnerabilities with matching owasp_top_10_2025 values in identifier_names' do
@@ -581,9 +585,9 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
         )
         ensure_elasticsearch_index!
 
-        allow(current_user)
-          .to receive(:can?)
-          .with(:access_advanced_vulnerability_management, vulnerable)
+        allow(Ability)
+          .to receive(:allowed?)
+          .with(current_user, :access_advanced_vulnerability_management, vulnerable)
           .and_return(true)
       end
 
@@ -642,7 +646,7 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
           Elastic::ProcessBookkeepingService.track!(dismissed_vulnerability_read, non_dismissed_vulnerability_read)
           ensure_elasticsearch_index!
 
-          allow(current_user).to receive(:can?).with(:access_advanced_vulnerability_management, vulnerable).and_return(true)
+          allow(Ability).to receive(:allowed?).with(current_user, :access_advanced_vulnerability_management, vulnerable).and_return(true)
         end
 
         it 'only returns vulnerabilities with matching policy_violations types' do
@@ -682,7 +686,7 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
         Elastic::ProcessBookkeepingService.track!(dismissed_vulnerability_read, non_dismissed_vulnerability_read)
         ensure_elasticsearch_index!
 
-        allow(current_user).to receive(:can?).with(:access_advanced_vulnerability_management, vulnerable).and_return(true)
+        allow(Ability).to receive(:allowed?).with(current_user, :access_advanced_vulnerability_management, vulnerable).and_return(true)
       end
 
       shared_examples_for 'when elasticsearch is available' do
@@ -767,9 +771,9 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
         )
         ensure_elasticsearch_index!
 
-        allow(current_user)
-          .to receive(:can?)
-                .with(:access_advanced_vulnerability_management, vulnerable)
+        allow(Ability)
+          .to receive(:allowed?)
+                .with(current_user, :access_advanced_vulnerability_management, vulnerable)
                 .and_return(true)
       end
 
@@ -807,6 +811,53 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
       end
     end
 
+    context 'when filtering vulnerabilities by due date', :elastic do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:due_soon_read) { create_vulnerability_with_due_date(Date.new(2026, 11, 5)) }
+      let_it_be(:due_later_read) { create_vulnerability_with_due_date(Date.new(2026, 12, 20)) }
+      let_it_be(:no_due_date_read) { create_vulnerability_with_due_date(nil) }
+
+      def create_vulnerability_with_due_date(due_date)
+        vulnerability = create(:vulnerability, :with_finding, project: project)
+        create(:vulnerability_finding_due_date, finding: vulnerability.finding, due_date: due_date) if due_date
+
+        vulnerability.vulnerability_read.tap { |read| read.update!(vulnerability_occurrence: vulnerability.finding) }
+      end
+
+      before do
+        stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
+
+        Elastic::ProcessBookkeepingService.track!(due_soon_read, due_later_read, no_due_date_read)
+        ensure_elasticsearch_index!
+
+        allow(Ability)
+          .to receive(:allowed?)
+                .with(current_user, :access_advanced_vulnerability_management, vulnerable)
+                .and_return(true)
+      end
+
+      where(:params, :expected_reads) do
+        { due_date_after: Date.new(2026, 11, 5), due_date_before: Date.new(2026, 11, 30) } | [:due_soon_read]
+        { due_date_after: Date.new(2026, 12, 1) } | [:due_later_read]
+        { due_date_before: Date.new(2026, 11, 5) } | [:due_soon_read]
+        { due_date_wildcard: 'ANY' } | [:due_soon_read, :due_later_read]
+        { due_date_wildcard: 'NONE' } | [:no_due_date_read]
+      end
+
+      with_them do
+        %i[project group].each do |vulnerable_type|
+          context "when vulnerable is a #{vulnerable_type}" do
+            let(:vulnerable) { public_send(vulnerable_type) }
+
+            it 'only returns vulnerabilities with a matching due date' do
+              expect(resolved.to_a).to match_array(expected_reads.map { |read| public_send(read).vulnerability })
+            end
+          end
+        end
+      end
+    end
+
     context 'when filtering vulnerabilities with malware', :elastic do
       let_it_be(:malware_vuln_read) do
         create(:vulnerability_read, :with_identifer_name,
@@ -822,17 +873,13 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
 
       before do
         stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
-        stub_feature_flags(
-          malicious_vulnerability_filter_group: true,
-          malicious_vulnerability_filter_project: true
-        )
 
         Elastic::ProcessBookkeepingService.track!(malware_vuln_read, non_malware_vuln_read)
         ensure_elasticsearch_index!
 
-        allow(current_user)
-          .to receive(:can?)
-                .with(:access_advanced_vulnerability_management, vulnerable)
+        allow(Ability)
+          .to receive(:allowed?)
+                .with(current_user, :access_advanced_vulnerability_management, vulnerable)
                 .and_return(true)
       end
 
@@ -873,55 +920,6 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
 
         it_behaves_like 'malware elasticsearch filter'
       end
-
-      context 'when the malware filter is not available' do
-        let(:params) { { malware: true } }
-
-        shared_examples 'raises malware filter not available' do
-          it 'raises an argument error' do
-            expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError,
-              'The malware filter is not available.') do
-              resolved
-            end
-          end
-        end
-
-        context 'when the filter feature flag is disabled' do
-          before do
-            stub_feature_flags(malicious_vulnerability_filter_group: false, malicious_vulnerability_filter_project: false)
-          end
-
-          context 'when vulnerable is a project' do
-            let(:vulnerable) { project }
-
-            it_behaves_like 'raises malware filter not available'
-          end
-
-          context 'when vulnerable is a group' do
-            let(:vulnerable) { group }
-
-            it_behaves_like 'raises malware filter not available'
-          end
-        end
-
-        context 'when the add-on is not available' do
-          before do
-            stub_feature_flags(sscs_malware_detection: false)
-          end
-
-          context 'when vulnerable is a project' do
-            let(:vulnerable) { project }
-
-            it_behaves_like 'raises malware filter not available'
-          end
-
-          context 'when vulnerable is a group' do
-            let(:vulnerable) { group }
-
-            it_behaves_like 'raises malware filter not available'
-          end
-        end
-      end
     end
 
     context 'when identifer_name is given' do
@@ -948,7 +946,7 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
           )
           ensure_elasticsearch_index!
 
-          allow(current_user).to receive(:can?).with(:access_advanced_vulnerability_management, vulnerable).and_return(true)
+          allow(Ability).to receive(:allowed?).with(current_user, :access_advanced_vulnerability_management, vulnerable).and_return(true)
         end
 
         it 'retuns vulnerabilities from elasticsearch' do
@@ -1043,6 +1041,8 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
     end
 
     it_behaves_like 'validates filters from vulnerability filterable', :params
+    it_behaves_like 'rejects the malware filter on non-default tracked refs', :params
+    it_behaves_like 'rejects the security context filters on non-default tracked refs', :params
 
     describe "association preloading" do
       context "when filtering by postgres" do
@@ -1067,7 +1067,7 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
           )
           ensure_elasticsearch_index!
 
-          allow(current_user).to receive(:can?).with(:access_advanced_vulnerability_management, vulnerable).and_return(true)
+          allow(Ability).to receive(:allowed?).with(current_user, :access_advanced_vulnerability_management, vulnerable).and_return(true)
         end
 
         it_behaves_like "a resolver with proper association preloading"
@@ -1100,7 +1100,7 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
         )
         ensure_elasticsearch_index!
 
-        allow(current_user).to receive(:can?).with(:access_advanced_vulnerability_management, vulnerable).and_return(true)
+        allow(Ability).to receive(:allowed?).with(current_user, :access_advanced_vulnerability_management, vulnerable).and_return(true)
       end
 
       shared_examples 'elasticsearch pagination behavior' do |sort_order = nil|
@@ -1136,7 +1136,7 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
     describe 'finder selection' do
       before do
         stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
-        allow(current_user).to receive(:can?).with(:access_advanced_vulnerability_management, vulnerable).and_return(true)
+        allow(Ability).to receive(:allowed?).with(current_user, :access_advanced_vulnerability_management, vulnerable).and_return(true)
       end
 
       shared_examples 'uses postgres finder' do
@@ -1206,11 +1206,10 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
 
       context 'for InstanceSecurityDashboard level' do
         let_it_be(:isd_project) { create(:project, namespace: group) }
-        let(:vulnerable) { InstanceSecurityDashboard.new(current_user, project_ids: [isd_project.id]) }
+        let(:vulnerable) { InstanceSecurityDashboard.new(current_user) }
 
         before do
-          allow(current_user).to receive(:can?)
-            .with(:read_all_resources).and_return(true)
+          allow(Ability).to receive(:allowed?).with(current_user, :read_all_resources).and_return(true)
         end
 
         context 'with no advanced filters' do
@@ -1274,15 +1273,31 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
 
             it_behaves_like 'uses elasticsearch finder'
           end
+
+          context 'with security_attributes_filters' do
+            let(:params) do
+              {
+                security_attributes_filters: [
+                  { operator: 'IS_ONE_OF', attributes: ["gid://gitlab/Security::Attribute/#{non_existing_record_id}"] }
+                ]
+              }
+            end
+
+            it_behaves_like 'uses elasticsearch finder'
+
+            it_behaves_like 'translates security attribute filters to project ids', :params,
+              ::Search::AdvancedFinders::Security::Vulnerability::SearchFinder do
+              let(:finder_result) { Vulnerability.none }
+            end
+          end
         end
 
         context 'for InstanceSecurityDashboard level' do
           let_it_be(:isd_project) { create(:project, namespace: group) }
-          let(:vulnerable) { InstanceSecurityDashboard.new(current_user, project_ids: [isd_project.id]) }
+          let(:vulnerable) { InstanceSecurityDashboard.new(current_user) }
 
           before do
-            allow(current_user).to receive(:can?)
-              .with(:read_all_resources).and_return(true)
+            allow(Ability).to receive(:allowed?).with(current_user, :read_all_resources).and_return(true)
           end
 
           context 'with no advanced filters' do
@@ -1347,13 +1362,11 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
       end
 
       # Elasticsearch is not supported on InstanceSecurityDashboard.
-      unless use_elasticsearch
-        context 'for Instance level' do
-          it_behaves_like 'internal event tracking' do
-            let(:project) { nil }
-            let(:namespace) { nil }
-            let(:vulnerable) { InstanceSecurityDashboard.new(user, project_ids: [proj.id]) }
-          end
+      context 'for Instance level', unless: use_elasticsearch do
+        it_behaves_like 'internal event tracking' do
+          let(:project) { nil }
+          let(:namespace) { nil }
+          let(:vulnerable) { InstanceSecurityDashboard.new(user) }
         end
       end
     end
@@ -1379,9 +1392,9 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
           elasticsearch_indexing: true
         )
 
-        allow(user)
-          .to receive(:can?)
-                .with(:access_advanced_vulnerability_management, vulnerable)
+        allow(Ability)
+          .to receive(:allowed?)
+                .with(user, :access_advanced_vulnerability_management, vulnerable)
                 .and_return(true)
 
         allow(::Search::Elastic::VulnerabilityIndexHelper)
@@ -1459,16 +1472,14 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
 
     context 'when grouping by owasp_top_10_2021', :elastic do
       before do
-        stub_feature_flags(owasp2025_vulnerability_filter: false)
-
         stub_ee_application_setting(
           elasticsearch_search: true,
           elasticsearch_indexing: true
         )
 
-        allow(user)
-          .to receive(:can?)
-                .with(:access_advanced_vulnerability_management, vulnerable)
+        allow(Ability)
+          .to receive(:allowed?)
+                .with(user, :access_advanced_vulnerability_management, vulnerable)
                 .and_return(true)
 
         allow(::Search::Elastic::VulnerabilityIndexHelper)
@@ -1510,16 +1521,14 @@ RSpec.describe Resolvers::VulnerabilitiesResolver, feature_category: :vulnerabil
       before do
         stub_licensed_features(security_dashboard: true)
 
-        stub_feature_flags(owasp2025_vulnerability_filter: true)
-
         stub_ee_application_setting(
           elasticsearch_search: true,
           elasticsearch_indexing: true
         )
 
-        allow(user)
-          .to receive(:can?)
-                .with(:access_advanced_vulnerability_management, vulnerable)
+        allow(Ability)
+          .to receive(:allowed?)
+                .with(user, :access_advanced_vulnerability_management, vulnerable)
                 .and_return(true)
 
         allow(::Search::Elastic::VulnerabilityIndexHelper)

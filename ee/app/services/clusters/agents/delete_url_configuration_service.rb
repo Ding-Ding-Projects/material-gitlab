@@ -14,7 +14,7 @@ module Clusters
       def execute
         return error_unavailable unless feature_available?
         return error_receptive_agents_disabled unless receptive_agents_enabled?
-        return error_no_permissions unless current_user.can?(:admin_cluster, agent)
+        return error_no_permissions unless Ability.allowed?(current_user, :admin_cluster, agent)
 
         if url_configuration.destroy
           ServiceResponse.success

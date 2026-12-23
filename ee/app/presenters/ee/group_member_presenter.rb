@@ -22,11 +22,11 @@ module EE
     end
 
     def can_ban?
-      can?(current_user, :ban_group_member, member.source) && !member.owner?
+      Ability.allowed?(current_user, :ban_group_member, member.source) && !member.owner?
     end
 
     def can_unban?
-      can?(current_user, :unban_group_member, member.source)
+      Ability.allowed?(current_user, :unban_group_member, member.source)
     end
 
     private

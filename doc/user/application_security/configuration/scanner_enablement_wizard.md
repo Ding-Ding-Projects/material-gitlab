@@ -1,7 +1,7 @@
 ---
-stage: Security Risk Management
-group: Security Platform Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Governance
+group: Security Controls
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Scanner Enablement Wizard
 ---
 
@@ -20,8 +20,11 @@ title: Scanner Enablement Wizard
 {{< /history >}}
 
 Use the Scanner Enablement Wizard to apply [security configuration profiles](security_configuration_profiles.md)
-to projects that lack scanner coverage. The wizard configures dependency scanning, SAST, and secret
+to projects in a group. The wizard configures dependency scanning, SAST, and secret
 detection, and updates the coverage shown in the [security inventory](../security_inventory/_index.md).
+When the [business logic profile](security_configuration_profiles.md#business-logic-profile) or the
+[Skill Analyzer profile](security_configuration_profiles.md#skill-analyzer-profile) is available for the top-level group,
+the wizard also offers those profiles, and Quick setup selects them by default.
 
 Prerequisites:
 
@@ -38,16 +41,16 @@ To view scanner coverage:
 1. In the left sidebar, select **Secure** > **Security configuration**.
 1. Select the **Scanners** tab.
 
-The tab displays the following cards:
+The tab displays the following information:
 
-| Card | Description |
+| Item | Description |
 |------|-------------|
 | Unprotected projects | List of projects with no scanners enabled. |
 | Scanners enabled | Count of all scanner types enabled in the group. |
 | Needs attention | List of projects with scan failures. |
-| Stale scans | List of projects with scans older than 90 days. |
+| Stale scans | List of projects with a scanner missing from at least three consecutive default branch pipelines. |
 
-Below the cards, a list of each scanner type indicates how many projects have the scanner active, failed, or not configured.
+The tab also lists each scanner type with its project coverage: the number of projects where the scanner is active, failed, or stale.
 
 ## View scanner details
 
@@ -58,7 +61,7 @@ To view the status of a scanner across the projects in the group:
 1. Select the **Scanners** tab.
 1. Next to the scanner, select **View details**.
 
-The scanner details page shows stat cards for the scanner (**Enabled**, **Not enabled**,
+The scanner details page shows counts for the scanner (**Enabled**, **Not enabled**,
 **Needs attention**, and **Stale**) and a table of every project in the group.
 
 The table shows the following columns:
@@ -94,23 +97,65 @@ To configure a scanner for a project:
 
 The Scanner Enablement Wizard provides two approaches:
 
-- **Quick setup**: Applies the GitLab default profiles to every uncovered project in the group.
+- {{< ui text="SecurityConfiguration|Quick setup" >}}: Applies profiles to the projects in the group that match the mode you select.
+  The GitLab default profiles are preselected, and you can change the profile for each scanner.
 - **Advanced setup**: Applies selected profiles to specific projects and scanners.
 
 > [!note]
 > The wizard does not configure DAST, container scanning, or IaC scanning. Configure these scanners
-> through security policies or at the project level.
+> through security policies or for each project.
 
 ### Quick setup
 
-Quick setup applies the GitLab default profiles to every uncovered project in the group.
+{{< history >}}
+
+- Mode step [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/635247) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `scanner_wizard_attach_modes`. Enabled by default.
+- Per-scanner project counts on the mode step [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/635253) in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the mode step is controlled by a feature flag. For more information, see the
+> history.
+
+Use Quick setup to apply profiles to the entire group, based on the mode you select.
+
+To use Quick setup:
 
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Secure** > **Security configuration**.
 1. Select the **Scanners** tab.
 1. Select **Enable scanners**.
 1. Select **Quick setup**, then select **Start quick setup**.
-1. On the **Review configuration** step, review the scanners and the projects they apply to.
+1. On the {{< ui text="SecurityConfiguration|Select mode" >}} step, select which projects get the profiles:
+
+   - {{< ui text="SecurityConfiguration|All projects" >}}: Applies the profile to every project.
+     Replaces any profile a project already has for that scanner.
+     Projects that also scan another way, such as with CI/CD configuration or a security policy,
+     run both scans.
+   - {{< ui text="SecurityConfiguration|Projects that don't scan yet" >}}: Applies the profile only
+     to projects that have no profile and no scan for that scanner.
+     Projects that already scan keep their current setup.
+     This mode is selected by default.
+   - {{< ui text="SecurityConfiguration|Replace existing" >}}: Applies the profile only to projects
+     that already have a profile for that scanner, and replaces that profile.
+     Other projects are not changed.
+
+   GitLab checks each scanner separately.
+   For example, with {{< ui text="SecurityConfiguration|Projects that don't scan yet" >}},
+   a project that already runs SAST but not secret detection gets the secret detection profile.
+
+   For each selected scanner, each mode shows the number of projects it affects, when that number is known.
+   The count for {{< ui text="SecurityConfiguration|Projects that don't scan yet" >}} is an estimate, shown as **Up to**,
+   because it includes every project with no recorded scan result.
+1. Optional. To use a different profile for a scanner, next to **Scanners**, select
+   {{< ui text="SecurityConfiguration|Edit scanners" >}} ({{< icon name="pencil" >}}).
+   On the {{< ui text="SecurityConfiguration|Select scanners" >}} step, from the
+   {{< ui text="SecurityConfiguration|Configuration profile" >}} dropdown list, select a profile,
+   then select {{< ui text="SecurityConfiguration|Select mode" >}}.
+1. On the {{< ui text="SecurityConfiguration|Review configuration" >}} step, review the scanners and the mode.
+   {{< ui text="SecurityConfiguration|Items impacted" >}} shows the largest of the per-scanner counts for the mode you selected,
+   shown as **Up to** if any count is an estimate. If no count is known, it shows the mode name.
 1. Select **Apply configuration**.
 
 After you apply a configuration, GitLab applies the profiles to projects in batches, which can take several
@@ -122,6 +167,8 @@ applies to.
 Advanced setup applies only the selected profiles to specific projects and scanners. If you need to apply profiles
 to more than 100 projects at once, use Quick setup.
 
+To use Advanced setup:
+
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Secure** > **Security configuration**.
 1. Select the **Scanners** tab.
@@ -131,8 +178,9 @@ to more than 100 projects at once, use Quick setup.
    projects. The **Scanner coverage** column shows existing coverage. You can select up to 100 items.
 1. On the **Select scanners** step, select the scanners to enable. For each scanner, select the
    configuration profile to apply.
-1. On the **Review configuration** step, review the selected projects and scanners. To make changes,
-   select the edit icon ({{< icon name="pencil" >}}) next to **Items** or **Scanners**.
+1. On the **Review configuration** step, review the selected projects and scanners.
+   To make changes, next to **Items**, select {{< ui text="SecurityConfiguration|Edit project scope" >}} ({{< icon name="pencil" >}}),
+   or next to **Scanners**, select {{< ui text="SecurityConfiguration|Edit scanners" >}} ({{< icon name="pencil" >}}).
 1. Select **Apply configuration**.
 
 After you apply a configuration, GitLab applies the profiles to projects in batches, which can take several

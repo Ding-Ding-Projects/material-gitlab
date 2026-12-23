@@ -7,6 +7,14 @@ export const ROLLOUT_STRATEGY_USER_ID = 'userWithId';
 export const ROLLOUT_STRATEGY_GITLAB_USER_LIST = 'gitlabUserList';
 
 export const PERCENT_ROLLOUT_GROUP_ID = 'default';
+export const GROUP_ID_REGEX = /^[a-z]{1,32}$/;
+export const GROUP_ID_DESCRIPTION = s__(
+  'FeatureFlags|Strategies with the same group ID and percentage select the same users.',
+);
+export const GROUP_ID_INVALID_FEEDBACK = s__(
+  'FeatureFlags|Group ID must contain 1 to 32 lowercase letters (a-z).',
+);
+export const GROUP_ID_LABEL = s__('FeatureFlags|Group ID');
 
 export const ALL_ENVIRONMENTS_NAME = '*';
 

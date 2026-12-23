@@ -7,15 +7,19 @@ RSpec.describe Mutations::Vulnerabilities::Dismiss, feature_category: :vulnerabi
 
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
+  specify { expect(described_class).to require_graphql_authorizations(:dismiss_vulnerability) }
+
   describe '#resolve' do
     let_it_be(:vulnerability) { create(:vulnerability, :with_findings) }
     let_it_be(:current_user) { create(:user) }
     let_it_be(:vulnerability_id) { GitlabSchema.id_from_object(vulnerability) }
 
     let(:comment) { 'Dismissal Feedback' }
-    let(:mutated_vulnerability) { subject[:vulnerability] }
+    let(:mutated_vulnerability) { mutation_result[:vulnerability] }
 
-    subject { mutation.resolve(id: vulnerability_id, comment: comment, dismissal_reason: 'used_in_tests') }
+    subject(:mutation_result) do
+      mutation.resolve(id: vulnerability_id, comment: comment, dismissal_reason: 'used_in_tests')
+    end
 
     context 'when the user can dismiss the vulnerability' do
       before do
@@ -24,7 +28,7 @@ RSpec.describe Mutations::Vulnerabilities::Dismiss, feature_category: :vulnerabi
 
       context 'when user does not have access to the project' do
         it 'raises an error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -36,7 +40,7 @@ RSpec.describe Mutations::Vulnerabilities::Dismiss, feature_category: :vulnerabi
         it 'returns the dismissed vulnerability' do
           expect(mutated_vulnerability).to eq(vulnerability)
           expect(mutated_vulnerability).to be_dismissed
-          expect(subject[:errors]).to be_empty
+          expect(mutation_result[:errors]).to be_empty
         end
       end
     end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::BillingsController, feature_category: :subscription_management do
+RSpec.describe Groups::BillingsController, :saas_gitlab_com_subscriptions, feature_category: :subscription_management do
   let_it_be(:owner) { create(:user) }
   let_it_be(:auditor) { create(:auditor) }
   let_it_be(:developer) { create(:user) }
@@ -12,10 +12,6 @@ RSpec.describe Groups::BillingsController, feature_category: :subscription_manag
     group.add_developer(developer)
     group.add_guest(auditor)
     group.add_owner(owner)
-  end
-
-  before do
-    stub_saas_features(gitlab_com_subscriptions: true)
   end
 
   describe 'GET index' do
@@ -57,6 +53,13 @@ RSpec.describe Groups::BillingsController, feature_category: :subscription_manag
       end
 
       context 'when monthly commitment is fetched' do
+        let(:fetch_service) do
+          instance_double(
+            GitlabSubscriptions::FetchMonthlyCommitmentService,
+            execute: ServiceResponse.success(payload: { total_credits: 100 })
+          )
+        end
+
         it 'assigns monthly_commitment_purchased for a free namespace' do
           get_index
 
@@ -66,12 +69,62 @@ RSpec.describe Groups::BillingsController, feature_category: :subscription_manag
         it 'assigns 0 when the subscription usage client returns an unsuccessful response' do
           allow_next_instance_of(GitlabSubscriptions::FetchMonthlyCommitmentService) do |instance|
             allow(instance).to receive(:execute)
-              .and_return(ServiceResponse.success(payload: { total_credits: 0 }))
+              .and_return(ServiceResponse.error(message: 'error', payload: { total_credits: 0 }))
           end
 
           get_index
 
           expect(assigns(:monthly_commitment_purchased)).to eq(0)
+        end
+
+        it 'refreshes the cached monthly commitment' do
+          expect(GitlabSubscriptions::FetchMonthlyCommitmentService)
+            .to receive(:new).with(namespace_id: group.id, cache_mode: :refresh).and_return(fetch_service)
+
+          get_index
+
+          expect(assigns(:monthly_commitment_purchased)).to eq(100)
+        end
+
+        context 'when cart_abandonment_server_side_credits is enabled for this group only' do
+          before do
+            stub_feature_flags(cart_abandonment_server_side_credits: group)
+          end
+
+          it 'refreshes the cached monthly commitment' do
+            expect(GitlabSubscriptions::FetchMonthlyCommitmentService)
+              .to receive(:new).with(namespace_id: group.id, cache_mode: :refresh).and_return(fetch_service)
+
+            get_index
+          end
+        end
+
+        context 'when cart_abandonment_server_side_credits is enabled for another group only' do
+          before do
+            stub_feature_flags(cart_abandonment_server_side_credits: create(:group))
+          end
+
+          it 'does not use the cache' do
+            expect(GitlabSubscriptions::FetchMonthlyCommitmentService)
+              .to receive(:new).with(namespace_id: group.id, cache_mode: :none).and_return(fetch_service)
+
+            get_index
+          end
+        end
+
+        context 'when cart_abandonment_server_side_credits is disabled' do
+          before do
+            stub_feature_flags(cart_abandonment_server_side_credits: false)
+          end
+
+          it 'does not use the cache' do
+            expect(GitlabSubscriptions::FetchMonthlyCommitmentService)
+              .to receive(:new).with(namespace_id: group.id, cache_mode: :none).and_return(fetch_service)
+
+            get_index
+
+            expect(assigns(:monthly_commitment_purchased)).to eq(100)
+          end
         end
 
         it 'assigns 0 when the subscription usage client raises an error' do
@@ -149,6 +202,84 @@ RSpec.describe Groups::BillingsController, feature_category: :subscription_manag
         get_index
 
         is_expected.to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'with the group_page_retrial_card experiment', :saas, :experiment do
+      before do
+        sign_in(owner)
+        create(:gitlab_subscription, :free, namespace: group)
+        allow_next_instance_of(GitlabSubscriptions::FetchSubscriptionPlansService) do |instance|
+          allow(instance).to receive(:execute).and_return([])
+        end
+        allow_next_instance_of(GitlabSubscriptions::FetchMonthlyCommitmentService) do |instance|
+          allow(instance).to receive(:execute)
+                               .and_return(ServiceResponse.success(payload: { total_credits: 0 }))
+        end
+      end
+
+      shared_context 'with the experiment cache' do
+        before do
+          allow(Gitlab::Experiment::Configuration).to receive(:cache).and_call_original
+        end
+      end
+
+      context 'when the group was never assigned', :clean_gitlab_redis_shared_state do
+        include_context 'with the experiment cache'
+
+        before do
+          stub_feature_flags(group_page_retrial_card: true)
+        end
+
+        it 'does not assign the group and publishes with excluded: true' do
+          get_index
+
+          expect_no_snowplow_event(
+            category: 'group_page_retrial_card', action: :assignment, namespace: anything, context: anything
+          )
+          expect(experiment(:group_page_retrial_card, namespace: group).cache.read).to be_nil
+          expect(ApplicationExperiment.published_experiments['group_page_retrial_card']).to include(excluded: true)
+        end
+      end
+
+      context 'with a real cached assignment matching the group page key', :clean_gitlab_redis_shared_state do
+        include_context 'with the experiment cache'
+
+        before do
+          stub_feature_flags(group_page_retrial_card: true)
+        end
+
+        %i[candidate control].each do |variant|
+          context "when group was assigned to #{variant} on the group page" do
+            before do
+              experiment(:group_page_retrial_card, namespace: group).run(variant)
+              ApplicationExperiment.published_experiments.clear
+            end
+
+            it "publishes #{variant} from the same cache key the group page uses" do
+              get_index
+
+              expect(ApplicationExperiment.published_experiments['group_page_retrial_card']).to include(
+                variant: variant.to_s, excluded: false
+              )
+              expect(experiment(:group_page_retrial_card, namespace: group).cache.read).to eq(variant.to_s)
+            end
+          end
+        end
+      end
+
+      context 'when the namespace is on a paid plan without an active trial' do
+        let_it_be(:paid_group) { create(:group_with_plan, plan: :ultimate_plan, owners: owner) }
+
+        before do
+          stub_experiments(group_page_retrial_card: { variant: :candidate, assigned: true })
+        end
+
+        it 'does not publish the experiment' do
+          get :index, params: { group_id: paid_group }
+
+          expect(ApplicationExperiment.published_experiments).not_to have_key('group_page_retrial_card')
+        end
       end
     end
   end

@@ -153,4 +153,52 @@ RSpec.describe 'Query.group.pipelineAnalytics', :aggregate_failures, :click_hous
       end
     end
   end
+
+  describe 'nameSearch argument' do
+    let_it_be(:project_in_group, freeze: true) { create(:project, group: group) }
+
+    let(:fields) { query_graphql_field(:aggregate, {}, 'all: count') }
+    let(:query) do
+      graphql_query_for(
+        :group, { full_path: group.full_path },
+        query_graphql_field(:pipeline_analytics, { name_search: 'tier-1' }, fields)
+      )
+    end
+
+    let(:pipelines) do
+      [project, project_in_group, project_in_group].map.with_index(1) do |pipeline_project, age|
+        build_stubbed(:ci_pipeline, :success, project: pipeline_project, ref: 'main', source: :push,
+          created_at: age.days.ago, started_at: age.days.ago, duration: 30.minutes)
+      end
+    end
+
+    before do
+      insert_ci_pipelines_to_click_house(pipelines)
+      insert_ci_pipeline_metadata_to_siphon([
+        { pipeline: pipelines[0], name: 'tier-1' },
+        { pipeline: pipelines[1], name: 'tier-1-nightly' },
+        { pipeline: pipelines[2], name: 'tier-2' }
+      ])
+    end
+
+    it 'returns analytics only for matching pipelines across the group' do
+      perform_request
+
+      expect_graphql_errors_to_be_empty
+      expect(graphql_data_at(:group, :pipelineAnalytics, :aggregate)).to eq('all' => '2')
+    end
+
+    context 'when pipeline_analytics_siphon is disabled' do
+      before do
+        stub_feature_flags(pipeline_analytics_siphon: false)
+      end
+
+      it 'returns an argument error' do
+        perform_request
+
+        expect_graphql_errors_to_include(/`nameSearch` requires the `pipeline_analytics_siphon` feature flag/)
+        expect(graphql_data_at(:group, :pipelineAnalytics)).to be_nil
+      end
+    end
+  end
 end

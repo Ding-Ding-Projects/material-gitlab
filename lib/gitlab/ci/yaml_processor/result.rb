@@ -13,10 +13,11 @@ module Gitlab
           :stages, :jobs, :job_name_mappings,
           :workflow_rules, :workflow_name, :workflow_auto_cancel
 
-        def initialize(ci_config: nil, errors: [], warnings: [])
+        def initialize(ci_config: nil, errors: [], warnings: [], timed_out: false)
           @ci_config = ci_config
           @errors = errors || []
           @warnings = warnings || []
+          @timed_out = timed_out
 
           assign_valid_attributes if valid?
         end
@@ -25,11 +26,26 @@ module Gitlab
           errors.empty?
         end
 
-        def stages_attributes
-          stages.uniq.map do |stage|
-            seeds = stage_builds_attributes(stage)
+        def timed_out?
+          @timed_out
+        end
 
-            { name: stage, index: stages.index(stage), builds: seeds }
+        def only_no_visible_jobs_error?
+          errors.one? &&
+            errors.first.to_s.end_with?(Gitlab::Ci::Config::Entry::Jobs::NO_VISIBLE_JOBS_MESSAGE)
+        end
+
+        def any_includes_fully_filtered_by_rules?
+          !!@ci_config&.any_includes_fully_filtered_by_rules?
+        end
+
+        def stages_attributes
+          jobs_by_stage = jobs.values.group_by { |job| job[:stage] }
+
+          stage_indexes.map do |stage, index|
+            builds = jobs_by_stage.fetch(stage, []).map { |job| build_attributes(job[:name]) }
+
+            { name: stage, index: index, builds: builds }
           end
         end
         strong_memoize_attr :stages_attributes
@@ -129,16 +145,15 @@ module Gitlab
           @workflow_auto_cancel = @ci_config.workflow_auto_cancel
         end
 
-        def stage_builds_attributes(stage)
-          jobs.values
-            .select { |job| job[:stage] == stage }
-            .map { |job| build_attributes(job[:name]) }
+        def stage_indexes
+          stages.each_with_index.with_object({}) { |(stage, index), indexes| indexes[stage] ||= index }
         end
+        strong_memoize_attr :stage_indexes
 
         def build_attributes(name)
           job = jobs.fetch(name.to_sym, {})
 
-          { stage_idx: stages.index(job[:stage]),
+          { stage_idx: stage_indexes[job[:stage]],
             stage: job[:stage],
             tag_list: job[:tags],
             name: job[:name].to_s,
@@ -160,31 +175,36 @@ module Gitlab
             scheduling_type: job[:scheduling_type],
             id_tokens: job[:id_tokens],
             execution_config: build_execution_config(job),
-            options: {
-              image: job[:image],
-              services: job[:services],
-              allow_failure_criteria: job[:allow_failure_criteria],
-              artifacts: job[:artifacts],
-              dependencies: job[:dependencies],
-              cross_dependencies: job.dig(:needs, :cross_dependency),
-              job_timeout: job[:timeout],
-              before_script: job[:before_script],
-              script: job[:script],
-              manual_confirmation: job[:manual_confirmation],
-              after_script: job[:after_script],
-              hooks: job[:hooks],
-              environment: job[:environment],
-              resource_group_key: job[:resource_group],
-              retry: job[:retry],
-              parallel: job[:parallel],
-              instance: job[:instance],
-              start_in: job[:start_in],
-              trigger: job[:trigger],
-              bridge_needs: job.dig(:needs, :bridge)&.first,
-              release: job[:release],
-              publish: job[:publish],
-              pages: job[:pages]
-            }.compact }.compact
+            options: build_options(job) }.compact
+        end
+
+        def build_options(job)
+          {
+            image: job[:image],
+            services: job[:services],
+            allow_failure_criteria: job[:allow_failure_criteria],
+            artifacts: job[:artifacts],
+            dependencies: job[:dependencies],
+            cross_dependencies: job.dig(:needs, :cross_dependency),
+            job_timeout: job[:timeout],
+            before_script: job[:before_script],
+            script: job[:script],
+            manual_confirmation: job[:manual_confirmation],
+            after_script: job[:after_script],
+            hooks: job[:hooks],
+            environment: job[:environment],
+            resource_group_key: job[:resource_group],
+            retry: job[:retry],
+            parallel: job[:parallel],
+            instance: job[:instance],
+            start_in: job[:start_in],
+            trigger: job[:trigger],
+            bridge_needs: job.dig(:needs, :bridge)&.first,
+            release: job[:release],
+            publish: job[:publish],
+            pages: job[:pages],
+            description: job[:description]
+          }.compact
         end
 
         def transform_to_array(variables)

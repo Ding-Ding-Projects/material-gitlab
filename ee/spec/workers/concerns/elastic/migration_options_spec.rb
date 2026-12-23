@@ -47,6 +47,17 @@ RSpec.describe Elastic::MigrationOptions, feature_category: :global_search do
 
       expect(subject).to eq(30.seconds)
     end
+
+    it 'raises when throttle_delay is below the minimum' do
+      expect { migration_class.throttle_delay 1.second }
+        .to raise_error(ArgumentError, 'throttle_delay must be >= 2 seconds, got 1 second')
+    end
+
+    it 'accepts a value equal to the minimum' do
+      migration_class.throttle_delay described_class::MINIMUM_THROTTLE_DELAY
+
+      expect(subject).to eq(described_class::MINIMUM_THROTTLE_DELAY)
+    end
   end
 
   describe '#batch_size' do

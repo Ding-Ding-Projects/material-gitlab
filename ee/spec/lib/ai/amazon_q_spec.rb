@@ -36,7 +36,7 @@ RSpec.describe Ai::AmazonQ, feature_category: :ai_abstraction_layer do
   describe '#feature_available?' do
     where(:add_on_purchase, :amazon_q_license_available, :cut_off_date, :result) do
       nil                | true  | 2.days.from_now | true
-      :product_analytics | true  | 2.days.from_now | true
+      :secrets_manager   | true  | 2.days.from_now | true
       :duo_amazon_q      | true  | 2.days.from_now | true
       :duo_amazon_q      | true  | 2.days.ago      | true
       :duo_pro           | true  | 2.days.from_now | false
@@ -114,19 +114,15 @@ RSpec.describe Ai::AmazonQ, feature_category: :ai_abstraction_layer do
     let_it_be(:current_user) { create(:user, :admin) }
     let_it_be_with_reload(:service_account_normal) { create(:user, :service_account) }
     let_it_be_with_reload(:service_account_blocked) { create(:user, :service_account, :blocked) }
-    let_it_be(:service_account_not_found) { Struct.new(:id).new(999999) }
 
-    context 'with service_account set in application settings' do
+    context 'with a service account in each state' do
       where(:service_account, :expected_service_class, :expected_status, :expected_message) do
         ref(:service_account_normal)     | ::Users::BlockService | true | nil
         ref(:service_account_blocked)    | nil | true | "Service account already blocked. Nothing to do."
+        nil                              | nil | true | "Service account not found. Nothing to do."
       end
 
       with_them do
-        before do
-          Ai::Setting.for_organization(organization).update!(amazon_q_service_account_user_id: service_account&.id)
-        end
-
         it 'conditionally block the service account', :aggregate_failures do
           if expected_service_class
             expect_next_instance_of(expected_service_class, current_user) do |instance|
@@ -134,7 +130,9 @@ RSpec.describe Ai::AmazonQ, feature_category: :ai_abstraction_layer do
             end
           end
 
-          response = described_class.ensure_service_account_blocked!(current_user: current_user)
+          response = described_class.ensure_service_account_blocked!(
+            current_user: current_user, service_account: service_account
+          )
 
           expect(response.success?).to be(expected_status)
           expect(response.message).to be(expected_message)
@@ -162,17 +160,14 @@ RSpec.describe Ai::AmazonQ, feature_category: :ai_abstraction_layer do
     let_it_be_with_reload(:service_account_normal) { create(:user, :service_account) }
     let_it_be_with_reload(:service_account_blocked) { create(:user, :service_account, :blocked) }
 
-    context 'with service_account set in application settings' do
+    context 'with a service account in each state' do
       where(:service_account, :expected_service_class, :expected_status, :expected_message) do
         ref(:service_account_normal)     | nil | true | "Service account already unblocked. Nothing to do."
         ref(:service_account_blocked)    | ::Users::UnblockService | true | nil
+        nil                              | nil | false | "Service account not found."
       end
 
       with_them do
-        before do
-          Ai::Setting.for_organization(organization).update!(amazon_q_service_account_user_id: service_account&.id)
-        end
-
         it 'conditionally block the service account', :aggregate_failures do
           if expected_service_class
             expect_next_instance_of(expected_service_class, current_user) do |instance|
@@ -180,7 +175,9 @@ RSpec.describe Ai::AmazonQ, feature_category: :ai_abstraction_layer do
             end
           end
 
-          response = described_class.ensure_service_account_unblocked!(current_user: current_user)
+          response = described_class.ensure_service_account_unblocked!(
+            current_user: current_user, service_account: service_account
+          )
 
           expect(response.success?).to be(expected_status)
           expect(response.message).to be(expected_message)

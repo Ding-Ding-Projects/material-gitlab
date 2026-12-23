@@ -29,7 +29,9 @@ module EE
             ::WorkItems::Widgets::Vulnerabilities => ::Types::WorkItems::Widgets::VulnerabilitiesType,
             ::WorkItems::Widgets::Status => ::Types::WorkItems::Widgets::StatusType,
             ::WorkItems::Widgets::AiSession => ::Types::WorkItems::Widgets::AiSessionType,
-            ::WorkItems::Widgets::AgentPlan => ::Types::WorkItems::Widgets::AgentPlanType
+            ::WorkItems::Widgets::AgentPlan => ::Types::WorkItems::Widgets::AgentPlanType,
+            ::WorkItems::Widgets::DecisionLog => ::Types::WorkItems::Widgets::DecisionLogType,
+            ::WorkItems::Widgets::EscalationPolicy => ::Types::WorkItems::Widgets::EscalationPolicyType
           }.freeze
 
           orphan_types(*type_mappings.values)

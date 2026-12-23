@@ -26,7 +26,11 @@ module Integrations
 
       included do
         validates :confluence_url, presence: true, if: :activated?
-        validate :validate_confluence_url_is_cloud, if: :activated?
+        # Not scoped to `activated?`: the URL is persisted while the integration
+        # is inactive and rendered as a link as soon as it is activated, so a
+        # non-Cloud URL must be rejected on write. Blank is left to the presence
+        # validation above, which only applies once the integration is active.
+        validate :validate_confluence_url_is_cloud, if: -> { confluence_url.present? }
 
         field :confluence_url,
           title: -> { _('Confluence Workspace URL') },

@@ -72,12 +72,6 @@ export default {
       this.$refs.modal.show();
     },
   },
-  i18n: {
-    title: s__('AuditStreams|Are you sure about deleting this destination?'),
-    message: s__(
-      'AuditStreams|Deleting the streaming destination %{destination} will stop audit events being streamed',
-    ),
-  },
   buttonProps: {
     primary: {
       text: s__('AuditStreams|Delete destination'),
@@ -92,13 +86,19 @@ export default {
 <template>
   <gl-modal
     ref="modal"
-    :title="$options.i18n.title"
+    :title="s__('AuditStreams|Are you sure about deleting this destination?')"
     modal-id="delete-destination-modal"
     :action-primary="$options.buttonProps.primary"
     :action-cancel="$options.buttonProps.cancel"
     @primary="deleteDestination"
   >
-    <gl-sprintf :message="$options.i18n.message">
+    <gl-sprintf
+      :message="
+        s__(
+          'AuditStreams|Deleting the streaming destination %{destination} will stop audit events being streamed',
+        )
+      "
+    >
       <template #destination>
         <strong>{{ destinationTitle }}</strong>
       </template>

@@ -37,7 +37,7 @@ RSpec.describe Repository, :elastic, :sidekiq_inline, feature_category: :global_
     end
   end
 
-  context 'filtering' do
+  context 'when filtering' do
     it 'can filter blobs' do
       options = { search_level: 'global' }
       # Finds custom-highlighting/test.gitlab-custom

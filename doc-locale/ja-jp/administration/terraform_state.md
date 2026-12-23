@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Terraformステート管理
 description: Terraformステートストレージを管理します。
 ---
@@ -39,7 +39,7 @@ Terraformステート管理が無効になっている場合:
 
 Terraform管理を無効にするには、インストールに応じて以下の手順に従ってください。
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 

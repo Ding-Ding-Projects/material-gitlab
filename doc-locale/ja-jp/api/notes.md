@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ノートAPI
 ---
 
@@ -136,7 +136,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/issues/:issue_iid/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -157,7 +157,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/issues/:issue_iid/notes
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型              | 必須 | 説明 |
 |----------------|-------------------|----------|-------------|
@@ -181,7 +181,7 @@ curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
 PUT /projects/:id/issues/:issue_iid/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型              | 必須 | 説明 |
 |----------------|-------------------|----------|-------------|
@@ -204,7 +204,7 @@ curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
 DELETE /projects/:id/issues/:issue_iid/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -250,7 +250,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/snippets/:snippet_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -298,7 +298,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/snippets/:snippet_id/notes
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -320,7 +320,7 @@ curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
 PUT /projects/:id/snippets/:snippet_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -342,7 +342,7 @@ curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
 DELETE /projects/:id/snippets/:snippet_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -386,7 +386,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/merge_requests/:merge_request_iid/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -434,7 +434,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/merge_requests/:merge_request_iid/notes
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性                     | 型              | 必須 | 説明 |
 |-------------------------------|-------------------|----------|-------------|
@@ -458,7 +458,7 @@ curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
 PUT /projects/:id/merge_requests/:merge_request_iid/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -481,7 +481,7 @@ curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
 DELETE /projects/:id/merge_requests/:merge_request_iid/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -511,7 +511,7 @@ curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
 指定されたエピックのすべてのノートをリスト表示します。エピックノートは、ユーザーがエピックに投稿できるコメントです。
 
 > [!note]
-> エピックノートAPIは、エピックIDをエピックIIDの代わりに使用します。エピックのIIDを使用すると、GitLabは、404エラー、または間違ったエピックのノートを返します。[イシューノートAPI](#issues)や[マージリクエストノートAPI](#merge-requests)とは異なります。
+> エピックノートAPIは、エピックIIDの代わりにエピックIDを使用します。エピックのIIDを使用すると、GitLabは、404エラー、または間違ったエピックのノートを返します。[イシューノートAPI](#issues)や[マージリクエストノートAPI](#merge-requests)とは異なります。
 
 ```plaintext
 GET /groups/:id/epics/:epic_id/notes
@@ -538,7 +538,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /groups/:id/epics/:epic_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -586,7 +586,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /groups/:id/epics/:epic_id/notes
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型              | 必須 | 説明 |
 |----------------|-------------------|----------|-------------|
@@ -609,7 +609,7 @@ curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
 PUT /groups/:id/epics/:epic_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型              | 必須 | 説明 |
 |----------------|-------------------|----------|-------------|
@@ -632,7 +632,7 @@ curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
 DELETE /groups/:id/epics/:epic_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -659,7 +659,7 @@ GET /projects/:id/wiki_pages/:wiki_page_meta_id/notes
 GET /projects/:id/wiki_pages/:wiki_page_meta_id/notes?sort=asc&order_by=updated_at
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性  | 型              | 必須 | 説明 |
 |------------|-------------------|----------|-------------|
@@ -681,7 +681,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/wiki_pages/:wiki_page_meta_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -731,7 +731,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/wiki_pages/:wiki_page_meta_id/notes
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型              | 必須 | 説明 |
 |----------------|-------------------|----------|-------------|
@@ -752,7 +752,7 @@ Wikiページの既存のノートを更新します。
 PUT /projects/:id/wiki_pages/:wiki_page_meta_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型              | 必須 | 説明 |
 |----------------|-------------------|----------|-------------|
@@ -774,7 +774,7 @@ Wikiページからノートを削除します。
 DELETE /projects/:id/wiki_pages/:wiki_page_meta_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -801,7 +801,7 @@ curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
 指定されたグループWikiページのすべてのノートをリスト表示します。グループWikiノートは、ユーザーがWikiページに投稿できるコメントです。
 
 > [!note]
-> WikiページノートAPIは、Wikiページslugの代わりにWikiページmeta IDを使用します。ページのslugを使用している場合は、GitLabは404エラーを返します。メタIDは[グループWiki API](group_wikis.md)から取得できます。
+> WikiページノートAPIは、Wikiページslugの代わりにWikiページのメタIDを使用します。ページのslugを使用している場合は、GitLabは404エラーを返します。メタIDは[グループWiki API](group_wikis.md)から取得できます。
 
 ```plaintext
 GET /groups/:id/wiki_pages/:wiki_page_meta_id/notes
@@ -828,7 +828,7 @@ Wikiページの指定されたノートを取得する。
 GET /groups/:id/wiki_pages/:wiki_page_meta_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -878,7 +878,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /groups/:id/wiki_pages/:wiki_page_meta_id/notes
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型              | 必須 | 説明 |
 |----------------|-------------------|----------|-------------|
@@ -899,7 +899,7 @@ Wikiページの指定されたノートを更新します。
 PUT /groups/:id/wiki_pages/:wiki_page_meta_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型              | 必須 | 説明 |
 |----------------|-------------------|----------|-------------|
@@ -921,7 +921,7 @@ Wikiページからノートを削除します。
 DELETE /groups/:id/wiki_pages/:wiki_page_meta_id/notes/:note_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|

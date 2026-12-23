@@ -9,11 +9,16 @@ fragment ComplianceFrameworkConnectionDetails on ComplianceFrameworkConnection {
     color
     updatedAt
     namespaceId
+    namespace @gl_introduced(version: "19.7.0") {
+      id
+      name
+    }
     pipelineConfigurationFullPath
-    securityPolicies @gl_introduced(version: "19.0.0") {
+    securityPolicies {
       nodes {
         name
         type
+        hasActiveProjects
         source {
           ... on GroupSecurityPolicySource {
             namespace {

@@ -14,7 +14,7 @@ module Resolvers
       type Types::AlertManagement::IntegrationType.connection_type, null: true
 
       def resolve(id: nil)
-        return [] unless Ability.allowed?(current_user, :admin_operations, project)
+        return [] unless Ability.allowed?(current_user, :read_http_integration, project)
 
         if id
           integrations_by(gid: id)

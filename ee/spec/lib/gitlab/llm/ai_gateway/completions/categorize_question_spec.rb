@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::AiGateway::Completions::CategorizeQuestion, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::AiGateway::Completions::CategorizeQuestion, feature_category: :chat_engine do
   let_it_be(:organization) { create(:organization) }
   let_it_be(:user) { create(:user) }
   let_it_be(:ai_conversation_thread) { create(:ai_conversation_thread, user: user) }
@@ -115,6 +115,47 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::CategorizeQuestion, feature_
       it 'includes previous answer as input' do
         expect_client
         expect(execute[:ai_message].errors).to be_empty
+      end
+    end
+
+    context 'when the JSON is wrapped in a markdown code fence' do
+      where(:language_tag) { ['json', 'JSON', 'jsonc', ''] }
+
+      with_them do
+        let(:llm_analysis_response) { "```#{language_tag}\n#{super()}\n```" }
+
+        it 'parses the JSON and tracks the event', :aggregate_failures do
+          expect_client
+          expect(execute[:ai_message].errors).to be_empty
+
+          expect_snowplow_event(
+            category: described_class.to_s,
+            action: 'ai_question_category',
+            requestId: uuid,
+            user: user,
+            context: [{
+              schema: described_class::SCHEMA_URL,
+              data: a_hash_including('category' => 'Summarize something', 'detailed_category' => 'Summarize Issue')
+            }]
+          )
+        end
+      end
+    end
+
+    context 'when prose surrounds a fenced JSON response' do
+      let(:logger) { instance_double(Gitlab::Llm::Logger) }
+      let(:llm_analysis_response) { "Here you go:\n```json\n#{super()}\n```" }
+
+      before do
+        allow(Gitlab::Llm::Logger).to receive(:build).and_return(logger)
+      end
+
+      it 'returns the default error without tracking an event', :aggregate_failures do
+        expect_client
+        expect(logger).to receive(:error).with(a_hash_including(message: 'Response was not valid JSON')).once
+
+        expect(execute[:ai_message].errors).to include('An unexpected error has occurred.')
+        expect_no_snowplow_event(category: described_class.to_s)
       end
     end
 
@@ -333,6 +374,36 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::CategorizeQuestion, feature_
       it 'raises error' do
         expect(Gitlab::Llm::AiGateway::Client).not_to receive(:new)
         expect(execute).to be_nil
+      end
+    end
+  end
+
+  describe '#root_namespace' do
+    let_it_be(:group) { create(:group) }
+
+    subject(:completion) { described_class.new(prompt_message, template_class, ai_options) }
+
+    context 'when root_namespace_id is provided' do
+      let(:ai_options) { { question: question, message_id: message_id, root_namespace_id: group.id } }
+
+      it 'returns the namespace forwarded from the originating chat request' do
+        expect(completion.send(:root_namespace)).to eq(group)
+      end
+    end
+
+    context 'when root_namespace_id is not provided' do
+      let(:ai_options) { { question: question, message_id: message_id } }
+
+      it 'returns nil' do
+        expect(completion.send(:root_namespace)).to be_nil
+      end
+    end
+
+    context 'when root_namespace_id does not match an existing namespace' do
+      let(:ai_options) { { question: question, message_id: message_id, root_namespace_id: non_existing_record_id } }
+
+      it 'returns nil' do
+        expect(completion.send(:root_namespace)).to be_nil
       end
     end
   end

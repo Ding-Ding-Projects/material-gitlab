@@ -23,7 +23,7 @@ module ApprovalRules
     private
 
     def authorized?
-      can?(current_user, :delete_approval_rule, rule)
+      Ability.allowed?(current_user, :delete_approval_rule, rule)
     end
   end
 end

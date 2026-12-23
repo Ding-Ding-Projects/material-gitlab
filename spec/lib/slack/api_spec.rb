@@ -113,6 +113,123 @@ RSpec.describe Slack::API, feature_category: :integrations do
     end
   end
 
+  describe '#auth_test' do
+    let(:api_url) { "#{described_class::BASE_URL}/auth.test" }
+    let(:response_body) { { ok: true, team_id: 'T123' } }
+
+    subject(:auth_test) { described_class.new(user_token: 'xoxp-user-token').auth_test(timeout: 5) }
+
+    before do
+      stub_request(:post, api_url)
+        .with(headers: { 'Authorization' => 'Bearer xoxp-user-token' })
+        .to_return(status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    it 'asks Slack as the user, with the given timeout', :aggregate_failures do
+      expect(Integrations::Clients::HTTP).to receive(:post).with(api_url, hash_including(timeout: 5)).and_call_original
+
+      expect(auth_test).to include('ok' => true, 'team_id' => 'T123')
+    end
+
+    context 'when Slack rejects the token' do
+      let(:response_body) { { ok: false, error: 'invalid_auth' } }
+
+      it 'logs the error' do
+        expect(Gitlab::IntegrationsLogger).to receive(:error)
+          .with(hash_including(message: 'Slack API error when testing auth'))
+
+        auth_test
+      end
+    end
+
+    context 'when Slack cannot be reached' do
+      before do
+        stub_request(:post, api_url).to_raise(Net::ReadTimeout)
+      end
+
+      it 'logs the error and returns a failure hash', :aggregate_failures do
+        expect(Gitlab::IntegrationsLogger).to receive(:error)
+          .with(hash_including(message: 'Slack API error when testing auth'))
+
+        expect(auth_test).to include('ok' => false)
+      end
+    end
+  end
+
+  describe '#auth_revoke' do
+    let(:api_url) { "#{described_class::BASE_URL}/auth.revoke" }
+    let(:response_body) { { ok: true, revoked: true } }
+
+    subject(:auth_revoke) { described_class.new(user_token: 'xoxp-user-token').auth_revoke(timeout: 5) }
+
+    before do
+      stub_request(:get, api_url)
+        .with(headers: { 'Authorization' => 'Bearer xoxp-user-token' })
+        .to_return(status: 200, body: response_body.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    shared_examples 'logs the failure without the token' do
+      it 'logs the error, without the token', :aggregate_failures do
+        expect(Gitlab::IntegrationsLogger).to receive(:error) do |payload|
+          expect(payload).to include(message: 'Slack API error when revoking token')
+          expect(payload.to_s).not_to include('xoxp-user-token')
+        end
+
+        auth_revoke
+      end
+    end
+
+    it 'asks Slack to revoke the token it calls with, with the given timeout', :aggregate_failures do
+      expect(Integrations::Clients::HTTP).to receive(:get).with(api_url, hash_including(timeout: 5)).and_call_original
+      expect(Gitlab::IntegrationsLogger).not_to receive(:error)
+
+      expect(auth_revoke).to include('ok' => true, 'revoked' => true)
+    end
+
+    it 'sends the token in the Authorization header only' do
+      auth_revoke
+
+      expect(WebMock).to have_requested(:get, api_url).with { |req| req.uri.query.blank? && req.body.blank? }
+    end
+
+    context 'when Slack rejects the token' do
+      let(:response_body) { { ok: false, error: 'invalid_auth' } }
+
+      it_behaves_like 'logs the failure without the token'
+    end
+
+    context 'when Slack does not revoke the token' do
+      let(:response_body) { { ok: true, revoked: false } }
+
+      it_behaves_like 'logs the failure without the token'
+    end
+
+    context 'when Slack cannot be reached' do
+      before do
+        stub_request(:get, api_url).to_raise(Net::ReadTimeout)
+      end
+
+      it_behaves_like 'logs the failure without the token'
+
+      it 'returns a failure hash' do
+        expect(auth_revoke).to include('ok' => false)
+      end
+    end
+  end
+
+  describe '.new' do
+    it 'raises without an installation or a user token' do
+      expect { described_class.new }.to raise_error(ArgumentError, 'Slack installation or user token required')
+    end
+
+    it 'names the installation that has no bot token' do
+      slack_installation = build_stubbed(:slack_integration, :legacy)
+
+      expect { described_class.new(slack_installation) }
+        .to raise_error(ArgumentError, "No token for slack installation #{slack_installation.id}")
+    end
+  end
+
   describe '#add_reaction' do
     it_behaves_like 'a Slack API method' do
       let(:action) { 'reactions.add' }
@@ -128,21 +245,6 @@ RSpec.describe Slack::API, feature_category: :integrations do
     end
   end
 
-  describe '#remove_reaction' do
-    it_behaves_like 'a Slack API method' do
-      let(:action) { 'reactions.remove' }
-      let(:response_body) { { ok: true } }
-      let(:payload) { { channel: 'C123', name: 'eyes', timestamp: '123.456' } }
-      let(:expected_log_payload) do
-        { message: 'Slack API: removing reaction', reaction: 'eyes', timestamp: '123.456' }
-      end
-
-      let(:expected_error_message) { 'Slack API error when removing reaction' }
-
-      subject { api.remove_reaction(**payload) }
-    end
-  end
-
   describe '#post_ephemeral' do
     it_behaves_like 'a Slack API method' do
       let(:action) { 'chat.postEphemeral' }
@@ -154,7 +256,7 @@ RSpec.describe Slack::API, feature_category: :integrations do
       subject { api.post_ephemeral(**payload) }
     end
 
-    context 'with thread_ts' do
+    context 'with optional payload fields' do
       let(:slack_installation) { build(:slack_integration) }
       let(:api) { described_class.new(slack_installation) }
       let(:api_url) { "#{described_class::BASE_URL}/chat.postEphemeral" }
@@ -166,40 +268,45 @@ RSpec.describe Slack::API, feature_category: :integrations do
         )
       end
 
-      it 'includes thread_ts in the payload when provided' do
-        api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello', thread_ts: '123.456')
+      context 'with thread_ts' do
+        it 'includes thread_ts in the payload when provided' do
+          api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello', thread_ts: '123.456')
 
-        expect(WebMock).to have_requested(:post, api_url)
-          .with(body: hash_including('thread_ts' => '123.456'))
+          expect(WebMock).to have_requested(:post, api_url)
+            .with(body: hash_including('thread_ts' => '123.456'))
+        end
+
+        it 'omits thread_ts from the payload when not provided' do
+          api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello')
+
+          expect(WebMock).to have_requested(:post, api_url)
+            .with { |req| req.body.exclude?('thread_ts') }
+        end
+
+        it 'omits thread_ts from the payload when nil' do
+          api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello', thread_ts: nil)
+
+          expect(WebMock).to have_requested(:post, api_url)
+            .with { |req| req.body.exclude?('thread_ts') }
+        end
       end
 
-      it 'omits thread_ts from the payload when not provided' do
-        api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello')
+      context 'with blocks' do
+        it 'includes blocks in the payload when provided' do
+          blocks = [{ type: 'markdown', text: 'hello' }]
 
-        expect(WebMock).to have_requested(:post, api_url)
-          .with { |req| req.body.exclude?('thread_ts') }
-      end
+          api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello', blocks: blocks)
 
-      it 'omits thread_ts from the payload when nil' do
-        api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello', thread_ts: nil)
+          expect(WebMock).to have_requested(:post, api_url)
+            .with(body: hash_including('blocks' => [{ 'type' => 'markdown', 'text' => 'hello' }]))
+        end
 
-        expect(WebMock).to have_requested(:post, api_url)
-          .with { |req| req.body.exclude?('thread_ts') }
-      end
+        it 'omits blocks from the payload when empty' do
+          api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello', blocks: [])
 
-      it 'includes blocks in the payload when provided' do
-        blocks = [{ type: 'section', text: { type: 'mrkdwn', text: 'hi' } }]
-        api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello', blocks: blocks)
-
-        expect(WebMock).to have_requested(:post, api_url)
-          .with { |req| req.body.include?('"blocks":[{"type":"section"') }
-      end
-
-      it 'omits blocks from the payload when not provided' do
-        api.post_ephemeral(channel: 'C123', user: 'U456', text: 'hello')
-
-        expect(WebMock).to have_requested(:post, api_url)
-          .with { |req| req.body.exclude?('blocks') }
+          expect(WebMock).to have_requested(:post, api_url)
+            .with { |req| req.body.exclude?('blocks') }
+        end
       end
     end
   end
@@ -233,30 +340,108 @@ RSpec.describe Slack::API, feature_category: :integrations do
     end
   end
 
-  describe '#conversation_info' do
+  describe '#get_permalink' do
     let(:slack_installation) { build(:slack_integration) }
     let(:api) { described_class.new(slack_installation) }
-    let(:api_url) { "#{described_class::BASE_URL}/conversations.info" }
+    let(:api_url) { "#{described_class::BASE_URL}/chat.getPermalink" }
+    let(:permalink) { 'https://myworkspace.slack.com/archives/C123/p1234567890123456' }
 
-    subject(:conversation_info) { api.conversation_info(channel: 'C123') }
+    subject(:get_permalink) { api.get_permalink(channel: 'C123', message_ts: '1234567890.123456') }
 
     context 'when the request succeeds' do
       before do
-        stub_request(:get, api_url).with(query: { channel: 'C123' }).to_return(
+        stub_request(:get, api_url).with(query: { channel: 'C123', message_ts: '1234567890.123456' }).to_return(
           status: 200,
-          body: { ok: true, channel: { id: 'C123', is_private: true } }.to_json,
+          body: { ok: true, permalink: permalink }.to_json,
           headers: { 'Content-Type' => 'application/json' }
         )
       end
 
       it 'returns the parsed response' do
-        expect(conversation_info).to include('ok' => true, 'channel' => hash_including('is_private' => true))
+        expect(get_permalink).to include('ok' => true, 'permalink' => permalink)
+      end
+
+      context 'when the Slack API returns an error' do
+        before do
+          stub_request(:get, api_url).with(query: hash_including({})).to_return(
+            status: 200,
+            body: { ok: false, error: 'message_not_found' }.to_json,
+            headers: { 'Content-Type' => 'application/json' }
+          )
+        end
+
+        it 'logs and returns the error response' do
+          expect(Gitlab::IntegrationsLogger).to receive(:error)
+            .with(hash_including(message: 'Slack API error when fetching permalink'))
+
+          expect(get_permalink).to include('ok' => false, 'error' => 'message_not_found')
+        end
+      end
+
+      context 'when an HTTP error is raised' do
+        before do
+          stub_request(:get, api_url).with(query: hash_including({})).to_raise(Errno::ECONNREFUSED.new('error'))
+        end
+
+        it 'returns an error response without raising' do
+          expect(Gitlab::IntegrationsLogger).to receive(:error)
+            .with(hash_including(message: 'Slack API error when fetching permalink'))
+
+          expect(get_permalink['ok']).to be(false)
+        end
+      end
+    end
+  end
+
+  describe '#conversation_history' do
+    let(:slack_installation) { build(:slack_integration) }
+    let(:api) { described_class.new(slack_installation) }
+    let(:api_url) { "#{described_class::BASE_URL}/conversations.history" }
+
+    subject(:conversation_history) { api.conversation_history(channel: 'C123', limit: 15) }
+
+    context 'when the request succeeds' do
+      before do
+        stub_request(:get, api_url).with(query: { channel: 'C123', limit: '15' }).to_return(
+          status: 200,
+          body: { ok: true, messages: [{ user: 'U123', text: 'hello', ts: '123.456' }] }.to_json,
+          headers: { 'Content-Type' => 'application/json' }
+        )
+      end
+
+      it 'returns the parsed response' do
+        expect(conversation_history).to include('ok' => true, 'messages' => [hash_including('text' => 'hello')])
+      end
+
+      it 'omits latest when it is not given' do
+        conversation_history
+
+        expect(WebMock).to have_requested(:get, api_url).with(query: { channel: 'C123', limit: '15' })
+      end
+    end
+
+    context 'when latest is given' do
+      before do
+        stub_request(:get, api_url)
+          .with(query: { channel: 'C123', limit: '15', latest: '123.456' })
+          .to_return(
+            status: 200,
+            body: { ok: true, messages: [] }.to_json,
+            headers: { 'Content-Type' => 'application/json' }
+          )
+      end
+
+      it 'sends it to the API' do
+        api.conversation_history(channel: 'C123', limit: 15, latest: '123.456')
+
+        expect(WebMock).to have_requested(:get, api_url)
+          .with(query: { channel: 'C123', limit: '15', latest: '123.456' })
       end
     end
 
     context 'when the Slack API returns an error' do
       before do
-        stub_request(:get, api_url).with(query: { channel: 'C123' }).to_return(
+        stub_request(:get, api_url).with(query: { channel: 'C123', limit: '15' }).to_return(
           status: 200,
           body: { ok: false, error: 'missing_scope' }.to_json,
           headers: { 'Content-Type' => 'application/json' }
@@ -265,22 +450,24 @@ RSpec.describe Slack::API, feature_category: :integrations do
 
       it 'logs and returns the error response' do
         expect(Gitlab::IntegrationsLogger).to receive(:error)
-          .with(hash_including(message: 'Slack API error when fetching conversation info'))
+          .with(hash_including(message: 'Slack API error when fetching conversation history'))
 
-        expect(conversation_info).to include('ok' => false, 'error' => 'missing_scope')
+        expect(conversation_history).to include('ok' => false, 'error' => 'missing_scope')
       end
     end
 
     context 'when an HTTP error is raised' do
       before do
-        stub_request(:get, api_url).with(query: { channel: 'C123' }).to_raise(Errno::ECONNREFUSED.new('error'))
+        stub_request(:get, api_url)
+          .with(query: { channel: 'C123', limit: '15' })
+          .to_raise(Errno::ECONNREFUSED.new('error'))
       end
 
       it 'returns an error response without raising' do
         expect(Gitlab::IntegrationsLogger).to receive(:error)
-          .with(hash_including(message: 'Slack API error when fetching conversation info'))
+          .with(hash_including(message: 'Slack API error when fetching conversation history'))
 
-        expect(conversation_info['ok']).to be(false)
+        expect(conversation_history['ok']).to be(false)
       end
     end
   end
@@ -331,6 +518,20 @@ RSpec.describe Slack::API, feature_category: :integrations do
         expect(WebMock).to have_requested(:post, api_url)
           .with(body: hash_including('blocks' => [{ 'type' => 'markdown', 'text' => 'hi' }]))
       end
+
+      it 'leaves link unfurling to Slack by default' do
+        api.post_message(channel: 'C123', text: 'hello')
+
+        expect(WebMock).to have_requested(:post, api_url).with(body: { 'channel' => 'C123', 'text' => 'hello' })
+      end
+
+      it 'turns off link and media unfurling when asked' do
+        api.post_message(channel: 'C123', text: 'hello', unfurl: false)
+
+        expect(WebMock).to have_requested(:post, api_url).with(
+          body: { 'channel' => 'C123', 'text' => 'hello', 'unfurl_links' => false, 'unfurl_media' => false }
+        )
+      end
     end
   end
 
@@ -367,6 +568,21 @@ RSpec.describe Slack::API, feature_category: :integrations do
         api.update_message(channel: 'C123', ts: '1.2', text: 'x', blocks: [])
 
         expect(WebMock).to have_requested(:post, api_url).with(body: hash_including('blocks' => []))
+      end
+
+      it 'leaves link unfurling to Slack by default' do
+        api.update_message(channel: 'C123', ts: '1.2', text: 'x')
+
+        expect(WebMock).to have_requested(:post, api_url)
+          .with(body: { 'channel' => 'C123', 'ts' => '1.2', 'text' => 'x' })
+      end
+
+      it 'turns off link and media unfurling when asked' do
+        api.update_message(channel: 'C123', ts: '1.2', text: 'x', unfurl: false)
+
+        expect(WebMock).to have_requested(:post, api_url).with(
+          body: { 'channel' => 'C123', 'ts' => '1.2', 'text' => 'x', 'unfurl_links' => false, 'unfurl_media' => false }
+        )
       end
     end
   end

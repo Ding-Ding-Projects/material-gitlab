@@ -34,7 +34,7 @@ RSpec.describe 'epics swimlanes filtering', :js, feature_category: :planning_vie
 
   let(:all_issues) { [confidential_issue, issue1, issue2, issue3, issue4, issue5, issue6, issue7, issue8] }
 
-  context 'filtering' do
+  context 'when filtering' do
     before do
       allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(200)
       stub_licensed_features(epics: true, swimlanes: true)
@@ -94,11 +94,11 @@ RSpec.describe 'epics swimlanes filtering', :js, feature_category: :planning_vie
 
   def wait_for_board_cards(board_number, expected_cards)
     page.within(find(".board-swimlanes-headers .board:nth-child(#{board_number})")) do
-      expect(page.find('.board-header')).to have_content(expected_cards.to_s)
+      expect(page.find('.board-header')).to have_text(expected_cards.to_s)
     end
 
     page.within(find("[data-testid='board-lane-unassigned-issues'] .board:nth-child(#{board_number})")) do
-      expect(page).to have_selector('.board-card', count: expected_cards)
+      expect(page).to have_css('.board-card', count: expected_cards)
     end
   end
 

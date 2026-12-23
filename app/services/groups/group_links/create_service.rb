@@ -34,6 +34,8 @@ module Groups
       end
 
       def setup_authorizations
+        return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:memberships)
+
         AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker.perform_async(
           shared_with_group.id,
           { 'priority' => priority_for_refresh.to_s, 'direct_members_only' => true }

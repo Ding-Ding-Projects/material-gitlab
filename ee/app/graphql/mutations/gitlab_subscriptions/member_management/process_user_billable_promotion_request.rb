@@ -7,7 +7,8 @@ module Mutations
         graphql_name 'ProcessUserBillablePromotionRequest'
 
         authorize_granular_token permissions: :update_member_approval, boundary: :instance,
-          boundary_type: :instance
+          boundary_type: :instance,
+          assignable_when: [:admin, :self_managed]
 
         include ::GitlabSubscriptions::MemberManagement::PromotionManagementUtils
 

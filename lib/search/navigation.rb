@@ -2,8 +2,6 @@
 
 module Search
   class Navigation
-    include Gitlab::Allowable
-
     def initialize(user:, project: nil, group: nil, options: {})
       @user = user
       @project = project
@@ -48,6 +46,8 @@ module Search
       case scope_key
       when :projects
         project.nil?
+      when :groups
+        show_groups_search_tab?
       when :blobs
         show_code_search_tab?
       when :work_items
@@ -73,9 +73,15 @@ module Search
 
     def show_user_search_tab?
       return true if tab_enabled_for_project?(:users)
-      return false unless can?(user, :read_users_list)
+      return false unless Ability.allowed?(user, :read_users_list)
 
       project.nil? && (group.present? || ::Gitlab::CurrentSettings.global_search_users_enabled?)
+    end
+
+    def show_groups_search_tab?
+      return false unless ::Search::ScopeHandlers::Groups.available?
+
+      project.nil? && (group.present? || ::Gitlab::CurrentSettings.global_search_groups_enabled?)
     end
 
     def show_code_search_tab?

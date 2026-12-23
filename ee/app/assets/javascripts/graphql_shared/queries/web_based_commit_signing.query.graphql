@@ -1,4 +1,4 @@
-# @feature_category: source_code_management
+# @feature_category: repository_services
 query getWebBasedCommitSigning($fullPath: ID!, $isGroupLevel: Boolean = false) {
   group(fullPath: $fullPath) @include(if: $isGroupLevel) {
     id

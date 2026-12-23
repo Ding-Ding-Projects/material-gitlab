@@ -5,13 +5,16 @@ module API
     class Release < BasicReleaseDetails
       include ::API::Helpers::Presentable
 
-      expose :description_html, if: ->(_, options) { options[:include_html_description] } do |entity|
+      expose :description_html,
+        if: ->(_, options) { options[:include_html_description] },
+        documentation: { type: 'String' } do |entity|
         MarkupHelper.markdown_field(entity, :description, current_user: options[:current_user])
       end
-      expose :author, using: Entities::UserBasic, if: ->(release, _) { release.author.present? }
-      expose :commit, using: Entities::Commit, if: ->(_, _) { can_read_code? }
+      expose :author, using: ::API::Entities::UserBasic, if: ->(release, _) { release.author.present? }
+      expose :commit, using: ::API::Entities::Commit, if: ->(_, _) { can_read_code? }
       expose :milestones,
-        using: Entities::MilestoneWithStats,
+        using: ::API::Entities::MilestoneWithStats,
+        documentation: { is_array: true },
         if: ->(release, _) { release.milestones.present? && can_read_milestone? } do |release, _|
         release.milestones.order_by_dates_and_title
       end
@@ -21,20 +24,37 @@ module API
         expose_nil: false
       expose :tag_path, documentation: { type: 'String', example: '/root/app/-/tags/v1.0' }, expose_nil: false
 
-      expose :assets do
+      expose :assets, documentation: { type: 'Hash' } do
         expose :assets_count, documentation: { type: 'Integer', example: 2 }, as: :count
-        expose :sources, using: Entities::Releases::Source, if: ->(_, _) { can_read_code? }
-        expose :sorted_links, as: :links, using: Entities::Releases::Link
+        expose :sources, using: ::API::Entities::Releases::Source, if: ->(_, _) { can_read_code? }, documentation: { is_array: true }
+        expose :sorted_links, as: :links, using: ::API::Entities::Releases::Link, documentation: { is_array: true }
       end
-      expose :evidences, using: Entities::Releases::Evidence, expose_nil: false, if: ->(_, _) { can_read_code? }
-      expose :_links do
-        expose :closed_issues_url, expose_nil: false
-        expose :closed_merge_requests_url, expose_nil: false
-        expose :edit_url, expose_nil: false
-        expose :merged_merge_requests_url, expose_nil: false
-        expose :opened_issues_url, expose_nil: false
-        expose :opened_merge_requests_url, expose_nil: false
-        expose :self_url, as: :self, expose_nil: false
+      expose :evidences, using: ::API::Entities::Releases::Evidence, expose_nil: false, if: ->(_, _) { can_read_code? }, documentation: { is_array: true }
+      expose :_links, documentation: { type: 'Hash', desc: 'Links of the release.' } do
+        expose :closed_issues_url, expose_nil: false,
+          documentation: { type: 'String', desc: "HTTP URL of the release's closed issues." }
+        expose :closed_merge_requests_url, expose_nil: false,
+          documentation: { type: 'String', desc: "HTTP URL of the release's closed merge requests." }
+        expose :edit_url, expose_nil: false,
+          documentation: { type: 'String', desc: "HTTP URL of the release's edit page." }
+        expose :merged_merge_requests_url, expose_nil: false,
+          documentation: { type: 'String', desc: "HTTP URL of the release's merged merge requests." }
+        expose :opened_issues_url, expose_nil: false,
+          documentation: { type: 'String', desc: "HTTP URL of the release's open issues." }
+        expose :opened_merge_requests_url, expose_nil: false,
+          documentation: { type: 'String', desc: "HTTP URL of the release's open merge requests." }
+        expose :self_url, as: :self, expose_nil: false,
+          documentation: { type: 'String', desc: 'HTTP URL of the release.' }
+      end
+      expose :warnings, if: ->(_, options) { options[:warnings].present? },
+        documentation: {
+          type: 'String', is_array: true,
+          example: ['No evidence was collected for this release.'],
+          desc: 'Warnings about the release, such as release evidence that would exceed the size limit. Only ' \
+            'present when there are warnings. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269740) in GitLab 19.6.'
+        } do |_, options|
+        options[:warnings]
       end
 
       private

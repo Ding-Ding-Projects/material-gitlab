@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Variables::Builder::Release do
-  let_it_be_with_reload(:project) { create(:project, :public, :repository) }
+  let_it_be_with_reload(:project) { create(:project, :public) }
   let_it_be_with_reload(:release) { create(:release, project: project) }
 
   let(:builder) { described_class.new(release) }
@@ -29,9 +29,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Release do
       }
     end
 
-    subject do
-      builder.variables
-    end
+    subject(:variables) { builder.variables }
 
     context 'when the release is present' do
       let(:description_item) { item(description_variable) }
@@ -47,7 +45,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Release do
         end
 
         it 'truncates' do
-          expect(subject['CI_RELEASE_DESCRIPTION'].value.length).to eq(1024)
+          expect(variables['CI_RELEASE_DESCRIPTION'].value.length).to eq(1024)
         end
       end
 
@@ -57,13 +55,13 @@ RSpec.describe Gitlab::Ci::Variables::Builder::Release do
         end
 
         it 'returns without error' do
-          builder = subject
+          result = variables
 
-          expect(builder.errors).to be_nil
+          expect(result.errors).to be_nil
         end
 
         it 'is not included' do
-          expect(subject.to_hash).not_to have_key('CI_RELEASE_DESCRIPTION')
+          expect(variables.to_hash).not_to have_key('CI_RELEASE_DESCRIPTION')
         end
       end
     end

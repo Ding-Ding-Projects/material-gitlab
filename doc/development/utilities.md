@@ -7,6 +7,39 @@ title: GitLab utilities
 
 We have developed a number of utilities to help ease development:
 
+## `Executable`
+
+Refer to [`executable.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/gems/gitlab-utils/lib/gitlab/utils/executable.rb):
+
+- Adds a class-level `execute` method to a service class. The method builds a new instance
+  with the given arguments and calls `execute` on it:
+
+  ```ruby
+  # Before
+  class MyService
+    def self.execute(project, user)
+      new(project, user).execute
+    end
+  end
+
+  # After
+  class MyService
+    include Gitlab::Utils::Executable
+  end
+  ```
+
+  Both versions support `MyService.execute(project, user)` as a shortcut for
+  `MyService.new(project, user).execute`.
+
+- Use the mixin when the caller does not need the service instance after the call. `new`
+  stays available for callers that need the instance.
+
+- The method forwards arguments with `...`, so it cannot fall out of sync with `initialize`.
+  A delegator that restates the argument list falls out of sync when `initialize` changes.
+
+- `include` places the module ahead of the superclass in the singleton ancestor chain. So the
+  mixin overrides a class-level `execute` inherited from a parent class.
+
 ## `MergeHash`
 
 Refer to [`merge_hash.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/utils/merge_hash.rb):
@@ -159,7 +192,7 @@ Refer to [`strong_memoize.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/maste
   `compute` might eventually give `nil` and you don't want to compute again.
   Instead you could use `defined?` to check if the value is set or not.
   It's tedious to write such pattern, and `StrongMemoize` would
-  help you use such pattern.
+  help you do this more easily.
 
   Instead of writing patterns like this:
 
@@ -239,7 +272,7 @@ Refer to [`strong_memoize.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/maste
 
 ## `RequestCache`
 
-Refer to [`request_cache.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/cache/request_cache.rb).
+Refer to [`request_cache.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/gems/gitlab-safe_request_store/lib/gitlab/safe_request_store/request_cache.rb).
 
 This module provides a simple way to cache values in RequestStore,
 and the cache key would be based on the class name, method name,
@@ -250,7 +283,7 @@ A simple example that only uses the instance level customized values is:
 
 ```ruby
 class UserAccess
-  extend Gitlab::Cache::RequestCache
+  extend Gitlab::SafeRequestStore::RequestCache
 
   request_cache_key do
     [user&.id, project&.id]
@@ -271,7 +304,7 @@ We can also set different strategies for different methods:
 
 ```ruby
 class Commit
-  extend Gitlab::Cache::RequestCache
+  extend Gitlab::SafeRequestStore::RequestCache
 
   def author
     User.find_by_any_email(author_email)

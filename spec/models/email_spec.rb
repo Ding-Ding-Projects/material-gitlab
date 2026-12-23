@@ -9,7 +9,26 @@ RSpec.describe Email do
     subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::USER,
     subject_key: :user_id,
     source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_EMAILS,
-    claiming_attributes: [:email]
+    claiming_attributes: [:email],
+    organization_key: Proc
+
+  describe '#cells_claims_organization_id' do
+    let(:email) { create(:email, user: user) }
+
+    it "returns the user's organization_id" do
+      expect(email.send(:cells_claims_organization_id)).to eq(user.organization_id)
+    end
+
+    it 'reports an error and returns nil when the user is missing' do
+      expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        .with(
+          an_instance_of(Cells::Claimable::MissingOrganizationError),
+          model: described_class.name, record_id: nil, feature_category: :cell
+        )
+
+      expect(described_class.new.send(:cells_claims_organization_id)).to be_nil
+    end
+  end
 
   describe 'modules' do
     subject { described_class }
@@ -20,9 +39,35 @@ RSpec.describe Email do
   describe 'relationships' do
     subject { build(:email) }
 
-    it do
+    it 'belongs to banned_user through user_id' do
       is_expected.to belong_to(:banned_user).class_name('::Users::BannedUser')
         .with_foreign_key('user_id').inverse_of(:emails)
+    end
+  end
+
+  describe 'sharding key' do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:user) { create(:user, organization: organization) }
+
+    context 'when organization_id is nil' do
+      it 'populates organization_id from user.organization_id after valid?' do
+        email = build(:email, user: user, organization_id: nil)
+
+        email.valid?
+
+        expect(email.organization_id).to eq(user.organization_id)
+      end
+    end
+
+    context 'when organization_id is already set' do
+      it 'does not overwrite the existing organization_id' do
+        other_organization = create(:organization)
+        email = build(:email, user: user, organization_id: other_organization.id)
+
+        email.valid?
+
+        expect(email.organization_id).to eq(other_organization.id)
+      end
     end
   end
 
@@ -138,7 +183,6 @@ RSpec.describe Email do
   end
 
   describe 'delegations' do
-    it { is_expected.to delegate_method(:can?).to(:user) }
     it { is_expected.to delegate_method(:username).to(:user) }
     it { is_expected.to delegate_method(:pending_invitations).to(:user) }
     it { is_expected.to delegate_method(:accept_pending_invitations!).to(:user) }
@@ -155,8 +199,8 @@ RSpec.describe Email do
   end
 
   describe '#confirm' do
-    let(:expired_confirmation_sent_at) { Date.today - described_class.confirm_within - 7.days }
-    let(:extant_confirmation_sent_at) { Date.today }
+    let(:expired_confirmation_sent_at) { Date.current - described_class.confirm_within - 7.days }
+    let(:extant_confirmation_sent_at) { Date.current }
 
     let(:email) do
       create(:email, email: 'test@gitlab.com').tap do |email|
@@ -196,8 +240,8 @@ RSpec.describe Email do
   end
 
   describe '#force_confirm' do
-    let(:expired_confirmation_sent_at) { Date.today - described_class.confirm_within - 7.days }
-    let(:extant_confirmation_sent_at) { Date.today }
+    let(:expired_confirmation_sent_at) { Date.current - described_class.confirm_within - 7.days }
+    let(:extant_confirmation_sent_at) { Date.current }
 
     let(:email) do
       create(:email, email: 'test@gitlab.com').tap do |email|
@@ -227,7 +271,7 @@ RSpec.describe Email do
     end
 
     context 'when the confirmation period has not expired' do
-      let(:confirmation_sent_at) {  extant_confirmation_sent_at }
+      let(:confirmation_sent_at) { extant_confirmation_sent_at }
 
       it_behaves_like 'unconfirmed email'
       it_behaves_like 'confirms the email on force_confirm'

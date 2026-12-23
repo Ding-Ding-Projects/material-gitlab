@@ -74,7 +74,7 @@ describe('ee search_params.js', () => {
     });
 
     it.each(['http://test.host/?upgrade_status[]=AVAILABLE'])(
-      'When a filter is removed, it is removed from the URL',
+      'removes the filter from the URL',
       (initalUrl) => {
         const search = { filters: [], sort: DEFAULT_SORT };
         const expectedUrl = `http://test.host/`;
@@ -83,7 +83,7 @@ describe('ee search_params.js', () => {
       },
     );
 
-    it('When unrelated search parameter is present, it does not get removed', () => {
+    it('does not remove an unrelated search parameter', () => {
       const initialUrl = `http://test.host/?unrelated=UNRELATED&upgrade_status[]=AVAILABLE`;
       const search = { filters: [], sort: DEFAULT_SORT };
       const expectedUrl = `http://test.host/?unrelated=UNRELATED`;

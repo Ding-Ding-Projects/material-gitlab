@@ -53,6 +53,31 @@ RSpec.describe Members::ApproveAccessRequestService, feature_category: :groups_a
     end
   end
 
+  context 'with an instance-wide membership lock on a project' do
+    let_it_be(:lock_project) { create(:project, :public, group: create(:group, :public)) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: lock_project) }
+    let_it_be(:admin) { create(:admin) }
+    let(:request) { create(:project_member, :access_request, project: lock_project) }
+
+    before do
+      stub_application_setting(lock_memberships_to_ldap: true)
+    end
+
+    it 'lets an admin approve the request', :enable_admin_mode do
+      result = described_class.new(admin).execute(request)
+
+      expect(result[:status]).to eq(:success)
+      expect(request.reload.requested_at).to be_nil
+    end
+
+    it 'does not let a maintainer approve the request' do
+      result = described_class.new(maintainer).execute(request)
+
+      expect(result).to include(status: :error, message: 'Members cannot be added because membership is locked')
+      expect(request.reload.requested_at).to be_present
+    end
+  end
+
   context 'when current user has admin_group_member custom permission' do
     let_it_be(:current_user) { create(:user) }
     let_it_be_with_reload(:group) { create(:group) }
@@ -206,8 +231,11 @@ RSpec.describe Members::ApproveAccessRequestService, feature_category: :groups_a
     let(:access_requester) { group.requesters.find_by!(user_id: access_requester_user.id) }
     let(:params) { { access_level: Gitlab::Access::DEVELOPER } }
 
-    before do
+    before_all do
       group.add_owner(current_user)
+    end
+
+    before do
       group.request_access(access_requester_user)
 
       allow_next_instance_of(described_class) do |service|
@@ -250,6 +278,10 @@ RSpec.describe Members::ApproveAccessRequestService, feature_category: :groups_a
 
     context 'when current user is admin', :enable_admin_mode do
       let_it_be(:current_user) { create(:admin) }
+
+      before_all do
+        group.add_owner(current_user)
+      end
 
       before do
         allow(User).to receive(:non_billable_users_for_billable_management)
@@ -389,7 +421,7 @@ RSpec.describe Members::ApproveAccessRequestService, feature_category: :groups_a
         result = described_class.new(current_user, params).execute(access_requester, **opts)
 
         expect(result[:status]).to eq(:error)
-        expect(result[:message]).to include('Membership is locked')
+        expect(result[:message]).to eq('Members cannot be added because membership is locked')
       end
 
       it 'does not approve the access request' do
@@ -433,6 +465,76 @@ RSpec.describe Members::ApproveAccessRequestService, feature_category: :groups_a
           described_class.new(current_user, params).execute(access_requester, **opts)
         end.to change { unlocked_project.requesters.count }.by(-1)
       end
+    end
+  end
+
+  context 'when approving direct membership', :use_clean_rails_redis_caching do
+    let(:cache_keys) do
+      %w[group_with_mcp_server_enabled root_group_ids].map do |key|
+        ['users', access_requester_user.id, key]
+      end
+    end
+
+    shared_examples 'MCP cache invalidation on approval' do
+      before do
+        stub_saas_features(mcp_server_saas_only: true)
+        source.request_access(access_requester_user)
+      end
+
+      it 'preserves cached values when the actor cannot approve the request', :aggregate_failures do
+        cache_keys.each { |key| Rails.cache.write(key, false) }
+
+        expect do
+          described_class.new(access_requester_user, params).execute(access_requester)
+        end.to raise_error(Gitlab::Access::AccessDeniedError)
+
+        expect(cache_keys.map { |key| Rails.cache.read(key) }).to match_array([false, false])
+        expect(access_requester.reload).to be_request
+      end
+
+      context 'when the SaaS feature is unavailable' do
+        before do
+          stub_saas_features(mcp_server_saas_only: false)
+        end
+
+        it 'accepts the request without clearing either cache key', :aggregate_failures do
+          cache_keys.each { |key| Rails.cache.write(key, false) }
+
+          described_class.new(current_user, params).execute(access_requester)
+
+          expect(access_requester.reload).not_to be_request
+          expect(cache_keys.map { |key| Rails.cache.exist?(key) }).to match_array([true, true])
+        end
+      end
+
+      it 'clears cached MCP admission and root IDs after acceptance', :aggregate_failures do
+        cache_keys.each { |key| Rails.cache.write(key, false) }
+
+        described_class.new(current_user, params).execute(access_requester)
+
+        expect(access_requester.reload).not_to be_request
+        expect(cache_keys.map { |key| Rails.cache.exist?(key) }).to match_array([false, false])
+      end
+    end
+
+    context 'for project access' do
+      let(:source) { project }
+
+      before do
+        project.add_maintainer(current_user)
+      end
+
+      it_behaves_like 'MCP cache invalidation on approval'
+    end
+
+    context 'for group access' do
+      let(:source) { group }
+
+      before do
+        group.add_owner(current_user)
+      end
+
+      it_behaves_like 'MCP cache invalidation on approval'
     end
   end
 end

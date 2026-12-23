@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: "To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>"
+info: "To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>"
 title: Custom permissions
 description: Configure granular permissions with specific abilities for fine-grained access controls.
 ---
@@ -46,15 +46,23 @@ You can create a [custom role](_index.md) by adding one or more custom permissio
 
 | Permission | Description | API Attribute | Scope | Introduced |
 |:-----------|:------------|:--------------|:------|:-----------|
-| Manage merge request approvals and settings | Configure merge request settings at the group or project level. Group actions include managing merge checks and approval settings. Project actions include managing MR configurations, approval rules and settings, and branch targets. In order to enable Suggested reviewers, the "Manage project access tokens" custom permission needs to be enabled. | [`manage_merge_request_settings`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/151586) | Group,<br> Project | GitLab [17.0](https://gitlab.com/gitlab-org/gitlab/-/issues/443235) |
+| Manage merge request approvals and settings | Configure merge request settings at the group or project level. Group actions include managing merge checks and approval settings. Project actions include viewing branch rules, creating and deleting rules for all branches or all protected branches, and managing MR configurations, approval rules and settings, external status checks, squash options, and branch targets. In order to enable Suggested reviewers, the "Manage project access tokens" custom permission needs to be enabled. | [`manage_merge_request_settings`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/151586) | Group,<br> Project | GitLab [17.0](https://gitlab.com/gitlab-org/gitlab/-/issues/443235) |
 
 ## Compliance management
 
 | Permission | Description | API Attribute | Scope | Introduced |
 |:-----------|:------------|:--------------|:------|:-----------|
 | Manage and assign compliance frameworks | Create, read, update, and delete compliance frameworks. Users with this permission can also assign a compliance framework label to a project, and set the default framework of a group. | [`admin_compliance_framework`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/144183) | Group,<br> Project | GitLab [17.0](https://gitlab.com/gitlab-org/gitlab/-/issues/411502) |
-| Read agent artifacts | Read GitLab Duo Agent Platform artifacts, including audit events and session metadata, that are exposed through the agent artifacts dashboard. | [`read_agent_artifacts`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/237989) | Group,<br> Project | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/issues/601058) |
+| Read agent artifacts | Read GitLab Duo Agent Platform artifacts that are exposed through the agent artifacts dashboard, including audit events and session metadata. Also read the full content of sessions, including shell output and local file contents. This does not include conversations with the default GitLab Duo agent or a custom agent, or sessions you start from Slack. | [`read_agent_artifacts`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/237989) | Group,<br> Project | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/issues/601058) |
 | Read compliance dashboard | Read compliance capabilities including adherence, violations, and frameworks for groups and projects. | [`read_compliance_dashboard`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/175066) | Group,<br> Project | GitLab [17.7](https://gitlab.com/gitlab-org/gitlab/-/issues/465324) |
+
+## Container registry
+
+| Permission | Description | API Attribute | Scope | Introduced |
+|:-----------|:------------|:--------------|:------|:-----------|
+| Pull Container Image | Grants the ability to pull images from the container registry | [`pull_container_image`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245417) | Group,<br> Project | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/391760) |
+| Push Container Image | Grants the ability to push images to the container registry | [`push_container_image`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245417) | Project | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/391760) |
+| View container registry protection rules | Allows read-only access to container registry repository and tag protection rules, including immutable tag rules. | [`read_container_registry_protection_rule`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278079) | Project | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/640730) |
 
 ## Continuous delivery
 
@@ -67,7 +75,7 @@ You can create a [custom role](_index.md) by adding one or more custom permissio
 
 | Permission | Description | API Attribute | Scope | Introduced |
 |:-----------|:------------|:--------------|:------|:-----------|
-| Configure AI catalog items | Enable, disable, and configure custom agents and flows from the AI catalog for a project. | [`admin_ai_catalog_item_consumer`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234759) | Project | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/578558) |
+| Configure AI catalog items | Enable, disable, and configure items from the AI catalog for a project. | [`admin_ai_catalog_item_consumer`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234759) | Project | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/578558) |
 | Manage AI catalog items | Create, edit, and delete custom agents and flows in the AI catalog. | [`admin_ai_catalog_item`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234759) | Project | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/578558) |
 
 ## Groups and projects
@@ -75,6 +83,7 @@ You can create a [custom role](_index.md) by adding one or more custom permissio
 | Permission | Description | API Attribute | Scope | Introduced |
 |:-----------|:------------|:--------------|:------|:-----------|
 | Archive project | Allows archiving of projects. | [`archive_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/134998) | Project | GitLab [16.6](https://gitlab.com/gitlab-org/gitlab/-/issues/425957) |
+| Archive subgroup | Ability to archive or unarchive a subgroup. This ability does not allow archiving top-level groups. Archiving closes the open cross-fork merge requests of its projects and, unless the keep_fork_relationship_on_archive feature flag is enabled, unlinks the projects from their fork networks. Unarchiving does not restore either. | [`archive_subgroup`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257968) | Group | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/issues/631036) |
 | Delete project | Allows deletion of projects. | [`remove_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/139696) | Project | GitLab [16.8](https://gitlab.com/gitlab-org/gitlab/-/issues/425959) |
 | Delete subgroup | Ability to delete or restore a subgroup. This ability does not allow deleting top-level groups. Review the retention period settings to prevent accidental deletion. | [`remove_group`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/145166) | Group | GitLab [16.10](https://gitlab.com/gitlab-org/gitlab/-/issues/425962) |
 | Manage group members | Add or remove users in a group, and assign roles to users. When assigning a role, users with this custom permission must select a role that has the same or fewer permissions as the default role used as the base for their custom role. | [`admin_group_member`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/131914) | Group | GitLab [16.5](https://gitlab.com/gitlab-org/gitlab/-/issues/17364) |
@@ -96,6 +105,7 @@ You can create a [custom role](_index.md) by adding one or more custom permissio
 | Permission | Description | API Attribute | Scope | Introduced |
 |:-----------|:------------|:--------------|:------|:-----------|
 | Delete packages | Delete packages and package files in the package registry. | [`destroy_package`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240943) | Group,<br> Project | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/work_items/592019) |
+| View package protection rules | Allows read-only access to package protection rules in the package registry. | [`read_package_protection_rule`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278079) | Project | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/640729) |
 
 ## Runner
 
@@ -114,8 +124,8 @@ You can create a [custom role](_index.md) by adding one or more custom permissio
 
 | Permission | Description | API Attribute | Scope | Introduced |
 |:-----------|:------------|:--------------|:------|:-----------|
-| Manage security attributes | Manage the security categories and attributes belonging to a top-level group. Also requires the `read_security_attribute` permission. | [`admin_security_attributes`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195554) | Group | GitLab [18.2](https://gitlab.com/groups/gitlab-org/-/epics/18010) |
-| View security attributes | Allows read-only access to the security categories and attributes that belong to a top-level group. | [`read_security_attribute`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209670) | Group | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/567237) |
+| Manage security attributes | Manage the security categories and attributes. Also requires the `read_security_attribute` permission. | [`admin_security_attributes`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195554) | Group,<br> Project | GitLab [18.2](https://gitlab.com/groups/gitlab-org/-/epics/18010) |
+| View security attributes | Allows read-only access to the security categories and attributes. | [`read_security_attribute`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209670) | Group,<br> Project | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/567237) |
 
 ## Security policy management
 
@@ -138,7 +148,7 @@ You can create a [custom role](_index.md) by adding one or more custom permissio
 | Permission | Description | API Attribute | Scope | Introduced |
 |:-----------|:------------|:--------------|:------|:-----------|
 | Approve merge request | Allows approval of merge requests. | [`admin_merge_request`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/128302) | Project | GitLab [16.4](https://gitlab.com/gitlab-org/gitlab/-/issues/412708) |
-| Manage Protected Branches | Create, read, update, and delete protected branches for a project. | [`admin_protected_branch`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/162208) | Project | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/448823) |
+| Manage Protected Branches | Create, read, update, and delete protected branches and branch rules for a project. Branch rules must target a branch name or pattern. | [`admin_protected_branch`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/162208) | Project | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/448823) |
 | Manage push rules | Configure push rules for repositories at the group or project level. | [`admin_push_rules`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147872) | Group,<br> Project | GitLab [16.11](https://gitlab.com/gitlab-org/gitlab/-/issues/421786) |
 | View repository code | Allows read-only access to the source code in the user interface. Does not allow users to edit or download repository archives, clone or pull repositories, view source code in an IDE, or view merge requests for private projects. You can download individual files because read-only access inherently grants the ability to make a local copy of the file. | [`read_code`](https://gitlab.com/gitlab-org/gitlab/-/issues/376180) | Group,<br> Project | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/20277) |
 
@@ -165,6 +175,9 @@ You can create a [custom role](_index.md) by adding one or more custom permissio
 
 | Permission | Description | API Attribute | Scope | Introduced |
 |:-----------|:------------|:--------------|:------|:-----------|
+| Dismiss vulnerabilities | Dismiss vulnerabilities, with an optional comment and dismissal reason. Also requires the `read_vulnerability` permission. | [`dismiss_vulnerability`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266466) | Group,<br> Project | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/561772) |
+| Edit vulnerability severity | Change the severity of vulnerabilities, with a required comment. Also requires the `read_vulnerability` permission. | [`update_vulnerability_severity`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268155) | Group,<br> Project | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/561772) |
+| Edit vulnerability status | Confirm, resolve, or revert vulnerabilities to Needs triage. Does not include dismissing vulnerabilities. Also requires the `read_vulnerability` permission. | [`update_vulnerability_status`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267318) | Group,<br> Project | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/561772) |
 | Manage vulnerabilities | Edit the status, linked issue, and severity of a vulnerability object. Also requires the `read_vulnerability` permission. | [`admin_vulnerability`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121534) | Group,<br> Project | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/412536) |
 | Update security AI workflow settings | Update security AI workflow settings such as SAST Vulnerability Resolution. Also requires the `read_vulnerability` permission. | [`update_sec_ai_workflow_settings`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235831) | Project | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/issues/599602) |
 | View dependency list | Allows read-only access to the dependencies and licenses. | [`read_dependency`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/126247) | Group,<br> Project | GitLab [16.3](https://gitlab.com/gitlab-org/gitlab/-/issues/415255) |

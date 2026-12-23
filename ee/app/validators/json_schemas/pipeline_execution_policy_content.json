@@ -183,6 +183,10 @@
       "required": [
         "allowed"
       ]
+    },
+    "enforce_on_child_pipelines": {
+      "description": "Whether to enforce the policy in child pipelines (pipelines with the `parent_pipeline` source). Defaults to `false`.",
+      "type": "boolean"
     }
   },
   "additionalProperties": false

@@ -2,8 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Ai::FlowTriggers::Update, feature_category: :duo_agent_platform do
+RSpec.describe Mutations::Ai::FlowTriggers::Update, :clean_gitlab_redis_rate_limiting,
+  feature_category: :dap_triggers do
   include GraphqlHelpers
+  include Ai::Catalog::TestHelpers
 
   let_it_be(:project) { create(:project, :repository, :in_group, maintainers: [service_account]) }
   let_it_be(:group_owner) { create(:user, owner_of: project.group) }
@@ -60,6 +62,32 @@ RSpec.describe Mutations::Ai::FlowTriggers::Update, feature_category: :duo_agent
     end
   end
 
+  context 'when the service refuses the change' do
+    let(:mutation) { graphql_mutation(:ai_flow_trigger_update, params, 'errors errorReason') }
+
+    where(:reason, :error_reason) do
+      [
+        [::Ai::FlowTriggers::BaseService::ERROR_REASON_INSUFFICIENT_SERVICE_ACCOUNT_ACCESS,
+          'INSUFFICIENT_SERVICE_ACCOUNT_ACCESS'],
+        [::Ai::FlowTriggers::BaseService::ERROR_REASON_UNAUTHORIZED, nil]
+      ]
+    end
+
+    with_them do
+      before do
+        allow_next_instance_of(::Ai::FlowTriggers::UpdateService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'refused', reason: reason))
+        end
+      end
+
+      it 'returns the error and the reason the frontend can match' do
+        execute
+
+        expect(graphql_data_at(:ai_flow_trigger_update)).to eq('errors' => ['refused'], 'errorReason' => error_reason)
+      end
+    end
+  end
+
   context 'when model params are invalid' do
     let(:description) { 'a' * 256 }
 
@@ -102,6 +130,185 @@ RSpec.describe Mutations::Ai::FlowTriggers::Update, feature_category: :duo_agent
     )
   end
 
+  context 'when toggling the active flag' do
+    let(:params) { { id: trigger.to_global_id, active: false } }
+
+    it 'deactivates the trigger and returns the new state' do
+      expect { execute }.to change { trigger.reload.active }.from(true).to(false)
+
+      expect(graphql_data_at(:ai_flow_trigger_update, :ai_flow_trigger, :active)).to be(false)
+    end
+
+    context 'when re-activating an inactive trigger' do
+      let(:params) { { id: trigger.to_global_id, active: true } }
+
+      before do
+        trigger.update!(active: false)
+      end
+
+      it 'activates the trigger' do
+        expect { execute }.to change { trigger.reload.active }.from(false).to(true)
+      end
+    end
+
+    context 'when active is not provided' do
+      let(:params) { { id: trigger.to_global_id, description: 'New' } }
+
+      it 'does not change the active flag' do
+        expect { execute }.not_to change { trigger.reload.active }.from(true)
+      end
+    end
+  end
+
+  context 'with granular token permissions' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_ai_flow_trigger do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:authz_mutation) { graphql_mutation(:ai_flow_trigger_update, params, 'errors') }
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+  end
+
+  context 'when on-finish settings are provided' do
+    let(:query) do
+      <<~MUTATION
+        mutation($input: AiFlowTriggerUpdateInput!) {
+          aiFlowTriggerUpdate(input: $input) {
+            aiFlowTrigger { id statusOnFinish readyMergeRequestsOnFinish }
+            errors
+          }
+        }
+      MUTATION
+    end
+
+    let(:input) do
+      {
+        id: trigger.to_global_id.to_s,
+        eventTypes: [Ai::FlowTrigger::EVENT_TYPES[:work_item]],
+        filter: {
+          'work_item' => {
+            'rules' => [
+              { 'field' => 'action', 'operator' => 'in', 'value' => ['status_changed'] },
+              { 'field' => 'status.name', 'operator' => 'in', 'value' => ['Planning'] }
+            ]
+          }
+        },
+        statusOnFinish: 'In review',
+        readyMergeRequestsOnFinish: true
+      }
+    end
+
+    subject(:execute) { post_graphql(query, current_user: current_user, variables: { input: input }.to_json) }
+
+    it 'persists and returns the settings' do
+      execute
+
+      expect(trigger.reload).to have_attributes(status_on_finish: 'In review', ready_merge_requests_on_finish: true)
+      expect(graphql_data_at(:ai_flow_trigger_update, :ai_flow_trigger))
+        .to include('statusOnFinish' => 'In review', 'readyMergeRequestsOnFinish' => true)
+    end
+
+    context 'when readyMergeRequestsOnFinish is null' do
+      let(:input) { super().merge(readyMergeRequestsOnFinish: nil) }
+
+      it 'returns an error and keeps the setting' do
+        execute
+
+        expect(graphql_errors.to_s).to include('readyMergeRequestsOnFinish')
+        expect(trigger.reload.ready_merge_requests_on_finish).to be(false)
+      end
+    end
+
+    context 'when the trigger does not use the work item event type' do
+      let(:input) { super().merge(eventTypes: [Ai::FlowTrigger::EVENT_TYPES[:mention]], filter: {}) }
+
+      it 'returns the validation error' do
+        execute
+
+        expect(graphql_data_at(:ai_flow_trigger_update, :errors).first).to include('Status changed as its only action')
+      end
+    end
+
+    context 'when the status is longer than 255 characters' do
+      let(:input) { super().merge(statusOnFinish: 'a' * 256) }
+
+      it 'returns the validation error' do
+        execute
+
+        expect(graphql_data_at(:ai_flow_trigger_update, :errors).first).to include('Status on finish')
+      end
+    end
+  end
+
+  context 'when goals are provided' do
+    # Build the query by hand and pass the variables as a raw JSON string so that
+    # `prepare_variables` does not camelize the event-type keys inside the
+    # JSON-typed `goals` argument.
+    let(:goals) { { 'mention' => 'Summarise the discussion so far.' } }
+
+    let(:query) do
+      <<~MUTATION
+        mutation($input: AiFlowTriggerUpdateInput!) {
+          aiFlowTriggerUpdate(input: $input) {
+            aiFlowTrigger { id goals }
+            errors
+          }
+        }
+      MUTATION
+    end
+
+    let(:input) do
+      {
+        id: trigger.to_global_id.to_s,
+        description: description,
+        eventTypes: event_types,
+        goals: goals
+      }
+    end
+
+    subject(:execute) { post_graphql(query, current_user: current_user, variables: { input: input }.to_json) }
+
+    it 'persists the goals on the trigger' do
+      execute
+
+      expect(trigger.reload.goals).to eq(goals)
+    end
+
+    it 'returns the goals on the response' do
+      execute
+
+      expect(graphql_data_at(:ai_flow_trigger_update, :ai_flow_trigger, :goals)).to eq(goals)
+    end
+
+    context 'when the argument is omitted' do
+      let(:input) { super().except(:goals) }
+
+      before do
+        trigger.update!(goals: { 'mention' => 'Keep this one.' })
+      end
+
+      it 'leaves the stored goals alone' do
+        execute
+
+        expect(trigger.reload.goals).to eq({ 'mention' => 'Keep this one.' })
+      end
+    end
+
+    context 'when the argument is null' do
+      let(:goals) { nil }
+
+      before do
+        trigger.update!(goals: { 'mention' => 'Clear this one.' })
+      end
+
+      it 'clears the goals' do
+        execute
+
+        expect(trigger.reload.goals).to eq({})
+      end
+    end
+  end
+
   context 'when updating catalog item configuration' do
     let_it_be(:parent_item_consumer) do
       create(
@@ -123,6 +330,7 @@ RSpec.describe Mutations::Ai::FlowTriggers::Update, feature_category: :duo_agent
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :ai_catalog).and_return(true)
+      stub_validate_config_service
     end
 
     context 'when switching from config_path to catalog item' do
@@ -290,5 +498,114 @@ RSpec.describe Mutations::Ai::FlowTriggers::Update, feature_category: :duo_agent
         )
       end
     end
+  end
+
+  context 'when adding the scheduled event type to an unsupported target' do
+    let_it_be(:external_agent_parent) do
+      create(:ai_catalog_item_consumer, :parent_item_consumer,
+        group: project.root_ancestor, service_account: service_account,
+        item: create(:ai_catalog_third_party_flow))
+    end
+
+    let_it_be(:external_agent_consumer) do
+      create(:ai_catalog_item_consumer, :child_item_consumer,
+        project: project, parent_item_consumer: external_agent_parent, item: external_agent_parent.item)
+    end
+
+    let(:unsupported_target_message) do
+      s_('AICatalog|Scheduled automations are not supported for this flow')
+    end
+
+    before do
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :ai_catalog).and_return(true)
+      stub_validate_config_service
+    end
+
+    shared_examples 'a rejected scheduled event type' do
+      it 'returns the error and leaves the event types unchanged', :aggregate_failures do
+        expect { execute }.not_to change { target.reload.event_types }
+
+        expect(graphql_data_at(:ai_flow_trigger_update, :errors))
+          .to contain_exactly(a_string_including(unsupported_target_message))
+      end
+    end
+
+    context 'with an external agent' do
+      let_it_be_with_reload(:target) do
+        create(:ai_flow_trigger, :for_catalog_consumer,
+          project: project, ai_catalog_item_consumer: external_agent_consumer)
+      end
+
+      let(:params) do
+        { id: target.to_global_id, event_types: [Ai::FlowTrigger::EVENT_TYPES[:scheduled]] }
+      end
+
+      it_behaves_like 'a rejected scheduled event type'
+    end
+
+    context 'with a configuration file flow' do
+      let_it_be_with_reload(:target) { create(:ai_flow_trigger, project: project, user: service_account) }
+
+      let(:params) do
+        { id: target.to_global_id, event_types: [Ai::FlowTrigger::EVENT_TYPES[:scheduled]] }
+      end
+
+      it_behaves_like 'a rejected scheduled event type'
+    end
+  end
+
+  context 'with a group trigger' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:group_maintainer) { create(:user, maintainer_of: group) }
+    let_it_be_with_reload(:trigger) { create(:ai_flow_trigger, :for_inheritance_consumer, group: group) }
+
+    let(:current_user) { group_maintainer }
+    let(:params) do
+      {
+        id: trigger.to_global_id,
+        description: description,
+        ai_catalog_item_consumer_id: trigger.ai_catalog_item_consumer.to_global_id
+      }
+    end
+
+    context 'when user is a group developer' do
+      let(:current_user) { create(:user, developer_of: group) }
+
+      it_behaves_like 'an authorization failure'
+    end
+
+    it 'updates the flow trigger and audits it on the group' do
+      execute
+
+      expect(graphql_data_at(:ai_flow_trigger_update, :errors)).to be_empty
+      expect(graphql_data_at(:ai_flow_trigger_update, :ai_flow_trigger, :group, :id)).to eq(group.to_global_id.to_s)
+      expect(trigger.reload.description).to eq('New')
+      expect(AuditEventReader.last).to have_attributes(entity_type: 'Group', entity_id: group.id)
+    end
+
+    context 'when adding the scheduled event type' do
+      let(:params) { { id: trigger.to_global_id, event_types: [Ai::FlowTrigger::EVENT_TYPES[:scheduled]] } }
+
+      it 'returns the service error' do
+        execute
+
+        expect(graphql_data_at(:ai_flow_trigger_update, :errors)).to contain_exactly(
+          'Scheduled automations are not supported for group configurations'
+        )
+      end
+    end
+
+    context 'with granular token permissions' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_ai_flow_trigger do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:authz_mutation) { graphql_mutation(:ai_flow_trigger_update, params, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+      end
+    end
+  end
+
+  it_behaves_like 'an AI Catalog save rate limited mutation', :ai_flow_trigger_update, :ai_flow_trigger do
+    let(:service_class) { ::Ai::FlowTriggers::UpdateService }
   end
 end

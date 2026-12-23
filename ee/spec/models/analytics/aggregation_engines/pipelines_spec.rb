@@ -166,6 +166,43 @@ RSpec.describe Analytics::AggregationEngines::Pipelines, :click_house, time_trav
       end
     end
 
+    describe 'user_id' do
+      let(:pipelines_data) do
+        [
+          { id: 1, status: 'success', duration: 100, user_id: 1,   started_at: 10.days.ago },
+          { id: 2, status: 'success', duration: 200, user_id: 1,   started_at: 10.days.ago },
+          { id: 3, status: 'failed',  duration: 50,  user_id: 2,   started_at: 10.days.ago },
+          { id: 4, status: 'success', duration: 30,  user_id: nil, started_at: 10.days.ago }
+        ]
+      end
+
+      it 'groups pipelines by user_id' do
+        request = {
+          dimensions: [{ identifier: :user_id }],
+          metrics: [{ identifier: :total_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { user_id: 1,   total_count: 2 },
+          { user_id: 2,   total_count: 1 },
+          { user_id: nil, total_count: 1 }
+        ]))
+      end
+
+      it 'groups pipelines by user_id with user request' do
+        request = {
+          dimensions: [{ identifier: :user }],
+          metrics: [{ identifier: :total_count }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { user_id: 1,   total_count: 2 },
+          { user_id: 2,   total_count: 1 },
+          { user_id: nil, total_count: 1 }
+        ]))
+      end
+    end
+
     describe 'started_at' do
       let(:pipelines_data) do
         [
@@ -194,8 +231,8 @@ RSpec.describe Analytics::AggregationEngines::Pipelines, :click_house, time_trav
         }
 
         expect(engine).to execute_aggregation(request).and_return(match_array([
-          { started_at_weekly: 10.days.ago.beginning_of_week,  total_count: 2 },
-          { started_at_weekly: 100.days.ago.beginning_of_week, total_count: 1 }
+          { started_at_granularity_weekly: 10.days.ago.beginning_of_week,  total_count: 2 },
+          { started_at_granularity_weekly: 100.days.ago.beginning_of_week, total_count: 1 }
         ]))
       end
     end
@@ -268,7 +305,15 @@ RSpec.describe Analytics::AggregationEngines::Pipelines, :click_house, time_trav
         request = { metrics: [{ identifier: :total_count, parameters: { source: 'nonexistent' } }] }
 
         expect(engine).to execute_aggregation(request).with_errors(array_including(
-          a_string_matching(/Invalid value\(s\) for parameter `source`: nonexistent/)
+          a_string_matching(/Invalid values for parameter `source` of `total_count`: nonexistent/)
+        ))
+      end
+
+      it 'returns an error for unknown, which is stored as NULL' do
+        request = { metrics: [{ identifier: :total_count, parameters: { source: 'unknown' } }] }
+
+        expect(engine).to execute_aggregation(request).with_errors(array_including(
+          a_string_matching(/Invalid values for parameter `source` of `total_count`: unknown/)
         ))
       end
 
@@ -292,7 +337,7 @@ RSpec.describe Analytics::AggregationEngines::Pipelines, :click_house, time_trav
         request = { metrics: [{ identifier: :total_count, parameters: { status: 'nonexistent' } }] }
 
         expect(engine).to execute_aggregation(request).with_errors(array_including(
-          a_string_matching(/Invalid value\(s\) for parameter `status`: nonexistent/)
+          a_string_matching(/Invalid values for parameter `status` of `total_count`: nonexistent/)
         ))
       end
     end
@@ -313,6 +358,38 @@ RSpec.describe Analytics::AggregationEngines::Pipelines, :click_house, time_trav
 
         expect(engine).to execute_aggregation(request).and_return([
           { duration_quantile_d2cba: 200.0 }
+        ])
+      end
+    end
+
+    describe 'duration measurement' do
+      let(:pipelines_data) do
+        [
+          { id: 1, status: 'success', duration: 100, started_at: 10.days.ago },
+          { id: 2, status: 'success', duration: 200, started_at: 10.days.ago },
+          { id: 3, status: 'success', duration: 300, started_at: 10.days.ago }
+        ]
+      end
+
+      it 'calculates all measurement aggregates in one request' do
+        request = {
+          metrics: [
+            { identifier: :"duration.min" },
+            { identifier: :"duration.max" },
+            { identifier: :"duration.mean" },
+            { identifier: :"duration.quantile", parameters: { quantile: 0.5 } },
+            { identifier: :"duration.sum" }
+          ]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([
+          {
+            duration__min: 100,
+            duration__max: 300,
+            duration__mean: 200.0,
+            duration__quantile_d2cba: 200.0,
+            duration__sum: 600
+          }
         ])
       end
     end
@@ -349,7 +426,7 @@ RSpec.describe Analytics::AggregationEngines::Pipelines, :click_house, time_trav
         request = { metrics: [{ identifier: :outcome_rate, parameters: { status: ['running'] } }] }
 
         expect(engine).to execute_aggregation(request).with_errors(array_including(
-          a_string_matching(/Invalid value\(s\) for parameter `status`: running/)
+          a_string_matching(/Invalid values for parameter `status` of `outcome_rate`: running/)
         ))
       end
 
@@ -359,16 +436,64 @@ RSpec.describe Analytics::AggregationEngines::Pipelines, :click_house, time_trav
         expect(engine).to execute_aggregation(request).and_return([{ outcome_rate: 0.0 }])
       end
     end
+
+    describe 'source_rate' do
+      let(:pipelines_data) do
+        [
+          { id: 1, status: 'success', duration: 100, source: sources[:duo_workflow], started_at: 10.days.ago },
+          { id: 2, status: 'success', duration: 100, source: sources[:push],         started_at: 10.days.ago },
+          { id: 3, status: 'failed',  duration: 50,  source: sources[:schedule],     started_at: 10.days.ago },
+          { id: 4, status: 'running', duration: 30,  source: nil,                    started_at: 10.days.ago }
+        ]
+      end
+
+      it 'calculates the rate for a source among all pipelines, including those without a source' do
+        request = { metrics: [{ identifier: :source_rate, parameters: { source: ['duo_workflow'] } }] }
+
+        expect(engine).to execute_aggregation(request).and_return([{ source_rate_duo_workflow: 0.25 }])
+      end
+
+      it 'treats multiple sources as OR' do
+        request = { metrics: [{ identifier: :source_rate, parameters: { source: %w[duo_workflow schedule] } }] }
+
+        expect(engine).to execute_aggregation(request).and_return([{ source_rate_duo_workflow_schedule: 0.5 }])
+      end
+
+      it 'uses only the pipelines that match the filters as the denominator' do
+        request = {
+          metrics: [{ identifier: :source_rate, parameters: { source: ['duo_workflow'] } }],
+          filters: [{ identifier: :status, values: 'success' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ source_rate_duo_workflow: 0.5 }])
+      end
+
+      it 'returns an error for unknown, which is stored as NULL' do
+        request = { metrics: [{ identifier: :source_rate, parameters: { source: ['unknown'] } }] }
+
+        expect(engine).to execute_aggregation(request).with_errors(array_including(
+          a_string_matching(/Invalid values for parameter `source` of `source_rate`: unknown/)
+        ))
+      end
+
+      it 'returns an error when no source is given' do
+        request = { metrics: [{ identifier: :source_rate }] }
+
+        expect(engine).to execute_aggregation(request).with_errors(array_including(
+          a_string_matching(/Parameter `source` of `source_rate` is required/)
+        ))
+      end
+    end
   end
 
   describe 'filters' do
     let(:pipelines_data) do
       [
-        { id: 1, status: 'success',  duration: 100, source: sources[:push],     ref: 'main',
+        { id: 1, status: 'success',  duration: 100, source: sources[:push],     ref: 'main',    user_id: 1,
           started_at: 10.days.ago },
-        { id: 2, status: 'failed',   duration: 50,  source: sources[:schedule], ref: 'develop',
+        { id: 2, status: 'failed',   duration: 50,  source: sources[:schedule], ref: 'develop', user_id: 1,
           started_at: 100.days.ago },
-        { id: 3, status: 'canceled', duration: 30,  source: sources[:push],     ref: 'main',
+        { id: 3, status: 'canceled', duration: 30,  source: sources[:push],     ref: 'main',    user_id: 2,
           started_at: 10.days.ago }
       ]
     end
@@ -406,6 +531,26 @@ RSpec.describe Analytics::AggregationEngines::Pipelines, :click_house, time_trav
       end
     end
 
+    describe 'user_id' do
+      it 'filters by single user Global ID' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :user_id, values: 'gid://gitlab/User/1' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ total_count: 2 }])
+      end
+
+      it 'filters by multiple user Global IDs' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :user_id, values: %w[gid://gitlab/User/1 gid://gitlab/User/2] }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ total_count: 3 }])
+      end
+    end
+
     describe 'started_at' do
       it 'filters by started_at range' do
         request = {
@@ -425,6 +570,222 @@ RSpec.describe Analytics::AggregationEngines::Pipelines, :click_house, time_trav
         }
 
         expect(engine).to execute_aggregation(request).and_return([{ total_count: 2 }])
+      end
+    end
+
+    describe 'status_not' do
+      it 'excludes the given status' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :status_not, values: 'success' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ total_count: 2 }])
+      end
+    end
+
+    describe 'source_not' do
+      it 'excludes the given source name' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :source_not, values: 'push' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ total_count: 1 }])
+      end
+
+      context 'with a pipeline that has no source' do
+        let(:pipelines_data) do
+          [
+            { id: 1, status: 'success', duration: 100, source: sources[:push],     ref: 'main',
+              user_id: 1, started_at: 10.days.ago },
+            { id: 2, status: 'success', duration: 100, source: sources[:schedule], ref: 'main',
+              user_id: 1, started_at: 10.days.ago },
+            { id: 3, status: 'success', duration: 100, source: nil,                ref: 'main',
+              user_id: 1, started_at: 10.days.ago }
+          ]
+        end
+
+        it 'also excludes rows where the column is NULL' do
+          request = {
+            metrics: [{ identifier: :total_count }],
+            filters: [{ identifier: :source_not, values: 'push' }]
+          }
+
+          expect(engine).to execute_aggregation(request).and_return([{ total_count: 1 }])
+        end
+      end
+    end
+
+    describe 'ref_not' do
+      it 'excludes the given ref' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :ref_not, values: 'main' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ total_count: 1 }])
+      end
+
+      context 'with a pipeline that has no ref' do
+        let(:pipelines_data) do
+          [
+            { id: 1, status: 'success', duration: 100, source: sources[:push], ref: 'main',
+              user_id: 1, started_at: 10.days.ago },
+            { id: 2, status: 'success', duration: 100, source: sources[:push], ref: 'develop',
+              user_id: 1, started_at: 10.days.ago },
+            { id: 3, status: 'success', duration: 100, source: sources[:push], ref: nil,
+              user_id: 1, started_at: 10.days.ago }
+          ]
+        end
+
+        it 'also excludes rows where the column is NULL' do
+          request = {
+            metrics: [{ identifier: :total_count }],
+            filters: [{ identifier: :ref_not, values: 'main' }]
+          }
+
+          expect(engine).to execute_aggregation(request).and_return([{ total_count: 1 }])
+        end
+      end
+    end
+
+    describe 'user_id_not' do
+      it 'excludes the given user Global ID' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :user_id_not, values: 'gid://gitlab/User/1' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ total_count: 1 }])
+      end
+
+      context 'with a pipeline that has no user' do
+        let(:pipelines_data) do
+          [
+            { id: 1, status: 'success', duration: 10, user_id: 1,   started_at: 10.days.ago },
+            { id: 2, status: 'success', duration: 20, user_id: 2,   started_at: 10.days.ago },
+            { id: 3, status: 'success', duration: 30, user_id: nil, started_at: 10.days.ago }
+          ]
+        end
+
+        it 'also excludes rows where the column is NULL' do
+          request = {
+            metrics: [{ identifier: :total_count }],
+            filters: [{ identifier: :user_id_not, values: 'gid://gitlab/User/1' }]
+          }
+
+          expect(engine).to execute_aggregation(request).and_return([{ total_count: 1 }])
+        end
+      end
+    end
+
+    describe 'an unrecognized source' do
+      it 'is rejected by the source filter' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :source, values: %w[push not_a_real_source] }]
+        }
+
+        expect(engine).to execute_aggregation(request)
+          .with_errors(['Invalid values for filter `source`: not_a_real_source'])
+      end
+
+      it 'is rejected by the source_not filter' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :source_not, values: 'not_a_real_source' }]
+        }
+
+        expect(engine).to execute_aggregation(request)
+          .with_errors(['Invalid values for filter `source_not`: not_a_real_source'])
+      end
+
+      it 'rejects unknown, which is stored as NULL' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :source_not, values: 'unknown' }]
+        }
+
+        expect(engine).to execute_aggregation(request)
+          .with_errors(['Invalid values for filter `source_not`: unknown'])
+      end
+
+      it 'rejects null in the source filter' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :source, values: [nil] }]
+        }
+
+        expect(engine).to execute_aggregation(request)
+          .with_errors(['Invalid values for filter `source`: null'])
+      end
+
+      it 'rejects null in the source_not filter' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :source_not, values: [nil] }]
+        }
+
+        expect(engine).to execute_aggregation(request)
+          .with_errors(['Invalid values for filter `source_not`: null'])
+      end
+    end
+
+    describe 'combining a positive and a negative filter' do
+      it 'applies both conditions' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [
+            { identifier: :ref, values: 'main' },
+            { identifier: :status_not, values: 'canceled' }
+          ]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ total_count: 1 }])
+      end
+    end
+
+    describe 'grouping by a column that is also excluded' do
+      it 'omits the excluded values from the groups' do
+        request = {
+          dimensions: [{ identifier: :status }],
+          metrics: [{ identifier: :total_count }],
+          filters: [{ identifier: :status_not, values: 'success' }]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return(match_array([
+          { status: 'failed',   total_count: 1 },
+          { status: 'canceled', total_count: 1 }
+        ]))
+      end
+    end
+
+    describe 'combining two negative filters on different columns' do
+      it 'applies both exclusions' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [
+            { identifier: :status_not, values: 'success' },
+            { identifier: :ref_not, values: 'develop' }
+          ]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ total_count: 1 }])
+      end
+    end
+
+    describe 'combining a negative filter with a range filter' do
+      it 'applies both conditions' do
+        request = {
+          metrics: [{ identifier: :total_count }],
+          filters: [
+            { identifier: :status_not, values: 'success' },
+            { identifier: :started_at, values: (30.days.ago..) }
+          ]
+        }
+
+        expect(engine).to execute_aggregation(request).and_return([{ total_count: 1 }])
       end
     end
   end

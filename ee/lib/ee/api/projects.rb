@@ -11,6 +11,7 @@ module EE
             before do
               authorize! :read_audit_event, user_project
               check_audit_events_available!(user_project)
+              check_rate_limit!(:project_audit_events_api, scope: { user: current_user, project: user_project })
               increment_unique_values('a_compliance_audit_events_api', current_user.id)
 
               ::Gitlab::Tracking.event(
@@ -28,23 +29,34 @@ module EE
             end
 
             desc 'List all project audit events' do
-              detail 'Lists all audit events for a specified project.'
+              detail 'Lists all audit events for a specified project. Users with at least the Maintainer role get ' \
+                'the audit events of all users. Users with the Developer role get only the events of their own ' \
+                'actions. Offset-based pagination was deprecated in GitLab 17.8 and is planned for removal in ' \
+                'GitLab 19.0. Use keyset-based pagination instead. This change is a breaking change.'
               success ::API::Entities::AuditEvent
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' },
+                { code: 429, message: 'Too many requests' }
+              ]
               is_array true
               tags %w[projects]
             end
             params do
               optional :created_after,
                 type: DateTime,
-                desc: 'Return audit events created after the specified time',
+                desc: 'Return project audit events created on or after the specified time.',
                 documentation: { type: 'dateTime', example: '2016-01-19T09:05:50.355Z' }
               optional :created_before,
                 type: DateTime,
-                desc: 'Return audit events created before the specified time',
+                desc: 'Return project audit events created on or before the specified time.',
                 documentation: { type: 'dateTime', example: '2016-01-19T09:05:50.355Z' }
 
               use :pagination
             end
+            route_setting :tier, :premium
             route_setting :authorization, permissions: :read_audit_event, boundary_type: :project
             get '/', feature_category: :audit_events, urgency: :low do
               audit_event_finder_params[:optimize_offset] = true
@@ -52,6 +64,7 @@ module EE
               if params[:pagination] == 'keyset'
                 params[:cursor] =
                   enrich_audit_event_cursor(params[:cursor], user_project)
+                limit_keyset_per_page!
               end
 
               audit_events = ::AuditEvents::ProjectAuditEventFinder.new(
@@ -66,11 +79,19 @@ module EE
               detail 'Retrieves an audit event for a specified project. Only available to users with at least the ' \
                 'Developer role for the project.'
               success ::API::Entities::AuditEvent
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' },
+                { code: 429, message: 'Too many requests' }
+              ]
               tags %w[projects]
             end
             params do
-              requires :audit_event_id, type: Integer, desc: 'The ID of the audit event'
+              requires :audit_event_id, type: Integer, desc: 'ID of the audit event.'
             end
+            route_setting :tier, :premium
             route_setting :authorization, permissions: :read_audit_event, boundary_type: :project
             get '/:audit_event_id', feature_category: :audit_events, urgency: :low do
               # rubocop: disable CodeReuse/ActiveRecord, Rails/FindById -- This is not `find_by!` from ActiveRecord
@@ -102,14 +123,14 @@ module EE
 
           override :authorize_project_update!
           def authorize_project_update!(project)
-            return super if can?(current_user, :admin_project, project)
+            return super if Ability.allowed?(current_user, :admin_project, project)
             return if can_update_sec_ai_workflow_settings?(project)
 
             forbidden!
           end
 
           def can_update_sec_ai_workflow_settings?(project)
-            can?(current_user, :update_sec_ai_workflow_settings, project)
+            Ability.allowed?(current_user, :update_sec_ai_workflow_settings, project)
           end
 
           override :verify_project_filters!
@@ -121,18 +142,18 @@ module EE
 
           # Deprecated: https://gitlab.com/gitlab-org/gitlab/-/issues/494294
           def verify_mirror_attrs!(project, attrs)
-            unless can?(current_user, :admin_mirror, project)
-              ::Projects::UpdateService::PULL_MIRROR_ATTRIBUTES.each do |attr_name|
-                attrs.delete(attr_name)
-              end
+            return if Ability.allowed?(current_user, :admin_mirror, project)
+
+            ::Projects::UpdateService::PULL_MIRROR_ATTRIBUTES.each do |attr_name|
+              attrs.delete(attr_name)
             end
           end
 
           def verify_issuable_default_templates_attrs!(project, attrs)
-            unless project.feature_available?(:issuable_default_templates)
-              attrs.delete(:issues_template)
-              attrs.delete(:merge_requests_template)
-            end
+            return if project.feature_available?(:issuable_default_templates)
+
+            attrs.delete(:issues_template)
+            attrs.delete(:merge_requests_template)
           end
 
           def verify_merge_pipelines_attrs!(project, attrs)
@@ -154,7 +175,9 @@ module EE
           end
 
           def filter_by_author(params)
-            can?(current_user, :read_any_audit_event, user_project) ? params : params.merge(author_id: current_user.id)
+            return params if Ability.allowed?(current_user, :read_any_audit_event, user_project)
+
+            params.merge(author_id: current_user.id)
           end
         end
       end

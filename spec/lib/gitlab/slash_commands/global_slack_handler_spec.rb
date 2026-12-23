@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::SlashCommands::GlobalSlackHandler, feature_category: :integrations do
   include AfterNextHelpers
+  using RSpec::Parameterized::TableSyntax
 
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
@@ -12,7 +13,7 @@ RSpec.describe Gitlab::SlashCommands::GlobalSlackHandler, feature_category: :int
     create(:gitlab_slack_application_integration, project: project).slack_integration
   end
 
-  let(:chat_name) { instance_double('ChatName', user: user) }
+  let(:chat_name) { instance_double(ChatName, user: user) }
   let(:verification_token) { '123' }
 
   before do
@@ -31,6 +32,77 @@ RSpec.describe Gitlab::SlashCommands::GlobalSlackHandler, feature_category: :int
     result = handler(token: '123456', text: 'help').trigger
 
     expect(result).to be_falsey
+  end
+
+  it 'does not serve a request without a token' do
+    expect(handler(text: 'help').trigger).to be_falsey
+  end
+
+  it 'does not serve a request with a non-string token' do
+    expect(handler(token: [verification_token], text: 'help').trigger).to be_falsey
+  end
+
+  context 'when the verification token setting is blank' do
+    where(:configured_token, :given_token) do
+      ''  | ''
+      ''  | nil
+      nil | ''
+      nil | nil
+    end
+
+    with_them do
+      let(:verification_token) { configured_token }
+
+      it 'does not serve a request' do
+        expect(handler(token: given_token, text: 'help').trigger).to be_falsey
+      end
+    end
+  end
+
+  it 'does not count a request with an invalid token against the workspace' do
+    expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+
+    handler(token: '123456', text: 'help', team_id: slack_integration.team_id).trigger
+  end
+
+  context 'when the workspace is over the rate limit', :clean_gitlab_redis_rate_limiting do
+    let(:params) { { text: 'help', team_id: slack_integration.team_id } }
+
+    let(:log_entry) do
+      {
+        message: 'Application_Rate_Limiter_Request',
+        env: :slack_app_commands_request_limit,
+        slack_workspace: slack_integration.team_id
+      }
+    end
+
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:slack_app_commands, scope: { slack_workspace: slack_integration.team_id })
+        .and_return(true)
+      allow(Gitlab::AuthLogger).to receive(:error)
+    end
+
+    it 'logs the throttle and returns an ephemeral error instead of running the command' do
+      expect(Gitlab::SlashCommands::ApplicationHelp).not_to receive(:new)
+
+      result = handler_with_valid_token(params).trigger
+
+      expect(result[:response_type]).to eq(:ephemeral)
+      expect(result[:text]).to eq(Gitlab::ApplicationRateLimiter.throttled_error_message)
+      expect(Gitlab::AuthLogger).to have_received(:error).with(log_entry).once
+    end
+
+    context 'when team_id is missing' do
+      let(:params) { { text: 'help' } }
+
+      it 'skips the rate limit check' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+        expect_next(Gitlab::SlashCommands::ApplicationHelp).to receive(:execute)
+
+        handler_with_valid_token(params).trigger
+      end
+    end
   end
 
   context 'with valid token' do
@@ -89,6 +161,42 @@ RSpec.describe Gitlab::SlashCommands::GlobalSlackHandler, feature_category: :int
       handler_with_valid_token(
         text: "help"
       ).trigger
+    end
+
+    context 'when the user cannot use slash commands' do
+      before do
+        slack_integration.update!(alias: project.full_path)
+
+        allow_next(ChatNames::FindUserService).to receive(:execute).and_return(chat_name)
+      end
+
+      context 'when the user is deactivated' do
+        let_it_be(:user) { create(:user, :deactivated) }
+
+        it 'asks the user to reactivate their account' do
+          expect_next(Gitlab::SlashCommands::Command).not_to receive(:execute)
+          expect_next(Gitlab::SlashCommands::Presenters::Access).to receive(:deactivated)
+
+          handler_with_valid_token(
+            text: "#{project.full_path} issue new title",
+            team_id: slack_integration.team_id
+          ).trigger
+        end
+      end
+
+      context 'when the user is blocked' do
+        let_it_be(:user) { create(:user, :blocked) }
+
+        it 'returns access denied' do
+          expect_next(Gitlab::SlashCommands::Command).not_to receive(:execute)
+          expect_next(Gitlab::SlashCommands::Presenters::Access).to receive(:access_denied).with(project)
+
+          handler_with_valid_token(
+            text: "#{project.full_path} issue new title",
+            team_id: slack_integration.team_id
+          ).trigger
+        end
+      end
     end
 
     context 'when integration is group-level' do

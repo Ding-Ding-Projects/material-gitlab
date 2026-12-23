@@ -4,11 +4,9 @@ module Sidebars
   module Groups
     module Menus
       class EpicsMenu < ::Sidebars::Menu
-        include Gitlab::Utils::StrongMemoize
-
         override :configure_menu_items
         def configure_menu_items
-          return false unless can?(context.current_user, :read_epic, context.group)
+          return false unless Ability.allowed?(context.current_user, :read_epic, context.group)
 
           add_item(epic_list_menu_item)
           add_item(boards_menu_item)
@@ -24,7 +22,7 @@ module Sidebars
 
         override :sprite_icon
         def sprite_icon
-          'epic'
+          'work-item-epic'
         end
 
         override :active_routes
@@ -63,9 +61,9 @@ module Sidebars
             active_routes: { path: 'epics#index' },
             container_html_options: { class: 'home' },
             item_id: :epic_list,
-            description: _('Break down large initiatives into smaller, manageable work items across multiple projects'),
-            library_icon: 'epic',
-            tier: :premium
+            description: _('Break initiatives into smaller work items'),
+            library_icon: 'work-item-epic',
+            tier: tier_for(:epics)
           )
         end
 
@@ -77,9 +75,9 @@ module Sidebars
             active_routes: { path: %w[epic_boards#index epic_boards#show] },
             container_html_options: { class: 'home' },
             item_id: context.is_super_sidebar ? :epic_boards : :boards,
-            description: _('Visualize epic workflow and manage progress using kanban-style boards'),
+            description: _('Track epic progress on kanban-style boards'),
             library_icon: 'work-item-epic-board',
-            tier: :premium
+            tier: tier_for(:epics)
           )
         end
 
@@ -91,9 +89,9 @@ module Sidebars
             active_routes: { path: 'roadmap#show' },
             container_html_options: { class: 'home' },
             item_id: :roadmap,
-            description: _("Plan and communicate your group's strategic direction with a visual timeline"),
+            description: _("Plan your group's direction on a timeline"),
             library_icon: 'roadmap',
-            tier: :premium
+            tier: tier_for(:epics)
           )
         end
       end

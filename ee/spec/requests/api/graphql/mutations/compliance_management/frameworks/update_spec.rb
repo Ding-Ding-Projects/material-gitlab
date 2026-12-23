@@ -5,10 +5,10 @@ require 'spec_helper'
 RSpec.describe 'Update a compliance framework', feature_category: :compliance_management do
   include GraphqlHelpers
 
-  let_it_be(:namespace) { create(:group) }
+  let_it_be(:current_user) { create(:user) }
+  let_it_be(:namespace) { create(:group, owners: current_user) }
   let_it_be(:framework) { create(:compliance_framework, namespace: namespace) }
 
-  let(:current_user) { create(:user) }
   let(:mutation) { graphql_mutation(:update_compliance_framework, { id: global_id_of(framework), **params }) }
   let(:params) do
     {
@@ -22,24 +22,11 @@ RSpec.describe 'Update a compliance framework', feature_category: :compliance_ma
 
   subject { post_graphql_mutation(mutation, current_user: current_user) }
 
-  before do
-    namespace.add_owner(current_user)
-  end
-
   def mutation_response
     graphql_mutation_response(:update_compliance_framework)
   end
 
   context 'feature is unlicensed' do
-    before do
-      stub_licensed_features(custom_compliance_frameworks: false)
-    end
-
-    it_behaves_like 'a mutation that returns top-level errors',
-      errors: [Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR]
-  end
-
-  context 'feature is licensed but disabled' do
     before do
       stub_licensed_features(custom_compliance_frameworks: false)
     end
@@ -64,15 +51,10 @@ RSpec.describe 'Update a compliance framework', feature_category: :compliance_ma
         let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
 
-      it 'returns an empty array of errors' do
+      it 'returns the updated framework with no errors', :aggregate_failures do
         subject
 
         expect(mutation_response['errors']).to be_empty
-      end
-
-      it 'returns the updated framework', :aggregate_failures do
-        subject
-
         expect(mutation_response['complianceFramework']['name']).to eq 'New Name'
         expect(mutation_response['complianceFramework']['description']).to eq 'New Description'
         expect(mutation_response['complianceFramework']['color']).to eq '#AAC112'
@@ -108,6 +90,42 @@ RSpec.describe 'Update a compliance framework', feature_category: :compliance_ma
         end
       end
 
+      context 'when a security manager clears the pipeline configuration full path' do
+        let_it_be(:security_manager) { create(:user) }
+        let_it_be(:framework) { create(:compliance_framework, :sox, :with_pipeline, namespace: namespace) }
+
+        let(:params) { { params: { pipeline_configuration_full_path: '' } } }
+
+        subject { post_graphql_mutation(mutation, current_user: security_manager) }
+
+        before_all do
+          namespace.add_member(security_manager, Gitlab::Access::SECURITY_MANAGER)
+        end
+
+        before do
+          stub_licensed_features(custom_compliance_frameworks: true, evaluate_group_level_compliance_pipeline: true)
+        end
+
+        it 'ignores the blank path and keeps the stored one', :aggregate_failures do
+          subject
+
+          expect(mutation_response['errors']).to be_empty
+          expect(framework.reload.pipeline_configuration_full_path).to eq('compliance.gitlab-ci.yml@test-project')
+        end
+
+        context 'when the params omit the path' do
+          let(:params) { { params: { name: 'New Name' } } }
+
+          it 'updates the framework and keeps the path', :aggregate_failures do
+            subject
+
+            expect(mutation_response['errors']).to be_empty
+            expect(framework.reload.name).to eq('New Name')
+            expect(framework.pipeline_configuration_full_path).to eq('compliance.gitlab-ci.yml@test-project')
+          end
+        end
+      end
+
       context 'current_user is not permitted to update framework' do
         before do
           namespace.members.all_owners.delete_all
@@ -129,16 +147,13 @@ RSpec.describe 'Update a compliance framework', feature_category: :compliance_ma
         }
       end
 
-      it 'returns an array of errors' do
-        subject
+      it 'returns an array of errors and does not update the framework', :aggregate_failures do
+        expect { subject }
+          .to not_change { framework.name }
+          .and not_change { framework.description }
+          .and not_change { framework.color }
 
         expect(mutation_response['errors']).to contain_exactly "Color must be a valid color code", "Description can't be blank", "Name can't be blank"
-      end
-
-      it 'does not update the framework' do
-        expect { subject }.not_to change { framework.name }
-        expect { subject }.not_to change { framework.description }
-        expect { subject }.not_to change { framework.color }
       end
     end
   end

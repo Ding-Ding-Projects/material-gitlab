@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Gérer les calendriers et cycles d'astreinte pour les personnes en charge des réponses aux incidents, notamment la création, la modification et la suppression des calendriers et cycles pour la réponse aux incidents."
 title: "Gestion des calendriers d'astreinte"
 ---

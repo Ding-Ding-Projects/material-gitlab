@@ -6,6 +6,8 @@ module RateLimitedService
   RateLimitedNotSetupError = Class.new(StandardError)
 
   class RateLimitedError < StandardError
+    attr_reader :key
+
     def initialize(key:, rate_limiter:)
       @key = key
       @rate_limiter = rate_limiter
@@ -22,7 +24,7 @@ module RateLimitedService
 
     private
 
-    attr_reader :key, :rate_limiter
+    attr_reader :rate_limiter
   end
 
   class RateLimiterScopedAndKeyed
@@ -37,20 +39,23 @@ module RateLimitedService
     def rate_limit!(service)
       evaluated_scope = evaluated_scope_for(service)
 
-      if rate_limiter.throttled?(key, **opts.merge(scope: evaluated_scope.values, users_allowlist: users_allowlist))
-        raise RateLimitedError.new(key: key, rate_limiter: rate_limiter), _('This endpoint has been requested too many times. Try again later.')
-      end
+      return unless rate_limiter.throttled?(key, **opts.merge(scope: evaluated_scope, users_allowlist: users_allowlist))
+
+      raise RateLimitedError.new(key: key, rate_limiter: rate_limiter), Gitlab::ApplicationRateLimiter.throttled_error_message
     end
 
     private
 
     def users_allowlist
-      @users_allowlist ||= opts[:users_allowlist] ? opts[:users_allowlist].call : []
+      # Not memoized: this object is shared by the class, so a memo would keep a stale allowlist.
+      opts[:users_allowlist] ? opts[:users_allowlist].call : []
     end
 
+    # opts[:scope] maps rule characteristics to service methods, e.g.
+    # { project: :project, user: :current_user }.
     def evaluated_scope_for(service)
-      opts[:scope].index_with do |var|
-        service.public_send(var) # rubocop: disable GitlabSecurity/PublicSend
+      opts[:scope].transform_values do |method_name|
+        service.public_send(method_name) # rubocop: disable GitlabSecurity/PublicSend -- Maps rule characteristics to service methods.
       end
     end
   end
@@ -67,6 +72,11 @@ module RateLimitedService
         rate_limiter: rate_limiter
       )
     end
+
+    # Services override this to exempt a caller that never counts, for example an internal bot.
+    def rate_limit_exempt?
+      false
+    end
   end
 
   def execute_without_rate_limiting(*args, **kwargs)
@@ -79,7 +89,7 @@ module RateLimitedService
   def execute(*args, **kwargs)
     raise RateLimitedNotSetupError if rate_limiter_scoped_and_keyed.nil?
 
-    rate_limiter_scoped_and_keyed.rate_limit!(self) unless rate_limiter_bypassed
+    rate_limiter_scoped_and_keyed.rate_limit!(self) unless rate_limiter_bypassed || rate_limit_exempt?
 
     super
   end

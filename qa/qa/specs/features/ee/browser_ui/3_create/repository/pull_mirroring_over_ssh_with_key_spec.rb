@@ -14,10 +14,12 @@ module QA
 
       let(:source_project_uri) { source.project.repository_ssh_location.uri }
       let(:target_project) { create(:project, name: 'pull-mirror-target-project') }
+      let(:validate_pull_mirror_url_enabled) { Runtime::Feature.enabled?(:validate_pull_mirror_url) }
 
       before do
-        # Disable the validate_pull_mirror_url feature flag to avoid validation delays during project creation
-        Runtime::Feature.disable(:validate_pull_mirror_url)
+        # The URL check can't pass here: the mirror's key is added as a deploy key only after saving.
+        # Only touch the flag when it's on, so we never leave it enabled for a retry to hit stale caches.
+        Runtime::Feature.disable(:validate_pull_mirror_url) if validate_pull_mirror_url_enabled
 
         Flow::Login.sign_in
 
@@ -25,7 +27,7 @@ module QA
       end
 
       after do
-        Runtime::Feature.enable(:validate_pull_mirror_url)
+        Runtime::Feature.enable(:validate_pull_mirror_url) if validate_pull_mirror_url_enabled
       end
 
       it 'configures and syncs a (pull) mirrored repository', :aggregate_failures,

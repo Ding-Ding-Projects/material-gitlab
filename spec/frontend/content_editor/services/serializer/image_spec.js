@@ -28,6 +28,20 @@ it.each`
   },
 );
 
+it.each`
+  float      | width        | outputAttributes
+  ${'left'}  | ${undefined} | ${'.float-left'}
+  ${'right'} | ${undefined} | ${'.float-right'}
+  ${'none'}  | ${undefined} | ${'.float-none'}
+  ${'left'}  | ${200}       | ${'width=200 .float-left'}
+`('correctly serializes an image with a float of $float', ({ float, width, outputAttributes }) => {
+  const imageAttrs = { src: 'img.jpg', alt: 'foo bar', float };
+
+  if (width) imageAttrs.width = width;
+
+  expect(serialize(paragraph(image(imageAttrs)))).toBe(`![foo bar](img.jpg){${outputAttributes}}`);
+});
+
 it('correctly escapes image links', () => {
   // no double slashes
   expect(serialize(paragraph(image({ src: 'gitlab\\', alt: 'x' })))).toBe('![x](gitlab\\)');
@@ -36,8 +50,10 @@ it('correctly escapes image links', () => {
   expect(serialize(paragraph(image({ src: '(foo', alt: 'x' })))).toBe('![x](\\(foo)');
 });
 
-it('does not serialize an image when src and canonicalSrc are empty', () => {
-  expect(serialize(paragraph(image({})))).toBe('');
+describe('when src and canonicalSrc are empty', () => {
+  it('does not serialize an image', () => {
+    expect(serialize(paragraph(image({})))).toBe('');
+  });
 });
 
 it('correctly serializes an image with a title', () => {
@@ -96,7 +112,7 @@ it.each`
   src
   ${'data:image/png;base64,iVBORw0KGgoAAAAN'}
   ${'blob:https://gitlab.com/1234-5678-9012-3456'}
-`('omits images with data/blob urls when serializing', ({ src }) => {
+`('omits images with data/blob urls from the serialized output', ({ src }) => {
   expect(serialize(paragraph(image({ src, alt: 'image' })))).toBe('');
 });
 

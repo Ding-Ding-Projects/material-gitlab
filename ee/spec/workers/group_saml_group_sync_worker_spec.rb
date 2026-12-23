@@ -59,7 +59,7 @@ RSpec.describe GroupSamlGroupSyncWorker, feature_category: :user_management do
             it 'does not pass the top level group to the sync service as group to manage' do
               top_level_group.add_member(user, saml_provider.default_membership_role)
 
-              expect_sync_service_call(group_links: [group_link], manage_group_ids: [group.id])
+              expect_sync_service_call(group_links: [group_link], manage_group_ids: [])
 
               perform([group_link.id])
             end
@@ -121,7 +121,7 @@ RSpec.describe GroupSamlGroupSyncWorker, feature_category: :user_management do
               it 'does not update the default membership when the top level group has no group links' do
                 top_level_group_link.destroy!
 
-                expect_sync_service_call(group_links: [group_link], manage_group_ids: [group.id])
+                expect_sync_service_call(group_links: [group_link], manage_group_ids: [])
                 expect_metadata_logging_call({ added: 0, updated: 0, removed: 0 })
 
                 perform([group_link.id])
@@ -153,7 +153,9 @@ RSpec.describe GroupSamlGroupSyncWorker, feature_category: :user_management do
         end
 
         it 'calls the sync service with the group links' do
-          expect_sync_service_call(group_links: [top_level_group_link, group_link])
+          expect_sync_service_call(
+            group_links: [top_level_group_link, group_link], manage_group_ids: [top_level_group.id]
+          )
           expect_metadata_logging_call({ added: 2, updated: 0, removed: 0 })
 
           perform([top_level_group_link.id, group_link.id])
@@ -165,7 +167,9 @@ RSpec.describe GroupSamlGroupSyncWorker, feature_category: :user_management do
           described_class.new.perform(non_existing_record_id, top_level_group.id, [group_link])
         end
 
-        it 'includes groups with links in manage_group_ids' do
+        it 'includes groups with links the user is a member of in manage_group_ids' do
+          group.add_member(user, Gitlab::Access::DEVELOPER)
+
           expect_sync_service_call(
             group_links: [top_level_group_link],
             manage_group_ids: [top_level_group.id, group.id]
@@ -178,7 +182,9 @@ RSpec.describe GroupSamlGroupSyncWorker, feature_category: :user_management do
           let(:outside_group_link) { create(:saml_group_link, group: create(:group)) }
 
           it 'drops group links outside the top level group' do
-            expect_sync_service_call(group_links: [top_level_group_link, group_link])
+            expect_sync_service_call(
+              group_links: [top_level_group_link, group_link], manage_group_ids: [top_level_group.id]
+            )
             expect_metadata_logging_call({ added: 2, updated: 0, removed: 0 })
 
             perform([outside_group_link.id, top_level_group_link.id, group_link.id])
@@ -186,10 +192,12 @@ RSpec.describe GroupSamlGroupSyncWorker, feature_category: :user_management do
         end
 
         context 'with a group in the hierarchy that has no group links' do
-          let(:group_without_links) { create(:group, parent: group) }
-
           it 'is not included in manage_group_ids' do
-            expect_sync_service_call(group_links: [top_level_group_link, group_link])
+            create(:group, parent: top_level_group).add_member(user, Gitlab::Access::DEVELOPER)
+
+            expect_sync_service_call(
+              group_links: [top_level_group_link, group_link], manage_group_ids: [top_level_group.id]
+            )
             expect_metadata_logging_call({ added: 2, updated: 0, removed: 0 })
 
             perform([top_level_group_link.id, group_link.id])
@@ -211,10 +219,138 @@ RSpec.describe GroupSamlGroupSyncWorker, feature_category: :user_management do
           end
         end
 
-        context 'with BSO (Block Seat Overages) enabled for default membership' do
+        it 'does not load the IDs of every group in the hierarchy' do
+          expect(worker).not_to receive(:group_ids_in_hierarchy)
+
+          perform([top_level_group_link.id, group_link.id])
+        end
+
+        it 'does not include linked groups the user is not a member of in manage_group_ids' do
+          create(:saml_group_link, group: create(:group, parent: top_level_group))
+          group.add_member(user, Gitlab::Access::DEVELOPER)
+
+          expect_sync_service_call(group_links: [group_link], manage_group_ids: [group.id])
+
+          perform([group_link.id])
+        end
+
+        it 'removes the user from a linked group that is not in the given group links' do
+          group.add_member(user, Gitlab::Access::DEVELOPER)
+
+          expect_metadata_logging_call({ added: 1, updated: 0, removed: 1 })
+
+          perform([top_level_group_link.id])
+
+          expect(group.member(user)).to be_nil
+        end
+
+        context 'when the user has no memberships and the top-level group has no group links' do
           before do
-            stub_saas_features(gitlab_com_subscriptions: true)
-            stub_feature_flags(bso_minimal_access_fallback: true)
+            SamlGroupLink.delete(top_level_group_link.id)
+          end
+
+          it 'does not call the sync service when the worker receives no group link ids' do
+            expect(Groups::SyncService).not_to receive(:new)
+            expect(worker).not_to receive(:log_extra_metadata_on_done)
+
+            perform([])
+          end
+        end
+
+        context 'when the top-level group has no group links and the user is a member of a linked subgroup' do
+          before do
+            SamlGroupLink.delete(top_level_group_link.id)
+            group.add_member(user, Gitlab::Access::DEVELOPER)
+          end
+
+          it 'removes the user from the subgroup when the worker receives no group link ids' do
+            expect_sync_service_call(group_links: [], manage_group_ids: [group.id])
+            expect_metadata_logging_call({ added: 0, updated: 0, removed: 1 })
+
+            perform([])
+
+            expect(group.member(user)).to be_nil
+          end
+        end
+
+        context 'when the user has no memberships and the top-level group has a group link' do
+          it 'adds the user with the default membership role when the worker receives no group link ids' do
+            expect_sync_service_call(group_links: [], manage_group_ids: [])
+            expect_metadata_logging_call({ added: 0, updated: 1, removed: 0 })
+
+            perform([])
+
+            expect(top_level_member_access_level).to eq(Gitlab::Access::GUEST)
+          end
+        end
+
+        it 'does not include linked groups outside the top-level group in manage_group_ids' do
+          create(:saml_group_link, group: create(:group)).group.add_member(user, Gitlab::Access::DEVELOPER)
+          group.add_member(user, Gitlab::Access::DEVELOPER)
+
+          expect_sync_service_call(group_links: [group_link], manage_group_ids: [group.id])
+
+          perform([group_link.id])
+        end
+
+        it 'includes a group with more than one link once in manage_group_ids' do
+          SamlGroupLink.delete(top_level_group_link.id)
+          second_link = create(:saml_group_link, group: group)
+          group.add_member(user, Gitlab::Access::DEVELOPER)
+
+          expect_sync_service_call(group_links: [group_link, second_link], manage_group_ids: [group.id])
+
+          perform([group_link.id, second_link.id])
+        end
+
+        context 'when the user only has an access request for a linked subgroup' do
+          before do
+            SamlGroupLink.delete(top_level_group_link.id)
+            create(:group_member, :access_request, group: group, user: user)
+          end
+
+          it 'runs a sync that changes nothing when the worker receives no group link ids' do
+            expect_sync_service_call(group_links: [], manage_group_ids: [group.id])
+            expect_metadata_logging_call({ added: 0, updated: 0, removed: 0 })
+
+            perform([])
+
+            expect(group.requesters.find_by(user: user)).to be_present
+          end
+        end
+
+        context 'when group_saml_group_sync_skip_subgroup_walk is disabled' do
+          before do
+            stub_feature_flags(group_saml_group_sync_skip_subgroup_walk: false)
+          end
+
+          it 'includes all groups with links in manage_group_ids' do
+            expect_sync_service_call(
+              group_links: [top_level_group_link], manage_group_ids: [top_level_group.id, group.id]
+            )
+
+            perform([top_level_group_link.id])
+          end
+
+          it 'drops group links outside the top level group' do
+            outside_group_link = create(:saml_group_link, group: create(:group))
+
+            expect_sync_service_call(group_links: [top_level_group_link, group_link])
+
+            perform([outside_group_link.id, top_level_group_link.id, group_link.id])
+          end
+
+          it 'calls the sync service when the worker receives no group link ids' do
+            SamlGroupLink.delete(top_level_group_link.id)
+
+            expect_sync_service_call(group_links: [], manage_group_ids: [group.id])
+
+            perform([])
+          end
+        end
+
+        context 'with BSO (Block Seat Overages) enabled for default membership', :saas_gitlab_com_subscriptions do
+          before do
             stub_licensed_features(group_saml: true, saml_group_sync: true, minimal_access_role: true)
 
             top_level_group.namespace_settings.update!(seat_control: :block_overages)
@@ -248,8 +384,7 @@ RSpec.describe GroupSamlGroupSyncWorker, feature_category: :user_management do
                   group_path: top_level_group.full_path,
                   user_id: user.id,
                   requested_access_level: Gitlab::Access::GUEST,
-                  adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS,
-                  feature_flag: 'bso_minimal_access_fallback'
+                  adjusted_access_level: Gitlab::Access::MINIMAL_ACCESS
                 )
               )
 
@@ -325,5 +460,16 @@ RSpec.describe GroupSamlGroupSyncWorker, feature_category: :user_management do
     def perform(group_links)
       worker.perform(user.id, top_level_group.id, group_links)
     end
+  end
+
+  it_behaves_like 'worker with data consistency', described_class,
+    data_consistency: :sticky, feature_flag: :group_saml_group_sync_workers_load_balancing
+
+  it 'has the `until_executed` deduplicate strategy' do
+    expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
+  end
+
+  it 'reschedules once if deduplicated' do
+    expect(described_class.get_deduplication_options).to eq({ if_deduplicated: :reschedule_once })
   end
 end

@@ -63,6 +63,19 @@ RSpec.describe Gitlab::FileDetector, feature_category: :global_search do
       end
     end
 
+    it 'returns the type of a citation file' do
+      expect(described_class.type_of('CITATION.cff')).to eq(:citation)
+    end
+
+    it 'returns nil for a citation file with different capitalization' do
+      expect(described_class.type_of('citation.cff')).to be_nil
+      expect(described_class.type_of('Citation.CFF')).to be_nil
+    end
+
+    it 'returns nil for CITATION files with other extensions' do
+      expect(described_class.type_of('CITATION.txt')).to be_nil
+    end
+
     it 'returns nil for an UNCOPYING file' do
       expect(described_class.type_of('UNCOPYING')).to be_nil
     end

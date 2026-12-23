@@ -1,10 +1,12 @@
 <script>
-import { GlKeysetPagination, GlIcon } from '@gitlab/ui';
+import { defineAsyncComponent } from 'vue';
+import { GlButton, GlEmptyState, GlKeysetPagination, GlIcon, GlSprintf } from '@gitlab/ui';
 import { InternalEvents } from '~/tracking';
 import { isValidDate, localeDateFormat, newDate } from '~/lib/utils/datetime_utility';
 import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import { createAlert } from '~/alert';
-import { s__ } from '~/locale';
+import { ERROR_POLICY_ALL } from '~/lib/graphql';
+import { s__, sprintf } from '~/locale';
 import {
   FILTERED_SEARCH_TERM,
   OPERATOR_IS,
@@ -27,33 +29,50 @@ import {
   COMMIT_LIST_MEASURE_RENDER,
 } from '~/performance/constants';
 import { safeDecodeURIComponent } from '~/lib/utils/url_utility';
+import { BRANCH_REF_TYPE, TAG_REF_TYPE } from '~/vue_shared/components/ref/constants';
 import { extractFirstPathSegment } from '~/repository/utils/url_utility';
 import commitsQuery from '../graphql/queries/commits.query.graphql';
 import { groupCommitsByDay } from '../utils/commit_grouping';
+import { toCommitDateRange } from '../utils/date_filters';
 import CommitListRefSelector from './commit_list_ref_selector.vue';
 import CommitListActions from './commit_list_actions.vue';
+import CommitsMergeRequestButton from './commits_merge_request_button.vue';
 import CommitListItem from './commit_list_item.vue';
 import CommitFilteredSearch from './commit_filtered_search.vue';
 
 const DEFAULT_PAGE_SIZE = 20;
 
+const normalizeRefType = (refType) => {
+  const type = String(refType || '').toLowerCase();
+  return type === BRANCH_REF_TYPE || type === TAG_REF_TYPE ? type : '';
+};
+
 export default {
   name: 'CommitListApp',
   components: {
     IndexLayout,
+    GlButton,
+    GlEmptyState,
     GlIcon,
     GlKeysetPagination,
+    GlSprintf,
     PageSizeSelector,
     CommitListRefSelector,
     CommitListActions,
+    CommitsMergeRequestButton,
     CommitListItem,
     CommitFilteredSearch,
+    CommitListMirrorStatus: defineAsyncComponent(
+      () => import('ee_component/projects/commits/components/commit_list_mirror_status.vue'),
+    ),
   },
   mixins: [InternalEvents.mixin()],
   inject: {
     projectFullPath: { default: '' },
     escapedRef: { default: '' },
     injectedRefType: { from: 'refType', default: '' },
+    pullMirror: { default: null },
+    includeAgentSessions: { default: false },
   },
   data() {
     return {
@@ -66,10 +85,13 @@ export default {
       pageSize: DEFAULT_PAGE_SIZE,
       cursors: [],
       currentCursor: null,
+      mergeRequestAction: null,
       currentRef: decodeURIComponent(this.escapedRef),
       currentRefType: this.injectedRefType || '',
       currentPath: null,
       initialFilterTokens: [],
+      filteredSearchKey: 0,
+      hasError: false,
     };
   },
   computed: {
@@ -82,6 +104,16 @@ export default {
       // the latest pipeline for the commit regardless of branch.
       return this.currentRefType ? this.currentRef : null;
     },
+    // Fully qualify the ref so a branch and tag with the same name resolve
+    // unambiguously. Commit SHAs have no ref type and are sent as-is.
+    qualifiedRef() {
+      return this.currentRefType
+        ? `refs/${this.currentRefType}/${this.currentRef}`
+        : this.currentRef;
+    },
+    dateRange() {
+      return toCommitDateRange(this.committedAfterFilter, this.committedBeforeFilter);
+    },
     groupedCommits() {
       return groupCommitsByDay(this.commits);
     },
@@ -90,6 +122,14 @@ export default {
     },
     hasPreviousPage() {
       return this.cursors.length > 0;
+    },
+    hasActiveFilters() {
+      return Boolean(
+        this.authorFilter ||
+        this.messageFilter ||
+        this.committedAfterFilter ||
+        this.committedBeforeFilter,
+      );
     },
   },
   watch: {
@@ -106,48 +146,60 @@ export default {
   apollo: {
     commits: {
       query: commitsQuery,
+      skip() {
+        return this.dateRange.isReversed;
+      },
       variables() {
         return {
           projectPath: this.projectFullPath,
-          ref: this.currentRef,
+          ref: this.qualifiedRef,
           pipelineRef: this.pipelineRef,
           first: this.pageSize,
           after: this.currentCursor,
           author: this.authorFilter,
           query: this.messageFilter,
           path: this.currentPath,
-          committedAfter: this.committedAfterFilter,
-          committedBefore: this.committedBeforeFilter,
+          committedAfter: this.dateRange.committedAfter,
+          committedBefore: this.dateRange.committedBefore,
+          includeAgentSessions: this.includeAgentSessions,
         };
       },
       watchLoading(isLoading) {
         if (isLoading) {
-          performanceMarkAndMeasure({
-            mark: COMMIT_LIST_MARK_FETCHING_DATA,
-          });
+          // sync: a rAF-deferred mark could still be absent (or mistimed) when
+          // result() measures against it, e.g. in background tabs.
+          performanceMarkAndMeasure({ sync: true, mark: COMMIT_LIST_MARK_FETCHING_DATA });
         }
       },
+      // Keep the commits that loaded when a field fails on some of them.
+      errorPolicy: ERROR_POLICY_ALL,
       update(data) {
-        return data.project?.repository?.commits?.nodes || [];
+        // A failed non-null field nulls its whole commit.
+        return data.project?.repository?.commits?.nodes?.filter(Boolean) || [];
       },
-      result({ data }) {
+      result({ data, error, errors }) {
+        this.hasError = Boolean(error || errors?.length);
         this.pageInfo = data?.project?.repository?.commits?.pageInfo || {};
 
         if (performance.getEntriesByName(COMMIT_LIST_MARK_RENDERING_DATA).length) return;
 
-        // Use performance.mark/measure directly instead of performanceMarkAndMeasure
-        // because the utility defers execution via requestAnimationFrame. The mark must
-        // exist synchronously so the measure on the next line can reference it, and so
-        // the $nextTick callback below can reliably compute the render duration from it.
-        performance.mark(COMMIT_LIST_MARK_RENDERING_DATA);
-        performance.measure(
-          COMMIT_LIST_MEASURE_DATA_FETCH,
-          COMMIT_LIST_MARK_FETCHING_DATA,
-          COMMIT_LIST_MARK_RENDERING_DATA,
-        );
+        // sync so the mark exists for the $nextTick render measure below. The fetch
+        // measure is skipped by the util when the start mark is missing (cache hit).
+        performanceMarkAndMeasure({
+          sync: true,
+          mark: COMMIT_LIST_MARK_RENDERING_DATA,
+          measures: [
+            {
+              name: COMMIT_LIST_MEASURE_DATA_FETCH,
+              start: COMMIT_LIST_MARK_FETCHING_DATA,
+              end: COMMIT_LIST_MARK_RENDERING_DATA,
+            },
+          ],
+        });
 
         this.$nextTick(() => {
           performanceMarkAndMeasure({
+            sync: true,
             mark: COMMIT_LIST_MARK_DATA_RENDERED,
             measures: [
               {
@@ -160,10 +212,21 @@ export default {
         });
       },
       error(error) {
+        const { graphQLErrors = [] } = error;
+        const errors = [...new Set(graphQLErrors.map(({ message }) => message))].join(' ');
+        const onCommitFields =
+          graphQLErrors.length && graphQLErrors.every(({ path }) => path?.includes('nodes'));
+
         createAlert({
-          message:
-            error.message ||
-            s__('Commits|Something went wrong while loading commits. Please try again.'),
+          message: onCommitFields
+            ? sprintf(
+                s__("Commits|Some commit details couldn't be loaded: %{errors}"),
+                { errors },
+                false,
+              )
+            : errors ||
+              error.message ||
+              s__('Commits|Something went wrong while loading commits. Please try again.'),
           captureError: true,
           error,
         });
@@ -196,7 +259,7 @@ export default {
       // it for commit SHAs. Only fall back to the server-provided inject on the
       // initial load, where the SSR URL for the default branch may omit ref_type.
       const fallbackRefType = isInitial ? this.injectedRefType : '';
-      this.currentRefType = route.query.ref_type ?? fallbackRefType;
+      this.currentRefType = normalizeRefType(route.query.ref_type ?? fallbackRefType);
 
       // The static routes ('commitsPath' / 'commitsPathDecoded') are
       // hardcoded to the initial ref.  For refs containing '/' the route
@@ -304,6 +367,14 @@ export default {
       this.resetPagination();
       this.updateUrl();
     },
+    async clearFilters() {
+      // Remount the search bar: it ignores an unchanged empty token list.
+      this.initialFilterTokens = [];
+      this.filteredSearchKey += 1;
+      this.handleFilter([]);
+      await this.$nextTick();
+      this.$refs.filteredSearch?.$el.querySelector('.gl-filtered-search-term-input')?.focus();
+    },
     resetPagination() {
       this.cursors = [];
       this.currentCursor = null;
@@ -330,6 +401,7 @@ export default {
       if (this.committedBeforeFilter)
         filterObj.committed_before = { value: this.committedBeforeFilter, operator: OPERATOR_IS };
       const query = {
+        ...(this.currentRefType ? { ref_type: this.currentRefType } : {}),
         ...filterToQueryObject(filterObj, { shouldExcludeEmpty: true }),
         ...(this.pageSize !== DEFAULT_PAGE_SIZE ? { page_size: String(this.pageSize) } : {}),
       };
@@ -357,17 +429,57 @@ export default {
       />
     </template>
     <template #actions>
-      <commit-list-actions :file-path="currentPath" />
+      <commits-merge-request-button
+        class="gl-hidden @md/panel:gl-inline-flex"
+        :current-ref="currentRef"
+        :ref-type="currentRefType"
+        @merge-request-action="mergeRequestAction = $event"
+      />
+      <commit-list-actions :file-path="currentPath" :merge-request-action="mergeRequestAction" />
     </template>
     <template #description>
-      <commit-filtered-search :initial-filter-tokens="initialFilterTokens" @filter="handleFilter" />
+      <commit-filtered-search
+        ref="filteredSearch"
+        :key="filteredSearchKey"
+        :initial-filter-tokens="initialFilterTokens"
+        @filter="handleFilter"
+      />
+    </template>
+    <template v-if="pullMirror" #alerts>
+      <commit-list-mirror-status :current-ref="currentRef" :current-ref-type="currentRefType" />
     </template>
 
-    <template v-if="groupedCommits.length">
+    <gl-empty-state
+      v-if="dateRange.isReversed"
+      :title="s__('Commits|Invalid date range')"
+      illustration-name="empty-search-md"
+      data-testid="commits-invalid-date-range-state"
+    >
+      <template #description>
+        <gl-sprintf
+          :message="
+            s__(
+              `Commits|Choose a %{boldStart}Committed after%{boldEnd} date that's on or before the %{boldStart}Committed before%{boldEnd} date.`,
+            )
+          "
+        >
+          <template #bold="{ content }">
+            <strong>{{ content }}</strong>
+          </template>
+        </gl-sprintf>
+      </template>
+      <template #actions>
+        <gl-button data-testid="clear-filters-button" @click="clearFilters">
+          {{ __('Clear filters') }}
+        </gl-button>
+      </template>
+    </gl-empty-state>
+
+    <template v-else-if="groupedCommits.length">
       <ol class="gl-my-5 gl-list-none gl-p-0">
         <li
           v-for="group in groupedCommits"
-          :key="group.day"
+          :key="group.commits[0].id"
           class="daily-commit"
           data-testid="daily-commits"
         >
@@ -376,12 +488,20 @@ export default {
             <time class="gl-font-bold" :datetime="group.day" data-testid="daily-commits-date">
               {{ getFormattedDate(group.day) }}
             </time>
+            <span v-if="group.isRepeatedDay" class="gl-sr-only" data-testid="repeated-day-hint">{{
+              s__('Commits|This is another group of commits from this date.')
+            }}</span>
           </h2>
           <ul
             class="daily-commits-item gl-mb-6 gl-flex gl-list-none gl-flex-col gl-gap-3 gl-p-0"
             data-testid="daily-commits-list"
           >
-            <commit-list-item v-for="commit in group.commits" :key="commit.id" :commit="commit" />
+            <commit-list-item
+              v-for="commit in group.commits"
+              :key="commit.id"
+              :commit="commit"
+              :current-path="currentPath"
+            />
           </ul>
         </li>
       </ol>
@@ -405,6 +525,20 @@ export default {
         />
       </div>
     </template>
+
+    <gl-empty-state
+      v-else-if="hasActiveFilters && !hasError"
+      :title="__('No results found')"
+      :description="__('To widen your search, change or remove filters above.')"
+      illustration-name="empty-search-md"
+      data-testid="commits-filtered-empty-state"
+    >
+      <template #actions>
+        <gl-button data-testid="clear-filters-button" @click="clearFilters">
+          {{ __('Clear filters') }}
+        </gl-button>
+      </template>
+    </gl-empty-state>
 
     <p v-else class="gl-mt-5 gl-text-center gl-text-subtle">
       {{ s__('Commits|No commits found') }}

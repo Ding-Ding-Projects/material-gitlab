@@ -15,26 +15,5 @@ RSpec.describe ::ComplianceManagement::ComplianceFramework::ProjectRequirementCo
 
   subject(:policy) { described_class.new(user, requirement_status) }
 
-  before do
-    stub_licensed_features(
-      group_level_compliance_adherence_report: true,
-      project_level_compliance_adherence_report: true
-    )
-  end
-
-  context 'when user does have access to group' do
-    before_all do
-      group.add_owner(user)
-    end
-
-    it { is_expected.to be_allowed(:read_compliance_adherence_report) }
-  end
-
-  context 'when user is a security manager' do
-    before_all do
-      group.add_security_manager(user)
-    end
-
-    it { is_expected.to be_allowed(:read_compliance_adherence_report) }
-  end
+  it { is_expected.to delegate_to(ComplianceManagement::FrameworkPolicy) }
 end

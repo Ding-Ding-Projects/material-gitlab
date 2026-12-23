@@ -38,6 +38,44 @@ RSpec.describe 'groups autocomplete', feature_category: :groups_and_projects do
           .to match_array(issues.map(&:iid))
       end
     end
+
+    context 'with group level work items', feature_category: :portfolio_management do
+      let_it_be(:work_items_group) { create(:group) }
+      let_it_be(:work_items_project) { create(:project, :public, group: work_items_group) }
+      let_it_be(:group_issue) { create(:work_item, :group_level, namespace: work_items_group) }
+      let_it_be(:project_issue) { create(:work_item, project: work_items_project) }
+      let_it_be(:work_item_epic) { create(:work_item, :epic, :group_level, namespace: work_items_group) }
+
+      it 'returns response with group level work items', :aggregate_failures do
+        issues_json_response = [
+          {
+            'iid' => work_item_epic.iid,
+            'title' => work_item_epic.title,
+            'reference' => work_item_epic.to_reference,
+            'icon_name' => 'work-item-epic'
+          },
+          {
+            'iid' => project_issue.iid,
+            'title' => project_issue.title,
+            'reference' => project_issue.to_reference(work_items_group),
+            'icon_name' => 'work-item-issue'
+          },
+          {
+            'iid' => group_issue.iid,
+            'title' => group_issue.title,
+            'reference' => group_issue.to_reference,
+            'icon_name' => 'work-item-issue'
+          }
+        ]
+
+        get issues_group_autocomplete_sources_path(work_items_group)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to be_an(Array)
+        expect(json_response.count).to eq(3)
+        expect(json_response).to match_array(issues_json_response)
+      end
+    end
   end
 
   describe '#epics' do
@@ -129,7 +167,7 @@ RSpec.describe 'groups autocomplete', feature_category: :groups_and_projects do
     end
 
     before do
-      project.mark_as_vulnerable!
+      project.project_setting.mark_as_vulnerable!
       stub_licensed_features(security_dashboard: true)
     end
 

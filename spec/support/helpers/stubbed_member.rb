@@ -12,6 +12,9 @@ module StubbedMember
     private
 
     def refresh_member_authorized_projects
+      # Once the refresh queue replaces it, the real refresh only sticks the user to the primary.
+      return super if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:memberships)
+
       # In stubbed_member the original methods stubbed would call .perform_async
       # so the affected workers would not be in a transaction in a non-test environment.
       Gitlab::ExclusiveLease.skipping_transaction_check do

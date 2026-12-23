@@ -16,24 +16,29 @@ module Gitlab
 
         delegate :close, :tell, :seek, :size, :url, :truncate, to: :stream, allow_nil: true
 
-        def initialize(metrics = Trace::Metrics.new)
+        def initialize(metrics = Trace::Metrics.new, archived: false)
           @stream = yield
           @stream&.binmode
           @metrics = metrics
+          @archived = archived
           @timestamped = nil
         end
 
+        def archived?
+          @archived
+        end
+
         def valid?
-          self.stream.present?
+          stream.present?
         end
         alias_method :present?, :valid?
 
         def file?
-          self.path.present?
+          path.present?
         end
 
         def path
-          self.stream.path if self.stream.respond_to?(:path)
+          stream.path if stream.respond_to?(:path)
         end
 
         def limit(last_bytes = LIMIT_SIZE)
@@ -96,7 +101,7 @@ module Gitlab
           match = ""
           strip_timestamp = has_timestamps?
 
-          reverse_line do |line|
+          complete = reverse_line do |line|
             line.chomp!
 
             # strip timestamp from line
@@ -106,19 +111,21 @@ module Gitlab
             next unless matches.is_a?(Array)
             next if matches.empty?
 
-            match = matches.flatten.last
+            # #scan returns one slot per capture group, holding nil for a group
+            # that did not participate, such as an unused alternation branch.
+            match = matches.flatten.compact.last
+            next unless match
+
             coverage = match.gsub(/\d+(\.\d+)?/).first
             return coverage if coverage.present? # rubocop:disable Cop/AvoidReturnFromBlocks
           end
 
-          nil
+          # A live trace can still grow. Only a complete scan of an immutable archive is conclusive.
+          :no_match if archived? && complete
         rescue StandardError => e
           # Extraction must not interrupt the build transition, but the failure is not
           # necessarily a bad regex: the scan reads the whole trace, so a timeout against
           # object storage ends up here too. Track it instead of discarding it.
-          #
-          # Returning nil explicitly: the tracking call returns a truthy value, and
-          # callers write the result to Ci::Build#coverage.
           metrics.increment_error_counter(error_reason: :coverage_extraction_failed)
           Gitlab::ErrorTracking.track_exception(e, stream_class: stream.class.name)
 
@@ -193,6 +200,8 @@ module Gitlab
 
           debris = chunks.reverse!.join
           yield(debris.force_encoding(Encoding.default_external)) unless debris.empty?
+
+          sizeleft == 0
         end
 
         def read_backward(length)
@@ -209,13 +218,18 @@ module Gitlab
         def has_timestamps?
           return @timestamped unless @timestamped.nil?
 
+          # The header is exactly TIMESTAMP_HEADER_LENGTH bytes, so the prefix is enough.
+          # readline would scan forward to the first newline, which can be the whole trace.
           cur_offset = stream.tell
           stream.seek(0, IO::SEEK_SET)
-          line = stream.readline.chomp
+          header = stream.read(TIMESTAMP_HEADER_LENGTH)
           stream.seek(cur_offset, IO::SEEK_SET)
 
-          @timestamped = TIMESTAMP_HEADER_REGEX.match?(line)
-          @timestamped
+          if archived? && header.to_s.bytesize < [size, TIMESTAMP_HEADER_LENGTH].min
+            raise EOFError, 'Incomplete trace header'
+          end
+
+          @timestamped = TIMESTAMP_HEADER_REGEX.match?(header.to_s)
         end
       end
     end

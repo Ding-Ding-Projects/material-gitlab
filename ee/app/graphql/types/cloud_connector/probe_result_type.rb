@@ -7,6 +7,8 @@ module Types
     class ProbeResultType < Types::BaseObject
       graphql_name 'CloudConnectorProbeResult'
 
+      authorize_granular_token parent_authorizes: :read_cloud_connector_status
+
       field :name, GraphQL::Types::String, null: true,
         description: 'Name of the probe.'
 

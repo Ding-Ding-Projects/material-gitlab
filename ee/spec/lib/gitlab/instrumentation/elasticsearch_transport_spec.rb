@@ -38,12 +38,13 @@ RSpec.describe ::Gitlab::Instrumentation::ElasticsearchTransport, :elastic,
     end
 
     it 'parses and tracks the call details', :use_clean_rails_memory_store_caching do
-      create(:merge_request, title: "cache warming MR") # Warm cache for checking migrations are finished
+      # Warm cache for checking migrations are finished
+      create(:merge_request, :skip_diff_creation, title: "cache warming MR")
       ensure_elasticsearch_index!
 
       ::Gitlab::SafeRequestStore.clear!
 
-      create(:merge_request, title: "new MR")
+      create(:merge_request, :skip_diff_creation, title: "new MR")
       ensure_elasticsearch_index!
 
       requests = described_class.detail_store

@@ -1,6 +1,5 @@
 <script>
 import { GlIcon, GlTooltipDirective } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { isDefaultMode } from 'ee/security_orchestration/components/utils';
 import { DEFAULT_PROJECT_TEXT } from 'ee/security_orchestration/components/policy_drawer/constants';
 import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
@@ -9,10 +8,7 @@ import ToggleList from './toggle_list.vue';
 export default {
   name: 'ScopeDefaultLabel',
   i18n: {
-    allGroupText: s__('SecurityOrchestration|All projects in the group.'),
-    allProjectText: s__('SecurityOrchestration|All projects linked to security policy project.'),
     projectDefaultText: DEFAULT_PROJECT_TEXT,
-    defaultModeText: s__('SecurityOrchestration|Default mode'),
   },
   components: {
     GlIcon,
@@ -76,18 +72,21 @@ export default {
 
 <template>
   <div v-if="showDefaultMode" class="gl-flex gl-items-center gl-gap-3 gl-text-subtle">
-    <span>{{ $options.i18n.defaultModeText }}</span>
-    <gl-icon v-gl-tooltip name="status_warning" :title="$options.i18n.allGroupText" />
+    <span>{{ s__('SecurityOrchestration|Default mode') }}</span>
+    <gl-icon
+      v-gl-tooltip
+      name="status_warning"
+      :title="s__('SecurityOrchestration|All projects in the group.')"
+    />
   </div>
   <div v-else-if="showDefaultModeForProject">
     <p class="gl-m-0 gl-mb-3">
-      {{ $options.i18n.allProjectText }}
+      {{ s__('SecurityOrchestration|All projects linked to security policy project.') }}
     </p>
 
     <toggle-list
       v-if="linkedItems.length"
       :bullet-style="true"
-      :default-close-button-text="$options.i18n.hideProjectsButtonText"
       :items="listItems"
       :items-to-show="itemsToShow"
     />

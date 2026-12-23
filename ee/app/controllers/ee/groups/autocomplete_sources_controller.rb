@@ -15,7 +15,7 @@ module EE
 
       def epics
         render json: issuable_serializer.represent(
-          autocomplete_service.epics(confidential_only: params[:confidential_only]),
+          autocomplete_service.epics(confidential_only: params.permit(:confidential_only)[:confidential_only]),
           parent_group: group
         )
       end

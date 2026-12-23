@@ -18,7 +18,7 @@ RSpec.describe Mutations::Boards::EpicBoards::Destroy, feature_category: :planni
     graphql_mutation(:destroy_epic_board, variables)
   end
 
-  subject { post_graphql_mutation(mutation, current_user: current_user) }
+  subject(:destroy_epic_board) { post_graphql_mutation(mutation, current_user: current_user) }
 
   def mutation_response
     graphql_mutation_response(:destroy_epic_board)
@@ -32,7 +32,7 @@ RSpec.describe Mutations::Boards::EpicBoards::Destroy, feature_category: :planni
     it_behaves_like 'a mutation that returns a top-level access error'
 
     it 'does not destroy the board' do
-      expect { subject }.not_to change { ::Boards::EpicBoard.count }
+      expect { destroy_epic_board }.not_to change { ::Boards::EpicBoard.count }
     end
   end
 
@@ -43,7 +43,7 @@ RSpec.describe Mutations::Boards::EpicBoards::Destroy, feature_category: :planni
 
     context 'when everything is ok' do
       it 'destroys the board' do
-        expect { subject }.to change { ::Boards::EpicBoard.count }.by(-1)
+        expect { destroy_epic_board }.to change { ::Boards::EpicBoard.count }.by(-1)
       end
 
       it 'returns an empty board' do
@@ -60,8 +60,15 @@ RSpec.describe Mutations::Boards::EpicBoards::Destroy, feature_category: :planni
       end
 
       it 'does destroy the board' do
-        expect { subject }.to change { ::Boards::EpicBoard.count }.by(-1)
+        expect { destroy_epic_board }.to change { ::Boards::EpicBoard.count }.by(-1)
       end
     end
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_epic_board do
+    let_it_be(:user) { create(:user, developer_of: group) }
+
+    let(:boundary_object) { group }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
   end
 end

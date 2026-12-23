@@ -92,15 +92,17 @@ RSpec.describe Ai::DuoWorkflows::SessionArtifactExportService, feature_category:
               'event_name' => 'ai_llm_input_sent',
               'author_id' => 7,
               'ip_address' => '192.168.0.2',
-              'created_at' => '2026-06-01T12:00:00Z',
-              'details' => '{"prompt":"hello"}'
+              'created_at' => Time.utc(2026, 6, 1, 12)
             }
           ]
         end
 
+        let(:clickhouse_details_rows) { [{ 'id' => 'ch-event-1', 'details' => '{"prompt":"hello"}' }] }
+
         before do
           allow(::Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
-          allow(::ClickHouse::Client).to receive(:select).and_return(clickhouse_rows)
+          # The page query returns the rows without `details`; the finder then loads `details` by id.
+          allow(::ClickHouse::Client).to receive(:select).and_return(clickhouse_rows, clickhouse_details_rows)
         end
 
         it 'serializes ClickHouse hash rows with the same shape', :aggregate_failures do

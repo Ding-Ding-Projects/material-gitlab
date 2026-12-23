@@ -55,7 +55,17 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
 
     it_behaves_like 'issuable update service updating last_edited_at values' do
       let(:issuable) { merge_request }
+
       subject(:update_issuable) { update_merge_request(update_params) }
+    end
+
+    it_behaves_like 'issuable update service checking lock_version' do
+      let(:issuable) { merge_request }
+      let(:assignable_label) { label }
+
+      def update_issuable_with(params)
+        update_merge_request(params)
+      end
     end
 
     context 'valid params' do
@@ -138,7 +148,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
           end
 
           context 'when unlocked' do
-            it 'tracks dicussion unlocking' do
+            it 'tracks discussion unlocking' do
               expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
                 .to receive(:track_discussion_unlocked_action).once.with(user: user)
 
@@ -166,7 +176,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
           end
 
           context 'when locked' do
-            it 'tracks dicussion locking' do
+            it 'tracks discussion locking' do
               expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
                 .to receive(:track_discussion_locked_action).once.with(user: user)
 
@@ -482,7 +492,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       let(:milestone) { create(:milestone, project: project) }
       let(:req_opts) { { source_branch: 'feature', target_branch: 'master' } }
 
-      subject { described_class.new(project: project, current_user: user, params: opts).execute(merge_request) }
+      subject(:execute_service) { described_class.new(project: project, current_user: user, params: opts).execute(merge_request) }
 
       context 'when mentionable attributes change' do
         let(:opts) { { description: "Description with #{user.to_reference}" }.merge(req_opts) }
@@ -490,7 +500,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         it 'saves mentions' do
           expect(merge_request).to receive(:store_mentions!).and_call_original
 
-          expect { subject }.to change { MergeRequestUserMention.count }.by(1)
+          expect { execute_service }.to change { MergeRequestUserMention.count }.by(1)
 
           expect(merge_request.referenced_users).to match_array([user])
         end
@@ -502,7 +512,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         it 'does not call store_mentions' do
           expect(merge_request).not_to receive(:store_mentions!).and_call_original
 
-          expect { subject }.not_to change { MergeRequestUserMention.count }
+          expect { execute_service }.not_to change { MergeRequestUserMention.count }
 
           expect(merge_request.referenced_users).to be_empty
         end
@@ -514,7 +524,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         it 'does not call store_mentions' do
           expect(merge_request).not_to receive(:store_mentions!).and_call_original
 
-          expect { subject }.not_to change { MergeRequestUserMention.count }
+          expect { execute_service }.not_to change { MergeRequestUserMention.count }
 
           expect(merge_request.referenced_users).to be_empty
           expect(merge_request.valid?).to be false
@@ -528,7 +538,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
 
         expect(MergeRequests::CreatePipelineService)
           .to receive(:new)
-          .with(project: project, current_user: user, params: { allow_duplicate: true })
+          .with(project: project, current_user: user, params: hash_including(allow_duplicate: true))
           .and_return(service)
 
         expect(service).to receive(:execute_async).with(merge_request)
@@ -594,7 +604,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
 
           expect(AutoMerge::MergeWhenChecksPassService).to receive(:new).with(project, user, { sha: merge_request.diff_head_sha })
             .and_return(service_mock)
-          allow(service_mock).to receive(:available_for?) { true }
+          allow(service_mock).to receive(:available_for?).and_return(true)
           expect(service_mock).to receive(:execute).with(merge_request)
         end
 
@@ -635,6 +645,22 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         end
 
         it { expect(@merge_request.state).to eq('opened') }
+      end
+    end
+
+    context 'when the merge request is closed concurrently in another request' do
+      before do
+        merge_request
+        MergeRequests::CloseService.new(project: project, current_user: user2).execute(MergeRequest.find(merge_request.id))
+      end
+
+      it 'does not close it again and keeps the other changes', :aggregate_failures do
+        expect { update_merge_request(state_event: 'close', draft: true) }
+          .to not_change { merge_request.resource_state_events.count }
+          .and not_change { Event.count }
+
+        expect(@merge_request).to be_closed
+        expect(@merge_request.title).to eq('Draft: Old title')
       end
     end
 
@@ -679,7 +705,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         end
       end
 
-      context 'when decription is not changed' do
+      context 'when description is not changed' do
         it 'does not trigger GraphQL description updated subscription' do
           expect(GraphqlTriggers).not_to receive(:issuable_description_updated)
 
@@ -1275,27 +1301,27 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         end
       end
 
-      it 'creates a `MergeRequestsClosingIssues` record marked as from_mr_description for each issue' do
+      it 'creates a `MergeRequestIssue` record marked as from_mr_description for each issue' do
         issue_closing_opts = { description: "Closes #{first_issue.to_reference} and #{second_issue.to_reference}" }
         service = described_class.new(project: project, current_user: user, params: issue_closing_opts)
         allow(service).to receive(:execute_hooks)
 
         expect do
           service.execute(merge_request)
-        end.to change { MergeRequestsClosingIssues.count }.by(2)
+        end.to change { MergeRequestIssue.count }.by(2)
 
-        expect(MergeRequestsClosingIssues.where(merge_request: merge_request)).to contain_exactly(
+        expect(MergeRequestIssue.where(merge_request: merge_request)).to contain_exactly(
           have_attributes(issue_id: first_issue.id, from_mr_description: true),
           have_attributes(issue_id: second_issue.id, from_mr_description: true)
         )
       end
 
-      it 'removes `MergeRequestsClosingIssues` records marked as from_mr_description' do
+      it 'removes `MergeRequestIssue` records marked as from_mr_description' do
         third_issue = create(:issue, project: project)
-        create(:merge_requests_closing_issues, issue: first_issue, merge_request: merge_request)
-        create(:merge_requests_closing_issues, issue: second_issue, merge_request: merge_request)
+        create(:merge_request_issue, issue: first_issue, merge_request: merge_request)
+        create(:merge_request_issue, issue: second_issue, merge_request: merge_request)
         create(
-          :merge_requests_closing_issues,
+          :merge_request_issue,
           issue: third_issue,
           merge_request: merge_request,
           from_mr_description: false
@@ -1307,7 +1333,25 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         # Does not delete the one marked as from_mr_description: false
         expect do
           service.execute(merge_request.reload)
-        end.to change { MergeRequestsClosingIssues.count }.from(3).to(1)
+        end.to change { MergeRequestIssue.count }.from(3).to(1)
+      end
+
+      it 'retypes a from_mr_description row from closes to mentioned when the reference is downgraded' do
+        types_for = ->(issue) do
+          MergeRequestIssue.where(merge_request: merge_request, issue_id: issue.id).pluck(:link_type)
+        end
+
+        closing = described_class.new(project: project, current_user: user,
+          params: { description: "Closes #{first_issue.to_reference}" })
+        allow(closing).to receive(:execute_hooks)
+        closing.execute(merge_request)
+        expect(types_for.call(first_issue)).to contain_exactly('closes')
+
+        related = described_class.new(project: project, current_user: user,
+          params: { description: "Relates to #{first_issue.to_reference}" })
+        allow(related).to receive(:execute_hooks)
+        related.execute(merge_request.reload)
+        expect(types_for.call(first_issue)).to contain_exactly('mentioned')
       end
 
       context 'when merge request has auto merge enabled' do
@@ -1315,14 +1359,14 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
           merge_request.update!(auto_merge_enabled: true, merge_user: user)
         end
 
-        it 'does not create `MergeRequestsClosingIssues` records' do
+        it 'does not create `MergeRequestIssue` records' do
           issue_closing_opts = { description: "Closes #{first_issue.to_reference} and #{second_issue.to_reference}" }
           service = described_class.new(project: project, current_user: user, params: issue_closing_opts)
           allow(service).to receive(:execute_hooks)
 
           expect do
             service.execute(merge_request)
-          end.to not_change { MergeRequestsClosingIssues.count }.from(0)
+          end.to not_change { MergeRequestIssue.count }.from(0)
         end
       end
 
@@ -1331,7 +1375,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         let(:issues_to_notify) { [first_issue] }
       end
 
-      context 'when MergeRequestsClosingIssues already exist' do
+      context 'when MergeRequestIssue already exist' do
         let_it_be(:third_issue) { create(:issue, project: project) }
 
         before do
@@ -1339,7 +1383,7 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
           merge_request.persist_merge_request_issues!(user)
         end
 
-        context 'when description updates MergeRequestsClosingIssues records' do
+        context 'when description updates MergeRequestIssue records' do
           it_behaves_like 'merge request update that triggers work item updated subscription' do
             let(:update_params) { { description: "Closes #{third_issue.to_reference} and #{second_issue.to_reference}" } }
             let(:issues_to_notify) { [first_issue, second_issue, third_issue] }
@@ -1540,6 +1584,54 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       end
     end
 
+    context 'updating `merge_after`' do
+      let(:merge_after) { Time.utc(2025, 1, 9, 19, 47) }
+
+      it 'sets the merge schedule' do
+        update_merge_request(merge_after: merge_after)
+
+        expect(merge_request.merge_schedule.merge_after).to eq(merge_after)
+      end
+
+      it 'creates a merge schedule system note' do
+        update_merge_request(merge_after: merge_after)
+
+        expect(merge_request.notes.system.pluck(:note))
+          .to include('set the merge schedule to merge after January 9, 2025 19:47 UTC')
+      end
+
+      it 'creates a system note when the merge schedule is removed' do
+        merge_request.create_merge_schedule!(merge_after: merge_after)
+
+        update_merge_request(merge_after: nil)
+
+        expect(merge_request.notes.system.pluck(:note)).to include('removed the merge schedule')
+      end
+
+      context 'when the user cannot set merge request metadata' do
+        let_it_be(:planner) { create(:user, planner_of: project) }
+        let(:current_user) { planner }
+
+        before do
+          merge_request.update!(author: planner)
+        end
+
+        it 'does not set the merge schedule', :aggregate_failures do
+          update_merge_request(merge_after: merge_after, title: 'Updated title')
+
+          expect(merge_request.title).to eq('Updated title')
+          expect(merge_request.merge_schedule).to be_nil
+        end
+
+        it 'does not remove an existing merge schedule' do
+          merge_request.create_merge_schedule!(merge_after: merge_after)
+
+          expect { update_merge_request(merge_after: nil) }
+            .not_to change { merge_request.reload.merge_schedule&.merge_after }
+        end
+      end
+    end
+
     context 'updating `force_remove_source_branch`' do
       let(:target_project) { create(:project, :repository, :public) }
       let(:source_project) { fork_project(target_project, nil, repository: true) }
@@ -1622,6 +1714,19 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
         expect { update_merge_request(target_branch: 'master') }
           .not_to trigger_internal_events('retarget_merge_request_on_target_branch_merge')
       end
+
+      context 'when merge request has been merged' do
+        before do
+          merge_request.mark_as_merged!
+        end
+
+        it 'does not change the target branch', :aggregate_failures do
+          expect(SystemNoteService).not_to receive(:change_branch)
+
+          expect { update_merge_request(target_branch: 'master') }
+            .not_to change { merge_request.reload.target_branch }.from('mr-a')
+        end
+      end
     end
 
     it_behaves_like 'issuable record that supports quick actions' do
@@ -1634,6 +1739,67 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       let(:assignee) { create(:user, maintainer_of: project) }
       let(:existing_merge_request) { create(:merge_request, source_project: project, description: old_description) }
       let(:updated_issuable) { described_class.new(project: project, current_user: user, params: params).execute(existing_merge_request) }
+    end
+
+    context 'updating merge schedule' do
+      context 'when no schedule exists' do
+        it 'creates a schedule when merge_after is provided' do
+          merge_after = 1.hour.from_now
+
+          update_merge_request(merge_after: merge_after)
+
+          expect(merge_request.reload.merge_schedule.merge_after).to be_within(1.second).of(merge_after)
+          expect(merge_request.merge_schedule.merge_before).to be_nil
+        end
+
+        it 'creates a schedule with both fields when merge_after and merge_before are provided' do
+          merge_after = 1.hour.from_now
+          merge_before = 2.hours.from_now
+
+          update_merge_request(merge_after: merge_after, merge_before: merge_before)
+
+          expect(merge_request.reload.merge_schedule.merge_after).to be_within(1.second).of(merge_after)
+          expect(merge_request.merge_schedule.merge_before).to be_within(1.second).of(merge_before)
+        end
+
+        it 'adds an error when merge_before is before merge_after' do
+          update_merge_request(merge_after: 2.hours.from_now, merge_before: 1.hour.from_now)
+
+          expect(merge_request.errors['merge_schedule.merge_before']).to include(_('must be after the start time'))
+        end
+      end
+
+      context 'when a schedule already exists' do
+        let(:merge_before) { 2.hours.from_now }
+
+        before do
+          merge_request.create_merge_schedule(
+            merge_after: 1.hour.from_now,
+            merge_before: merge_before
+          )
+        end
+
+        it 'updates merge_after and preserves merge_before' do
+          new_merge_after = 30.minutes.from_now
+
+          update_merge_request(merge_after: new_merge_after)
+
+          expect(merge_request.reload.merge_schedule.merge_after).to be_within(1.second).of(new_merge_after)
+          expect(merge_request.merge_schedule.merge_before).to be_within(1.second).of(merge_before)
+        end
+
+        it 'clears merge_before when set to nil' do
+          update_merge_request(merge_after: 1.hour.from_now, merge_before: nil)
+
+          expect(merge_request.reload.merge_schedule.merge_before).to be_nil
+        end
+
+        it 'destroys the schedule when both are set to nil' do
+          update_merge_request(merge_after: nil, merge_before: nil)
+
+          expect(merge_request.reload.merge_schedule).to be_nil
+        end
+      end
     end
 
     context 'updating labels' do
@@ -1675,6 +1841,61 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
 
       def update_issuable(update_params)
         update_merge_request(update_params)
+      end
+    end
+  end
+
+  describe 'rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+    let(:service) { described_class.new(project: project, current_user: user, params: { title: 'New title' }) }
+
+    before do
+      stub_application_setting(merge_requests_update_limit: 1)
+    end
+
+    it 'raises a rate limited error after the configured number of updates' do
+      service.execute(merge_request)
+
+      expect { service.execute(merge_request) }.to raise_error(RateLimitedService::RateLimitedError)
+    end
+
+    it 'does not count updates by other users' do
+      service.execute(merge_request)
+
+      expect { described_class.new(project: project, current_user: user2, params: { title: 'Other' }).execute(merge_request) }
+        .not_to raise_error
+    end
+
+    it 'counts updates across merge requests against the same limit' do
+      other_merge_request = create(:merge_request, :unique_branches, source_project: project, target_project: project)
+
+      service.execute(merge_request)
+
+      expect { service.execute(other_merge_request) }.to raise_error(RateLimitedService::RateLimitedError)
+    end
+
+    it 'counts an assignee-only update once' do
+      described_class.new(project: project, current_user: user, params: { assignee_ids: [user2.id], use_specialized_service: true }).execute(merge_request)
+
+      expect { service.execute(merge_request) }.to raise_error(RateLimitedService::RateLimitedError)
+    end
+
+    it 'does not throttle internal callers that bypass the limit' do
+      service.execute(merge_request)
+
+      expect { service.execute_without_rate_limiting(merge_request) }.not_to raise_error
+    end
+
+    context 'when the merge_requests_update_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(merge_requests_update_rate_limit: false)
+      end
+
+      it 'counts the updates in log mode without throttling' do
+        service.execute(merge_request)
+
+        expect { service.execute(merge_request) }.not_to raise_error
+        expect(Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state])
+          .to include('applimiter_merge_requests_update:limit_merge_request_updates_by_user_log:log')
       end
     end
   end

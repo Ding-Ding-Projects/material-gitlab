@@ -39,6 +39,10 @@ RSpec.describe SecretsManagement::ReconcileNamespaceSecretCountWorker, feature_c
     end
   end
 
+  it 'caps Sidekiq retries' do
+    expect(described_class.get_sidekiq_options['retry']).to eq(3)
+  end
+
   # The dedup middleware itself is exercised by Sidekiq tests upstream;
   # here we assert that we have configured the strategy that prevents the
   # race conditions described in the worker source: two concurrent jobs

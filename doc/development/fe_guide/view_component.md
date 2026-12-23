@@ -22,7 +22,7 @@ Some of the components of our [Pajamas](https://design.gitlab.com) design system
 available as a ViewComponent in `app/components/pajamas`.
 
 > [!note]
-> We are still in the process of creating these components, so not every Pajamas component is available as ViewComponent.
+> We are still in the process of creating these components, so not every Pajamas component is available as a ViewComponent.
 > Reach out to the [Design Systems team](https://handbook.gitlab.com/handbook/engineering/development/dev/foundations/design-system/)
 > if the component you are looking for is not yet available.
 
@@ -38,16 +38,16 @@ The `Pajamas::AlertComponent` follows the [Pajamas Alert](https://design.gitlab.
 
 By default this creates a dismissible info alert:
 
-```ruby
+```haml
 = render Pajamas::AlertComponent.new(title: "Almost done!")
 ```
 
 You can set the variant, persistence, and more:
 
-```ruby
+```haml
 = render Pajamas::AlertComponent.new(title: "All done!",
   variant: :success,
-  dismissible: :false)
+  dismissible: false)
 ```
 
 For the full list of options, see its
@@ -61,7 +61,7 @@ The `Pajamas::BannerComponent` follows the [Pajamas Banner](https://design.gitla
 
 In its simplest form the banner component looks like this:
 
-```ruby
+```haml
 = render Pajamas::BannerComponent.new(button_text: 'Learn more', button_link: example_path,
   svg_path: 'illustrations/example.svg') do |c|
   - c.with_title { 'Hello world!' }
@@ -71,7 +71,7 @@ In its simplest form the banner component looks like this:
 If you have a need for more control, you can also use the `illustration` slot
 instead of `svg_path` and the `primary_action` slot instead of `button_text` and `button_link`:
 
-```ruby
+```haml
 = render Pajamas::BannerComponent.new do |c|
   - c.with_illustration do
     = custom_icon('my_inline_svg')
@@ -93,14 +93,14 @@ The `Pajamas::ButtonComponent` follows the [Pajamas Button](https://design.gitla
 The button component has a lot of options but all of them have good defaults,
 so the simplest button looks like this:
 
-```ruby
+```haml
 = render Pajamas::ButtonComponent.new do |c|
   = _('Button text goes here')
 ```
 
 The following example shows most of the available options:
 
-```ruby
+```haml
 = render Pajamas::ButtonComponent.new(category: :secondary,
   variant: :danger,
   size: :small,
@@ -113,7 +113,7 @@ The following example shows most of the available options:
 
 You can also create button-like looking `<a>` tags, like this:
 
-```ruby
+```haml
 = render Pajamas::ButtonComponent.new(href: root_path) do |c|
   Go home
 ```
@@ -129,7 +129,7 @@ The `Pajamas::CardComponent` follows the [Pajamas Card](https://design.gitlab.co
 
 The card has one mandatory `body` slot and optional `header` and `footer` slots:
 
-```ruby
+```haml
 = render Pajamas::CardComponent.new do |c|
   - c.with_header do
     I'm the header.
@@ -142,7 +142,7 @@ The card has one mandatory `body` slot and optional `header` and `footer` slots:
 
 If you want to add custom attributes to any of these or the card itself, use the following options:
 
-```ruby
+```haml
 = render Pajamas::CardComponent.new(card_options: {id: "my-id"}, body_options: {data: { count: 1 }})
 ```
 
@@ -159,7 +159,7 @@ The `name` argument and `label` slot are required.
 
 For example:
 
-```ruby
+```haml
 = render Pajamas::CheckboxTagComponent.new(name: 'project[initialize_with_sast]',
   checkbox_options: { data: { testid: 'initialize-with-sast-checkbox' } }) do |c|
   - c.with_label do
@@ -213,19 +213,19 @@ The `Pajamas::ExperimentBadgeComponent` follows the [Pajamas Experiment Badge](h
 
 By default this creates an experiment badge:
 
-```ruby
+```haml
 = render Pajamas::ExperimentBadgeComponent.new
 ```
 
 You can also create a beta badge:
 
-```ruby
+```haml
 = render Pajamas::ExperimentBadgeComponent.new(type: :beta)
 ```
 
 The component includes an informative popover that explains what experiment or beta features are. You can customize the popover placement:
 
-```ruby
+```haml
 = render Pajamas::ExperimentBadgeComponent.new(type: :experiment, popover_placement: 'top')
 ```
 
@@ -236,7 +236,7 @@ For the full list of options, see its
 
 The `Pajamas::ToggleComponent` follows the [Pajamas Toggle](https://design.gitlab.com/components/toggle/) specification.
 
-```ruby
+```haml
 = render Pajamas::ToggleComponent.new(classes: 'js-force-push-toggle',
   label: s_("ProtectedBranch|Toggle allowed to force push"),
   is_checked: protected_branch.allow_force_push,
@@ -245,7 +245,7 @@ The `Pajamas::ToggleComponent` follows the [Pajamas Toggle](https://design.gitla
 ```
 
 > [!note]
-> **The toggle ViewComponent is special as it depends on the Vue.js component.**
+> The toggle ViewComponent is special as it depends on the Vue.js component.
 > To actually initialize this component, make sure to call the `initToggle` helper from `~/toggles`.
 
 For the full list of options, see its
@@ -263,11 +263,13 @@ A standard page header with a page title and optional actions.
 
 **Example**:
 
-```ruby
+```haml
 = render ::Layouts::PageHeadingComponent.new(_('Page title')) do |c|
   - c.with_actions do
     = buttons
 ```
+
+Use the `heading_wrapper` slot to replace the whole heading element, including the `h1`.
 
 For the full list of options, see its
 [source](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/components/layouts/page_heading_component.rb).
@@ -278,7 +280,7 @@ A layout that establishes spacing between heading, alerts, and content areas. It
 
 **Example**:
 
-```ruby
+```haml
 = render ::Layouts::IndexLayout.new(heading: _('Page title'), description: _('Page description')) do |c|
   - c.with_alerts do
     = render Pajamas::AlertComponent.new(title: 'Alert message')
@@ -290,7 +292,11 @@ The component supports the following slots:
 - `heading`: Custom heading markup (uses `PageHeadingComponent` internally)
 - `description`: Custom description content (uses `PageHeadingComponent` internally)
 - `alerts`: Page alerts container (takes no space when empty)
+- `loading`: Custom loading state that replaces all skeleton placeholders
 - `content`: Page content
+
+When `loading: true`, the layout renders skeleton placeholders in place of the content.
+The heading and description show skeletons only when the page provides no argument or slot for them.
 
 For the full list of options, see its
 [source](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/components/layouts/index_layout.rb).
@@ -304,7 +310,7 @@ A layout that establishes spacing between heading, alerts, and content areas. It
 
 **Example**:
 
-```ruby
+```haml
 = render ::Layouts::DetailLayout.new(heading: _('Page title'), description: _('Page description')) do |c|
   - c.with_alerts do
     = render Pajamas::AlertComponent.new(title: 'Alert message')
@@ -320,7 +326,11 @@ The component supports the following slots:
 - `description`: Custom description content (uses `PageHeadingComponent` internally)
 - `alerts`: Page alerts container (takes no space when empty)
 - `sidebar`: Page sidebar
+- `loading`: Custom loading state that replaces all skeleton placeholders
 - `content`: Page content
+
+When `loading: true`, the layout renders skeleton placeholders in place of the content.
+The skeleton includes regions only for the slots the page uses.
 
 For the full list of options, see its
 [source](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/components/layouts/detail_layout.rb).
@@ -334,7 +344,7 @@ A list container being used to host a table or list with user actions such as cr
 
 **Example**:
 
-```ruby
+```haml
 = render ::Layouts::CrudComponent.new(_('CRUD title'), icon: 'ICONNAME', count: COUNT) do |c|
   - c.with_description do
     = description
@@ -359,7 +369,7 @@ Many of the settings pages use a layout where the title and description are on t
 
 **Example**:
 
-```ruby
+```haml
 = render ::Layouts::HorizontalSectionComponent.new(options: { class: 'gl-mb-6' }) do |c|
   - c.with_title { _('Naming, visibility') }
   - c.with_description do
@@ -380,7 +390,7 @@ A settings block (accordion) to group related settings.
 
 **Example**:
 
-```ruby
+```haml
 = render ::Layouts::SettingsBlock.new(_('Settings block heading')) do |c|
   - c.with_description do
     = description
@@ -397,7 +407,7 @@ Similar to SettingsBlock (see above) this component is used to group related set
 
 **Example**:
 
-```ruby
+```haml
 = render ::Layouts::SettingsSection.new(_('Settings section heading')) do |c|
   - c.with_description do
     = description
@@ -415,7 +425,7 @@ For the full list of options, see its
 - If you are making changes to an existing Haml view and see, for example, a
   button that is still implemented with plain Haml, consider migrating it to use a ViewComponent.
 - If you decide to create a new component, consider creating [previews](https://viewcomponent.org/guide/previews.html) for it, too.
-  This will help others to discover your component with Lookbook, also it makes it much easier to test its different states.
+  This will help others to discover your component with Lookbook. It also makes it much easier to test its different states.
 
 ### Preview layouts
 

@@ -1,7 +1,7 @@
 import $ from 'jquery';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { InternalEvents } from '~/tracking';
-import { __ } from './locale';
+import { __, sprintf } from './locale';
 
 /**
  * Returns true if the given section is expanded or not
@@ -26,7 +26,7 @@ export function expandSection(sectionArg) {
     .text(__('Collapse'));
   $section
     .find('.js-settings-toggle:not(.js-settings-toggle-trigger-only)')
-    .attr('aria-label', `${__('Collapse')} ${title}`);
+    .attr('aria-label', sprintf(__('Collapse %{title}'), { title }, false));
   $section.addClass('expanded');
   if (!$section.hasClass('no-animate')) {
     $section
@@ -50,7 +50,7 @@ export function closeSection(sectionArg) {
     .text(__('Expand'));
   $section
     .find('.js-settings-toggle:not(.js-settings-toggle-trigger-only)')
-    .attr('aria-label', `${__('Expand')} ${title}`);
+    .attr('aria-label', sprintf(__('Expand %{title}'), { title }, false));
 
   $section.removeClass('expanded');
   if (!$section.hasClass('no-animate')) {
@@ -121,6 +121,7 @@ export default function initSettingsPanels() {
       if (
         $target.length &&
         !isExpanded($section) &&
+        // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery looks up elements.
         ($section.is($target) || $section.find($target).length)
       ) {
         $section.addClass('no-animate');

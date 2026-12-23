@@ -6,7 +6,7 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
   let_it_be(:project) { create(:project, :repository) }
 
   let(:storage_name) { project.repository_storage }
-  let(:relative_path) { project.disk_path + '.git' }
+  let(:relative_path) { "#{project.disk_path}.git" }
   let(:repository) { project.repository }
   let(:repository_message) { repository.gitaly_repository }
   let(:revision) { '913c66a37b4a45b9769037c55c2d238bd0942d2e' }
@@ -648,6 +648,39 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
       end
     end
 
+    context 'with an offset in the pagination parameters' do
+      let(:pagination_params) { { limit: 3, page_token: nil, offset: 6 } }
+
+      it 'sends the offset as a request field' do
+        expect_any_instance_of(Gitaly::CommitService::Stub)
+          .to receive(:get_tree_entries)
+          .with(gitaly_request_with_params({ pagination_params: Gitaly::PaginationParameter.new(limit: 3), offset: 6 }), kind_of(Hash))
+          .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
+
+        is_expected.to eq([[], nil])
+      end
+    end
+
+    context 'with tree entry sorting' do
+      let(:pagination_params) { { limit: 3, page_token: nil } }
+
+      def expect_sort(sort)
+        expect_any_instance_of(Gitaly::CommitService::Stub)
+          .to receive(:get_tree_entries)
+          .with(gitaly_request_with_params({
+            pagination_params: Gitaly::PaginationParameter.new(limit: 3),
+            sort: sort
+          }), kind_of(Hash))
+          .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
+      end
+
+      it 'uses TREES_FIRST_FILESYSTEM' do
+        expect_sort(:TREES_FIRST_FILESYSTEM)
+
+        is_expected.to eq([[], nil])
+      end
+    end
+
     context 'with structured errors' do
       context 'with ResolveTree error' do
         before do
@@ -966,7 +999,7 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
             end
           end
 
-          expect(commit).to eq(nil)
+          expect(commit).to be_nil
         end
 
         it 'returns a cached commit' do
@@ -1074,6 +1107,79 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
 
         client.list_commits('master', { path: '' })
       end
+
+      it 'includes every path when an array is given' do
+        expect_next_instance_of(Gitaly::CommitService::Stub) do |service|
+          expect(service).to receive(:list_commits) do |request, _options|
+            expect(request.paths).to eq(['ü.md'.b, 'README.md'])
+          end.and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
+        end
+
+        client.list_commits('master', { path: ['ü.md', 'README.md'] })
+      end
+    end
+
+    context 'with max_parents and honor_mailmap' do
+      where(:params, :expected_max_parents, :expected_honor_mailmap) do
+        [
+          [{}, 0, false],
+          [{ max_parents: 1 }, 1, false],
+          [{ honor_mailmap: true }, 0, true],
+          [{ max_parents: 1, honor_mailmap: true }, 1, true]
+        ]
+      end
+
+      with_them do
+        before do
+          ::Gitlab::GitalyClient.clear_stubs!
+        end
+
+        it 'sets the fields on the request', :aggregate_failures do
+          expect_next_instance_of(Gitaly::CommitService::Stub) do |service|
+            expect(service).to receive(:list_commits) do |request, _options|
+              expect(request.max_parents).to eq(expected_max_parents)
+              expect(request.honor_mailmap).to be(expected_honor_mailmap)
+            end.and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
+          end
+
+          client.list_commits('master', params)
+        end
+      end
+    end
+
+    context 'with non-ASCII commit message patterns' do
+      before do
+        ::Gitlab::GitalyClient.clear_stubs!
+      end
+
+      it 'encodes the patterns as binary' do
+        expect_next_instance_of(Gitaly::CommitService::Stub) do |service|
+          expect(service).to receive(:list_commits) do |request, _options|
+            expect(request.commit_message_patterns).to eq([Gitlab::EncodingHelper.encode_binary('허용')])
+          end.and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
+        end
+
+        client.list_commits('master', { commit_message_patterns: '허용' })
+      end
+    end
+
+    it 'encodes revisions as binary' do
+      expect(Gitaly::ListCommitsRequest).to receive(:new)
+        .with(hash_including(revisions: [have_attributes(encoding: Encoding::ASCII_8BIT)]))
+        .and_call_original
+
+      client.list_commits(revisions, { pagination_params: { limit: 1 } })
+    end
+
+    context 'with a non-ASCII ref' do
+      let_it_be(:branch) { 'ü/unicode/multi-byte' }
+      let_it_be(:project) { create(:project, :repository, create_branch: branch) }
+
+      it 'lists commits from the ref' do
+        commits = client.list_commits(branch, { pagination_params: { limit: 1 } })
+
+        expect(commits.first.id).to eq(project.repository.commit(branch).id)
+      end
     end
 
     context 'with literal_pathspec' do
@@ -1089,6 +1195,59 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
         end
 
         client.list_commits('master', { literal_pathspec: true })
+      end
+    end
+
+    context 'with follow' do
+      before do
+        ::Gitlab::GitalyClient.clear_stubs!
+      end
+
+      it 'sets follow to true on the request when follow is truthy', :aggregate_failures do
+        expect_next_instance_of(Gitaly::CommitService::Stub) do |service|
+          expect(service).to receive(:list_commits) do |request, _options|
+            expect(request.follow).to be(true)
+            expect(request.paths.size).to eq(1)
+          end.and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
+        end
+
+        client.list_commits('master', { path: 'files/ruby/popen.rb', follow: true })
+      end
+
+      it 'sets follow to false when follow is falsy' do
+        expect_next_instance_of(Gitaly::CommitService::Stub) do |service|
+          expect(service).to receive(:list_commits) do |request, _options|
+            expect(request.follow).to be(false)
+          end.and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
+        end
+
+        client.list_commits('master', { path: 'files/ruby/popen.rb' })
+      end
+    end
+
+    context 'with trailers' do
+      before do
+        ::Gitlab::GitalyClient.clear_stubs!
+      end
+
+      it 'sets trailers on the request when trailers is truthy' do
+        expect_next_instance_of(Gitaly::CommitService::Stub) do |service|
+          expect(service).to receive(:list_commits) do |request, _options|
+            expect(request.trailers).to be(true)
+          end.and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
+        end
+
+        client.list_commits('master', { trailers: true })
+      end
+
+      it 'does not set trailers when trailers is falsy' do
+        expect_next_instance_of(Gitaly::CommitService::Stub) do |service|
+          expect(service).to receive(:list_commits) do |request, _options|
+            expect(request.trailers).to be(false)
+          end.and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
+        end
+
+        client.list_commits('master', {})
       end
     end
 
@@ -1304,22 +1463,6 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
         .with(request, kind_of(Hash)).and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
 
       client.find_commits(order: 'default', author: "Billy Baggins <bilbo@shire.com>")
-    end
-
-    it 'sends an RPC request with a message_regex' do
-      request = Gitaly::FindCommitsRequest.new(
-        repository: repository_message,
-        disable_walk: true,
-        order: 'NONE',
-        message_regex: '^foo',
-        global_options: Gitaly::GlobalOptions.new(literal_pathspecs: false)
-      )
-
-      expect_any_instance_of(Gitaly::CommitService::Stub)
-        .to receive(:find_commits).with(request, kind_of(Hash))
-        .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
-
-      client.find_commits(message_regex: '^foo')
     end
 
     it 'sends an RPC request with a whitespace-only path' do
@@ -1790,8 +1933,22 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
   end
 
   describe '#get_patch_id' do
-    it 'returns patch_id of given revisions' do
-      expect(client.get_patch_id('HEAD~', 'HEAD')).to eq('67cc1b19744f71ee68e5aa6aa0dbadf03a6ba912')
+    it 'returns the whole-diff hash of the given revisions by default' do
+      expect(client.get_patch_id('HEAD~', 'HEAD').length).to eq(64)
+    end
+
+    context 'when whole_diff_hash is false' do
+      it 'returns the git-patch-id of the given revisions' do
+        expect(client.get_patch_id('HEAD~', 'HEAD', whole_diff_hash: false)).to eq('67cc1b19744f71ee68e5aa6aa0dbadf03a6ba912')
+      end
+    end
+
+    it 'leaves the context lines out of a context-free patch ID' do
+      # Edits lines in the middle of existing files. This is the ID of `git diff -U0 | git patch-id --verbatim`.
+      change = '570e7b2abdd848b95f2f578043fc23bd6f6fd24d'
+
+      expect(client.get_patch_id("#{change}~", change, context_free: true, whole_diff_hash: false))
+        .to eq('84c4613df7b3ded2a435450813ae931af6316574')
     end
 
     context 'when one of the param is invalid' do

@@ -1,8 +1,8 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: Back up and restore large reference architectures
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+title: Back up and restore large GitLab environments
 ---
 
 {{< details >}}
@@ -13,7 +13,7 @@ title: Back up and restore large reference architectures
 {{< /details >}}
 
 GitLab backups preserve data consistency and enable disaster recovery for
-large-scale GitLab deployments. This process:
+large GitLab environments. This process:
 
 - Coordinates data backups across distributed storage components
 - Preserves PostgreSQL databases up to multiple terabytes in size
@@ -22,17 +22,10 @@ large-scale GitLab deployments. This process:
 - Creates recoverable copies of configuration and secret files
 - Enables restoration of system data with minimal downtime
 
-Follow these procedures for GitLab environments running reference architectures
-that support 3,000+ users, with special considerations for cloud-based
-databases and object storage.
-
-> [!note]
-> This document is intended for environments using:
->
-> - [Linux package (Omnibus) and cloud-native hybrid reference architectures 60 RPS / 3,000 users and up](../reference_architectures/_index.md)
-> - [Amazon RDS](https://aws.amazon.com/rds/) for PostgreSQL data
-> - [Amazon S3](https://aws.amazon.com/s3/) for object storage
-> - [Object storage](../object_storage.md) to store everything possible, including [blobs](backup_gitlab.md#blobs) and [container registry](backup_gitlab.md#container-registry)
+Use these procedures when the standard backup process is impractical because of database or
+repository size, or when your environment uses external databases, object storage, or distributed
+repository storage. This guidance applies to environments based on a reference architecture and
+other environments with these characteristics.
 
 ## Configure daily backups
 
@@ -52,8 +45,8 @@ The [backup command](backup_gitlab.md) uses `pg_dump`, which is [not appropriate
 
 {{< tab title="Google" >}}
 
-Schedule [automated daily backups of Google Cloud SQL data](https://cloud.google.com/sql/docs/postgres/backup-recovery/backing-up#schedulebackups).
-Daily backups [can be retained](https://cloud.google.com/sql/docs/postgres/backup-recovery/backups#retention) for up to one year, and transaction logs can be retained for 7 days by default for point-in-time recovery.
+Schedule [automated daily backups of Google Cloud SQL data](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/manage-standard-backups#schedulebackups).
+Daily backups [can be retained](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/backups#backup-retention) for up to one year, and transaction logs can be retained for 7 days by default for point-in-time recovery.
 
 {{< /tab >}}
 
@@ -80,12 +73,12 @@ Configure AWS Backup to back up S3 data. This can be done at the same time when 
    This wastes storage after restore, but it is otherwise not a problem. These files would be inaccessible to
    GitLab users because they do not exist in the GitLab database. You can delete
    [some of these orphaned files](../raketasks/cleanup.md#clean-up-project-upload-files-from-object-storage) after restore,
-   but this clean up Rake task only operates on a subset of files.
+   but this cleanup Rake task only operates on a subset of files.
 
    1. For `When to overwrite`, choose `Never`. GitLab object stored files are intended to be immutable. This selection could be helpful if a malicious actor succeeded at mutating GitLab files.
    1. For `When to delete`, choose `Never`. If you sync the backup bucket to source, then you cannot recover if files are accidentally or maliciously deleted from source.
 
-1. Alternatively, it is possible to backup object storage into buckets or subdirectories segregated by day. This avoids the problem of orphaned files after restore, and supports backup of file versions if needed. But it greatly increases backup storage costs. This can be done with [a Cloud Function triggered by Cloud Scheduler](https://docs.cloud.google.com/scheduler/docs/tut-gcf-pub-sub), or with a script run by a cronjob. A partial example:
+1. Alternatively, it is possible to back up object storage into buckets or subdirectories segregated by day. This avoids the problem of orphaned files after restore, and supports backup of file versions if needed. But it greatly increases backup storage costs. This can be done with [a Cloud Function triggered by Cloud Scheduler](https://docs.cloud.google.com/scheduler/docs/tut-gcf-pub-sub), or with a script run by a cronjob. A partial example:
 
    ```shell
    # Set GCP project so you don't have to specify it in every command
@@ -120,8 +113,8 @@ Configure AWS Backup to back up S3 data. This can be done at the same time when 
    gcloud transfer jobs create gs://gitlab-bucket-uploads/ gs://backup-bucket/$today/uploads/ --name "$today-backup-uploads"
    ```
 
-   1. These Transfer Jobs are not automatically deleted after running. You could implement clean up of old jobs in the script.
-   1. The example script does not delete old backups. You could implement clean up of old backups according to your desired retention policy.
+   1. These Transfer Jobs are not automatically deleted after running. You could implement cleanup of old jobs in the script.
+   1. The example script does not delete old backups. You could implement cleanup of old backups according to your desired retention policy.
 1. Ensure that backups are performed at the same time or later than Cloud SQL backups, to reduce data inconsistencies.
 
 {{< /tab >}}
@@ -165,6 +158,23 @@ Set up cronjobs to perform Gitaly server-side backups:
    The value of `PREVIOUS_BACKUP` is not used by this command, but it is required by the command. There is an issue for removing this unnecessary requirement, see [issue 429141](https://gitlab.com/gitlab-org/gitlab/-/issues/429141).
 
 1. Check that the incremental backup succeeded, and added data to object storage.
+1. If the `crontab` command is not installed, install the cron package for your operating system
+   and start the cron service.
+   For example:
+
+   - Amazon Linux 2023:
+
+     ```shell
+     sudo dnf install cronie
+     sudo systemctl enable --now crond
+     ```
+
+   - Debian:
+
+     ```shell
+     sudo apt-get install cron
+     ```
+
 1. [Configure cron to make daily backups](backup_gitlab.md#configuring-cron-to-make-daily-backups). Edit the crontab for the `root` user:
 
    ```shell
@@ -172,7 +182,7 @@ Set up cronjobs to perform Gitaly server-side backups:
    crontab -e
    ```
 
-1. There, add the following lines to schedule the backup for everyday of every month at 2 AM. To limit the number of increments needed to restore a backup, a full backup of Git repositories will be taken on the first of each month, and the rest of the days will take an incremental backup.:
+1. There, add the following lines to schedule the backup for every day of every month at 2 AM. To limit the number of increments needed to restore a backup, a full backup of Git repositories will be taken on the first of each month, and the rest of the days will take an incremental backup:
 
    ```plaintext
    0 2 1 * * /opt/gitlab/bin/gitlab-backup create REPOSITORIES_SERVER_SIDE=true SKIP=db CRON=1
@@ -241,7 +251,6 @@ Before restoring a backup:
    - Linux package installations on all nodes:
      1. [Reconfigure](../restart_gitlab.md#reconfigure-a-linux-package-installation) the destination GitLab instance.
      1. [Restart](../restart_gitlab.md#restart-a-linux-package-installation) the destination GitLab instance.
-
    - Helm chart (Kubernetes) installations:
 
      1. On all GitLab Linux package nodes, run:

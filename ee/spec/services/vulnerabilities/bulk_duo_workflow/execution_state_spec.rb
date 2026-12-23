@@ -369,6 +369,22 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::ExecutionState,
     end
   end
 
+  describe '#initiator_id' do
+    context 'when the initiator is recorded' do
+      let(:metadata) { { initiator_id: 42 } }
+
+      it 'returns the initiator id' do
+        expect(state.initiator_id).to eq(42)
+      end
+    end
+
+    context 'when the initiator is not recorded' do
+      it 'returns nil' do
+        expect(state.initiator_id).to be_nil
+      end
+    end
+  end
+
   describe '#batch_size' do
     it 'returns configured batch size' do
       expect(state.batch_size).to eq(described_class::BATCH_SIZE)
@@ -410,26 +426,67 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::ExecutionState,
   end
 
   describe '#progress' do
-    before do
-      state.append_to_stage!(stage: :critical, item_ids: [1, 2, 3, 4, 5])
+    context 'with items in each state' do
+      before do
+        state.append_to_stage!(stage: :critical, item_ids: [1, 2, 3, 4, 5])
 
-      state.start!
-      state.start_processing!([2, 3, 4, 5])
-      state.mark_completed!([3])
-      state.mark_failed!([4])
-      state.mark_cancelled!([5])
+        state.start!
+        state.start_processing!([2, 3, 4, 5])
+        state.mark_completed!([3])
+        state.mark_failed!([4])
+        state.mark_cancelled!([5])
+      end
+
+      it 'returns execution progress' do
+        expect(state.progress).to eq(
+          total: 5,
+          pending: 1,
+          processing: 1,
+          completed: 1,
+          failed: 1,
+          cancelled: 1,
+          percentage: (3 * 100.0 / 5)
+        )
+      end
+
+      it 'counts items without loading their IDs', :aggregate_failures do
+        recorder = RedisCommands::Recorder.new { state.progress }
+
+        expect(recorder.count).to be_positive
+        expect(recorder.by_command('smembers')).to be_empty
+        expect(recorder.by_command('zrange')).to be_empty
+      end
+
+      context 'with pending items in several stages' do
+        let(:stages) do
+          [
+            { name: 'critical', order: 0 },
+            { name: 'high', order: 1 }
+          ]
+        end
+
+        before do
+          state.append_to_stage!(stage: :high, item_ids: [6, 7])
+        end
+
+        it 'counts pending items across stages' do
+          expect(state.progress).to include(total: 7, pending: 3)
+        end
+      end
     end
 
-    it 'returns execution progress' do
-      expect(state.progress).to eq(
-        total: 5,
-        pending: 1,
-        processing: 1,
-        completed: 1,
-        failed: 1,
-        cancelled: 1,
-        percentage: (3 * 100.0 / 5)
-      )
+    context 'without items' do
+      it 'returns zero progress' do
+        expect(state.progress).to eq(
+          total: 0,
+          pending: 0,
+          processing: 0,
+          completed: 0,
+          failed: 0,
+          cancelled: 0,
+          percentage: 0.0
+        )
+      end
     end
   end
 
@@ -519,6 +576,37 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::ExecutionState,
     end
   end
 
+  describe '#cancel_pending!' do
+    let(:stages) do
+      [
+        { name: 'critical', order: 0 },
+        { name: 'high', order: 1 }
+      ]
+    end
+
+    before do
+      stub_const("#{described_class}::CANCEL_PENDING_BATCH_SIZE", 2)
+
+      state.append_to_stage!(stage: :critical, item_ids: %w[c1 c2 c3])
+      state.append_to_stage!(stage: :high, item_ids: %w[h1 h2 h3])
+      state.start!
+      state.start_processing!(%w[c1])
+      state.cancel!
+    end
+
+    it 'cancels pending findings of every stage' do
+      expect { state.cancel_pending! }
+        .to change { state.pending_ids }.from(%w[c2 c3 h1 h2 h3]).to([])
+        .and change { state.snapshot[:cancelled_ids] }.from([]).to(match_array(%w[c2 c3 h1 h2 h3]))
+    end
+
+    it 'does not read pending findings into Ruby' do
+      recorder = RedisCommands::Recorder.new { state.cancel_pending! }
+
+      expect(recorder.log.flatten).not_to include('zrange')
+    end
+  end
+
   describe '#cancel_requested?' do
     it 'returns whether cancellation has been requested' do
       expect(state.cancel_requested?).to be(false)
@@ -526,6 +614,14 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::ExecutionState,
       state.cancel!
 
       expect(state.cancel_requested?).to be(true)
+    end
+
+    it 'does not read the item sets' do
+      state.append_to_stage!(stage: :critical, item_ids: %w[c1 c2])
+
+      recorder = RedisCommands::Recorder.new { state.cancel_requested? }
+
+      expect(recorder.log.flatten).not_to include('smembers', 'zrange')
     end
   end
 
@@ -551,6 +647,13 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::ExecutionState,
 
       expect(transition).to eq(:completed)
       expect(next_item_ids).to be_empty
+    end
+  end
+
+  describe '#claim_finish_event?' do
+    it 'can only be claimed once' do
+      expect(state.claim_finish_event?).to be(true)
+      expect(state.claim_finish_event?).to be(false)
     end
   end
 

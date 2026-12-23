@@ -266,6 +266,85 @@ RSpec.describe 'getting the project compliance violations for a group', feature_
         end
       end
     end
+
+    context 'with violations raised from AI audit events' do
+      let_it_be(:workflow) { create(:duo_workflows_workflow, project: root_group_project, user: user) }
+      let_it_be(:ai_violations) do
+        create_list(:project_compliance_violation, 2, :ai_audit_event, namespace: root_group_project.namespace,
+          project: root_group_project, compliance_control: control1, workflow_id: workflow.id)
+      end
+
+      let(:fields) do
+        <<~GRAPHQL
+          nodes {
+            id
+            aiAuditEventId
+            auditEvent { id eventName targetDetails author { id } }
+          }
+        GRAPHQL
+      end
+
+      it 'lists them with what they recorded about the event', :aggregate_failures do
+        post_graphql(query, current_user: user)
+
+        expect(graphql_errors).to be_nil
+        expect(compliance_violations).to include(
+          *ai_violations.map do |violation|
+            {
+              'id' => violation.to_global_id.to_s,
+              'aiAuditEventId' => violation.audit_event_cloud_id,
+              'auditEvent' => {
+                'id' => "gid://gitlab/AuditEvents::AiAuditEvent/#{violation.audit_event_cloud_id}",
+                'eventName' => nil,
+                'targetDetails' => "Agent session #{workflow.id}",
+                'author' => nil
+              }
+            }
+          end
+        )
+      end
+
+      it 'does not run a query per AI violation' do
+        list_fields = <<~GRAPHQL
+          nodes { id aiAuditEventId auditEvent { id eventName targetId targetDetails author { id } } }
+        GRAPHQL
+        list_query = graphql_query_for(:group, { full_path: group.full_path },
+          query_graphql_field("projectComplianceViolations", {}, list_fields))
+
+        post_graphql(list_query, current_user: user)
+        control = ActiveRecord::QueryRecorder.new { post_graphql(list_query, current_user: user) }
+
+        create_list(:project_compliance_violation, 2, :ai_audit_event, namespace: root_group_project.namespace,
+          project: root_group_project, compliance_control: control3, workflow_id: workflow.id)
+
+        expect { post_graphql(list_query, current_user: user) }.not_to exceed_query_limit(control)
+        expect(graphql_errors).to be_nil
+      end
+
+      context 'when the AI audit event is requested for more than one violation' do
+        let(:fields) { 'nodes { id aiAuditEvent { id } }' }
+
+        it 'returns the field call limit error' do
+          post_graphql(query, current_user: user)
+
+          expect_graphql_errors_to_include(
+            '"aiAuditEvent" field can be requested only for 1 ProjectComplianceViolation(s) at a time.'
+          )
+        end
+      end
+
+      context 'when the AI governance session is requested for more than one violation' do
+        let(:fields) { 'nodes { id aiGovernanceSession { id } }' }
+
+        it 'returns the field call limit error' do
+          post_graphql(query, current_user: user)
+
+          expect_graphql_errors_to_include(
+            '"aiGovernanceSession" field can be requested only for 1 ProjectComplianceViolation(s) at a time.'
+          )
+        end
+      end
+    end
   end
 end
 # rubocop:enable RSpec/MultipleMemoizedHelpers

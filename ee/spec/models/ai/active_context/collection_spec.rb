@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Collection, :aggregate_failures, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Collection, :aggregate_failures, feature_category: :semantic_code_search do
   subject(:collection) { create(:ai_active_context_collection) }
 
   it { is_expected.to be_valid }
@@ -136,16 +136,32 @@ RSpec.describe Ai::ActiveContext::Collection, :aggregate_failures, feature_categ
     it 'is valid when values follow expected types' do
       collection.options = {
         queue_shard_count: 2,
-        queue_shard_limit: 1000
+        queue_shard_limit: 1000,
+        retry_queue_shard_count: 3
       }
 
       expect(collection).to be_valid
+      expect(collection.retry_queue_shard_count).to eq(3)
+    end
+
+    it 'is valid and has no retry queue shard counts when only the earlier keys are stored' do
+      collection.update_column(:options, {
+        queue_shard_count: 2,
+        queue_shard_limit: 1000,
+        chunk_strategy: 'code_bytes',
+        chunk_strategy_size: 1000
+      })
+      collection.reload
+
+      expect(collection).to be_valid
+      expect(collection.retry_queue_shard_count).to be_nil
     end
 
     it 'is valid when nullable values are nil' do
       collection.options = {
         queue_shard_count: nil,
-        queue_shard_limit: nil
+        queue_shard_limit: nil,
+        retry_queue_shard_count: nil
       }
 
       expect(collection).to be_valid
@@ -177,11 +193,14 @@ RSpec.describe Ai::ActiveContext::Collection, :aggregate_failures, feature_categ
       using RSpec::Parameterized::TableSyntax
 
       where(:key, :value) do
-        :queue_shard_count   | "some string"
-        :queue_shard_count   | 0
+        :queue_shard_count | "some string"
+        :queue_shard_count | 0
 
-        :queue_shard_limit   | "some string"
-        :queue_shard_limit   | 0
+        :queue_shard_limit | "some string"
+        :queue_shard_limit | 0
+
+        :retry_queue_shard_count | "some string"
+        :retry_queue_shard_count | 0
 
         :chunk_strategy      | "invalid_strategy"
         :chunk_strategy_size | "some string"

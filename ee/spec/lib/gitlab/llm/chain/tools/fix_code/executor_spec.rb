@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::FixCode::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::FixCode::Executor, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
 
@@ -51,10 +51,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::FixCode::Executor, feature_category: :
     it 'returns tool name' do
       expect(described_class::NAME).to eq('FixCode')
     end
-
-    it 'returns tool human name' do
-      expect(described_class::HUMAN_NAME).to eq('Fix Code')
-    end
   end
 
   describe '#description' do
@@ -75,6 +71,8 @@ RSpec.describe Gitlab::Llm::Chain::Tools::FixCode::Executor, feature_category: :
 
       it_behaves_like 'slash command tool' do
         let(:prompt_class) { Gitlab::Llm::Chain::Tools::FixCode::Prompts::Anthropic }
+        let(:blank_input_action) { 'fix' }
+        let(:blank_input_tool_name) { 'fix code' }
         let(:extra_params) do
           {
             file_content_reuse: 'The new code should fit into the existing file, ' \
@@ -142,6 +140,41 @@ RSpec.describe Gitlab::Llm::Chain::Tools::FixCode::Executor, feature_category: :
           expect(answer.error_code).to eq("M4000")
         end
       end
+
+      context 'for internal events tracking' do
+        before do
+          allow(tool).to receive(:request).and_return('response')
+        end
+
+        it 'tracks the fix_code usage event' do
+          expect { tool.execute }
+            .to trigger_internal_events('fix_code')
+            .with(user: user, project: project)
+        end
+
+        context 'when the input is blank' do
+          let(:command) do
+            instance_double(Gitlab::Llm::Chain::SlashCommand,
+              name: '/fix',
+              user_input: '',
+              platform_origin: Gitlab::Llm::Chain::SlashCommand::VS_CODE_EXTENSION)
+          end
+
+          let(:context) do
+            Gitlab::Llm::Chain::GitlabContext.new(
+              current_user: user,
+              container: nil,
+              resource: project,
+              ai_request: ai_request_double,
+              current_file: { file_name: 'test.py', selected_text: '' }
+            )
+          end
+
+          it 'does not track the fix_code usage event' do
+            expect { tool.execute }.not_to trigger_internal_events('fix_code')
+          end
+        end
+      end
     end
 
     context 'when context is not authorized' do
@@ -157,6 +190,12 @@ RSpec.describe Gitlab::Llm::Chain::Tools::FixCode::Executor, feature_category: :
           "either don't exist, you don't have access to them, or your session has expired."
         expect(answer.content).to eq(response)
         expect(answer.error_code).to eq("M3003")
+      end
+
+      it 'does not track the fix_code usage event' do
+        allow(tool).to receive(:authorize).and_return(false)
+
+        expect { tool.execute }.not_to trigger_internal_events('fix_code')
       end
     end
 

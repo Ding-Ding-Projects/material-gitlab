@@ -21,21 +21,21 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
       :aggregate_failures do
       page.within '.merge-request-settings-form' do
         # Merge strategies
-        expect(page).to have_content 'Merge commit'
-        expect(page).to have_content 'Merge commit with semi-linear history'
-        expect(page).to have_content 'Fast-forward merge'
+        expect(page).to have_text 'Merge commit'
+        expect(page).to have_text 'Merge commit with semi-linear history'
+        expect(page).to have_text 'Fast-forward merge'
 
         # Squash commit options
-        expect(page).to have_content 'Do not allow'
-        expect(page).to have_content 'Squashing is never performed and the checkbox is hidden.'
-        expect(page).to have_content 'Allow'
-        expect(page).to have_content 'Checkbox is visible and unselected by default.'
-        expect(page).to have_content 'Encourage'
-        expect(page).to have_content 'Checkbox is visible and selected by default.'
-        expect(page).to have_content 'Require'
+        expect(page).to have_text 'Do not allow'
+        expect(page).to have_text 'Squashing is never performed and the checkbox is hidden.'
+        expect(page).to have_text 'Allow'
+        expect(page).to have_text 'Checkbox is visible and unselected by default.'
+        expect(page).to have_text 'Encourage'
+        expect(page).to have_text 'Checkbox is visible and selected by default.'
+        expect(page).to have_text 'Require'
 
         # fast forward merge train
-        expect(page).to have_content 'merging is only possible if the branch can be rebased without conflicts.'
+        expect(page).to have_text 'merging is only possible if the branch can be rebased without conflicts.'
       end
     end
   end
@@ -45,8 +45,8 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
       it 'shows the Merge Requests settings' do
         visit project_settings_merge_requests_path(project)
 
-        expect(page).to have_content 'Pipelines must succeed'
-        expect(page).to have_content 'All threads must be resolved'
+        expect(page).to have_text 'Pipelines must succeed'
+        expect(page).to have_text 'All threads must be resolved'
 
         visit edit_project_path(project)
 
@@ -59,12 +59,12 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
         find_by_testid('project-features-save-button').send_keys(:return)
 
         # Waiting for page to load to ensure changes are saved in the backend
-        expect(page).to have_content('successfully updated')
+        expect(page).to have_text('successfully updated')
         wait_for_requests
 
         visit project_settings_merge_requests_path(project)
 
-        expect(page).to have_content('Page not found')
+        expect(page).to have_text('Page not found')
       end
     end
 
@@ -76,8 +76,8 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
       end
 
       it 'shows the Merge Requests settings that do not depend on Builds feature' do
-        expect(page).to have_content 'Pipelines must succeed'
-        expect(page).to have_content 'All threads must be resolved'
+        expect(page).to have_text 'Pipelines must succeed'
+        expect(page).to have_text 'All threads must be resolved'
 
         visit edit_project_path(project)
 
@@ -90,13 +90,13 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
         find_by_testid('project-features-save-button').send_keys(:return)
 
         # Waiting for page to load to ensure changes are saved in the backend
-        expect(page).to have_content('successfully updated')
+        expect(page).to have_text('successfully updated')
         wait_for_requests
 
         visit project_settings_merge_requests_path(project)
 
-        expect(page).to have_content 'Pipelines must succeed'
-        expect(page).to have_content 'All threads must be resolved'
+        expect(page).to have_text 'Pipelines must succeed'
+        expect(page).to have_text 'All threads must be resolved'
       end
     end
   end
@@ -109,7 +109,7 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
     end
 
     it 'does not show the Merge Requests settings' do
-      expect(page).to have_content('Page not found')
+      expect(page).to have_text('Page not found')
 
       visit edit_project_path(project)
 
@@ -122,13 +122,13 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
       find_by_testid('project-features-save-button').send_keys(:return)
 
       # Waiting for page to load to ensure changes are saved in the backend
-      expect(page).to have_content('successfully updated')
+      expect(page).to have_text('successfully updated')
       wait_for_requests
 
       visit project_settings_merge_requests_path(project)
 
-      expect(page).to have_content 'Pipelines must succeed'
-      expect(page).to have_content 'All threads must be resolved'
+      expect(page).to have_text 'Pipelines must succeed'
+      expect(page).to have_text 'All threads must be resolved'
     end
   end
 
@@ -254,21 +254,21 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
       choose('project_merge_method_rebase_merge')
 
       expect(page).to have_field('project_project_setting_attributes_automatic_rebase_enabled')
-      expect(find('.js-rebase-merge-container')).to have_selector('.js-automatic-rebase-setting')
+      expect(find('.js-rebase-merge-container')).to have_css('.js-automatic-rebase-setting')
     end
 
     it 'shows checkbox when fast-forward merge method is selected' do
       choose('project_merge_method_ff')
 
       expect(page).to have_field('project_project_setting_attributes_automatic_rebase_enabled')
-      expect(find('.js-fast-forward-container')).to have_selector('.js-automatic-rebase-setting')
+      expect(find('.js-fast-forward-container')).to have_css('.js-automatic-rebase-setting')
     end
 
     it 'displays help text with a documentation link' do
       choose('project_merge_method_ff')
 
       within('.js-automatic-rebase-setting') do
-        expect(page).to have_content('Automatically rebases the source branch onto the target branch before merging.')
+        expect(page).to have_text('Automatically rebases the source branch onto the target branch before merging.')
         expect(page).to have_link('How does automatic rebase work?')
       end
     end
@@ -276,7 +276,7 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
     it 'hides checkbox when merge commit method is selected' do
       choose('project_merge_method_merge')
 
-      expect(page).to have_selector('.js-automatic-rebase-setting.gl-hidden', visible: :hidden)
+      expect(page).to have_css('.js-automatic-rebase-setting.gl-hidden', visible: :hidden)
     end
 
     it 'persists the setting when saved', :aggregate_failures do
@@ -308,7 +308,7 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
       end
 
       it 'allows to change merge request target project behavior' do
-        expect(page).to have_content 'The default target project for merge requests'
+        expect(page).to have_text 'The default target project for merge requests'
 
         radio = find_field('project_project_setting_attributes_mr_default_target_self_false')
         expect(radio).to be_checked
@@ -332,7 +332,7 @@ RSpec.describe 'Projects > Settings > Merge requests', feature_category: :code_r
     it 'does not show target project section' do
       visit project_settings_merge_requests_path(project)
 
-      expect(page).not_to have_content 'The default target project for merge requests'
+      expect(page).to have_no_text 'The default target project for merge requests'
     end
   end
 end

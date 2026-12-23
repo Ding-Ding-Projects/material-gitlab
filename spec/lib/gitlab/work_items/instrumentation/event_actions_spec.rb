@@ -92,6 +92,8 @@ RSpec.describe Gitlab::WorkItems::Instrumentation::EventActions, feature_categor
     it 'returns true for work item events' do
       expect(described_class.valid_work_item_event?(described_class::CREATE)).to be true
       expect(described_class.valid_work_item_event?(described_class::CLOSE)).to be true
+      expect(described_class.valid_work_item_event?(described_class::SOFTWARE_FACTORY_LABEL_ADD)).to be true
+      expect(described_class.valid_work_item_event?(described_class::SOFTWARE_FACTORY_CLOSE)).to be true
     end
 
     it 'returns false for non-work item events' do

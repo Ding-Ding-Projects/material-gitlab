@@ -162,7 +162,7 @@ RSpec.describe Gitlab::EpicWorkItemSync::Diff, feature_category: :team_planning 
       end
 
       context 'when it is different' do
-        it do
+        it 'returns all date and date sourcing attributes' do
           is_expected.to include(
             "start_date_fixed", "due_date_fixed", "start_date_is_fixed", "due_date_is_fixed",
             "start_date_sourcing_milestone", "due_date_sourcing_milestone",

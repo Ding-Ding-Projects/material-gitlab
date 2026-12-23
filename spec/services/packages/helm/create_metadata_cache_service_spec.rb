@@ -7,7 +7,7 @@ RSpec.describe Packages::Helm::CreateMetadataCacheService, :clean_gitlab_redis_s
 
   let_it_be(:project) { create(:project) }
   let_it_be(:channel) { "stable" }
-  let_it_be(:package) { create(:helm_package, project: project) }
+  let_it_be(:package) { create(:helm_package, project: project, without_package_files: true) }
   let_it_be(:package_file) { create(:helm_package_file, package: package, channel: channel) }
 
   let(:lease_key) { "packages:helm:create_metadata_cache_service:metadata_caches:#{project.id}_#{channel}" }
@@ -39,12 +39,51 @@ RSpec.describe Packages::Helm::CreateMetadataCacheService, :clean_gitlab_redis_s
       expect(metadata_content.keys).to contain_exactly('apiVersion', 'entries', 'generated', 'serverInfo')
     end
 
-    it 'finds packages with no recent limit' do
-      expect(Packages::Helm::PackagesFinder).to receive(:new).with(
-        project, channel, with_recent_limit: false
-      ).and_call_original
+    context 'with packages in other channels and beyond the recent limit' do
+      let_it_be(:other_channel_package) { create(:helm_package, project: project, without_package_files: true) }
+      let_it_be(:other_channel_package_file) do
+        create(:helm_package_file, package: other_channel_package, channel: 'beta')
+      end
 
-      execute
+      let_it_be(:recent_package) { create(:helm_package, project: project, without_package_files: true) }
+      let_it_be(:recent_package_file) { create(:helm_package_file, package: recent_package, channel: channel) }
+
+      before do
+        stub_application_setting(package_registry: { 'helm_max_packages_count' => 1 })
+      end
+
+      it 'includes only the channel packages, without the recent limit' do
+        execute
+
+        entries = YAML.load(new_metadata_cache.file.read)['entries']
+        expect(entries.keys).to contain_exactly(package.name, recent_package.name)
+      end
+    end
+
+    context 'with a package whose only channel file is not installable' do
+      let_it_be(:pending_package) { create(:helm_package, project: project, without_package_files: true) }
+      let_it_be(:pending_package_file) do
+        create(:helm_package_file, :pending_destruction, package: pending_package, channel: channel)
+      end
+
+      it 'excludes the package' do
+        execute
+
+        entries = YAML.load(new_metadata_cache.file.read)['entries']
+        expect(entries.keys).to contain_exactly(package.name)
+      end
+    end
+
+    context 'with a non-installable package in the project' do
+      let_it_be(:error_package) { create(:helm_package, :error, project: project, without_package_files: true) }
+      let_it_be(:error_package_file) { create(:helm_package_file, package: error_package, channel: channel) }
+
+      it 'excludes the package' do
+        execute
+
+        entries = YAML.load(new_metadata_cache.file.read)['entries']
+        expect(entries.keys).to contain_exactly(package.name)
+      end
     end
 
     it 'obtains a lease to create a new metadata cache' do

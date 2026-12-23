@@ -5,6 +5,7 @@ module Mutations
     module Epics
       class Create < ::Mutations::BaseMutation
         graphql_name 'BoardEpicCreate'
+        feature_category :planning_views
 
         include Mutations::ResolvesGroup
 
@@ -31,6 +32,8 @@ module Mutations
           description: 'Epic after creation.'
 
         authorize :create_epic
+        authorize_granular_token permissions: :create_epic, boundary_argument: :group_path,
+          boundary_type: :group
 
         def resolve(**args)
           group_path = args.delete(:group_path)

@@ -23,7 +23,7 @@ module Bitbucket
 
       loop do
         return yield
-      rescue OAuth2::Error, HTTParty::ResponseError => e
+      rescue OAuth2::Error, HTTParty::ResponseError, Bitbucket::Error::InvalidResponse => e
         raise unless retryable_error?(e)
 
         retries, delay = handle_error(retries, delay, e.message)
@@ -45,6 +45,8 @@ module Bitbucket
         exception.response.status if exception.response.respond_to?(:status)
       when HTTParty::ResponseError
         exception.response.code.to_i if exception.response.respond_to?(:code)
+      when Bitbucket::Error::InvalidResponse
+        exception.http_status
       end
     end
 

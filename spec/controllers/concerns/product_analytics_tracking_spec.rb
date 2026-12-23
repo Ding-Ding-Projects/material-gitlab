@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe ProductAnalyticsTracking, :snowplow, feature_category: :product_analytics do
+RSpec.describe ProductAnalyticsTracking, :snowplow, feature_category: :application_instrumentation do
   include TrackingHelpers
   include SnowplowHelpers
 
@@ -85,7 +85,7 @@ RSpec.describe ProductAnalyticsTracking, :snowplow, feature_category: :product_a
 
         expect_internal_tracking
 
-        subject
+        track_internal_event
       end
 
       it 'does not track the event if DNT is enabled' do
@@ -93,7 +93,7 @@ RSpec.describe ProductAnalyticsTracking, :snowplow, feature_category: :product_a
 
         expect_no_internal_tracking
 
-        subject
+        track_internal_event
       end
 
       it 'does not track the event if the format is not HTML' do
@@ -107,7 +107,7 @@ RSpec.describe ProductAnalyticsTracking, :snowplow, feature_category: :product_a
 
         expect_no_internal_tracking
 
-        subject
+        track_internal_event
       end
     end
 
@@ -192,8 +192,8 @@ RSpec.describe ProductAnalyticsTracking, :snowplow, feature_category: :product_a
         action: 'an_action',
         label: 'a_label',
         destinations: [:redis_hll, :snowplow],
-        conditions: [:custom_condition_one?, :custom_condition_two?]
-      ) { |controller| controller.get_custom_id }
+        conditions: [:custom_condition_one?, :custom_condition_two?], &:get_custom_id
+      )
 
       track_internal_event :internal_event, name: 'an_internal_event'
 

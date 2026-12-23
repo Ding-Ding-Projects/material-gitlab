@@ -26,7 +26,9 @@ RSpec.describe Resolvers::Ai::DuoWorkflows::PipelineWorkflowsResolver, feature_c
     stub_licensed_features(ai_workflows: true)
     allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_call_original
     allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-    allow(user).to receive(:allowed_to_use?).and_return(true)
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+    end
   end
 
   def resolve_workflows(pipeline)

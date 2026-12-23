@@ -9,6 +9,14 @@ module DependencyManagement
 
       attr_reader :sbom_occurrence, :vulnerability, :source_ref, :target_ref
 
+      # Squeezes hyphen runs and trims edge hyphens, so BatchRequest.source_ref_for can cut the result and chomp one.
+      def self.sanitize_ref_segment(value)
+        value
+          .downcase
+          .gsub(/[^a-z0-9]/, '-').squeeze('-')
+          .gsub(/^-|-$/, '')
+      end
+
       def initialize(sbom_occurrence:, vulnerability:, target_ref: nil)
         raise ArgumentError, 'sbom_occurrence is required' unless sbom_occurrence
         raise ArgumentError, 'vulnerability is required' unless vulnerability
@@ -41,17 +49,22 @@ module DependencyManagement
         sbom_occurrence.component_name
       end
 
+      # The updater takes a list, as a BatchRequest sends one.
+      def dependency_names
+        [dependency]
+      end
+
+      # A single request answers like a BatchRequest of one.
+      def requests
+        [self]
+      end
+
       def current_version
         sbom_occurrence.version
       end
 
-      # Sanitizes dependency name for use in branch names.
-      # Replaces non-alphanumeric characters with hyphens and lowercases.
       def dep_name_sanitized
-        dependency
-          .downcase
-          .gsub(/[^a-z0-9]/, '-').squeeze('-')
-          .gsub(/^-|-$/, '')
+        self.class.sanitize_ref_segment(dependency)
       end
 
       # Extracts the major version from the current version.

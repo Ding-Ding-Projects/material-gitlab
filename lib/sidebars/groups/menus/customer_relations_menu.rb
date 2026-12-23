@@ -40,7 +40,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::PlanMenu,
             active_routes: { controller: %w[groups/crm/contacts groups/crm/organizations] },
             item_id: :crm_contacts,
-            description: _('Build stronger customer relationships by tracking interactions and organizations'),
+            description: _('Track customer contacts and organizations'),
             library_icon: 'customer-relations'
           )
         end

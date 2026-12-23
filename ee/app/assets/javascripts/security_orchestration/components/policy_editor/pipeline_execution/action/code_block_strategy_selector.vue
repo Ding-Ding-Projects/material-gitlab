@@ -1,7 +1,6 @@
 <script>
 import { GlCollapsibleListbox } from '@gitlab/ui';
 import CodeBlockDeprecatedStrategyBadge from 'ee/security_orchestration/components/policy_editor/pipeline_execution/action/code_block_deprecated_strategy_badge.vue';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   CUSTOM_STRATEGY_OPTIONS,
   CUSTOM_STRATEGY_OPTIONS_LISTBOX_ITEMS,
@@ -19,7 +18,6 @@ export default {
     CodeBlockDeprecatedStrategyBadge,
     GlCollapsibleListbox,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     strategy: {
       type: String,
@@ -38,11 +36,7 @@ export default {
         ? CUSTOM_STRATEGY_OPTIONS_WITH_DEPRECATED_LISTBOX_ITEMS
         : CUSTOM_STRATEGY_OPTIONS_LISTBOX_ITEMS;
 
-      if (this.glFeatures.scheduledPipelineExecutionPolicies) {
-        return [...items, { value: SCHEDULE, text: SCHEDULE_TEXT }];
-      }
-
-      return items;
+      return [...items, { value: SCHEDULE, text: SCHEDULE_TEXT }];
     },
     toggleText() {
       return CUSTOM_STRATEGY_OPTIONS[this.strategy];

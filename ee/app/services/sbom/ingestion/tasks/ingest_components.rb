@@ -14,11 +14,9 @@ module Sbom
 
         def existing_records
           @existing_records ||= occurrence_maps.map do |occurrence_map|
-            Sbom::Component.by_unique_attributes(*occurrence_map.to_h.values_at(
-              :name,
-              :purl_type,
-              :component_type,
-              :organization_id))
+            name, purl_type, component_type = occurrence_map.to_h.values_at(:name, :purl_type, :component_type)
+
+            Sbom::Component.by_unique_attributes(name, purl_type, component_type, organization_id)
           end.reduce(:or)
         end
 

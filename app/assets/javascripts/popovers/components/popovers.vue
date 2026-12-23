@@ -32,11 +32,11 @@ export default {
   created() {
     this.observer = new MutationObserver((mutations) => {
       mutations.forEach((mutation) => {
-        mutation.removedNodes.forEach(this.dispose);
+        mutation.removedNodes.forEach((node) => this.dispose(node));
       });
     });
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.observer.disconnect();
   },
   methods: {

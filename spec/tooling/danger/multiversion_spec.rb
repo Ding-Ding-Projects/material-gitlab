@@ -10,15 +10,14 @@ require_relative '../../../tooling/danger/project_helper'
 RSpec.describe Tooling::Danger::Multiversion, feature_category: :shared do
   include_context "with dangerfile"
 
-  subject(:multiversion) { fake_danger.new(helper: fake_helper, git: fake_git) }
+  subject(:multiversion) { fake_danger.new(helper: fake_helper) }
 
   let(:fake_danger) { DangerSpecHelper.fake_danger.include(described_class) }
   let(:ci_env) { true }
 
   before do
     allow(fake_helper).to receive(:ci?).and_return(ci_env)
-    allow(fake_git).to receive(:modified_files).and_return(modified_files)
-    allow(fake_git).to receive(:added_files).and_return(added_files)
+    allow(fake_helper).to receive_messages(modified_files: modified_files, added_files: added_files)
   end
 
   describe '#check!' do
@@ -43,6 +42,7 @@ RSpec.describe Tooling::Danger::Multiversion, feature_category: :shared do
         %w[doc/api/graphql/reference/_index.md] | %w[]
         %w[app/assets/javascripts/graphql_shared/possible_types.json] | %w[]
         %w[app/models/users/callout.rb doc/api/graphql/reference/_index.md] | %w[]
+        %w[domains/cd/app/graphql/queries/foo.query.graphql] | %w[]
       end
 
       with_them do
@@ -71,6 +71,8 @@ RSpec.describe Tooling::Danger::Multiversion, feature_category: :shared do
         %w[app/models/users/callout.rb doc/api/graphql/reference/_index.md app/assets/foo.vue] | %w[]
         %w[app/assets/helloworld.vue app/assets/javascripts/graphql_shared/possible_types.json] | %w[]
         %w[app/assets/helloworld.vue] | %w[doc/api/graphql/reference/_index.md]
+        %w[domains/cd/app/assets/helloworld.vue] | %w[domains/cd/app/graphql/type.rb]
+        %w[domains/cd/ee/app/graphql/queries/foo.query.graphql] | %w[domains/cd/ee/app/graphql/types/foo_type.rb]
       end
 
       with_them do

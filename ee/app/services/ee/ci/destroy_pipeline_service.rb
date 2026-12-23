@@ -7,7 +7,7 @@ module EE
 
       override :execute
       def execute(pipeline)
-        response = super(pipeline)
+        response = super
         log_audit_event(pipeline) if record_destroyed?(pipeline)
         response
       end

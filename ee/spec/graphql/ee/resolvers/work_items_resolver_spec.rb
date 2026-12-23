@@ -351,6 +351,24 @@ RSpec.describe Resolvers::WorkItemsResolver, feature_category: :team_planning do
           end
 
           it_behaves_like 'uses advanced finder for ES'
+
+          it 'passes relative date filters to the advanced finder as absolute dates' do
+            freeze_time do
+              resolved_args = satisfy do |args|
+                !args.key?(:relative_date_filters) && args[:created_after] == 7.days.ago.beginning_of_day
+              end
+
+              expect(::Search::AdvancedFinders::WorkItemsFinder).to receive(:new)
+                .with(anything, anything, anything, resolved_args).and_call_original
+              expect(::WorkItems::WorkItemsFinder).not_to receive(:new)
+
+              args = {
+                label_name: work_item1.labels,
+                relative_date_filters: { created_after: { amount: -7, unit: 'DAY' } }
+              }
+              batch_sync { resolve_items(args, glql_ctx).to_a }
+            end
+          end
         end
 
         context 'when glql_es_integration feature flag is disabled' do

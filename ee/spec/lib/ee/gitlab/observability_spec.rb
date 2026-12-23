@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Observability, feature_category: :observability do
+RSpec.describe Gitlab::Observability, feature_category: :incident_management do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
 
@@ -27,7 +27,7 @@ RSpec.describe Gitlab::Observability, feature_category: :observability do
   describe '.operations_url' do
     subject { described_class.operations_url(project) }
 
-    it do
+    it 'returns the project operations API path with a $SERVICE_NAME$ placeholder' do
       is_expected.to eq(
         "/api/v4/projects/#{project.id}/observability/v1/services/$SERVICE_NAME$/operations"
       )

@@ -14,5 +14,16 @@ RSpec.describe SystemNoteHelper do
         expect(system_note_icon_name).to eq('iteration')
       end
     end
+
+    context 'for a merge train note' do
+      let(:note) do
+        build_stubbed(:note_on_merge_request, :system,
+          system_note_metadata: build_stubbed(:system_note_metadata, action: 'merge_train'))
+      end
+
+      it 'returns the merge request system note icon name' do
+        expect(system_note_icon_name).to eq('mr-system-note-empty')
+      end
+    end
   end
 end

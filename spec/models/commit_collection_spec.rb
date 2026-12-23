@@ -65,8 +65,7 @@ RSpec.describe CommitCollection, feature_category: :source_code_management do
 
       before do
         allow(commit).to receive_message_chain(:signature, :verified_system?).and_return(true)
-        allow(commit).to receive(:author_email).and_return(author_email)
-        allow(commit).to receive(:committer_email).and_return(committer_email)
+        allow(commit).to receive_messages(author_email: author_email, committer_email: committer_email)
       end
 
       it 'users committer email to identify committers' do
@@ -94,8 +93,7 @@ RSpec.describe CommitCollection, feature_category: :source_code_management do
 
       before do
         allow(commit).to receive_message_chain(:signature, :verified_system?).and_return(true)
-        allow(commit).to receive(:author_email).and_return(author_email)
-        allow(commit).to receive(:committer_email).and_return(committer_email)
+        allow(commit).to receive_messages(author_email: author_email, committer_email: committer_email)
       end
 
       it 'returns the committer email' do
@@ -106,24 +104,6 @@ RSpec.describe CommitCollection, feature_category: :source_code_management do
         it 'returns the author email' do
           expect(collection.committer_emails(include_author_when_signed: true)).to contain_exactly(author_email)
         end
-      end
-    end
-  end
-
-  describe '#committer_user_ids' do
-    subject(:collection) { described_class.new(project, [commit]) }
-
-    it 'returns an array of committer user IDs' do
-      user = create(:user, email: commit.committer_email)
-
-      expect(collection.committer_user_ids).to contain_exactly(user.id)
-    end
-
-    context 'when there are no committers' do
-      subject(:collection) { described_class.new(project, []) }
-
-      it 'returns an empty array' do
-        expect(collection.committer_user_ids).to be_empty
       end
     end
   end
@@ -143,11 +123,11 @@ RSpec.describe CommitCollection, feature_category: :source_code_management do
     let(:another_commit) { project.commit("60ecb67744cb56576c30214ff52294f8ce2def98") }
 
     let!(:pipeline) do
-      create(:ci_empty_pipeline, ref: 'master', sha: commit.id, status: 'success', project: project)
+      create(:ci_pipeline, ref: 'master', sha: commit.id, status: 'success', project: project)
     end
 
     let!(:another_pipeline) do
-      create(:ci_empty_pipeline, ref: 'master', sha: another_commit.id, status: 'success', project: project)
+      create(:ci_pipeline, ref: 'master', sha: another_commit.id, status: 'success', project: project)
     end
 
     let(:collection) { described_class.new(project, [commit, another_commit]) }
@@ -278,10 +258,10 @@ RSpec.describe CommitCollection, feature_category: :source_code_management do
     let(:gitaly_commit_with_tags) { project.commit('5937ac0a7beb003549fc5fd26fc247adbce4a52e') }
     let(:collection) { described_class.new(project, [gitaly_commit_with_tags]) }
 
-    subject { collection.load_tags }
+    subject(:load_tags) { collection.load_tags }
 
     it 'loads tags' do
-      subject
+      load_tags
 
       expect(collection.commits[0].referenced_by).to contain_exactly('refs/tags/v1.1.0')
     end

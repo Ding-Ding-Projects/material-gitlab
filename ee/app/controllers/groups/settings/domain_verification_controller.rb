@@ -9,6 +9,7 @@ module Groups
       before_action :authorize_admin_group!
       before_action :set_domain, except: [:index, :new, :create]
       before_action :sso_enforcement_redirect, only: [:index, :new]
+      before_action :check_verify_rate_limit!, only: :verify
 
       feature_category :system_access
       urgency :low
@@ -65,20 +66,26 @@ module Groups
       end
 
       def destroy
-        ::Pages::Domains::DeleteService.new(@domain.project, current_user).execute(@domain)
+        domain = ::Pages::Domains::DeleteService.new(@domain.project, current_user).execute(@domain)
 
         respond_to do |format|
           format.html do
-            redirect_to group_settings_domain_verification_index_path(@group),
-              status: :found,
-              notice: s_('DomainVerification|Domain was removed')
+            if domain&.destroyed?
+              redirect_to group_settings_domain_verification_index_path(@group),
+                status: :found,
+                notice: s_('DomainVerification|Domain was removed')
+            else
+              redirect_to group_settings_domain_verification_index_path(@group),
+                status: :found,
+                alert: s_('DomainVerification|Failed to remove domain')
+            end
           end
           format.js
         end
       end
 
       def verify
-        result = VerifyPagesDomainService.new(@domain).execute
+        result = VerifyPagesDomainService.new(@domain, current_user).execute
 
         if result[:status] == :success
           flash[:notice] = s_('DomainVerification|Successfully verified domain ownership')
@@ -110,6 +117,10 @@ module Groups
         render_404 unless group.domain_verification_available?
       end
 
+      def check_verify_rate_limit!
+        check_rate_limit!(:pages_domain_verify, scope: { user: current_user }, redirect_back: true)
+      end
+
       def domain_presenter
         @domain_presenter ||= @domain.present(current_user: current_user)
       end
@@ -129,11 +140,12 @@ module Groups
       end
 
       def update_params
-        params.fetch(:pages_domain, {}).permit(:user_provided_key, :user_provided_certificate, :auto_ssl_enabled)
+        params.permit(pages_domain: [:user_provided_key, :user_provided_certificate, :auto_ssl_enabled])
+          .fetch(:pages_domain, ActionController::Parameters.new.permit!)
       end
 
       def set_domain
-        @domain ||= group.all_projects_pages_domains(only_verified: false).find_by_domain!(params[:id].to_s)
+        @domain ||= group.all_projects_pages_domains(only_verified: false).find_by_domain!(params.permit(:id)[:id].to_s)
       end
 
       def sso_enforcement_redirect

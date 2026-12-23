@@ -22,6 +22,6 @@ RSpec.describe 'Profile > Comment templates > User deletes comment template', :j
       click_button 'Delete'
     end
 
-    expect(page).not_to have_content(saved_reply.name)
+    expect(page).to have_no_content(saved_reply.name)
   end
 end

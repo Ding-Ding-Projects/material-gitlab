@@ -30,7 +30,7 @@ RSpec.describe 'Projects > Settings > Visibility settings', :js, feature_categor
 
     context 'disable email notifications' do
       it 'is visible' do
-        expect(page).to have_selector('.js-emails-enabled', visible: :visible)
+        expect(page).to have_css('.js-emails-enabled', visible: :visible)
       end
 
       it 'accepts the changed state' do
@@ -40,6 +40,27 @@ RSpec.describe 'Projects > Settings > Visibility settings', :js, feature_categor
 
         expect { save_permissions_group }.to change { updated_emails_disabled? }.to(true)
       end
+    end
+  end
+
+  context 'as owner when a parent group turned email notifications off' do
+    let(:group) { create(:group) }
+    let(:project) { create(:project, group: group) }
+
+    before do
+      group.namespace_settings.update!(emails_enabled: false)
+      project.project_setting.update!(emails_enabled: true, show_diff_preview_in_email: true)
+      project.add_owner(user)
+      sign_in(user)
+      visit edit_project_path(project)
+    end
+
+    it 'shows the setting locked by the group and keeps the project settings on save', :aggregate_failures do
+      expect(page).to have_field('Enable email notifications', disabled: true, checked: false)
+      expect(page).to have_testid('emails-cascading-lock-icon')
+
+      expect { save_permissions_group }
+        .not_to change { project.project_setting.reload.slice(:emails_enabled, :show_diff_preview_in_email) }
     end
   end
 
@@ -55,13 +76,13 @@ RSpec.describe 'Projects > Settings > Visibility settings', :js, feature_categor
     it 'project visibility is locked' do
       visibility_select_container = find('.project-visibility-setting')
 
-      expect(visibility_select_container).to have_selector 'select[name="project[visibility_level]"]:disabled'
+      expect(visibility_select_container).to have_css 'select[name="project[visibility_level]"]:disabled'
       expect(visibility_select_container).to have_content 'Accessible by anyone, regardless of authentication.'
     end
 
     context 'disable email notifications' do
       it 'is not available' do
-        expect(page).not_to have_selector('.js-emails-enabled', visible: :visible)
+        expect(page).to have_no_css('.js-emails-enabled', visible: :visible)
       end
     end
   end

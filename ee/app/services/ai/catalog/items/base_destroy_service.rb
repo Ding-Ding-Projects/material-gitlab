@@ -4,6 +4,10 @@ module Ai
   module Catalog
     module Items
       class BaseDestroyService < Ai::Catalog::BaseService
+        SERVICE_ACCOUNT_REMOVAL_DELAY = 1.second
+        SERVICE_ACCOUNT_REMOVAL_BATCH_SIZE = 100
+        SERVICE_ACCOUNT_REMOVAL_BATCH_DELAY = 30.seconds
+
         def initialize(project:, current_user:, params:)
           @item = params[:item]
           super
@@ -52,14 +56,44 @@ module Ai
         end
 
         def perform_hard_delete
+          service_account_group_id_pairs = []
+
           item.class.transaction do
-            item.consumers.each_batch do |batch|
+            # The triggers of the consumers are deleted by cascade.
+            ::Ai::FlowTriggers::RevokeAutonomousAccountAccessWorker.revoke_after_commit(current_user.id, item.consumers)
+
+            item.consumers.each_batch(of: ApplicationRecord::MAX_PLUCK) do |batch|
+              service_account_group_id_pairs.concat(batch.service_account_group_id_pairs)
               batch.delete_all
             end
+
+            item.dependents.each_batch do |batch|
+              batch.delete_all
+            end
+
             item.destroy
           end
 
+          remove_service_accounts_from_group_hierarchies(service_account_group_id_pairs)
+
           ServiceResponse.success
+        end
+
+        # @note `delete_all` skips ItemConsumers::DestroyService, which removes each group consumer's service
+        #   account from the group's projects. The jobs are spread out, so other groups' removal jobs run between them.
+        def remove_service_accounts_from_group_hierarchies(service_account_group_id_pairs)
+          return if service_account_group_id_pairs.empty?
+
+          args_list = service_account_group_id_pairs.uniq.map do |service_account_id, group_id|
+            [current_user.id, service_account_id, group_id, { 'skip_authorization' => true }]
+          end
+
+          # rubocop:disable Scalability/BulkPerformWithContext -- the request's context, with current_user, applies
+          Ai::Catalog::DeleteServiceAccountMembersFromHierarchyWorker.bulk_perform_in(
+            SERVICE_ACCOUNT_REMOVAL_DELAY, args_list,
+            batch_size: SERVICE_ACCOUNT_REMOVAL_BATCH_SIZE, batch_delay: SERVICE_ACCOUNT_REMOVAL_BATCH_DELAY
+          )
+          # rubocop:enable Scalability/BulkPerformWithContext
         end
 
         def perform_soft_delete
@@ -70,7 +104,7 @@ module Ai
         end
 
         def destroy_item_consumer
-          consumer = project.configured_ai_catalog_items.for_item(item).first
+          consumer = project.ai_catalog_item_consumers.for_item(item).first
 
           return ServiceResponse.success unless consumer
 

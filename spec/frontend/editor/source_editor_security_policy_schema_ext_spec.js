@@ -5,7 +5,6 @@ import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { TEST_HOST } from 'helpers/test_constants';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import {
-  getSecurityPolicyListUrl,
   getSecurityPolicySchemaUrl,
   getSinglePolicySchema,
   SecurityPolicySchemaExtension,
@@ -111,33 +110,16 @@ const mockNonExistentPolicyProperties = {
   },
 };
 
-describe('getSecurityPolicyListUrl', () => {
-  it.each`
-    input                                                     | output
-    ${{ namespacePath: '' }}                                  | ${`${TEST_HOST}/groups/-/security/policies`}
-    ${{ namespacePath: 'test', namespaceType: 'group' }}      | ${`${TEST_HOST}/groups/test/-/security/policies`}
-    ${{ namespacePath: '', namespaceType: 'project' }}        | ${`${TEST_HOST}/-/security/policies`}
-    ${{ namespacePath: 'test', namespaceType: 'project' }}    | ${`${TEST_HOST}/test/-/security/policies`}
-    ${{ namespacePath: undefined, namespaceType: 'project' }} | ${`${TEST_HOST}/-/security/policies`}
-    ${{ namespacePath: undefined, namespaceType: 'group' }}   | ${`${TEST_HOST}/groups/-/security/policies`}
-    ${{ namespacePath: null, namespaceType: 'project' }}      | ${`${TEST_HOST}/-/security/policies`}
-    ${{ namespacePath: null, namespaceType: 'group' }}        | ${`${TEST_HOST}/groups/-/security/policies`}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(getSecurityPolicyListUrl(input)).toBe(output);
-  });
-});
-
 describe('getSecurityPolicySchemaUrl', () => {
-  it.each`
+  describe.each`
     namespacePath | namespaceType | output
     ${'test'}     | ${'project'}  | ${`${TEST_HOST}/test/-/security/policies/schema`}
     ${'test'}     | ${'group'}    | ${`${TEST_HOST}/groups/test/-/security/policies/schema`}
-  `(
-    'returns $output when passed $namespacePath and $namespaceType',
-    ({ namespacePath, namespaceType, output }) => {
+  `('when passed $namespacePath and $namespaceType', ({ namespacePath, namespaceType, output }) => {
+    it('returns the schema url', () => {
       expect(getSecurityPolicySchemaUrl({ namespacePath, namespaceType })).toBe(output);
-    },
-  );
+    });
+  });
 });
 
 describe('getSinglePolicySchema', () => {
@@ -182,16 +164,17 @@ describe('getSinglePolicySchema', () => {
     ).resolves.toStrictEqual({});
   });
 
-  it.each`
+  describe.each`
     policyType
     ${'scan_execution_policy'}
     ${'approval_policy'}
     ${'reused_policy'}
-  `(
-    'returns schema with policy type wrapper when ff is enabled for $policyType',
-    async ({ policyType }) => {
+  `('when the schema request succeeds for $policyType', ({ policyType }) => {
+    beforeEach(() => {
       mock.onGet().reply(HTTP_STATUS_OK, mockSchema);
+    });
 
+    it('returns schema with policy type wrapper', async () => {
       await expect(
         getSinglePolicySchema({
           namespacePath: mockNamespacePath,
@@ -199,8 +182,8 @@ describe('getSinglePolicySchema', () => {
           policyType,
         }),
       ).resolves.toStrictEqual(mockCommonExtendedSchema(policyType));
-    },
-  );
+    });
+  });
 });
 
 describe('SecurityPolicySchemaExtension', () => {

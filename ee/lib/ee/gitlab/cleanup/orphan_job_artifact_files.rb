@@ -18,18 +18,14 @@ module EE
         def run!
           super
 
-          if ::Gitlab::Geo.secondary?
-            log_info("... and delete #{total_geo_registries} Geo registry records.")
-          end
+          log_info("... and delete #{total_geo_registries} Geo registry records.") if ::Gitlab::Geo.secondary?
         end
 
         override :update_stats!
         def update_stats!(batch)
           super
 
-          if ::Gitlab::Geo.secondary?
-            self.total_geo_registries += batch.geo_registries_count
-          end
+          self.total_geo_registries += batch.geo_registries_count if ::Gitlab::Geo.secondary?
         end
       end
     end

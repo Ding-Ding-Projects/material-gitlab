@@ -16,15 +16,15 @@ RSpec.describe 'Incident Management index', :js, feature_category: :incident_man
 
   context 'when a developer displays the incident list' do
     it 'shows the status tabs' do
-      expect(page).to have_selector('.gl-tabs')
+      expect(page).to have_css('.gl-tabs')
     end
 
     it 'shows the filtered search' do
-      expect(page).to have_selector('.filtered-search-wrapper')
+      expect(page).to have_css('.filtered-search-wrapper')
     end
 
     it 'shows the alert table' do
-      expect(page).to have_selector('.gl-table')
+      expect(page).to have_css('.gl-table')
     end
 
     it 'alert page title' do

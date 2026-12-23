@@ -1,3 +1,4 @@
+# @feature_category: compliance_management
 query frameworkCoverage($groupPath: ID!) {
   group(fullPath: $groupPath) {
     id
@@ -14,6 +15,9 @@ query frameworkCoverage($groupPath: ID!) {
           name
           color
           namespaceId
+          namespace @gl_introduced(version: "19.7.0") {
+            id
+          }
         }
       }
     }

@@ -20,6 +20,7 @@ module Backup
 
       def execute!
         return unless backup_task_enabled?
+        return unless backup_task_in_backup?
 
         logger.info "Restoring #{backup_task.human_name} ... "
 
@@ -45,6 +46,15 @@ module Backup
         return true if backup_task.enabled?
 
         logger.info "Restoring #{backup_task.human_name} ... [DISABLED]"
+        false
+      end
+
+      def backup_task_in_backup?
+        return true unless backup_task.skip_restore_if_not_in_backup?
+        return true if File.exist?(backup_path.join(backup_task.destination_path))
+
+        logger.warn "Restoring #{backup_task.human_name} ... [SKIPPED] " \
+          "#{backup_task.destination_path} is not in the backup"
         false
       end
 

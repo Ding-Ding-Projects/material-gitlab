@@ -44,7 +44,7 @@ module EE
       end
 
       def card_match
-        return render_404 unless ::Gitlab.com?
+        return render_404 unless ::Gitlab::Saas.feature_available?(:identity_verification)
 
         credit_card_validation = user.credit_card_validation
 
@@ -56,7 +56,7 @@ module EE
       end
 
       def phone_match
-        return render_404 unless ::Gitlab.com?
+        return render_404 unless ::Gitlab::Saas.feature_available?(:identity_verification)
 
         phone_number_validation = user.phone_number_validation
 
@@ -71,7 +71,9 @@ module EE
 
       override :users_with_included_associations
       def users_with_included_associations(users)
-        super.includes(:oncall_schedules, :escalation_policies, :user_highest_role, :member_role).preload(:elevated_members) # rubocop: disable CodeReuse/ActiveRecord
+        admin_role = extract_admin_roles? ? :admin_role : :member_role
+
+        super.includes(:oncall_schedules, :escalation_policies, :user_highest_role, admin_role).preload(:elevated_members) # rubocop: disable CodeReuse/ActiveRecord -- preloads associations for the admin users list
       end
 
       override :partial_email_search?
@@ -91,13 +93,6 @@ module EE
         update_user do
           user.unlock_access!(unlocked_by: current_user)
         end
-      end
-
-      override :prepare_user_for_update
-      def prepare_user_for_update(user)
-        super
-
-        user.skip_enterprise_user_email_change_restrictions!
       end
 
       override :after_successful_create_hook
@@ -159,19 +154,27 @@ module EE
 
       def allowed_user_params
         super + [
-          namespace_attributes: [
-            :id,
-            :shared_runners_minutes_limit,
-            { gitlab_subscription_attributes: [:hosted_plan_id] }
-          ],
-          custom_attributes_attributes: [:id, :value]
+          {
+            namespace_attributes: [
+              :id,
+              :shared_runners_minutes_limit,
+              { gitlab_subscription_attributes: [:hosted_plan_name_uid] }
+            ],
+            custom_attributes_attributes: [:id, :value]
+          }
         ]
       end
 
       def filter_users
         return super unless admin_role_param
 
-        super.with_admin_role(admin_role_param)
+        assignments = extract_admin_roles? ? ::Authz::UserAdminRole : ::Users::UserMemberRole
+
+        assignments.filter_users(super, admin_role_param)
+      end
+
+      def extract_admin_roles?
+        ::Feature.enabled?(:extract_admin_roles_from_member_roles, :instance)
       end
 
       def admin_role_param

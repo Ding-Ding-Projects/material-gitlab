@@ -6,12 +6,13 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { isLoggedIn } from '~/lib/utils/common_utils';
 import { createAlert } from '~/alert';
-import { SIMPLE_BLOB_VIEWER, RICH_BLOB_VIEWER } from '~/blob/components/constants';
+import * as urlUtility from '~/lib/utils/url_utility';
+import { SIMPLE_BLOB_VIEWER, RICH_BLOB_VIEWER, BLAME_VIEWER } from '~/blob/components/constants';
 import projectInfoQuery from 'ee_else_ce/repository/queries/project_info.query.graphql';
 import BlobOverflowMenu from '~/repository/components/header_area/blob_overflow_menu.vue';
 import BlobDefaultActionsGroup from '~/repository/components/header_area/blob_default_actions_group.vue';
 import BlobRepositoryActionsGroup from '~/repository/components/header_area/blob_repository_actions_group.vue';
-import BlobButtonGroup from 'ee_else_ce/repository/components/header_area/blob_button_group.vue';
+import BlobButtonGroup from '~/repository/components/header_area/blob_button_group.vue';
 import BlobDeleteFileGroup from '~/repository/components/header_area/blob_delete_file_group.vue';
 import createRouter from '~/repository/router';
 import { projectMock, blobControlsDataMock, refMock } from 'ee_else_ce_jest/repository/mock_data';
@@ -38,7 +39,6 @@ describe('Blob Overflow Menu', () => {
     propsData = {},
     projectInfoResolver = projectInfoQuerySuccessResolver,
     provide = {},
-    routerOverride = {},
   } = {}) => {
     fakeApollo = createMockApollo([[projectInfoQuery, projectInfoResolver]]);
     router = createRouter(projectPath, refMock);
@@ -46,7 +46,6 @@ describe('Blob Overflow Menu', () => {
     await router.push({
       name: 'blobPathDecoded',
       params: { path: '/some/file.js' },
-      ...routerOverride,
     });
 
     wrapper = shallowMountExtended(BlobOverflowMenu, {
@@ -93,41 +92,141 @@ describe('Blob Overflow Menu', () => {
     expect(findBlobActionsDropdown().props('toggleText')).toBe('File actions');
   });
 
-  it('creates an alert with the correct message, when projectInfo query fails', async () => {
-    await createComponent({ projectInfoResolver: projectInfoQueryErrorResolver });
+  it('queries project info with the file path', () => {
+    expect(projectInfoQuerySuccessResolver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath,
+        path: blobControlsDataMock.repository.blobs.nodes[0].path,
+      }),
+    );
+  });
 
-    expect(createAlert).toHaveBeenCalledWith({
-      message: 'An error occurred while fetching lock information, please try again.',
+  describe('when projectInfo query fails', () => {
+    beforeEach(async () => {
+      await createComponent({ projectInfoResolver: projectInfoQueryErrorResolver });
+    });
+
+    it('creates an alert with the correct message', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'An error occurred while fetching lock information, please try again.',
+      });
+    });
+  });
+
+  describe('when blob info has not loaded yet', () => {
+    // blob_controls.vue provides `{}` while its query is loading or after it fails,
+    // so the viewers are undefined here
+    beforeEach(async () => {
+      await createComponent({ provide: { blobInfo: {} } });
+    });
+
+    it('still renders the file actions menu', () => {
+      expect(findBlobActionsDropdown().exists()).toBe(true);
+    });
+  });
+
+  describe('when the projectInfo query returns no project', () => {
+    beforeEach(async () => {
+      await createComponent({
+        projectInfoResolver: jest.fn().mockResolvedValue({ data: { project: null } }),
+      });
+    });
+
+    it('still renders the file actions menu without an error alert', () => {
+      expect(findBlobActionsDropdown().exists()).toBe(true);
+      expect(createAlert).not.toHaveBeenCalled();
     });
   });
 
   describe('active viewer based on plain attribute and blob.richViewer', () => {
     const { richViewer } = blobControlsDataMock.repository.blobs.nodes[0];
 
-    it.each`
+    describe.each`
       plain  | richViewerValue | activeViewerType
       ${'0'} | ${richViewer}   | ${RICH_BLOB_VIEWER}
       ${'1'} | ${richViewer}   | ${SIMPLE_BLOB_VIEWER}
       ${'0'} | ${null}         | ${SIMPLE_BLOB_VIEWER}
       ${'1'} | ${null}         | ${SIMPLE_BLOB_VIEWER}
     `(
-      'activeViewerType is `$activeViewerType` when plain is $plain and richViewer is $richViewerValue',
-      async ({ plain, richViewerValue, activeViewerType }) => {
-        await createComponent({
-          provide: {
-            blobInfo: {
-              ...blobControlsDataMock.repository.blobs.nodes[0],
-              richViewer: richViewerValue,
+      'when plain is $plain and richViewer is $richViewerValue',
+      ({ plain, richViewerValue, activeViewerType }) => {
+        beforeEach(async () => {
+          await createComponent({
+            provide: {
+              blobInfo: {
+                ...blobControlsDataMock.repository.blobs.nodes[0],
+                richViewer: richViewerValue,
+              },
             },
-          },
+          });
+
+          await router.replace({ query: { plain } });
+          await nextTick();
         });
 
-        await router.replace({ query: { plain } });
-        await nextTick();
-
-        expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(activeViewerType);
+        it('sets the expected activeViewerType', () => {
+          expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(activeViewerType);
+        });
       },
     );
+  });
+
+  describe('active viewer when blame is on', () => {
+    describe.each`
+      query                         | activeViewerType
+      ${{ plain: '0', blame: '1' }} | ${BLAME_VIEWER}
+      ${{ blame: '1' }}             | ${BLAME_VIEWER}
+      ${{ plain: '1', blame: '1' }} | ${BLAME_VIEWER}
+    `('when the query is $query', ({ query, activeViewerType }) => {
+      beforeEach(async () => {
+        await createComponent();
+
+        await router.replace({ query });
+        await nextTick();
+      });
+
+      it('sets the expected activeViewerType', () => {
+        expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(activeViewerType);
+      });
+    });
+
+    it('enables copy after blame is turned off and the rich viewer is not showing', async () => {
+      await createComponent();
+
+      await router.replace({ query: { plain: '0', blame: '1' } });
+      await nextTick();
+      expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(BLAME_VIEWER);
+
+      await router.replace({ query: { plain: '1' } });
+      await nextTick();
+      expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(SIMPLE_BLOB_VIEWER);
+    });
+  });
+
+  describe('when the URL has a line hash', () => {
+    beforeEach(async () => {
+      jest.spyOn(urlUtility, 'getLocationHash').mockReturnValue('L20');
+      await createComponent();
+    });
+
+    afterEach(() => {
+      urlUtility.getLocationHash.mockRestore();
+    });
+
+    it('uses the simple viewer, like the blob viewer does', () => {
+      expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(SIMPLE_BLOB_VIEWER);
+    });
+
+    describe('when the plain param is removed, for example with the browser Back button', () => {
+      beforeEach(async () => {
+        await router.replace({ query: { plain: '0' } });
+        await router.replace({ query: {} });
+      });
+
+      it('uses the simple viewer', () => {
+        expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(SIMPLE_BLOB_VIEWER);
+      });
+    });
   });
 
   describe('Default blob actions', () => {
@@ -136,26 +235,36 @@ describe('Blob Overflow Menu', () => {
     });
 
     describe('events', () => {
-      it('proxy copy event when overrideCopy is true', async () => {
-        await createComponent({
-          propsData: {
-            overrideCopy: true,
-          },
+      describe('when overrideCopy is true', () => {
+        beforeEach(async () => {
+          await createComponent({
+            propsData: {
+              overrideCopy: true,
+            },
+          });
+
+          findBlobDefaultActionsGroup().vm.$emit('copy');
         });
 
-        findBlobDefaultActionsGroup().vm.$emit('copy');
-        expect(wrapper.emitted('copy')).toHaveLength(1);
+        it('proxy copy event', () => {
+          expect(wrapper.emitted('copy')).toHaveLength(1);
+        });
       });
 
-      it('does not proxy copy event when overrideCopy is false', () => {
-        createComponent({
-          propsData: {
-            overrideCopy: false,
-          },
+      describe('when overrideCopy is false', () => {
+        beforeEach(async () => {
+          await createComponent({
+            propsData: {
+              overrideCopy: false,
+            },
+          });
+
+          findBlobDefaultActionsGroup().vm.$emit('copy');
         });
 
-        findBlobDefaultActionsGroup().vm.$emit('copy');
-        expect(wrapper.emitted('copy')).toBeUndefined();
+        it('does not proxy copy event', () => {
+          expect(wrapper.emitted('copy')).toBeUndefined();
+        });
       });
 
       it('proxy show-fork-suggestion event from BlobButtonGRoup', () => {
@@ -175,56 +284,78 @@ describe('Blob Overflow Menu', () => {
       expect(findBlobButtonGroup().exists()).toBe(true);
     });
 
-    it('does not render when blob is archived', async () => {
-      await createComponent({
-        provide: {
-          blobInfo: {
-            ...blobControlsDataMock.repository.blobs.nodes[0],
-            archived: true,
+    describe('when blob is archived', () => {
+      beforeEach(async () => {
+        await createComponent({
+          provide: {
+            blobInfo: {
+              ...blobControlsDataMock.repository.blobs.nodes[0],
+              archived: true,
+            },
           },
-        },
+        });
       });
 
-      expect(findBlobButtonGroup().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findBlobButtonGroup().exists()).toBe(false);
+      });
     });
 
-    it('does not render when user is not logged in', async () => {
-      isLoggedIn.mockImplementationOnce(() => false);
-      await createComponent();
+    describe('when user is not logged in', () => {
+      beforeEach(async () => {
+        isLoggedIn.mockImplementationOnce(() => false);
+        await createComponent();
+      });
 
-      expect(findBlobButtonGroup().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findBlobButtonGroup().exists()).toBe(false);
+      });
     });
   });
 
   describe('Blob Delete File Group', () => {
-    it('renders when blob is not archived, and user is logged in', () => {
+    it('renders for a non-archived blob and a logged-in user', () => {
       expect(findBlobDeleteFileGroup().exists()).toBe(true);
     });
 
-    it('does not render when blob is archived', async () => {
-      await createComponent({
-        provide: {
-          blobInfo: {
-            ...blobControlsDataMock.repository.blobs.nodes[0],
-            archived: true,
+    describe('when blob is archived', () => {
+      beforeEach(async () => {
+        await createComponent({
+          provide: {
+            blobInfo: {
+              ...blobControlsDataMock.repository.blobs.nodes[0],
+              archived: true,
+            },
           },
-        },
+        });
       });
 
-      expect(findBlobDeleteFileGroup().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findBlobDeleteFileGroup().exists()).toBe(false);
+      });
     });
 
-    it('does not render when user is not logged in', async () => {
-      isLoggedIn.mockImplementationOnce(() => false);
-      await createComponent();
+    describe('when user is not logged in', () => {
+      beforeEach(async () => {
+        isLoggedIn.mockImplementationOnce(() => false);
+        await createComponent();
+      });
 
-      expect(findBlobDeleteFileGroup().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findBlobDeleteFileGroup().exists()).toBe(false);
+      });
     });
   });
 
   describe('Blob Repository Actions Group', () => {
     it('renders component', () => {
       expect(findBlobRepositoryActionsGroup().exists()).toBe(true);
+    });
+
+    it('passes isBinaryFileType to the component', async () => {
+      await createComponent({ propsData: { isBinaryFileType: true } });
+
+      expect(findBlobRepositoryActionsGroup().props('isBinaryFileType')).toBe(true);
     });
   });
 });

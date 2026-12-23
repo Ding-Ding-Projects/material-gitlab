@@ -52,3 +52,27 @@ export const reactivePaginationMethods = Object.freeze({
     this.paginationVariables = initialPaginationParams();
   },
 });
+
+export const initialKeyedPaginationParams = (keys) =>
+  Object.fromEntries(keys.map((key) => [key, initialPaginationParams()]));
+
+export const keyedPaginationMethods = Object.freeze({
+  handleNextPage(key) {
+    this.paginationVariables = {
+      ...this.paginationVariables,
+      [key]: nextPageParams(this.pageInfo[key]),
+    };
+  },
+  handlePrevPage(key) {
+    this.paginationVariables = {
+      ...this.paginationVariables,
+      [key]: prevPageParams(this.pageInfo[key]),
+    };
+  },
+  resetPagination(key) {
+    this.paginationVariables =
+      key === undefined
+        ? initialKeyedPaginationParams(Object.keys(this.paginationVariables))
+        : { ...this.paginationVariables, [key]: initialPaginationParams() };
+  },
+});

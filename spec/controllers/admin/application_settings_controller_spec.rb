@@ -44,6 +44,17 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
         expect(response).to render_template('admin/application_settings/integrations')
         expect(assigns(:hide_search_settings)).to be(true)
       end
+
+      it 'only lists instance integrations of the current organization', :aggregate_failures do
+        integration = create(:jira_integration, :instance, organization: current_organization)
+        other_integration = create(:redmine_integration, :instance, organization: create(:organization))
+
+        get :integrations
+
+        expect(assigns(:integrations)).to include(integration)
+        expect(assigns(:integrations)).not_to include(other_integration)
+        expect(assigns(:integrations).find { |i| i.to_param == 'redmine' }).to be_new_record
+      end
     end
   end
 
@@ -426,6 +437,25 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
       end
     end
 
+    describe 'Observability provisioner API key' do
+      let(:application_setting) { ApplicationSetting.current }
+      let(:api_key) { SecureRandom.hex(16) }
+
+      it 'updates the key' do
+        put :update, params: { application_setting: { o11y_provisioner_api_key: api_key } }
+
+        expect(application_setting.reload.o11y_provisioner_api_key).to eq(api_key)
+      end
+
+      it 'does not clear the key when submitted blank' do
+        application_setting.update!(o11y_provisioner_api_key: api_key)
+
+        put :update, params: { application_setting: { o11y_provisioner_api_key: '' } }
+
+        expect(application_setting.reload.o11y_provisioner_api_key).to eq(api_key)
+      end
+    end
+
     describe 'Terraform settings' do
       let(:application_setting) { ApplicationSetting.current }
 
@@ -509,6 +539,18 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
         expect(response).to redirect_to(general_admin_application_settings_path)
       end
     end
+
+    context 'for model experiment settings' do
+      let(:application_settings) { ApplicationSetting.current }
+
+      it 'updates ml_experiment_tracking_run_retention_days setting' do
+        expect do
+          put :update, params: { application_setting: { ml_experiment_tracking_run_retention_days: 730 } }
+        end.to change { application_settings.reload.ml_experiment_tracking_run_retention_days }.from(0).to(730)
+
+        expect(response).to redirect_to(general_admin_application_settings_path)
+      end
+    end
   end
 
   describe 'PUT #reset_registration_token', feature_category: :user_management do
@@ -529,7 +571,7 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
     end
   end
 
-  describe 'PUT #reset_error_tracking_access_token', feature_category: :observability do
+  describe 'PUT #reset_error_tracking_access_token', feature_category: :incident_management do
     before do
       sign_in(admin)
     end
@@ -600,8 +642,7 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
     subject(:download_manifest) { get :slack_app_manifest_download }
 
     it 'downloads the GitLab for Slack app manifest' do
-      stub_feature_flags(slack_duo_agent: false)
-      allow(Slack::Manifest).to receive(:to_h).with(duo_enabled: false).and_return({ foo: 'bar' })
+      allow(Slack::Manifest).to receive(:to_h).and_return({ foo: 'bar' })
 
       download_manifest
 
@@ -611,28 +652,10 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
       )
     end
 
-    context 'when the slack_duo_agent flag is disabled' do
-      before do
-        stub_feature_flags(slack_duo_agent: false)
-      end
+    it 'passes duo_enabled: false and mcp_enabled: false', unless: Gitlab.ee? do
+      expect(Slack::Manifest).to receive(:to_json).with(duo_enabled: false, mcp_enabled: false).and_return('{}')
 
-      it 'passes duo_enabled: false to the manifest' do
-        expect(Slack::Manifest).to receive(:to_json).with(duo_enabled: false).and_return('{}')
-
-        download_manifest
-      end
-    end
-
-    context 'when the slack_duo_agent flag is enabled for the admin' do
-      before do
-        stub_feature_flags(slack_duo_agent: admin)
-      end
-
-      it 'passes duo_enabled: true to the manifest' do
-        expect(Slack::Manifest).to receive(:to_json).with(duo_enabled: true).and_return('{}')
-
-        download_manifest
-      end
+      download_manifest
     end
   end
 
@@ -644,8 +667,7 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
     subject(:share_manifest) { get :slack_app_manifest_share }
 
     it 'redirects the user to the Slack Manifest share URL' do
-      stub_feature_flags(slack_duo_agent: false)
-      allow(Slack::Manifest).to receive(:to_h).with(duo_enabled: false).and_return({ foo: 'bar' })
+      allow(Slack::Manifest).to receive(:to_h).and_return({ foo: 'bar' })
 
       share_manifest
 
@@ -654,28 +676,11 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
       )
     end
 
-    context 'when the slack_duo_agent flag is disabled' do
-      before do
-        stub_feature_flags(slack_duo_agent: false)
-      end
+    it 'passes duo_enabled: false and mcp_enabled: false', unless: Gitlab.ee? do
+      expect(Slack::Manifest).to receive(:share_url)
+        .with(duo_enabled: false, mcp_enabled: false).and_return('https://api.slack.com/apps')
 
-      it 'passes duo_enabled: false to the manifest' do
-        expect(Slack::Manifest).to receive(:share_url).with(duo_enabled: false).and_return('https://api.slack.com/apps')
-
-        share_manifest
-      end
-    end
-
-    context 'when the slack_duo_agent flag is enabled for the admin' do
-      before do
-        stub_feature_flags(slack_duo_agent: admin)
-      end
-
-      it 'passes duo_enabled: true to the manifest' do
-        expect(Slack::Manifest).to receive(:share_url).with(duo_enabled: true).and_return('https://api.slack.com/apps')
-
-        share_manifest
-      end
+      share_manifest
     end
   end
 
@@ -711,6 +716,18 @@ RSpec.describe Admin::ApplicationSettingsController, :do_not_mock_admin_mode_set
 
       expect(assigns(:service_ping_data)).not_to be_present
       expect(response).to have_gitlab_http_status(:ok)
+    end
+  end
+
+  describe 'GET #ci_cd', feature_category: :continuous_integration do
+    before do
+      sign_in(admin)
+    end
+
+    it 'assigns the instance plans' do
+      get :ci_cd
+
+      expect(assigns(:plans)).to eq([::GitlabSubscriptions::SystemDefined::Plan.default])
     end
   end
 end

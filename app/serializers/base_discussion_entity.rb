@@ -46,7 +46,9 @@ class BaseDiscussionEntity < Grape::Entity
     end
 
     expose :resolve_with_issue_path, if: ->(d, _) { d.noteable.is_a?(MergeRequest) } do |discussion|
-      new_project_issue_path(discussion.project, merge_request_to_resolve_discussions_of: discussion.noteable.iid, discussion_to_resolve: discussion.id, merge_request_id: discussion.noteable.id) if discussion&.project&.issues_enabled?
+      if discussion&.project&.issues_enabled?
+        new_project_issue_path(discussion.project, merge_request_to_resolve_discussions_of: discussion.noteable.iid, discussion_to_resolve: discussion.id, merge_request_id: discussion.noteable.id)
+      end
     end
   end
 
@@ -60,7 +62,6 @@ class BaseDiscussionEntity < Grape::Entity
     options.fetch(:render_truncated_diff_lines, false)
   end
 
-  # overridden on EE
   def truncated_discussion_path_for(discussion)
     project_discussion_path(discussion.project, discussion.noteable_collection_name, discussion.noteable, discussion)
   end

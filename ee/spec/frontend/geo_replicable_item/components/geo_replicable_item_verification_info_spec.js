@@ -2,7 +2,7 @@ import { GlSprintf, GlBadge, GlCard, GlButton, GlPopover } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import GeoReplicableItemVerificationInfo from 'ee/geo_replicable_item/components/geo_replicable_item_verification_info.vue';
-import { VERIFICATION_STATUS_STATES } from 'ee/geo_shared//constants';
+import { VERIFICATION_STATUS_STATES } from 'ee/geo_domain/constants';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import HelpPageLink from '~/vue_shared/components/help_page_link/help_page_link.vue';
@@ -71,11 +71,15 @@ describe('GeoReplicableItemVerificationInfo', () => {
       expect(findReverifyButton().exists()).toBe(true);
     });
 
-    it('emits reverify event when reverify button is clicked', async () => {
-      findReverifyButton().vm.$emit('click');
-      await nextTick();
+    describe('when reverify button is clicked', () => {
+      beforeEach(async () => {
+        findReverifyButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('reverify')).toHaveLength(1);
+      it('emits reverify event', () => {
+        expect(wrapper.emitted('reverify')).toHaveLength(1);
+      });
     });
   });
 

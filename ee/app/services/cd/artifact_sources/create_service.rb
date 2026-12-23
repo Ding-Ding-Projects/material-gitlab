@@ -15,6 +15,7 @@ module Cd
         )
 
         if artifact_source.save
+          ::Cd::Versions::BackfillFromArtifactSourceWorker.perform_async(artifact_source.id)
           ServiceResponse.success(payload: { artifact_source: artifact_source })
         else
           ServiceResponse.error(

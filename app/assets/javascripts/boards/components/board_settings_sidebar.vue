@@ -20,8 +20,6 @@ export default {
   listSettingsText: __('List settings'),
   i18n: {
     modalAction: __('Remove list'),
-    modalCopy: __('Are you sure you want to remove this list?'),
-    modalCancel: __('Cancel'),
   },
   components: {
     GlButton,
@@ -142,7 +140,7 @@ export default {
       @close="unsetActiveListId"
     >
       <template #title>
-        <h2 class="gl-my-0 gl-text-size-h2 gl-leading-24">
+        <h2 class="gl-heading-scale-500 gl-my-0">
           {{ $options.listSettingsText }}
         </h2>
       </template>
@@ -190,12 +188,12 @@ export default {
         attributes: { variant: 'danger' },
       } /* eslint-enable @gitlab/vue-no-new-non-primitive-in-template */"
       :action-secondary="/* eslint-disable @gitlab/vue-no-new-non-primitive-in-template */ {
-        text: $options.i18n.modalCancel,
+        text: __('Cancel'),
         attributes: { variant: 'default' },
       } /* eslint-enable @gitlab/vue-no-new-non-primitive-in-template */"
       @primary="handleModalPrimary"
     >
-      <p>{{ $options.i18n.modalCopy }}</p>
+      <p>{{ __('Are you sure you want to remove this list?') }}</p>
     </gl-modal>
   </mounting-portal>
 </template>

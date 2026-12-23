@@ -23,9 +23,9 @@ RSpec.describe 'Group information', :with_trial_types, :js, :aggregate_failures,
       visit_page
 
       page.within(find('.content')) do
-        expect(page).to have_content _('Subgroups and projects')
-        expect(page).to have_content _('Shared projects')
-        expect(page).to have_content _('Inactive')
+        expect(page).to have_text _('Subgroups and projects')
+        expect(page).to have_text _('Shared projects')
+        expect(page).to have_text _('Inactive')
       end
     end
   end
@@ -45,7 +45,7 @@ RSpec.describe 'Group information', :with_trial_types, :js, :aggregate_failures,
         visit_page
 
         page.within(find('.content')) do
-          expect(page).to have_content _('Subgroups and projects')
+          expect(page).to have_text _('Subgroups and projects')
         end
       end
     end
@@ -138,7 +138,7 @@ RSpec.describe 'Group information', :with_trial_types, :js, :aggregate_failures,
           it 'does not display the reached seat count threshold alert' do
             visit_page
 
-            expect(page).not_to have_css '[data-testid="reached-seat-count-threshold-alert"]'
+            expect(page).to have_no_css '[data-testid="reached-seat-count-threshold-alert"]'
           end
         end
       end
@@ -154,8 +154,8 @@ RSpec.describe 'Group information', :with_trial_types, :js, :aggregate_failures,
       it 'does not display any seat alert' do
         visit_page
 
-        expect(page).not_to have_css '[data-testid="reached-seat-count-threshold-alert"]'
-        expect(page).not_to have_css '[data-testid="approaching-seat-count-threshold-alert"]'
+        expect(page).to have_no_css '[data-testid="reached-seat-count-threshold-alert"]'
+        expect(page).to have_no_css '[data-testid="approaching-seat-count-threshold-alert"]'
       end
     end
 
@@ -169,7 +169,7 @@ RSpec.describe 'Group information', :with_trial_types, :js, :aggregate_failures,
       it 'does not display the reached seat count threshold alert' do
         visit_page
 
-        expect(page).not_to have_css '[data-testid="reached-seat-count-threshold-alert"]'
+        expect(page).to have_no_css '[data-testid="reached-seat-count-threshold-alert"]'
       end
     end
   end

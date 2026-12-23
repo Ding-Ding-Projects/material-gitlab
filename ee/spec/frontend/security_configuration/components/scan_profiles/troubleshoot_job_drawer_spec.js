@@ -138,82 +138,140 @@ describe('TroubleshootJobDrawer', () => {
       expect(findDuoButton().exists()).toBe(false);
     });
 
-    it('does not render the loading icon when jobData is already provided', async () => {
-      await createWrapper();
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(findJobData().exists()).toBe(true);
+    describe('when jobData is already provided', () => {
+      beforeEach(async () => {
+        await createWrapper();
+      });
+
+      it('does not render the loading icon', () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findJobData().exists()).toBe(true);
+      });
     });
   });
 
   describe('error state', () => {
-    it('renders the error message when the query fails', async () => {
-      const errorResolver = jest.fn().mockRejectedValue(new Error('network error'));
-      await createWrapper({ jobData: {} }, errorResolver);
+    describe('when the query fails', () => {
+      beforeEach(async () => {
+        const errorResolver = jest.fn().mockRejectedValue(new Error('network error'));
+        await createWrapper({ jobData: {} }, errorResolver);
+      });
 
-      expect(findErrorMessage().exists()).toBe(true);
-      expect(findErrorMessage().text()).toContain('Failed to load scan details');
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(findJobData().exists()).toBe(false);
+      it('renders the error message', () => {
+        expect(findErrorMessage().exists()).toBe(true);
+        expect(findErrorMessage().text()).toContain('Failed to load scan details');
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findJobData().exists()).toBe(false);
+      });
     });
   });
 
   describe('failure message section', () => {
-    it('renders failure message when present', async () => {
-      await createWrapper({
-        jobData: { ...mockJobData, failureMessage: 'Job failed due to an error' },
+    describe('when present', () => {
+      beforeEach(async () => {
+        await createWrapper({
+          jobData: { ...mockJobData, failureMessage: 'Job failed due to an error' },
+        });
       });
-      expect(findFailureMessage().text()).toBe('Job failed due to an error');
+
+      it('renders failure message', () => {
+        expect(findFailureMessage().text()).toBe('Job failed due to an error');
+      });
     });
 
-    it('does not render failure message when absent', async () => {
-      await createWrapper({ jobData: { ...mockJobData } });
-      expect(findFailureMessage().exists()).toBe(false);
+    describe('when absent', () => {
+      beforeEach(async () => {
+        await createWrapper({ jobData: { ...mockJobData } });
+      });
+
+      it('does not render failure message', () => {
+        expect(findFailureMessage().exists()).toBe(false);
+      });
     });
   });
 
   describe('trace summary section', () => {
-    it('renders trace summary when htmlSummary is present and no failure message', async () => {
+    describe('when htmlSummary is present and no failure message', () => {
+      beforeEach(async () => {
+        await createWrapper({
+          jobData: { ...mockJobData, failureMessage: null },
+        });
+      });
+
+      it('renders trace summary', () => {
+        expect(findTraceSummary().text()).toContain('some trace');
+      });
+    });
+
+    it('renders no whitespace before the trace summary', async () => {
       await createWrapper({
         jobData: { ...mockJobData, failureMessage: null },
       });
-      expect(findTraceSummary().text()).toContain('some trace');
+      expect(findTraceSummary().element.parentElement.textContent).toBe(
+        findTraceSummary().element.textContent,
+      );
     });
 
-    it('does not render trace summary when htmlSummary is absent', async () => {
-      await createWrapper({
-        jobData: { ...mockJobData, trace: { htmlSummary: null } },
+    describe('when htmlSummary is absent', () => {
+      beforeEach(async () => {
+        await createWrapper({
+          jobData: { ...mockJobData, trace: { htmlSummary: null } },
+        });
       });
-      expect(findTraceSummary().exists()).toBe(false);
+
+      it('does not render trace summary', () => {
+        expect(findTraceSummary().exists()).toBe(false);
+      });
     });
 
-    it('does not render trace summary when failure message is present', async () => {
-      await createWrapper({
-        jobData: { ...mockJobData, failureMessage: 'Job failed due to an error' },
+    describe('when failure message is present', () => {
+      beforeEach(async () => {
+        await createWrapper({
+          jobData: { ...mockJobData, failureMessage: 'Job failed due to an error' },
+        });
       });
-      expect(findTraceSummary().exists()).toBe(false);
+
+      it('does not render trace summary', () => {
+        expect(findTraceSummary().exists()).toBe(false);
+      });
     });
   });
 
   describe('root cause section', () => {
-    it('renders root cause heading when htmlSummary is present and no failure message', async () => {
-      await createWrapper({
-        jobData: { ...mockJobData, failureMessage: null },
+    describe('when htmlSummary is present and no failure message', () => {
+      beforeEach(async () => {
+        await createWrapper({
+          jobData: { ...mockJobData, failureMessage: null },
+        });
       });
-      expect(wrapper.text()).toContain('Root cause');
+
+      it('renders root cause heading', () => {
+        expect(wrapper.text()).toContain('Root cause');
+      });
     });
 
-    it('does not render root cause heading when htmlSummary is absent', async () => {
-      await createWrapper({
-        jobData: { ...mockJobData, trace: { htmlSummary: null } },
+    describe('when htmlSummary is absent', () => {
+      beforeEach(async () => {
+        await createWrapper({
+          jobData: { ...mockJobData, trace: { htmlSummary: null } },
+        });
       });
-      expect(wrapper.text()).not.toContain('Root cause');
+
+      it('does not render root cause heading', () => {
+        expect(wrapper.text()).not.toContain('Root cause');
+      });
     });
 
-    it('does not render root cause heading when failure message is present', async () => {
-      await createWrapper({
-        jobData: { ...mockJobData, failureMessage: 'Job failed due to an error' },
+    describe('when failure message is present', () => {
+      beforeEach(async () => {
+        await createWrapper({
+          jobData: { ...mockJobData, failureMessage: 'Job failed due to an error' },
+        });
       });
-      expect(wrapper.text()).not.toContain('Root cause');
+
+      it('does not render root cause heading', () => {
+        expect(wrapper.text()).not.toContain('Root cause');
+      });
     });
   });
 
@@ -298,10 +356,15 @@ describe('TroubleshootJobDrawer', () => {
   });
 
   describe('events', () => {
-    it('emits close-drawer when drawer is closed', async () => {
-      await createWrapper();
-      await findDrawer().vm.$emit('close');
-      expect(wrapper.emitted('close-drawer')).toHaveLength(1);
+    describe('when drawer is closed', () => {
+      beforeEach(async () => {
+        await createWrapper();
+        await findDrawer().vm.$emit('close');
+      });
+
+      it('emits close-drawer', () => {
+        expect(wrapper.emitted('close-drawer')).toHaveLength(1);
+      });
     });
   });
 });

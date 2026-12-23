@@ -2,7 +2,6 @@
 
 module Ci
   class RunnerManager < Ci::ApplicationRecord
-    include EachBatch
     include FromUnion
     include RedisCacheable
     include Ci::HasRunnerExecutor
@@ -19,6 +18,10 @@ module Ci
 
     # The `UPDATE_CONTACT_COLUMN_EVERY` defines how often the Runner Machine DB entry can be updated
     UPDATE_CONTACT_COLUMN_EVERY = (40.minutes)..(55.minutes)
+
+    # Limits how many distinct versions per runner can schedule a version update in each window
+    RUNNER_VERSIONS_WINDOW = 1.hour
+    MAX_RUNNER_VERSIONS_PER_WINDOW = 50
 
     EXECUTOR_NAME_TO_TYPES = {
       'unknown' => :unknown,
@@ -88,6 +91,13 @@ module Ci
       ).where(created_at: ..stale_timestamp)
     end
 
+    # Managers created and last contacted before the deadline, or never contacted. Like `stale`, but with a
+    # caller-chosen deadline, and without the union, because callers scope it to a single runner first.
+    scope :not_contacted_since, ->(deadline) do
+      where(created_at: ..deadline)
+        .where(arel_table[:contacted_at].eq(nil).or(arel_table[:contacted_at].lteq(deadline)))
+    end
+
     scope :for_runner, ->(runner) do
       scope = where(runner_id: runner)
       scope = scope.where(runner_type: runner.runner_type) if runner.is_a?(Ci::Runner) # Use unique index if possible
@@ -116,6 +126,49 @@ module Ci
       joins(:runner_version).where(runner_version: { status: upgrade_status })
     end
 
+    # [runner_id, runner_type] of the runners that created a manager since `time`.
+    def self.runner_keys_created_since(time, limit:)
+      where(created_at: time..).distinct.limit(limit).pluck(:runner_id, :runner_type)
+    end
+
+    def self.count_for_runner_key(runner_id, runner_type, limit:)
+      where(runner_id: runner_id, runner_type: runner_type).limit(limit).count
+    end
+
+    # Deletes up to `limit` stale managers of one runner type, and returns [selected, deleted]. Each runner type is
+    # a partition, and the `stale` scope without it fills its LIMIT from the first partition only. Fewer can be
+    # deleted than selected, when a manager contacts GitLab or is deleted by someone else in between.
+    def self.delete_stale(runner_type:, limit:)
+      deadline = stale_deadline
+      scope = where(runner_type: runner_type).not_contacted_since(deadline)
+      # Each branch reads the contacted_at index in its order, so it reads only stale managers. Without the order, the
+      # planner can scan the primary key instead, and each batch then filters out more live managers than the last.
+      # Oldest first: they are the least likely to be used again, and a backlog would otherwise reach them last.
+      candidates = where(runner_type: runner_type).where(created_at: ..deadline)
+        .order(contacted_at: :asc, id: :asc).limit(limit)
+      ids = from_union(
+        candidates.never_contacted,
+        candidates.where(contacted_at: ..deadline),
+        remove_duplicates: false,
+        remove_order: false
+      ).limit(limit).pluck(:id)
+      return [0, 0] if ids.empty?
+
+      [ids.size, scope.id_in(ids).delete_all]
+    end
+
+    # Deletes up to `limit` managers of the runner that haven't contacted GitLab since `deadline`, and returns how many
+    # were deleted. Like Ci::Runners::StaleManagersCleanupService, it uses `delete_all`: loose foreign keys clean up the
+    # child records. The conditions are repeated in the DELETE, so that a manager that contacts GitLab after being
+    # selected is kept.
+    def self.delete_not_contacted_since(runner, deadline, limit:)
+      scope = for_runner(runner).not_contacted_since(deadline)
+      ids = scope.limit(limit).pluck(:id)
+      return 0 if ids.empty?
+
+      scope.where(id: ids).delete_all
+    end
+
     def self.online_contact_time_deadline
       Ci::Runner.online_contact_time_deadline
     end
@@ -142,15 +195,34 @@ module Ci
       end
     end
 
-    def self.ids_with_running_builds(ids)
-      return [] if ids.empty?
+    # @note Running builds leave out `canceling` builds because they're short-lived. We read the running
+    #   builds of the managers' runners once, so execution cost follows those builds, and filter the
+    #   managers outside the partitioned table, so planning doesn't repeat the filter per partition.
+    def self.ids_with_running_builds_for_runner_managers(runner_managers)
+      return [] if runner_managers.empty?
 
-      id_in(ids).where_exists(
-        ::Ci::RunningBuild
-          .joins(:runner_manager_build)
-          .where("#{::Ci::RunningBuild.quoted_table_name}.runner_id = #{quoted_table_name}.runner_id")
-          .where("#{::Ci::RunnerManagerBuild.quoted_table_name}.runner_machine_id = #{quoted_table_name}.id")
-      ).limit(ids.size).pluck(:id)
+      runner_manager_builds = ::Ci::RunnerManagerBuild.quoted_table_name
+      running_builds = Gitlab::SQL::CTE.new(
+        :running_builds,
+        ::Ci::RunningBuild.where(runner_id: runner_managers.map(&:runner_id).uniq).select(:build_id, :partition_id)
+      )
+      running_managers = Gitlab::SQL::CTE.new(
+        :running_managers,
+        ::Ci::RunnerManagerBuild
+          .joins(
+            "INNER JOIN running_builds ON running_builds.build_id = #{runner_manager_builds}.build_id " \
+              "AND running_builds.partition_id = #{runner_manager_builds}.partition_id"
+          )
+          .select(:runner_machine_id)
+      )
+
+      ::Ci::RunnerManagerBuild
+        .with(running_builds.to_arel, running_managers.to_arel)
+        .from(running_managers.alias_to(::Ci::RunnerManagerBuild.arel_table))
+        .where(runner_machine_id: runner_managers.map(&:id))
+        .distinct
+        .limit(runner_managers.size)
+        .pluck(:runner_machine_id)
     end
 
     def uncached_contacted_at
@@ -220,8 +292,46 @@ module Ci
 
     def schedule_runner_version_update(new_version)
       return unless new_version && Gitlab::Ci::RunnerReleases.instance.enabled?
+      return unless runner_version_update_allowed?(new_version)
 
       Ci::Runners::ProcessRunnerVersionUpdateWorker.perform_async(new_version)
+    end
+
+    def runner_version_update_allowed?(new_version)
+      added, versions_count = track_runner_version(new_version)
+
+      if added && versions_count > MAX_RUNNER_VERSIONS_PER_WINDOW
+        Gitlab::AppJsonLogger.info(
+          message: 'Runner version update limit exceeded',
+          runner_id: runner_id,
+          runner_manager_id: id,
+          versions_count: versions_count,
+          limit: MAX_RUNNER_VERSIONS_PER_WINDOW
+        )
+
+        return false
+      end
+
+      added
+    rescue ::Redis::BaseError, ::RedisClient::Error => e
+      # Failing open keeps the heartbeat working and enqueues as before the limit existed
+      Gitlab::ErrorTracking.track_exception(e, runner_id: runner_id, runner_manager_id: id)
+      true
+    end
+
+    # Fixed window: EXPIRE NX sets the TTL only when the first version is added
+    def track_runner_version(new_version)
+      key = "ci:runner:#{runner_id}:version_update_digests"
+
+      added, _, versions_count = with_redis do |redis|
+        redis.multi do |transaction|
+          transaction.sadd?(key, Digest::SHA256.hexdigest(new_version))
+          Gitlab::Redis::Compat.nx(transaction, key, RUNNER_VERSIONS_WINDOW.to_i)
+          transaction.scard(key)
+        end
+      end
+
+      [added, versions_count]
     end
 
     def no_organization_id

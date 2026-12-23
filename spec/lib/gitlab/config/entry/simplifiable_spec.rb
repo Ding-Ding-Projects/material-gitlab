@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Config::Entry::Simplifiable do
+RSpec.describe Gitlab::Config::Entry::Simplifiable, feature_category: :pipeline_composition do
   describe '.strategy' do
     let(:entry) do
       Class.new(described_class) do

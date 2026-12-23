@@ -25,7 +25,7 @@ RSpec.describe 'Password reset', feature_category: :user_profile do
         it 'resets password' do
           visit path_to_visit
 
-          expect(page).to have_selector('[data-testid="password-rule-text"]', count: 4)
+          expect(page).to have_css('[data-testid="password-rule-text"]', count: 4)
 
           fill_in :user_password, with: password
           fill_in :user_password_confirmation, with: password

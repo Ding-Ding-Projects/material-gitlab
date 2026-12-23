@@ -172,6 +172,43 @@ RSpec.describe 'List of configurable namespace Model Selection feature settings.
     end
   end
 
+  context 'when the group owner is denied only read_model_selection' do
+    before do
+      stub_ability(group_owner, group, read_model_selection: false)
+      request
+    end
+
+    it_behaves_like 'a query that returns a top-level access error'
+  end
+
+  context 'with a granular token' do
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(token_query, variables: request_params, token: { personal_access_token: pat }) }
+    let(:token_query) do
+      %(
+        query AiModelSelectionNamespaces($groupId: GroupID!) {
+          aiModelSelectionNamespaceSettings(groupId: $groupId) {
+            nodes {
+              feature
+            }
+          }
+        }
+      )
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_model_selection
+
+    it 'returns the feature settings to a token that can read GitLab Duo settings on the group', :aggregate_failures do
+      pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group), permissions: :read_duo_setting)
+
+      post_graphql(token_query, variables: request_params, token: { personal_access_token: pat })
+
+      expect_graphql_errors_to_be_empty
+      expect(graphql_data_at(:aiModelSelectionNamespaceSettings, :nodes).pluck('feature'))
+        .to match_array(%w[code_generations code_completions duo_chat])
+    end
+  end
+
   describe 'allowList field' do
     let_it_be(:agentic_chat_setting) do
       create(:ai_namespace_feature_setting,

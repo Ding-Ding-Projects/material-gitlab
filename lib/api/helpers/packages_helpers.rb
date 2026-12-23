@@ -5,6 +5,7 @@ module API
     module PackagesHelpers
       extend ::Gitlab::Utils::Override
       include ::Gitlab::Utils::StrongMemoize
+      include ::API::Helpers::Packages::FinalStorePathRateLimit
 
       MAX_PACKAGE_FILE_SIZE = 50.megabytes.freeze
 
@@ -28,8 +29,8 @@ module API
         authorize!(:create_package, subject)
       end
 
-      def authorize_destroy_package!(subject = user_project)
-        authorize!(:destroy_package, subject)
+      def authorize_delete_package!(subject = user_project)
+        authorize!(:delete_package, subject)
       end
 
       def authorize_packages_access!(subject = user_project, required_permission = :read_package)
@@ -51,17 +52,21 @@ module API
         subject: user_project,
         has_length: true,
         maximum_size: MAX_PACKAGE_FILE_SIZE,
-        use_final_store_path: false
+        use_final_store_path: false,
+        file_too_large_message: 'File is too large'
       )
         authorize_upload!(subject)
+        check_final_store_path_authorize_rate_limit! if use_final_store_path
+
+        params = { has_length: has_length, maximum_size: maximum_size, use_final_store_path: use_final_store_path }
+        params[:maximum_size_response] = file_too_large_response(file_too_large_message) if has_length
+
+        params[:final_store_path_config] = { root_hash: subject.id } if use_final_store_path
 
         status 200
         content_type Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE
         env['api.format'] = :json
 
-        params = { has_length: has_length, use_final_store_path: use_final_store_path }
-        params[:maximum_size] = maximum_size unless has_length
-        params[:final_store_path_config] = { root_hash: subject.id } if use_final_store_path
         ::Packages::PackageFileUploader.workhorse_authorize(**params)
       end
 
@@ -82,7 +87,6 @@ module API
         end
       end
 
-      # This function is similar to the `find_project!` function, but it considers the `read_package` ability.
       def user_project_with_read_package
         project = find_project(params[:id])
 
@@ -90,9 +94,9 @@ module API
 
         project && authorize_job_token_policies!(project) && return
 
-        return project if can?(current_user, :read_package, project&.packages_policy_subject)
+        return project if Ability.allowed?(current_user, :read_package, project&.packages_policy_subject)
         # guest users can have :read_project but not :read_package
-        return forbidden! if can?(current_user, :read_project, project)
+        return forbidden! if Ability.allowed?(current_user, :read_project, project)
         return unauthorized! if authenticate_non_public?
 
         not_found!('Project')
@@ -109,7 +113,7 @@ module API
         )
         service.execute
 
-        category = args.delete(:category) || self.options[:for].name
+        category = args.delete(:category) || options[:for].name
         args[:user] = current_user if current_user.is_a?(User)
         event_name = "i_package_#{scope}_user"
         ::Gitlab::Tracking.event(
@@ -143,7 +147,8 @@ module API
         supports_direct_download: true,
         content_disposition: nil,
         content_type: nil,
-        extra_response_headers: {}
+        extra_response_headers: {},
+        cached_redirect: nil
       )
         package_file.package.touch_last_downloaded_at unless request.head?
 
@@ -153,7 +158,8 @@ module API
           content_disposition: content_disposition,
           content_type: content_type,
           extra_response_headers: extra_response_headers,
-          extra_send_url_params: ::Packages::SsrfProtection.params_for(package_file.package)
+          extra_send_url_params: ::Packages::SsrfProtection.params_for(package_file.package),
+          cached_redirect: cached_redirect
         )
       end
 
@@ -177,7 +183,55 @@ module API
         forbidden!('Package protected.') if service_response[:protection_rule_exists?]
       end
 
+      # @note A file authorized to a final store path that the request rejects is never stored,
+      #   so it would leave a pending entry and an object until the stale upload cleanup runs.
+      def discarding_unstored_upload(project)
+        yield
+      ensure
+        discard_unstored_upload(project)
+      end
+
       private
+
+      # @note Renders the message with the error formatter and content type of the endpoint's format,
+      #   so clients see the same response as when Rails refuses the stored file with bad_request!.
+      #   Call it before env['api.format'] changes.
+      def file_too_large_response(message)
+        settings = inheritable_setting
+        format = env[Grape::Env::API_FORMAT] || settings.namespace_inheritable[:format]
+        formatter = Grape::ErrorFormatter.formatter_for(
+          format,
+          settings.namespace_stackable_with_hash(:error_formatters),
+          settings.namespace_inheritable[:default_error_formatter]
+        )
+        content_types = Grape::ContentTypes.content_types_for(settings.namespace_stackable_with_hash(:content_types))
+
+        {
+          status_code: 400,
+          content_type: content_types.with_indifferent_access[format],
+          body: formatter.call(api_error_body(400, "400 Bad request - #{message}"), [], {}, env)
+        }
+      end
+
+      # @note A format that adds fields to its error bodies overrides this.
+      def api_error_body(_status_code, message)
+        { 'message' => message }
+      end
+
+      def discard_unstored_upload(project)
+        remote_id = params[:file].try(:remote_id)
+        return if remote_id.blank?
+        return unless Feature.enabled?(:packages_discard_unstored_direct_uploads, project)
+
+        ::ObjectStorage::PendingDirectUpload.discard(
+          ::Packages::PackageFileUploader.storage_location_identifier, remote_id
+        )
+        nil
+      rescue StandardError => e
+        # Raising here would replace the response of the request being completed.
+        Gitlab::ErrorTracking.track_exception(e, project_id: project.id)
+        nil
+      end
 
       def track_snowplow_event(action_name, snowplow_event_name, category, args)
         event_name = "i_package_#{action_name}"

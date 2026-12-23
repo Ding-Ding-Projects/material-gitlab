@@ -147,9 +147,6 @@ module Gitlab
           class_name: '::Gitlab::BackgroundMigration::BackfillSbomOccurrenceRefs::Namespace'
       end
 
-      # Minimal Gitaly-backed repository wrapper, mirroring
-      # RemoveDuplicateDefaultTrackedContexts. Used only to read the root ref
-      # for projects that have multiple default-branch tracked contexts.
       class Repository
         def initialize(full_path, container, shard:, disk_path:)
           @full_path = full_path

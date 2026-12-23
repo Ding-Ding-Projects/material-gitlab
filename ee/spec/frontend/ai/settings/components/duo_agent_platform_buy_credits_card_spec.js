@@ -513,23 +513,27 @@ describe('DuoAgentPlatformBuyCreditsCard', () => {
       });
 
       describe('purchaseCreditsEventTracking', () => {
-        it.each`
+        describe.each`
           hasGitlabCredits | namespaceIsOnTrial | expected
           ${false}         | ${false}           | ${'click_purchase_credits_cta'}
           ${false}         | ${true}            | ${'click_purchase_credits_cta_active_trial'}
           ${true}          | ${false}           | ${'click_increase_credits_cta'}
           ${true}          | ${true}            | ${'click_increase_credits_cta_active_trial'}
         `(
-          'returns "$expected" when hasGitlabCredits=$hasGitlabCredits and namespaceIsOnTrial=$namespaceIsOnTrial',
+          'when hasGitlabCredits=$hasGitlabCredits and namespaceIsOnTrial=$namespaceIsOnTrial',
           ({ hasGitlabCredits, namespaceIsOnTrial, expected }) => {
-            createComponent({
-              isSaaS: true,
-              gitlabComPurchaseCreditsPath,
-              hasGitlabCredits,
-              namespaceIsOnTrial,
+            beforeEach(() => {
+              createComponent({
+                isSaaS: true,
+                gitlabComPurchaseCreditsPath,
+                hasGitlabCredits,
+                namespaceIsOnTrial,
+              });
             });
 
-            expect(findPurchaseCreditsLink().attributes('data-event-tracking')).toBe(expected);
+            it(`returns "${expected}"`, () => {
+              expect(findPurchaseCreditsLink().attributes('data-event-tracking')).toBe(expected);
+            });
           },
         );
       });
@@ -553,24 +557,28 @@ describe('DuoAgentPlatformBuyCreditsCard', () => {
       });
 
       describe('purchaseCreditsEventTracking', () => {
-        it.each`
+        describe.each`
           hasGitlabCredits | isSmTrial | expected
           ${false}         | ${true}   | ${'click_purchase_credits_cta_active_trial'}
           ${true}          | ${true}   | ${'click_increase_credits_cta_active_trial'}
           ${false}         | ${false}  | ${'click_purchase_credits_cta'}
           ${true}          | ${false}  | ${'click_increase_credits_cta'}
         `(
-          'returns "$expected" when hasGitlabCredits=$hasGitlabCredits and isSmTrial=$isSmTrial',
+          'when hasGitlabCredits=$hasGitlabCredits and isSmTrial=$isSmTrial',
           ({ hasGitlabCredits, isSmTrial, expected }) => {
-            createComponent({
-              isSaaS: false,
-              showSmPurchaseButton: true,
-              isSmTrial,
-              selfManagedPurchaseCreditsPath,
-              hasGitlabCredits,
+            beforeEach(() => {
+              createComponent({
+                isSaaS: false,
+                showSmPurchaseButton: true,
+                isSmTrial,
+                selfManagedPurchaseCreditsPath,
+                hasGitlabCredits,
+              });
             });
 
-            expect(findPurchaseCreditsLink().attributes('data-event-tracking')).toBe(expected);
+            it(`returns "${expected}"`, () => {
+              expect(findPurchaseCreditsLink().attributes('data-event-tracking')).toBe(expected);
+            });
           },
         );
       });

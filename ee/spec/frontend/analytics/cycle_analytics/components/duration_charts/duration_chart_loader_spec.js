@@ -13,9 +13,10 @@ import DurationChartLoader from 'ee/analytics/cycle_analytics/components/duratio
 import StageChart from 'ee/analytics/cycle_analytics/components/duration_charts/stage_chart.vue';
 import OverviewChart from 'ee/analytics/cycle_analytics/components/duration_charts/overview_chart.vue';
 import getValueStreamStageAverageDurationsQuery from 'ee/analytics/cycle_analytics/graphql/queries/get_value_stream_stage_average_durations.query.graphql';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import {
-  allowedStages as stages,
   valueStreams,
+  averageDurationsStageData,
   averageDurationsStageQueryResponses,
 } from '../../mock_data';
 
@@ -30,6 +31,11 @@ describe('DurationChartLoader', () => {
   let averageDurationsQueryHandler;
 
   const [valueStream] = valueStreams;
+  const stages = averageDurationsStageData.map(({ id, name }) => ({
+    id: getIdFromGraphQLId(id),
+    title: name,
+    name,
+  }));
   const [selectedStage] = stages;
   const namespacePath = 'fake/group/path';
   const namespace = {
@@ -114,13 +120,15 @@ describe('DurationChartLoader', () => {
         expect(averageDurationsQueryHandler).toHaveBeenCalledTimes(stages.length);
       });
 
-      it('fetches chart data when `selectedStage` changes', async () => {
-        const [, newStage] = stages;
-        store.commit('setSelectedStage', newStage);
+      describe('when `selectedStage` changes', () => {
+        it('fetches chart data', async () => {
+          const [, newStage] = stages;
+          store.commit('setSelectedStage', newStage);
 
-        await waitForPromises();
+          await waitForPromises();
 
-        expect(averageDurationsQueryHandler).toHaveBeenCalledTimes(stages.length);
+          expect(averageDurationsQueryHandler).toHaveBeenCalledTimes(stages.length);
+        });
       });
     });
   });

@@ -30,7 +30,7 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
 
   let(:params) { default_params }
 
-  subject do
+  subject(:execute) do
     described_class.new(
       project: project,
       current_user: user,
@@ -44,8 +44,8 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
         stub_licensed_features(security_on_demand_scans: false)
 
         aggregate_failures do
-          expect(subject.status).to eq(:error)
-          expect(subject.message).to eq('You are not authorized to update this profile')
+          expect(execute.status).to eq(:error)
+          expect(execute.message).to eq('You are not authorized to update this profile')
         end
       end
     end
@@ -58,8 +58,8 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
       context 'when the user cannot run a DAST scan' do
         it 'communicates failure' do
           aggregate_failures do
-            expect(subject.status).to eq(:error)
-            expect(subject.message).to eq('You are not authorized to update this profile')
+            expect(execute.status).to eq(:error)
+            expect(execute.message).to eq('You are not authorized to update this profile')
           end
         end
       end
@@ -83,8 +83,8 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
           project.add_members([user, scheduler_owner], :developer)
 
           aggregate_failures do
-            expect(subject.status).to eq(:error)
-            expect(subject.message).to eq('You are not authorized to update this profile')
+            expect(execute.status).to eq(:error)
+            expect(execute.message).to eq('You are not authorized to update this profile')
           end
         end
 
@@ -96,9 +96,9 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
           end
 
           it 'updates the dast_profile', :aggregate_failures do
-            expect(subject.status).to eq(:success)
+            expect(execute.status).to eq(:success)
 
-            updated_dast_profile = subject.payload[:dast_profile]
+            updated_dast_profile = execute.payload[:dast_profile]
             expect(updated_dast_profile.description).to eq(params[:description])
           end
         end
@@ -111,11 +111,11 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
 
         context 'without dast_profile_schedule param' do
           it 'communicates success' do
-            expect(subject.status).to eq(:success)
+            expect(execute.status).to eq(:success)
           end
 
           it 'updates the dast_profile' do
-            updated_dast_profile = subject.payload[:dast_profile].reload
+            updated_dast_profile = execute.payload[:dast_profile].reload
 
             aggregate_failures do
               expect(updated_dast_profile.dast_site_profile.id).to eq(params[:dast_site_profile_id])
@@ -126,13 +126,11 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
           end
 
           it 'does not try to create or update the dast_profile_schedule' do
-            subject
-
-            expect { subject }.not_to change { dast_profile.reload.dast_profile_schedule }.from(nil)
+            expect { execute }.not_to change { dast_profile.reload.dast_profile_schedule }.from(nil)
           end
 
           it 'ignores the dast_profile_schedule' do
-            subject
+            execute
 
             expect(params[:dast_profile]).not_to receive(:dast_profile_schedule)
           end
@@ -159,16 +157,16 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
 
             it 'creates a new schedule' do
               aggregate_failures do
-                expect { subject }.to change { Dast::ProfileSchedule.count }.by(1)
+                expect { execute }.to change { Dast::ProfileSchedule.count }.by(1)
               end
             end
 
             it 'returns the success status' do
-              expect(subject.status).to eq(:success)
+              expect(execute.status).to eq(:success)
             end
 
             it 'audits the creation' do
-              expect { subject }.to change {
+              expect { execute }.to change {
                 AuditEventReader.where("details LIKE ?", "%dast_profile_schedule_create%").count
               }.by(1)
             end
@@ -179,7 +177,7 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
 
             shared_examples 'audits the owner change' do
               it 'audits the owner change', :sidekiq_inline do
-                subject
+                execute
 
                 messages = AuditEventReader.where(target_id: dast_profile.dast_profile_schedule.id).pluck(:details).pluck(:custom_message)
                 old_owner = User.find_by(id: scheduler_owner.id)
@@ -188,7 +186,7 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
             end
 
             it 'updates the dast profile schedule' do
-              subject
+              execute
 
               aggregate_failures do
                 expect(dast_profile_schedule.active).to eq(params[:dast_profile_schedule][:active])
@@ -199,12 +197,12 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
             end
 
             it 'creates the audit event' do
-              expect { subject }.to change { AuditEventReader.where(target_id: dast_profile.dast_profile_schedule.id).count }
+              expect { execute }.to change { AuditEventReader.where(target_id: dast_profile.dast_profile_schedule.id).count }
             end
 
             context 'when the owner is valid' do
               it 'does not updates the schedule owner' do
-                subject
+                execute
 
                 expect(dast_profile_schedule.user_id).to eq(scheduler_owner.id)
               end
@@ -218,7 +216,7 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
               end
 
               it 'updates the schedule owner' do
-                subject
+                execute
 
                 expect(dast_profile_schedule.reload.user_id).to eq(user.id)
               end
@@ -227,12 +225,12 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
             end
 
             context 'when the owner permission was downgraded' do
-              before do
+              before_all do
                 project.add_guest(scheduler_owner)
               end
 
               it 'updates the schedule owner' do
-                subject
+                execute
 
                 expect(dast_profile_schedule.user_id).to eq(user.id)
               end
@@ -247,7 +245,7 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
               end
 
               it 'updates the schedule owner', :sidekiq_inline do
-                subject
+                execute
 
                 expect(dast_profile_schedule.user_id).to eq(user.id)
               end
@@ -265,7 +263,7 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
             site_profile_name: dast_profile.dast_site_profile.name
           }
 
-          subject
+          execute
 
           new_profile = dast_profile.reload
           audit_events = AuditEventReader.where(author_id: user.id)
@@ -296,7 +294,7 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
           end
 
           it 'creates a ci_pipeline' do
-            expect { subject }.to change { Ci::Pipeline.count }.by(1)
+            expect { execute }.to change { Ci::Pipeline.count }.by(1)
           end
         end
 
@@ -305,8 +303,8 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
 
           it 'communicates failure' do
             aggregate_failures do
-              expect(subject.status).to eq(:error)
-              expect(subject.message).to eq('Profile parameter missing')
+              expect(execute.status).to eq(:error)
+              expect(execute.message).to eq('Profile parameter missing')
             end
           end
         end
@@ -315,7 +313,7 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
           let(:params) { default_params.merge(tag_list: new_tag_list) }
 
           it 'updates the tags' do
-            subject
+            execute
 
             expect(dast_profile.tags).to match_array(new_tags)
           end
@@ -324,11 +322,11 @@ RSpec.describe AppSec::Dast::Profiles::UpdateService, :dynamic_analysis,
             let(:new_tag_list) { %w[invalid_tag] }
 
             it 'returns an error status' do
-              expect(subject.status).to eq(:error)
+              expect(execute.status).to eq(:error)
             end
 
             it 'populates message' do
-              expect(subject.message).to eq('Invalid tags')
+              expect(execute.message).to eq('Invalid tags')
             end
           end
         end

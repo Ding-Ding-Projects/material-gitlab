@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::AiResource::Concerns::Noteable, feature_category: :duo_chat do
+RSpec.describe Ai::AiResource::Concerns::Noteable, feature_category: :chat_engine do
   describe '#notes_with_limit' do
     let_it_be(:issue) { create(:issue) }
     let_it_be(:user) { create(:user) }

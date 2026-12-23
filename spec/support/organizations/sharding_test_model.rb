@@ -25,6 +25,7 @@ module Organizations
         belongs_to :namespace, class_name: '::Namespace', optional: true
         belongs_to :project, class_name: '::Project', optional: true
         belongs_to :user, class_name: '::User', optional: true
+        belongs_to :abuse_report, class_name: '::AbuseReport', optional: true
       end
 
       # Store sharding_keys
@@ -41,6 +42,7 @@ module Organizations
         t.bigint :namespace_id
         t.bigint :project_id
         t.bigint :user_id
+        t.bigint :abuse_report_id
         t.timestamps
       end
     end

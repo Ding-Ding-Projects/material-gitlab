@@ -10,7 +10,7 @@ module API
       expose :wrapped_approval_rules,
         as: :rules,
         using: ::API::Entities::MergeRequestApprovalSettingRule,
-        override: true
+        override: true, documentation: { is_array: true }
     end
   end
 end

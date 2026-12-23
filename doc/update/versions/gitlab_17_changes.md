@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab 17 upgrade notes
 ---
 
@@ -360,7 +360,7 @@ If you have a multi-node configuration, you must [ensure these secrets are the s
 
   To safely resolve this issue, follow these steps:
 
-  1. **Only do this if you got this error when trying to upgrade to 17.8**.
+  1. Only do this if you got this error when trying to upgrade to 17.8.
      Run the following SQL query in your `gitlab_main` database:
 
       ```sql
@@ -484,7 +484,7 @@ OpenSSL 3. Therefore, you only need to verify the services and integrations that
 are not part of the GitLab package and are ["external"](https://docs.gitlab.com/omnibus/settings/ssl/openssl_3/#identifying-external-integrations).
 
 SSH keys are not affected by this upgrade. OpenSSL sets
-security requirements for TLS, not SSH. [OpenSSH](https://www.openssh.com/) and
+security requirements for TLS, not SSH. [OpenSSH](https://www.openssh.org/) and
 [`gitlab-sshd`](../../administration/operations/gitlab_sshd.md) have their
 own configuration settings for the allowed cryptographic algorithms.
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::EpicLists::CreateService do
+RSpec.describe Boards::EpicLists::CreateService, feature_category: :planning_views do
   let_it_be(:parent) { create(:group) }
   let_it_be(:board) { create(:epic_board, group: parent) }
   let_it_be(:label) { create(:group_label, group: parent, name: 'in-progress') }

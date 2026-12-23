@@ -80,20 +80,20 @@ RSpec.describe Analytics::AiAnalytics::TroubleshootUsageService, feature_categor
           project_namespace = project.project_namespace.reload
 
           clickhouse_fixture(:ai_usage_events, [
-            { user_id: user1.id, event: 7, namespace_path: group.traversal_path(with_organization: false),
+            { user_id: user1.id, event: 7, traversal_path: group.traversal_path(with_organization: true),
               timestamp: to - 3.days },
-            { user_id: user1.id, event: 7, namespace_path: project_namespace.traversal_path(with_organization: false),
+            { user_id: user1.id, event: 7, traversal_path: project_namespace.traversal_path(with_organization: true),
               timestamp: to - 4.days },
-            { user_id: user2.id, event: 7, namespace_path: project_namespace.traversal_path(with_organization: false),
+            { user_id: user2.id, event: 7, traversal_path: project_namespace.traversal_path(with_organization: true),
               timestamp: to - 2.days },
-            { user_id: user4.id, event: 7, namespace_path: subgroup.traversal_path(with_organization: false),
+            { user_id: user4.id, event: 7, traversal_path: subgroup.traversal_path(with_organization: true),
               timestamp: to - 2.days },
             # not matching
-            { user_id: user3.id, event: 7, namespace_path: group.traversal_path(with_organization: false),
+            { user_id: user3.id, event: 7, traversal_path: group.traversal_path(with_organization: true),
               timestamp: to + 2.days }, # too new
-            { user_id: user3.id, event: 7, namespace_path: group.traversal_path(with_organization: false),
+            { user_id: user3.id, event: 7, traversal_path: group.traversal_path(with_organization: true),
               timestamp: from - 2.days }, # too old
-            { user_id: user3.id, event: 1, namespace_path: group.traversal_path(with_organization: false),
+            { user_id: user3.id, event: 1, traversal_path: group.traversal_path(with_organization: true),
               timestamp: to - 2.days }
           ])
         end

@@ -9,9 +9,9 @@ RSpec.describe 'User sees experimental marketing header', feature_category: :onb
     it 'does not show marketing header links', :aggregate_failures do
       visit project_path(project)
 
-      expect(page).not_to have_text "Why GitLab"
-      expect(page).not_to have_text "Pricing"
-      expect(page).not_to have_text "Get free trial"
+      expect(page).to have_no_text "Why GitLab"
+      expect(page).to have_no_text "Pricing"
+      expect(page).to have_no_text "Get free trial"
 
       expect(page).to have_text "Explore"
       expect(page).to have_text "Sign in"
@@ -27,7 +27,7 @@ RSpec.describe 'User sees experimental marketing header', feature_category: :onb
         expect(page).to have_text "Get free trial"
         expect(page).to have_text "Explore"
         expect(page).to have_text "Sign in"
-        expect(page).not_to have_text "Register"
+        expect(page).to have_no_text "Register"
       end
     end
   end
@@ -38,11 +38,11 @@ RSpec.describe 'User sees experimental marketing header', feature_category: :onb
 
       visit project_path(project)
 
-      expect(page).not_to have_text "About GitLab"
-      expect(page).not_to have_text "Pricing"
-      expect(page).not_to have_text "Talk to an expert"
-      expect(page).not_to have_text "Register"
-      expect(page).not_to have_text "Sign in"
+      expect(page).to have_no_text "About GitLab"
+      expect(page).to have_no_text "Pricing"
+      expect(page).to have_no_text "Talk to an expert"
+      expect(page).to have_no_text "Register"
+      expect(page).to have_no_text "Sign in"
     end
   end
 end

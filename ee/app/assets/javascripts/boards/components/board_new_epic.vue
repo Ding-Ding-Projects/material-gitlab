@@ -9,9 +9,6 @@ import GroupSelect from './group_select.vue';
 
 export default {
   name: 'BoardNewEpic',
-  i18n: {
-    errorFetchingBoard: s__('Boards|An error occurred while fetching board. Please try again.'),
-  },
   components: {
     BoardNewItem,
     GroupSelect,
@@ -30,11 +27,11 @@ export default {
   emits: ['add-new-epic', 'toggle-new-form'],
   data() {
     return {
+      board: undefined,
       selectedGroup: {},
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     board: {
       query: epicBoardQuery,
       variables() {
@@ -53,7 +50,7 @@ export default {
       error(error) {
         setError({
           error,
-          message: this.$options.i18n.errorFetchingBoard,
+          message: s__('Boards|An error occurred while fetching board. Please try again.'),
         });
       },
     },

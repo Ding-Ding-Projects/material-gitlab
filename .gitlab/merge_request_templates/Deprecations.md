@@ -49,15 +49,13 @@ They are frequently updated, and everyone should make sure they are aware of the
 
 ## Reviewers
 
-When the content is ready for review, it must be reviewed by a Technical Writer and Engineering Manager, but can also be reviewed by
-Product Marketing, Product Design, and the Product Leaders for this area. Please use the
-[reviewers](https://docs.gitlab.com/development/code_review/#dogfooding-the-reviewers-feature)
-feature for all reviews. Reviewers will then approve the MR and remove themselves from Reviewers when their review is complete.
+When the content is ready for review, it [must be reviewed](https://docs.gitlab.com/development/code_review/#getting-your-merge-request-reviewed-approved-and-merged)
+by a Technical Writer and Engineering Manager, but can also be reviewed by Product Marketing, Product Design, and the Product Leaders for this area.
 
 - [ ] (Recommended) PMM
 - [ ] (Optional) Product Designer
 - [ ] (Optional) Group Manager or Director
-- [ ] Required review and approval: [Technical Writer designated to the corresponding DevOps stage/group](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments).
+- [ ] Required review and approval: [Technical Writer designated to the corresponding DevOps stage/group](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments).
 
 ### Tech writer review
 
@@ -65,8 +63,7 @@ After being added as a Reviewer to this merge request, the TW performs their rev
 according to the criteria described below.
 
 Review deprecation MRs with a similar process as regular docs MRs. Add suggestions
-as needed, @ message the PM to inform them the first review is complete, and remove
-yourself as a reviewer if it's not ready for merge yet.
+as needed and @ message the PM to inform them the first review is complete.
 
 <details>
 <summary>Expand for Details</summary>
@@ -84,7 +81,7 @@ yourself as a reviewer if it's not ready for merge yet.
   - All links must be full URLs, as the deprecation YAML files are used in two different projects. Do not use relative links. The generated doc is an exception to the relative link rule and currently uses absolute links only.
   - Make sure all links and anchors are correct. Do not link to the H1 (top) anchor on a docs page.
 - [ ] Code. Make sure any included code is wrapped in code blocks.
-- [ ] Capitalization. Make sure to capitalize feature names. Stay consistent with the Documentation Style Guidance on [Capitalization](https://docs.gitlab.com/development/documentation/styleguide/#capitalization).
+- [ ] Capitalization. Make sure to capitalize feature names. Stay consistent with the Documentation Style Guidance on [Capitalization](https://docs.gitlab.com/development/documentation/styleguide/language/#capitalization).
 
 </details>
 

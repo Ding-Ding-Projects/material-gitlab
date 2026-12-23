@@ -128,16 +128,18 @@ describe('RepositoryHealthDetailsSection', () => {
       );
     });
 
-    it('renders empty state generate button that calls api with generate param when clicked', async () => {
-      expect(findGlEmptyStateButton().text()).toBe('Generate Report');
+    describe('when the empty state generate button is clicked', () => {
+      it('renders empty state generate button that calls api with generate param', async () => {
+        expect(findGlEmptyStateButton().text()).toBe('Generate Report');
 
-      findGlEmptyStateButton().vm.$emit('click');
-      await nextTick();
+        findGlEmptyStateButton().vm.$emit('click');
+        await nextTick();
 
-      expect(getProjectRepositoryHealth).toHaveBeenCalledWith(
-        getIdFromGraphQLId(MOCK_REPOSITORY.project.id),
-        { generate: true },
-      );
+        expect(getProjectRepositoryHealth).toHaveBeenCalledWith(
+          getIdFromGraphQLId(MOCK_REPOSITORY.project.id),
+          { generate: true },
+        );
+      });
     });
   });
 
@@ -160,14 +162,18 @@ describe('RepositoryHealthDetailsSection', () => {
       );
     });
 
-    it('calls fetchRepositoryHealth with generate param when header emits regenerate-report', async () => {
-      findRepositoryHealthDetailsHeader().vm.$emit('regenerate-report');
-      await nextTick();
+    describe('when header emits regenerate-report', () => {
+      beforeEach(async () => {
+        findRepositoryHealthDetailsHeader().vm.$emit('regenerate-report');
+        await nextTick();
+      });
 
-      expect(getProjectRepositoryHealth).toHaveBeenCalledWith(
-        getIdFromGraphQLId(MOCK_REPOSITORY.project.id),
-        { generate: true },
-      );
+      it('calls fetchRepositoryHealth with generate param', () => {
+        expect(getProjectRepositoryHealth).toHaveBeenCalledWith(
+          getIdFromGraphQLId(MOCK_REPOSITORY.project.id),
+          { generate: true },
+        );
+      });
     });
 
     it('renders RepositoryHealthDetailsStorageBreakdown with correct props', () => {
@@ -202,11 +208,13 @@ describe('RepositoryHealthDetailsSection', () => {
       );
     });
 
-    it('calls createAlert when response fails', () => {
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Failed to fetch repository health, try again later.',
-        captureError: true,
-        error: MOCK_SERVER_ERROR,
+    describe('when response fails', () => {
+      it('calls createAlert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to fetch repository health, try again later.',
+          captureError: true,
+          error: MOCK_SERVER_ERROR,
+        });
       });
     });
   });

@@ -25,7 +25,7 @@ RSpec.describe IncidentManagement::MemberOncallRotationsFinder, feature_category
     let_it_be(:schedule) { create(:incident_management_oncall_schedule, project: project) }
     let_it_be(:rotation) { add_rotation_for_user(user, schedule) }
 
-    context 'group member' do
+    context 'for a group member' do
       let!(:member) { create(:group_member, source: group, user: user) }
 
       it 'returns the group rotations the user is in across many projects' do
@@ -33,7 +33,7 @@ RSpec.describe IncidentManagement::MemberOncallRotationsFinder, feature_category
       end
     end
 
-    context 'project member' do
+    context 'for a project member' do
       # Member is project member
       let!(:member) { create(:project_member, source: project, user: user) }
 

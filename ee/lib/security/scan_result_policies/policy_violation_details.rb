@@ -5,10 +5,10 @@ module Security
     class PolicyViolationDetails
       include Gitlab::Utils::StrongMemoize
 
-      Violation = Struct.new(:report_type, :name, :scan_result_policy_id, :approval_policy_rule_id, :data, :warning,
+      Violation = Struct.new(:report_type, :name, :approval_policy_rule_id, :data, :warning,
         :status, :warn_mode, :security_policy, :security_policy_id, :enforcement_type, :dismissed, keyword_init: true)
       ViolationError = Struct.new(:report_type, :error, :data, :message, :warning, keyword_init: true)
-      ScanFindingViolation = Struct.new(:name, :report_type, :severity, :location, :path, :cve_enrichments, :identifier,
+      ScanFindingViolation = Struct.new(:name, :report_type, :severity, :location, :path, :uuid, :identifier,
         keyword_init: true)
       AnyMergeRequestViolation = Struct.new(:name, :commits, :warn_mode, keyword_init: true)
       LicenseScanningViolation = Struct.new(:license, :dependencies, :url, keyword_init: true)
@@ -20,18 +20,18 @@ module Security
       ERROR_MESSAGES = {
         'UNKNOWN' => 'Unknown error: %{error}',
         'SCAN_REMOVED' => 'There is a mismatch between the scans of the source and target pipelines. ' \
-                          'The following scans are missing: %{scans}',
+          'The following scans are missing: %{scans}',
         'TARGET_SCAN_MISSING' => 'The enforced scans could not be found in the target pipelines. ' \
-                          'The following scans are missing: %{scans}',
+          'The following scans are missing: %{scans}',
         'TARGET_PIPELINE_MISSING' => 'Pipeline configuration error: SBOM reports required by policy `%{policy}` ' \
           'could not be found on the target branch.',
         'ARTIFACTS_MISSING' => {
           'scan_finding' => 'Pipeline configuration error: Security reports required by policy `%{policy}` ' \
-                            'could not be found.',
+            'could not be found.',
           'license_scanning' => 'Pipeline configuration error: SBOM reports required by policy `%{policy}` ' \
-                                'could not be found.',
+            'could not be found.',
           ERROR_UNKNOWN => 'Pipeline configuration error: Artifacts required by policy `%{policy}` ' \
-                                 'could not be found (%{report_type}).'
+            'could not be found (%{report_type}).'
         },
         'EVALUATION_SKIPPED' => 'Policy `%{policy}` could not be evaluated within the specified timeframe ' \
           'and, as a result, approvals are required for the policy. ' \
@@ -39,7 +39,10 @@ module Security
         'PIPELINE_FAILED' => 'Policy `%{policy}` could not be evaluated because the latest pipeline failed. ' \
           'Ensure that the pipeline is configured properly and the scanners are present.',
         'SCAN_NOT_SUCCEEDED' => 'Policy `%{policy}` could not be evaluated because the following security scans ' \
-          'did not complete successfully: %{scans}. Ensure security scan jobs are not canceled or failing.'
+          'did not complete successfully: %{scans}. Ensure security scan jobs are not canceled or failing.',
+        'SCAN_RESULTS_UNAVAILABLE' => 'Policy `%{policy}` could not be evaluated because the results of the ' \
+          'following security scans are no longer available: %{scans}. Their results expired or were deleted. ' \
+          'Run a new pipeline to evaluate the policy.'
       }.freeze
 
       # These messages correspond to the possible errors above and are shown when a policy is configured to fail open
@@ -57,16 +60,21 @@ module Security
             'in the target and source branches.'
         },
         'SCAN_NOT_SUCCEEDED' => 'Confirm that all security scan jobs complete successfully. ' \
-          'Canceled or failed scan jobs may produce incomplete results.'
+          'Canceled or failed scan jobs may produce incomplete results.',
+        'SCAN_RESULTS_UNAVAILABLE' => 'Run a new pipeline to evaluate the policy against current security scan results.'
       }.freeze
 
-      def initialize(merge_request, enabled_violated_policy_ids: nil)
+      def initialize(
+        merge_request, enabled_violated_policy_ids: nil,
+        scan_finding_uuids_limit: Security::ScanResultPolicyViolation::MAX_VIOLATIONS)
         @merge_request = merge_request
         @enabled_violated_policy_ids = enabled_violated_policy_ids
+        @scan_finding_uuids_limit = scan_finding_uuids_limit
       end
 
       def violations
         merge_request.scan_result_policy_violations
+          .including_security_policies
           .select { |violation| include_violation?(violation) }
           .filter_map do |violation|
           rule = rule_for(violation)
@@ -75,7 +83,6 @@ module Security
           Violation.new(
             report_type: rule.report_type,
             name: rule.policy_name,
-            scan_result_policy_id: rule.scan_result_policy_id,
             approval_policy_rule_id: rule.approval_policy_rule_id,
             data: violation.violation_data,
             warning: violation.warn?,
@@ -277,11 +284,7 @@ module Security
       def include_violation?(violation)
         return true if enabled_violated_policy_ids.nil?
 
-        if use_approval_policy_rule?
-          enabled_violated_policy_ids.include?(violation.approval_policy_rule_id)
-        else
-          enabled_violated_policy_ids.include?(violation.scan_result_policy_id)
-        end
+        enabled_violated_policy_ids.include?(violation.approval_policy_rule_id)
       end
 
       def pipeline
@@ -290,31 +293,15 @@ module Security
       strong_memoize_attr :pipeline
 
       def rule_for(violation)
-        if use_approval_policy_rule?
-          rules_by_approval_policy_rule_id[violation.approval_policy_rule_id]
-        else
-          scan_result_policy_rules[violation.scan_result_policy_id]
-        end
+        rules_by_approval_policy_rule_id[violation.approval_policy_rule_id]
       end
-
-      def use_approval_policy_rule?
-        Feature.enabled?(:deprecate_scan_result_policies, project)
-      end
-      strong_memoize_attr :use_approval_policy_rule?
-
-      def scan_result_policy_rules
-        merge_request
-          .approval_rules
-          .with_scan_result_policy_read
-          .applicable_to_branch(merge_request.target_branch)
-          .index_by(&:scan_result_policy_id)
-      end
-      strong_memoize_attr :scan_result_policy_rules
 
       def rules_by_approval_policy_rule_id
         merge_request
           .approval_rules
           .with_approval_policy_rule
+          .including_approval_policy_rule
+          .including_scan_result_policy_read
           .applicable_to_branch(merge_request.target_branch)
           .index_by(&:approval_policy_rule_id)
       end
@@ -323,9 +310,12 @@ module Security
       def previously_existing_violations(uuids)
         return [] if uuids.blank?
 
-        Security::ScanResultPolicies::VulnerabilitiesFinder.new(project,
-          { limit: uuids_limit, uuids: uuids.first(uuids_limit) }).execute
-          .with_findings_and_finding_enrichments.map do |vulnerability|
+        vulnerabilities = Security::ScanResultPolicies::VulnerabilitiesFinder.new(project,
+          { uuids: uuids.first(uuids_limit) }).execute.to_a
+        ActiveRecord::Associations::Preloader
+          .new(records: vulnerabilities.map(&:finding), associations: :identifiers).call
+
+        vulnerabilities.map do |vulnerability|
           finding = vulnerability.finding
           ScanFindingViolation.new(
             report_type: finding.report_type,
@@ -333,7 +323,7 @@ module Security
             path: vulnerability.present.location_link,
             location: finding.location.with_indifferent_access,
             name: finding.name,
-            cve_enrichments: finding.security_finding_enrichments,
+            uuid: finding.uuid,
             identifier: finding.cve_or_cwe
           )
         end
@@ -342,23 +332,40 @@ module Security
       def newly_detected_violations(uuids, related_pipeline_ids)
         return [] if uuids.blank?
 
-        Security::ScanResultPolicies::FindingsFinder.new(project, pipeline,
-          { related_pipeline_ids: related_pipeline_ids, uuids: uuids.first(uuids_limit) }).execute
-          .distinct_by_uuid.with_severity_overrides.with_finding_enrichments.map do |finding|
+        newly_detected_findings(uuids.first(uuids_limit), related_pipeline_ids).map do |finding|
           ScanFindingViolation.new(
             report_type: finding.report_type,
             severity: finding.severity,
             path: finding.finding_data.present? ? finding.present.blob_url : nil,
             location: finding.finding_data.present? ? finding.location : nil,
             name: finding.finding_data.present? ? finding.name : nil,
-            cve_enrichments: finding.finding_enrichments,
+            uuid: finding.uuid,
             identifier: finding.cve_or_cwe
           )
         end
       end
 
+      # @note Most findings' uuid equals their context-unaware UUID, so match on the indexed uuid first.
+      #   The COALESCE lookup reads every finding of the related scans, so it only runs for the UUIDs still missing.
+      # @param uuids [Array<String>]
+      # @param related_pipeline_ids [Array<Integer>]
+      # @return [Array<Security::Finding>]
+      def newly_detected_findings(uuids, related_pipeline_ids)
+        findings = findings_by_context_unaware_uuid(uuids, related_pipeline_ids).by_uuid(uuids).to_a
+        missing_uuids = uuids - findings.map(&:policy_comparison_uuid)
+        return findings if missing_uuids.empty?
+
+        findings + findings_by_context_unaware_uuid(missing_uuids, related_pipeline_ids).to_a
+      end
+
+      def findings_by_context_unaware_uuid(uuids, related_pipeline_ids)
+        Security::ScanResultPolicies::FindingsFinder.new(project, pipeline,
+          { related_pipeline_ids: related_pipeline_ids, uuids: uuids }).execute
+          .distinct_by_context_unaware_uuid.with_severity_overrides
+      end
+
       def uuids_limit
-        Security::ScanResultPolicyViolation::MAX_VIOLATIONS + 1
+        @scan_finding_uuids_limit + 1
       end
 
       def license_spdx(licenses)
@@ -376,7 +383,7 @@ module Security
         params = case error_key
                  when 'SCAN_REMOVED', 'TARGET_SCAN_MISSING'
                    { scans: error['missing_scans']&.map(&:humanize)&.join(', ') }
-                 when 'SCAN_NOT_SUCCEEDED'
+                 when 'SCAN_NOT_SUCCEEDED', 'SCAN_RESULTS_UNAVAILABLE'
                    { scans: error['missing_scans']&.map(&:humanize)&.join(', '), policy: violation.name }
                  when 'ARTIFACTS_MISSING'
                    { policy: violation.name, report_type: violation.report_type }

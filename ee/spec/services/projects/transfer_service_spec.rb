@@ -13,12 +13,12 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
 
   context 'audit events' do
     include_examples 'audit event logging' do
-      let(:fail_condition!) do
+      def fail_condition!
         expect(project).to receive(:has_container_registry_tags?).and_return(true)
+      end
 
-        def operation
-          subject.execute(group)
-        end
+      def operation
+        subject.execute(group)
       end
 
       let(:attributes) do
@@ -75,6 +75,90 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
       expect(::Search::Zoekt::ProjectTransferWorker).to receive(:perform_async).with(project.id, project.namespace.id).once
 
       subject.execute(group)
+    end
+
+    it 'queues ::Search::Zoekt::ProjectTransferWorker in the organization context of the project' do
+      other_organization = create(:organization)
+
+      expect(::Search::Zoekt::ProjectTransferWorker).to receive(:perform_async).with(project.id, project.namespace.id) do
+        expect(Gitlab::ApplicationContext.current).to include(
+          'meta.project' => project.full_path,
+          'meta.organization_id' => project.organization_id
+        )
+      end
+
+      Gitlab::ApplicationContext.with_context(organization: other_organization) do
+        subject.execute(group)
+      end
+    end
+  end
+
+  describe 'inherited flow service accounts', :clean_gitlab_redis_queues, feature_category: :ai_catalog_curation do
+    let(:worker) { ::Ai::Catalog::ItemConsumers::SyncProjectServiceAccountsWorker }
+    let(:queued_args) { worker.jobs.pluck('args') }
+
+    context 'when the new top-level group has an inheritance consumer' do
+      before_all do
+        create(:ai_catalog_item_consumer, :inheritance, group: group)
+      end
+
+      it 'queues syncing the project service accounts with the old top-level group' do
+        old_root_id = project.root_ancestor.id
+
+        subject.execute(group)
+
+        expect(queued_args).to contain_exactly([user.id, [project.id], { 'old_root_namespace_id' => old_root_id }])
+      end
+
+      context 'when the ai_catalog_group_inherited_consumers feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+        end
+
+        it 'does not queue syncing the project service accounts' do
+          subject.execute(group)
+
+          expect(queued_args).to be_empty
+        end
+      end
+    end
+
+    context 'when the old top-level group has a flow group configuration' do
+      let_it_be(:old_group) { create(:group, owners: user) }
+      let_it_be_with_refind(:group_project) { create(:project, namespace: old_group) }
+
+      before_all do
+        create(:ai_catalog_item_consumer, :for_flow, group: old_group)
+      end
+
+      it 'queues syncing the project service accounts with the old top-level group' do
+        described_class.new(group_project, user).execute(group)
+
+        expect(queued_args).to contain_exactly([user.id, [group_project.id], { 'old_root_namespace_id' => old_group.id }])
+      end
+    end
+
+    context 'when neither top-level group has a flow configuration' do
+      it 'does not queue syncing the project service accounts' do
+        subject.execute(group)
+
+        expect(queued_args).to be_empty
+      end
+    end
+
+    context 'when the project stays in the same top-level group' do
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be_with_refind(:group_project) { create(:project, namespace: group) }
+
+      before_all do
+        create(:ai_catalog_item_consumer, :inheritance, group: group)
+      end
+
+      it 'does not queue syncing the project service accounts' do
+        described_class.new(group_project, user).execute(subgroup)
+
+        expect(queued_args).to be_empty
+      end
     end
   end
 
@@ -221,6 +305,102 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
     end
   end
 
+  describe 'duo_code_suggestions_enabled', feature_category: :code_suggestions do
+    let_it_be_with_reload(:old_group) { create(:group, owners: user) }
+    let_it_be_with_reload(:new_group) { create(:group, owners: user) }
+    let_it_be_with_reload(:project) { create(:project, group: old_group) }
+
+    let(:stored_value) { ProjectSetting.find_by_project_id(project.id).read_attribute(:duo_code_suggestions_enabled) }
+
+    before_all do
+      project.project_setting.save!
+    end
+
+    context 'when the old group turned Code Suggestions off' do
+      before do
+        project.project_setting.update!(duo_code_suggestions_enabled: false)
+        old_group.namespace_settings.update!(
+          duo_code_suggestions_enabled: false, lock_duo_code_suggestions_enabled: true
+        )
+      end
+
+      it 'takes the value of the new group' do
+        subject.execute(new_group)
+
+        expect(stored_value).to be(true)
+      end
+
+      it 'takes the instance value in a personal namespace' do
+        subject.execute(user.namespace)
+
+        expect(stored_value).to be(true)
+      end
+
+      it 'takes the instance value when the new group has no settings' do
+        new_group.namespace_settings.delete
+
+        subject.execute(new_group.reload)
+
+        expect(stored_value).to be(true)
+      end
+
+      it 'takes the value of the new group when another project setting is not valid' do
+        project.project_setting.update_column(:target_platforms, ['not-a-platform'])
+
+        subject.execute(new_group)
+
+        expect(project.reload.group).to eq(new_group)
+        expect(stored_value).to be(true)
+      end
+    end
+
+    context 'when the instance turned Code Suggestions off' do
+      before do
+        stub_ee_application_setting(duo_code_suggestions_enabled: false, lock_duo_code_suggestions_enabled: true)
+      end
+
+      it 'takes the instance value in a group' do
+        subject.execute(new_group)
+
+        expect(stored_value).to be(false)
+      end
+
+      it 'takes the instance value in a personal namespace' do
+        subject.execute(user.namespace)
+
+        expect(stored_value).to be(false)
+      end
+    end
+
+    context 'when the new group turned Code Suggestions off' do
+      before do
+        new_group.namespace_settings.update!(duo_code_suggestions_enabled: false)
+      end
+
+      it 'takes the value of the new group' do
+        subject.execute(new_group)
+
+        expect(stored_value).to be(false)
+      end
+    end
+
+    context 'when the new group locks Code Suggestions off' do
+      before do
+        new_group.namespace_settings.update!(
+          duo_code_suggestions_enabled: false, lock_duo_code_suggestions_enabled: true
+        )
+      end
+
+      it 'stores the locked value, so the project stays off when only the lock is removed' do
+        subject.execute(new_group)
+        new_group.namespace_settings.update!(lock_duo_code_suggestions_enabled: false)
+
+        expect(stored_value).to be(false)
+        expect(project.reload.duo_code_suggestions_enabled).to be(false)
+      end
+    end
+  end
+
   describe 'deleting compliance statuses' do
     let_it_be(:subgroup1) { create(:group, parent: group) }
     let_it_be_with_reload(:project) { create(:project, group: subgroup1) }
@@ -285,7 +465,7 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
 
         subject(:deprovision_transfer_service) { described_class.new(deprovision_project, user) }
 
-        it 'calls the deprovision service to destroy the SM in the same transaction, with enqueue_worker: false' do
+        it 'calls the deprovision service after the transfer, with enqueue_worker: false' do
           fake_service = instance_double(
             SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionService
           )
@@ -308,6 +488,173 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
           expect(SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionService).not_to receive(:new)
 
           deprovision_transfer_service.execute(other_group)
+        end
+      end
+    end
+  end
+
+  describe 'Duo template project', feature_category: :dap_code_review do
+    let_it_be(:root) { create(:group, owners: user) }
+    let_it_be(:subgroup) { create(:group, parent: root) }
+    let_it_be(:sibling) { create(:group, parent: root) }
+    let_it_be(:other_root) { create(:group, owners: user) }
+    let_it_be_with_refind(:project) { create(:project, namespace: subgroup) }
+
+    let!(:root_setting) { create(:namespace_template_setting, namespace: root, duo_template_project: project) }
+    let!(:subgroup_setting) do
+      create(:namespace_template_setting, namespace: subgroup, duo_template_project: project)
+    end
+
+    context 'when the project moves to a sibling group' do
+      it 'clears it only on the groups the project left', :aggregate_failures do
+        subject.execute(sibling)
+
+        expect(root_setting.reload.duo_template_project).to eq(project)
+        expect(subgroup_setting.reload.duo_template_project).to be_nil
+      end
+    end
+
+    context 'when the project moves to another top-level group' do
+      it 'clears it on every group the project left', :aggregate_failures do
+        subject.execute(other_root)
+
+        expect(root_setting.reload.duo_template_project).to be_nil
+        expect(subgroup_setting.reload.duo_template_project).to be_nil
+      end
+    end
+  end
+
+  describe 'secrets manager on transfer' do
+    let_it_be(:root_group) { create(:group, owners: user) }
+    let_it_be(:source_group) { create(:group, parent: root_group) }
+    let_it_be(:same_root_group) { create(:group, parent: root_group) }
+    let_it_be(:other_root_group) { create(:group, owners: user) }
+    let_it_be_with_reload(:project) { create(:project, group: source_group) }
+
+    let(:tasks) { SecretsManagement::ProjectSecretsManagerMaintenanceTask.where(project_id: project.id) }
+
+    subject(:transfer_service) { described_class.new(project, user) }
+
+    def find_secrets_manager
+      SecretsManagement::ProjectSecretsManager.find_by_id(secrets_manager.id)
+    end
+
+    context 'with an active secrets manager' do
+      let!(:secrets_manager) { create(:project_secrets_manager, :active, project: project) }
+
+      context 'when the project moves inside the same root namespace' do
+        it 'keeps the secrets manager and its OpenBao path', :aggregate_failures do
+          old_path = secrets_manager.full_project_namespace_path
+
+          expect(transfer_service.execute(same_root_group)).to be(true)
+
+          expect(project.reload.namespace).to eq(same_root_group)
+          expect(find_secrets_manager).to be_active
+          expect(find_secrets_manager.full_project_namespace_path).to eq(old_path)
+          expect(tasks).to be_empty
+        end
+
+        # Accepted cost: before, every transfer deleted such a row by accident.
+        # See https://gitlab.com/gitlab-org/gitlab/-/work_items/644879.
+        it 'keeps a row whose stored root namespace ID is stale', :aggregate_failures do
+          secrets_manager.update_column(:root_namespace_id, other_root_group.id)
+
+          expect(transfer_service.execute(same_root_group)).to be(true)
+
+          expect(find_secrets_manager).to be_active
+          expect(tasks).to be_empty
+        end
+      end
+
+      context 'when the project moves to another root namespace' do
+        it 'deletes the row and creates one task with the IDs stored on the row', :aggregate_failures do
+          expect(transfer_service.execute(other_root_group)).to be(true)
+
+          expect(project.reload.namespace).to eq(other_root_group)
+          expect(find_secrets_manager).to be_nil
+          expect(tasks.count).to eq(1)
+          expect(tasks.first).to have_attributes(
+            action: 'deprovision',
+            organization_id: secrets_manager.organization_id,
+            root_namespace_id: root_group.id
+          )
+        end
+      end
+
+      context 'when the target group moves to another root namespace before the transfer commits' do
+        it 'deletes the row, because the project is under the new root', :aggregate_failures do
+          # The checks before the commit already read the root of the target group.
+          allow(transfer_service).to receive(:commit_transfer).and_wrap_original do |original, *args|
+            Groups::TransferService.new(Group.find(same_root_group.id), user).execute(other_root_group)
+
+            original.call(*args)
+          end
+
+          expect(transfer_service.execute(same_root_group)).to be(true)
+
+          expect(Project.find(project.id).root_ancestor).to eq(other_root_group)
+          expect(find_secrets_manager).to be_nil
+          expect(tasks.count).to eq(1)
+        end
+      end
+
+      context 'when the project moves to a personal namespace' do
+        it 'deletes the row and creates one task', :aggregate_failures do
+          expect(transfer_service.execute(user.namespace)).to be(true)
+
+          expect(project.reload.namespace).to eq(user.namespace)
+          expect(find_secrets_manager).to be_nil
+          expect(tasks.count).to eq(1)
+        end
+      end
+    end
+
+    context 'when the project moves from a personal namespace to a group' do
+      let_it_be_with_reload(:project) { create(:project, namespace: user.namespace) }
+      let!(:secrets_manager) { create(:project_secrets_manager, :active, project: project) }
+
+      it 'deletes the row and creates one task', :aggregate_failures do
+        expect(transfer_service.execute(same_root_group)).to be(true)
+
+        expect(find_secrets_manager).to be_nil
+        expect(tasks.count).to eq(1)
+      end
+    end
+
+    context 'with a secrets manager that is still provisioning' do
+      using RSpec::Parameterized::TableSyntax
+
+      let!(:secrets_manager) { create(:project_secrets_manager, project: project) }
+
+      where(:case_name, :new_namespace) do
+        'the same root namespace' | ref(:same_root_group)
+        'another root namespace'  | ref(:other_root_group)
+      end
+
+      with_them do
+        it 'leaves the row as it is and creates no task', :aggregate_failures do
+          expect(transfer_service.execute(new_namespace)).to be(true)
+
+          expect(find_secrets_manager).to be_provisioning
+          expect(tasks).to be_empty
+        end
+      end
+    end
+
+    context 'with no secrets manager' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:case_name, :new_namespace) do
+        'the same root namespace' | ref(:same_root_group)
+        'another root namespace'  | ref(:other_root_group)
+      end
+
+      with_them do
+        it 'transfers the project and creates no task', :aggregate_failures do
+          expect(transfer_service.execute(new_namespace)).to be(true)
+
+          expect(project.reload.namespace).to eq(new_namespace)
+          expect(tasks).to be_empty
         end
       end
     end

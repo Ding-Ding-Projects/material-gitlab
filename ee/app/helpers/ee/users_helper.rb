@@ -20,20 +20,23 @@ module EE
 
     override :admin_users_data_attributes
     def admin_users_data_attributes(users)
+      return super unless current_user&.can_admin_all_resources?
+
       super.merge({
         is_at_seats_limit: at_seats_limit?.to_s
       })
     end
 
-    def user_badges_in_admin_section(user)
-      super(user).tap do |badges|
-        badges << { text: s_('AdminUsers|Auditor'), variant: 'neutral' } if user.auditor?
-        badges << { text: user.member_role.name, variant: 'info', icon: 'admin' } if has_admin_role?(user)
+    override :instance_user_badges
+    def instance_user_badges(user)
+      super.tap do |badges|
+        if can?(current_user, :read_user_access_level, :global)
+          badges << { text: s_('AdminUsers|Auditor'), variant: 'neutral' } if user.auditor?
+          badges << { text: assigned_admin_role(user).name, variant: 'info', icon: 'admin' } if has_admin_role?(user)
+        end
 
-        if !::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) && user.using_license_seat?
-          it_s_you_index = badges.index { |badge| badge[:text] == "It's you!" } || -1
-
-          badges.insert(it_s_you_index, { text: s_('AdminUsers|Is using seat'), variant: 'neutral' })
+        if show_license_seat_badge?(user) && can?(current_user, :read_admin_users, :global)
+          badges << { text: s_('AdminUsers|Is using seat'), variant: 'neutral' }
         end
       end
     end
@@ -62,10 +65,26 @@ module EE
     end
 
     def has_admin_role?(user)
-      License.feature_available?(:custom_roles) && user.member_role
+      License.feature_available?(:custom_roles) && assigned_admin_role(user)
+    end
+
+    def assigned_user_admin_role(user)
+      extract_admin_roles? ? user.user_admin_role : user.user_member_role
+    end
+
+    def assigned_admin_role(user)
+      extract_admin_roles? ? user.admin_role : user.member_role
     end
 
     private
+
+    def extract_admin_roles?
+      ::Feature.enabled?(:extract_admin_roles_from_member_roles, :instance)
+    end
+
+    def show_license_seat_badge?(user)
+      !::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) && user.using_license_seat?
+    end
 
     override :preload_project_associations
     def preload_project_associations(projects)

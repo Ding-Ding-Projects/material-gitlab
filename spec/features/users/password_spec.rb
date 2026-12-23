@@ -30,7 +30,7 @@ RSpec.describe 'User password', :with_current_organization, feature_category: :s
       end
 
       it 'does not render recaptcha' do
-        expect(page).not_to have_css('.g-recaptcha')
+        expect(page).to have_no_css('.g-recaptcha')
       end
     end
 
@@ -67,8 +67,8 @@ RSpec.describe 'User password', :with_current_organization, feature_category: :s
           visit reset_password_link
           expect(page).to have_content('Change your password')
 
-          fill_in 'user_password', with: new_password
-          fill_in 'user_password_confirmation', with: new_password
+          fill_in 'New password', with: new_password
+          fill_in 'Confirm new password', with: new_password
           click_button 'Change your password'
 
           expect(page).to have_content('Your password has been changed successfully.')

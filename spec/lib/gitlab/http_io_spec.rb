@@ -67,31 +67,6 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
 
       expect(http_io.read).to eq(file_body)
     end
-
-    context 'when http_io_persistent_connections is disabled' do
-      before do
-        stub_feature_flags(http_io_persistent_connections: false)
-      end
-
-      it 'opens a new connection per chunk with default timeouts' do
-        expect(Net::HTTP).to receive(:start).at_least(:twice).with(
-          'object-storage', 80,
-          hash_not_including(:open_timeout)
-        ).and_call_original
-
-        expect(http_io.read).to eq(file_body)
-      end
-    end
-
-    context 'when the connection fails mid-read' do
-      before do
-        stub_request(:get, url).to_raise(Errno::ECONNRESET)
-      end
-
-      it 'surfaces the error instead of returning a truncated read' do
-        expect { http_io.read }.to raise_error(Errno::ECONNRESET)
-      end
-    end
   end
 
   describe 'connection lifecycle against a real keep-alive server' do
@@ -125,17 +100,24 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
     end
 
     context 'when the server fails persistently and then recovers' do
+      let(:attempts) { described_class::RETRY_BUDGET + 1 }
+
+      before do
+        allow(http_io).to receive(:sleep)
+      end
+
       it 'surfaces the error, then a retried read on the same object succeeds', :aggregate_failures do
-        server.fail_next_requests(2)
+        # Two failures per HttpIO attempt, since Net::HTTP retries the
+        # idempotent GET once before the error reaches HttpIO.
+        server.fail_next_requests(2 * attempts)
 
         expect { http_io.read }.to raise_error(described_class::FailedToGetChunkError)
 
         http_io.seek(0)
         expect(http_io.read).to eq(file_body)
 
-        # initial connection + Net::HTTP internal retry + fresh connection
-        # for the successful read
-        expect(server.accepts).to eq(3)
+        # a fresh connection per failed request, plus one for the successful read
+        expect(server.accepts).to eq((2 * attempts) + 1)
       end
     end
 
@@ -148,20 +130,139 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
         # initial connection + reconnect for the retried chunk
         expect(server.accepts).to eq(2)
       end
+    end
+  end
 
-      context 'when the truncation persists' do
-        it 'surfaces the error, then a retried read on the same object succeeds', :aggregate_failures do
-          server.truncate_next_responses(2)
+  describe 'retrying transient failures', :prometheus do
+    before do
+      set_smaller_buffer_size_than(size)
+      # Stub sleep to avoid real backoff delays.
+      allow(http_io).to receive(:sleep)
+    end
 
-          expect { http_io.read }.to raise_error(described_class::FailedToGetChunkError)
+    context 'with a transient response code' do
+      it 'retries and returns the body' do
+        stub_request(:get, url)
+          .to_return(status: 503).then
+          .to_return { |request| remote_url_response(file_path, request, 206) }
 
-          http_io.seek(0)
-          expect(http_io.read).to eq(file_body)
+        expect(http_io.read).to eq(file_body)
+      end
 
-          # initial connection + Net::HTTP internal retry + fresh connection
-          # for the successful read
-          expect(server.accepts).to eq(3)
+      it 'gives up once the budget is spent' do
+        stub_remote_url_500(url)
+
+        expect { http_io.read }.to raise_error(described_class::FailedToGetChunkError, 'Unexpected response code: 500')
+        expect(a_request(:get, url)).to have_been_made.times(described_class::RETRY_BUDGET + 1)
+      end
+
+      it 'counts the retry against its reason' do
+        counter = instance_double(Prometheus::Client::Counter, increment: nil)
+        allow(Gitlab::Metrics).to receive(:counter)
+          .with(:gitlab_http_io_chunk_retries_total, anything).and_return(counter)
+        stub_request(:get, url)
+          .to_return(status: 503).then
+          .to_return { |request| remote_url_response(file_path, request, 206) }
+
+        http_io.read
+
+        expect(counter).to have_received(:increment).with(reason: 'http_503').once
+      end
+    end
+
+    context 'with the backoff delay' do
+      let(:base) { described_class::RETRY_BASE_DELAY }
+
+      it 'doubles per retry' do
+        stub_remote_url_500(url)
+        delays = []
+        allow(http_io).to receive(:sleep) { |seconds| delays << seconds }
+        # Pin the jitter factor to 1, so the delays are exactly the intended
+        # multiples of the base.
+        allow(http_io).to receive(:rand).and_return(0.5)
+
+        expect { http_io.read }.to raise_error(described_class::FailedToGetChunkError)
+        expect(delays).to eq([base, base * 2, base * 4])
+      end
+    end
+
+    context 'when the connection keeps dying mid-body' do
+      it 'preserves the original EOFError as the cause of the raised error' do
+        stub_request(:get, url).to_raise(EOFError)
+
+        expect { http_io.read }.to raise_error(described_class::FailedToGetChunkError) do |error|
+          expect(error.cause).to be_a(EOFError)
         end
+      end
+    end
+
+    context 'with a transport error that persists past the budget' do
+      it 'surfaces the original error after the final attempt', :aggregate_failures do
+        stub_request(:get, url).to_raise(Errno::ECONNRESET)
+
+        expect { http_io.read }.to raise_error(Errno::ECONNRESET)
+        expect(a_request(:get, url)).to have_been_made.times(described_class::RETRY_BUDGET + 1)
+      end
+    end
+
+    context 'with a response code that will not change on a retry' do
+      it 'fails on the first attempt' do
+        stub_request(:get, url).to_return(status: 404)
+
+        expect { http_io.read }.to raise_error(described_class::FailedToGetChunkError, 'Unexpected response code: 404')
+        expect(a_request(:get, url)).to have_been_made.once
+      end
+    end
+
+    context 'when the handshake fails while opening the session' do
+      # Net::HTTP.start connects outside #transport_request, so its own retry
+      # never covers this - the failure reported in the originating incident.
+      it 'retries on a fresh session' do
+        stub_remote_url_206(url, file_path)
+        starts = 0
+        allow(Net::HTTP).to receive(:start).and_wrap_original do |original, *args, **kwargs|
+          starts += 1
+          if starts == 1
+            raise OpenSSL::SSL::SSLError, 'SSL_connect returned=6 errno=107 state=SSLv3/TLS write client hello'
+          end
+
+          original.call(*args, **kwargs)
+        end
+
+        expect(http_io.read).to eq(file_body)
+        expect(starts).to eq(2)
+      end
+    end
+
+    context 'when failures are spread across chunks' do
+      let(:http_io) { described_class.new(url, size, chunk_size: 32.kilobytes) }
+
+      it 'shares one budget across the whole read rather than allowing one per chunk' do
+        requests = 0
+        stub_request(:get, url).to_return do |request|
+          requests += 1
+          requests.even? ? { status: 503 } : remote_url_response(file_path, request, 206)
+        end
+
+        # Every other request fails, so no single chunk exhausts the budget on
+        # its own; the read fails on the failure after the budget is spent.
+        expect { http_io.read }.to raise_error(described_class::FailedToGetChunkError)
+        expect(requests).to eq((2 * described_class::RETRY_BUDGET) + 2)
+      end
+    end
+
+    context 'with a real keep-alive server' do
+      let(:server) { HttpIOHelpers::RangeRequestServer.new(file_body) }
+      let(:url) { "http://127.0.0.1:#{server.port}/trace" }
+
+      after do
+        server.stop
+      end
+
+      it 'absorbs a truncation that outlasts Net::HTTP\'s own retry' do
+        server.truncate_next_responses(2)
+
+        expect(http_io.read).to eq(file_body)
       end
     end
   end
@@ -216,6 +317,15 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
     end
   end
 
+  describe '#rewind' do
+    it 'moves pos back to the start of the file', :aggregate_failures do
+      http_io.seek(size / 2)
+
+      expect(http_io.rewind).to eq(0)
+      expect(http_io.tell).to eq(0)
+    end
+  end
+
   describe '#eof?' do
     subject { http_io.eof? }
 
@@ -261,7 +371,7 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
             expect(instance).to receive(:request).once.and_call_original
           end
 
-          http_io.each_line { |line| }
+          http_io.each_line { |_line| nil }
         end
       end
     end
@@ -310,6 +420,27 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
 
           it_behaves_like 'reads the body'
         end
+      end
+
+      context 'when the provider returns a Content-Range without the bytes unit' do
+        let(:length) { nil }
+
+        before do
+          set_smaller_buffer_size_than(size)
+
+          WebMock.stub_request(:get, url).to_return do |request|
+            from, to = request.headers['Range'].match(/bytes=(\d+)-(\d+)/).captures.map(&:to_i)
+            to = [to, size - 1].min
+
+            {
+              status: 206,
+              headers: { 'Content-Range' => "#{from}-#{to}/#{size}" },
+              body: file_body.byteslice(from..to)
+            }
+          end
+        end
+
+        it_behaves_like 'reads the body'
       end
 
       context 'when read only first 100 bytes' do
@@ -398,6 +529,7 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
       let(:length) { nil }
 
       before do
+        allow(http_io).to receive(:sleep)
         stub_remote_url_500(url)
       end
 
@@ -451,28 +583,74 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
 
       expect(a_request(:get, url)).to have_been_made.times(chunk_count)
     end
+  end
 
-    it 'reads the same bytes as it does without the cache' do
-      cached = read_backward(described_class.new(url, size))
+  describe 'with a chunk_size' do
+    let(:http_io) { described_class.new(url, size, chunk_size: chunk_size) }
 
-      stub_feature_flags(http_io_previous_chunk_cache: false)
-      uncached = read_backward(described_class.new(url, size))
-
-      expect(cached).to eq(file_body)
-      expect(uncached).to eq(cached)
+    before do
+      stub_remote_url_206(url, file_path)
     end
 
-    context 'when http_io_previous_chunk_cache is disabled' do
-      before do
-        stub_feature_flags(http_io_previous_chunk_cache: false)
+    where(chunk_size: [64.kilobytes, 256.kilobytes])
+
+    with_them do
+      it 'requests chunks of that size', :aggregate_failures do
+        expect(http_io.read).to eq(file_body)
+
+        expect(a_request(:get, url)).to have_been_made.times((size.to_f / chunk_size).ceil)
       end
 
-      it 'refetches both chunks at every boundary crossing' do
-        expect(read_backward(http_io)).to eq(file_body)
+      it 'reads from the chunk that holds the position', :aggregate_failures do
+        offset = 150_000
+        chunk_start = (offset / chunk_size) * chunk_size
+        range = "bytes=#{chunk_start}-#{chunk_start + chunk_size - 1}"
 
-        # The straddling step refetches the lower chunk and then the upper one
-        # it just evicted; the following step refetches the lower one again.
-        expect(a_request(:get, url)).to have_been_made.times(chunk_count + (2 * boundaries))
+        http_io.seek(offset)
+
+        expect(http_io.read(10)).to eq(file_body.byteslice(offset, 10))
+        expect(a_request(:get, url).with(headers: { 'Range' => range })).to have_been_made.once
+      end
+    end
+  end
+
+  describe 'with max_chunk_requests' do
+    let(:http_io) do
+      described_class.new(url, size, chunk_size: chunk_size, max_chunk_requests: max_chunk_requests)
+    end
+
+    let(:chunk_size) { 32.kilobytes }
+    let(:chunk_count) { (size.to_f / chunk_size).ceil }
+
+    before do
+      stub_remote_url_206(url, file_path)
+    end
+
+    context 'when the read needs as many chunks as the limit' do
+      let(:max_chunk_requests) { chunk_count }
+
+      it 'reads the whole file' do
+        expect(http_io.read).to eq(file_body)
+      end
+    end
+
+    context 'when the read needs more chunks than the limit' do
+      let(:max_chunk_requests) { chunk_count - 1 }
+
+      it 'raises ChunkRequestLimitExceededError after the limit', :aggregate_failures do
+        expect { http_io.read }.to raise_error(described_class::ChunkRequestLimitExceededError)
+        expect(a_request(:get, url)).to have_been_made.times(max_chunk_requests)
+      end
+    end
+
+    context 'when the read returns to the previous chunk' do
+      let(:max_chunk_requests) { 2 }
+
+      it 'does not count a request' do
+        http_io.read(chunk_size + 1)
+        http_io.seek(0)
+
+        expect(http_io.read(10)).to eq(file_body.byteslice(0, 10))
       end
     end
   end
@@ -498,6 +676,7 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
       let(:length) { nil }
 
       before do
+        allow(http_io).to receive(:sleep)
         stub_remote_url_500(url)
       end
 
@@ -532,6 +711,247 @@ RSpec.describe Gitlab::HttpIO, feature_category: :job_artifacts do
 
       it 'reads from pos' do
         expect(http_io.readline).to eq(string_io.readline)
+      end
+    end
+  end
+
+  describe '#gets' do
+    let(:string_io) { StringIO.new(file_body) }
+
+    context 'with the sample trace' do
+      before do
+        stub_remote_url_206(url, file_path)
+      end
+
+      context 'when BUFFER_SIZE is smaller than file size' do
+        before do
+          set_smaller_buffer_size_than(size)
+        end
+
+        it 'returns each line in turn and nil at the end', :aggregate_failures do
+          (file_body.lines.count + 1).times do
+            expect(http_io.gets).to eq(string_io.gets)
+          end
+
+          expect(http_io.tell).to eq(size)
+        end
+      end
+
+      context 'when BUFFER_SIZE is larger than file size' do
+        before do
+          set_larger_buffer_size_than(size)
+        end
+
+        it 'returns each line in turn and nil at the end', :aggregate_failures do
+          (file_body.lines.count + 1).times do
+            expect(http_io.gets).to eq(string_io.gets)
+          end
+
+          expect(http_io.tell).to eq(size)
+        end
+      end
+
+      context 'when pos is at middle of the file' do
+        before do
+          set_smaller_buffer_size_than(size)
+
+          http_io.seek(size / 2)
+          string_io.seek(size / 2)
+        end
+
+        it 'reads from pos', :aggregate_failures do
+          expect(http_io.gets).to eq(string_io.gets)
+          expect(http_io.tell).to eq(string_io.pos)
+        end
+      end
+    end
+
+    context 'with a custom body' do
+      let(:server) { HttpIOHelpers::RangeRequestServer.new(body) }
+      let(:url) { "http://127.0.0.1:#{server.port}/trace" }
+      let(:size) { body.bytesize }
+      let(:chunk_size) { 32.kilobytes }
+      let(:http_io) { described_class.new(url, size, chunk_size: chunk_size) }
+      let(:string_io) { StringIO.new(body) }
+      let(:body) { "#{"#{'a' * 100}\n" * 5}#{'b' * (chunk_size + 50)}\nlast line".b }
+
+      after do
+        server.stop
+      end
+
+      it 'reads a line spanning a chunk boundary', :aggregate_failures do
+        (body.lines.count + 1).times do
+          expect(http_io.gets).to eq(string_io.gets)
+        end
+
+        expect(http_io.tell).to eq(size)
+      end
+
+      context 'with a multi-byte separator split at a chunk boundary' do
+        let(:body) { "#{'a' * (chunk_size - 1)}\r\nsecond\r\nthird".b }
+
+        it 'finds the separator', :aggregate_failures do
+          expect(http_io.gets("\r\n")).to eq(string_io.gets("\r\n"))
+          expect(http_io.tell).to eq(chunk_size + 1)
+
+          expect(http_io.gets("\r\n")).to eq("second\r\n")
+          expect(http_io.gets("\r\n")).to eq("third")
+          expect(http_io.gets("\r\n")).to be_nil
+        end
+      end
+
+      context 'with limit' do
+        let(:body) { "abc\ndefgh\nlast".b }
+
+        it 'is honored like IO#gets', :aggregate_failures do
+          [
+            [nil, 2], ["\n", 2], ["\n", 3], ["\n", 4], ["\n", 5], ["\n", 4],
+            ["\n", 100], [nil, 0], ["\n", 1], [nil, -1]
+          ].each do |sep, limit|
+            expect(http_io.gets(sep, limit)).to eq(string_io.gets(sep, limit))
+            expect(http_io.tell).to eq(string_io.pos)
+          end
+        end
+
+        it 'accepts the limit as the first argument', :aggregate_failures do
+          expect(http_io.gets(2)).to eq("ab")
+          expect(http_io.gets(10)).to eq("c\n")
+          expect(http_io.tell).to eq(4)
+        end
+
+        it 'does not move when limit is zero', :aggregate_failures do
+          expect(http_io.gets("\n", 0)).to eq('')
+          expect(http_io.gets("\n", 0).encoding).to eq(Encoding::BINARY)
+          expect(http_io.tell).to eq(0)
+        end
+
+        it 'returns nil at EOF whatever the limit', :aggregate_failures do
+          http_io.seek(size)
+
+          expect(http_io.gets("\n", 5)).to be_nil
+          expect(http_io.gets(nil, 5)).to be_nil
+        end
+
+        context 'when the limit spans chunks' do
+          let(:chunk_size) { 4 }
+
+          it 'returns at most limit bytes in total', :aggregate_failures do
+            expect(http_io.gets(nil, 10)).to eq(string_io.gets(nil, 10))
+            expect(http_io.tell).to eq(10)
+            expect(http_io.gets("\n", 6)).to eq(string_io.gets("\n", 6))
+            expect(http_io.tell).to eq(string_io.pos)
+          end
+        end
+      end
+
+      context 'with multi-byte characters' do
+        let(:chunk_size) { 8 }
+        let(:body) { "é日本\n😀 ok\nçé日本語日本語\nend".b }
+
+        it 'tracks the position in bytes', :aggregate_failures do
+          lines = body.lines
+          consumed = 0
+
+          lines.each do |line|
+            expect(http_io.gets).to eq(line)
+
+            consumed += line.bytesize
+            expect(http_io.tell).to eq(consumed)
+          end
+
+          expect(http_io.gets).to be_nil
+          expect(body.bytesize).not_to eq(body.dup.force_encoding('UTF-8').length)
+        end
+
+        it 'continues correctly after a limit', :aggregate_failures do
+          expect(http_io.gets("\n", 4)).to eq(string_io.gets("\n", 4))
+          expect(http_io.gets).to eq(string_io.gets)
+          expect(http_io.tell).to eq(string_io.pos)
+        end
+      end
+
+      context 'with a custom separator' do
+        let(:body) { "one;two;three".b }
+
+        it 'splits on the separator', :aggregate_failures do
+          expect(http_io.gets(';')).to eq('one;')
+          expect(http_io.gets(';')).to eq('two;')
+          expect(http_io.gets(';')).to eq('three')
+          expect(http_io.gets(';')).to be_nil
+        end
+      end
+
+      context 'with a nil separator' do
+        it 'reads the remainder', :aggregate_failures do
+          http_io.seek(10)
+          string_io.seek(10)
+
+          expect(http_io.gets(nil)).to eq(string_io.gets(nil))
+          expect(http_io.tell).to eq(size)
+          expect(http_io.gets(nil)).to be_nil
+        end
+      end
+
+      context 'when the object is shorter than the size' do
+        let(:body) { "abc\nde".b }
+        let(:size) { body.bytesize + 10 }
+
+        it 'returns the remaining bytes, then nil without moving', :aggregate_failures do
+          expect(http_io.gets).to eq("abc\n")
+          expect(http_io.gets).to eq('de')
+          expect(http_io.gets).to be_nil
+          expect(http_io.tell).to eq(body.bytesize)
+        end
+      end
+
+      context 'when the body does not end with a newline' do
+        let(:body) { "first\nlast".b }
+
+        it 'returns the last line without separator, then nil', :aggregate_failures do
+          expect(http_io.gets).to eq("first\n")
+          expect(http_io.gets).to eq('last')
+          expect(http_io.gets).to be_nil
+        end
+      end
+
+      context 'with CSV fields containing embedded newlines' do
+        let(:chunk_size) { 64 }
+        let(:body) do
+          rows = Array.new(20) { |i| [i, %("line1\nline2 #{'x' * 40}"), 'é日本', 'plain'].join(',') }
+          "id,text,unicode,other\n#{rows.join("\n")}\n".b
+        end
+
+        it 'parses like CSV.parse', :aggregate_failures do
+          rows = CSV.new(http_io).read
+
+          expect(rows).to eq(CSV.parse(body))
+          expect(rows[1][1]).to include("\n")
+        end
+      end
+    end
+
+    context 'when the file is empty' do
+      let(:size) { 0 }
+
+      it 'returns nil' do
+        expect(http_io.gets).to be_nil
+      end
+    end
+
+    context 'when the separator is empty' do
+      it 'raises ArgumentError' do
+        expect { http_io.gets('') }.to raise_error(ArgumentError)
+      end
+    end
+
+    context 'when there is a network issue' do
+      before do
+        allow(http_io).to receive(:sleep)
+        stub_remote_url_500(url)
+      end
+
+      it 'raises FailedToGetChunkError' do
+        expect { http_io.gets }.to raise_error(Gitlab::HttpIO::FailedToGetChunkError, 'Unexpected response code: 500')
       end
     end
   end

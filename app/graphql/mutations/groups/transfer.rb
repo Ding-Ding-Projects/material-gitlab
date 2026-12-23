@@ -6,6 +6,8 @@ module Mutations
     class Transfer < BaseMutation
       graphql_name 'GroupTransfer'
 
+      include Mutations::RateLimitable
+
       authorize :change_group
 
       authorize_granular_token permissions: :transfer_group,
@@ -34,21 +36,13 @@ module Mutations
         Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/586401', new_threshold: 110)
 
         group = authorized_find!(id)
+
+        verify_rate_limit!
+
         target_group = find_object(target_id)&.sync if target_id
         raise_resource_not_available_error!('Target group not found.') if target_id && target_group.nil?
 
         service = ::Groups::TransferService.new(group, current_user)
-
-        if Feature.enabled?(:groups_and_projects_async_transfer, group.root_ancestor)
-          async_transfer(service, group, target_group)
-        else
-          sync_transfer(service, group, target_group)
-        end
-      end
-
-      private
-
-      def async_transfer(service, group, target_group)
         result = service.schedule_async_transfer(target_group)
 
         if result.success?
@@ -58,12 +52,10 @@ module Mutations
         end
       end
 
-      def sync_transfer(service, group, target_group)
-        if service.execute(target_group)
-          { group: group, errors: [] }
-        else
-          { group: group, errors: [service.error.presence || 'Transfer failed'] }
-        end
+      private
+
+      def verify_rate_limit!
+        raise_if_rate_limited!(:group_transfer, scope: { user: current_user })
       end
 
       def find_object(id)

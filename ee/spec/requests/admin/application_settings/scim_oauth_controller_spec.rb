@@ -33,6 +33,7 @@ RSpec.describe Admin::ApplicationSettings::ScimOauthController, feature_category
         context 'when the feature is available' do
           before do
             stub_licensed_features(instance_level_scim: true)
+            allow(::Gitlab::Auth::Saml::Config).to receive(:enabled?).and_return(true)
           end
 
           it 'successfully creates a token', :aggregate_failures do
@@ -73,7 +74,7 @@ RSpec.describe Admin::ApplicationSettings::ScimOauthController, feature_category
           end
 
           context 'when a token already exists' do
-            let(:existing_token) { create(:scim_oauth_access_token, group: nil) }
+            let(:existing_token) { create(:scim_oauth_access_token) }
 
             before do
               existing_token
@@ -84,7 +85,32 @@ RSpec.describe Admin::ApplicationSettings::ScimOauthController, feature_category
 
               expect(response).to have_gitlab_http_status(:ok)
               expect(json_response['scim_token']).not_to eq(existing_token.token)
-              expect(ScimOauthAccessToken.where(group: nil).count).to eq(1)
+              expect(ScimOauthAccessToken.count).to eq(1)
+            end
+          end
+
+          context 'when instance SAML is disabled' do
+            before do
+              allow(::Gitlab::Auth::Saml::Config).to receive(:enabled?).and_return(false)
+            end
+
+            context 'without an existing token' do
+              it 'returns not found' do
+                send_request
+
+                expect(response).to have_gitlab_http_status(:not_found)
+              end
+            end
+
+            context 'with an existing token' do
+              let!(:existing_token) { create(:scim_oauth_access_token) }
+
+              it 'still resets the token', :aggregate_failures do
+                send_request
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(json_response['scim_token']).not_to eq(existing_token.token)
+              end
             end
           end
 

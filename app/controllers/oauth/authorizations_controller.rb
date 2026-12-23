@@ -11,15 +11,17 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
   # authorizing user is the earliest point at which we know who is behind the app.
   DYNAMIC_APP_AUTHORIZED_BY = ' — authorized by @'
 
+  prepend_before_action :resolve_cimd_client_id, only: [:new, :create]
+  prepend_before_action :refuse_cimd_uid, only: [:new]
   prepend_before_action :set_current_organization
 
+  before_action :enforce_organization_maintenance_mode
   before_action :add_gon_variables
   before_action :verify_confirmed_email!, :verify_admin_allowed!
-  # rubocop: disable Rails/LexicallyScopedActionFilter -- :create is defined in Doorkeeper::AuthorizationsController
   before_action :validate_pkce_for_dynamic_applications, only: [:new, :create]
+  before_action :explain_missing_dynamic_client, only: [:new, :create]
   after_action :audit_oauth_authorization, only: [:create]
   after_action :stamp_authorizing_user_on_dynamic_application, only: [:create]
-  # rubocop: enable Rails/LexicallyScopedActionFilter
 
   layout 'minimal'
 
@@ -27,14 +29,20 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
   # include the call to session.delete
   def new
     if pre_auth.authorizable?
-      if skip_authorization? || (matching_token? && pre_auth.client.application.confidential?)
-        auth = authorization.authorize
+      if skip_authorization? || reauthorize_without_consent?
+        if pre_auth.client.application.trusted? && granular_application? && !trusted_granular_consent_grant?
+          return render_granular_consent_error
+        end
+
+        auth = authorize_with_sanctioned_write
         parsed_redirect_uri = URI.parse(auth.redirect_uri)
         session.delete(:user_return_to)
         render "doorkeeper/authorizations/redirect", locals: { redirect_uri: parsed_redirect_uri }, layout: false
       else
-        redirect_uri = URI(authorization.authorize.redirect_uri)
+        redirect_uri = URI(authorize_with_sanctioned_write.redirect_uri)
         allow_redirect_uri_form_action(redirect_uri.scheme)
+        # The view's pre_auth application is a separate instance, so it renders these preloaded scopes
+        @granular_scopes = doorkeeper_application.preload_granular_scopes.granular_scopes if granular_application?
 
         render "doorkeeper/authorizations/new"
       end
@@ -43,7 +51,73 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
     end
   end
 
+  # Overridden from Doorkeeper::AuthorizationsController to record the consent
+  # grant of a granular application before the authorization code is issued
+  def create
+    return super unless granular_application? && pre_auth.authorizable?
+    return super if record_granular_consent(source: :doorkeeper)
+
+    render_granular_consent_error
+    @authorize_response = pre_auth.error_response
+  end
+
   private
+
+  # Trusted applications never see the consent screen, so their grant is recorded here
+  def trusted_granular_consent_grant?
+    active_consent_grant.present? || record_granular_consent(source: :trusted_auto_grant)
+  end
+
+  def reauthorize_without_consent?
+    return false unless matching_token? && pre_auth.client.application.confidential?
+
+    !granular_application? || active_consent_grant.present?
+  end
+
+  def record_granular_consent(source:)
+    with_sanctioned_write do
+      Authz::OauthConsentGrants::CreateService.new(
+        user: current_user, application: doorkeeper_application, source: source, ip_address: request.remote_ip
+      ).execute
+    end.success?
+  end
+
+  def render_granular_consent_error
+    pre_auth.error = :granular_consent_failed
+    render "doorkeeper/authorizations/error", status: :bad_request
+  end
+
+  def granular_application?
+    Feature.enabled?(:granular_oauth_tokens, current_user) && doorkeeper_application&.granular?
+  end
+  strong_memoize_attr :granular_application?
+
+  def active_consent_grant
+    Authz::OauthConsentGrant.active_for_user_and_application(current_user.id, doorkeeper_application.id)
+  end
+  strong_memoize_attr :active_consent_grant
+
+  def authorize_with_sanctioned_write
+    with_sanctioned_write { authorization.authorize }
+  end
+
+  def with_sanctioned_write(&block)
+    Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+      url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/608670', &block
+    )
+  end
+
+  # doorkeeper-openid_connect >= 1.10 lets `prompt=none` silently skip
+  # authorization when an active token covers the request; restrict that to
+  # confidential clients so public clients (e.g. MCP apps) keep the consent step.
+  def oidc_matching_subset_token?(owner)
+    super && pre_auth.client.application.confidential?
+  end
+
+  def permitted_params
+    params.permit(:resource, :client_id, :code_challenge, :code_challenge_method)
+  end
+  strong_memoize_attr :permitted_params
 
   # In Rails 8 alias_method at class-body level fails when the aliased method
   # is not yet in the ancestor chain at load time. Define explicitly instead.
@@ -52,7 +126,9 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
   end
 
   def audit_oauth_authorization
-    return unless performed? && (response.successful? || response.redirect?) && pre_auth&.client
+    return unless performed?
+    return unless response.successful? || response.redirect?
+    return unless pre_auth&.client
 
     application = pre_auth.client.application
 
@@ -81,6 +157,7 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
   # yields an ErrorResponse, so those are left untouched and we never
   # misattribute an authorization the user did not grant.
   def stamp_authorizing_user_on_dynamic_application
+    return if skip_dynamic_application_name_stamp?
     return unless performed? && authorize_response.is_a?(Doorkeeper::OAuth::CodeResponse)
     return unless current_user
 
@@ -89,6 +166,13 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
     return if application.name.include?(DYNAMIC_APP_AUTHORIZED_BY)
 
     application.update(name: "#{application.name}#{DYNAMIC_APP_AUTHORIZED_BY}#{sanitized_authorizing_username}")
+  end
+
+  # Overridden in EE to skip stamping on GitLab.com, where MCP clients reuse a
+  # single dynamic OAuth application across users, making a per-user stamp
+  # misleading. Self-managed instances still stamp.
+  def skip_dynamic_application_name_stamp?
+    false
   end
 
   # GitLab usernames are already restricted to a safe character set, but we
@@ -116,41 +200,50 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
     # Cannot be achieved with a before_action hook, due to the execution order.
     downgrade_scopes! if action_name == 'new'
 
-    # Force the appropriate MCP scope for MCP server requests and dynamic MCP applications.
-    # This ensures that even if a client requests other scopes, dynamic MCP applications
+    # Force the appropriate MCP scope for MCP server requests and dynamic and CIMD MCP applications.
+    # This ensures that even if a client requests other scopes, dynamic and CIMD MCP applications
     # are restricted to the correct scope only, regardless of what was requested.
-    if resource_is_mcp_orbit_server? || should_force_scope_for_dynamic_app?(Gitlab::Auth::MCP_ORBIT_SCOPE)
+    # Applications that declare granular scopes mint tokens carrying only the granular marker.
+    # rubocop:disable Rails/StrongParams -- In-place writes to params consumed by Doorkeeper's pre_auth via super
+    if granular_application?
+      params[:scope] = Gitlab::Auth::GRANULAR_SCOPE.to_s
+    elsif resource_is_mcp_orbit_server? || should_force_scope_for_dynamic_app?(Gitlab::Auth::MCP_ORBIT_SCOPE)
       params[:scope] = Gitlab::Auth::MCP_ORBIT_SCOPE.to_s
     elsif resource_is_mcp_server? || should_force_scope_for_dynamic_app?(Gitlab::Auth::MCP_SCOPE)
       params[:scope] = Gitlab::Auth::MCP_SCOPE.to_s
     end
 
     params[:organization_id] = ::Current.organization.id
+    # rubocop:enable Rails/StrongParams
 
     super
   end
 
   def resource_is_mcp_server?
-    params[:resource].present? && params[:resource].end_with?('/api/v4/mcp')
+    resource = permitted_params[:resource]
+    resource.present? && resource.end_with?('/api/v4/mcp')
   end
 
   def resource_is_mcp_orbit_server?
-    params[:resource].present? && params[:resource].end_with?('/api/v4/orbit/mcp')
+    resource = permitted_params[:resource]
+    resource.present? && resource.end_with?('/api/v4/orbit/mcp')
   end
 
   def should_force_scope_for_dynamic_app?(scope)
-    doorkeeper_application&.dynamic? &&
+    (doorkeeper_application&.dynamic? || doorkeeper_application&.cimd?) &&
       doorkeeper_application&.scopes == Doorkeeper::OAuth::Scopes.from_string(scope.to_s)
   end
 
   # limit scopes when signing in with GitLab
   def downgrade_scopes!
+    # rubocop:disable Rails/StrongParams -- In-place writes to params consumed by Doorkeeper's pre_auth via super
     auth_type = params.delete('gl_auth_type')
     return unless auth_type == 'login'
 
     ensure_read_user_scope!
 
     params['scope'] = Gitlab::Auth::READ_USER_SCOPE.to_s if application_has_read_user_scope?
+    # rubocop:enable Rails/StrongParams
   end
 
   # Configure the application to support read_user scope, if it already
@@ -172,9 +265,78 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
   end
 
   def doorkeeper_application
-    ::Doorkeeper::OAuth::Client.find(params['client_id'].to_s)&.application
+    ::Doorkeeper::OAuth::Client.find(permitted_params[:client_id].to_s)&.application
   end
   strong_memoize_attr :doorkeeper_application
+
+  def resolve_cimd_client_id
+    client_id = params.permit(:client_id)[:client_id].to_s
+    return unless client_id.start_with?('https://')
+    return unless Feature.enabled?(:oauth_client_id_metadata_documents, :instance)
+
+    application = ::Authn::OauthApplication.find_by_cimd_url(::Current.organization, client_id)
+    application = application ? refresh_cimd_application(application) : create_cimd_application(client_id)
+    params[:client_id] = application.uid if application # rubocop:disable Rails/StrongParams -- In-place write consumed by Doorkeeper's pre_auth
+  end
+
+  # @note The uid skips the refresh, so it would keep accepting redirect URIs the document has dropped.
+  #   Only the GET is refused: the consent form posts the uid, and rendering that form ran the refresh.
+  #   It is refused with the feature flag off too, so no new authorization starts with the uid. Tokens already
+  #   issued keep working.
+  def refuse_cimd_uid
+    # Looking a URL up here would memoize a nil doorkeeper_application before the uid replaces it.
+    return if params.permit(:client_id)[:client_id].to_s.start_with?('https://')
+    return unless doorkeeper_application&.cimd?
+
+    render "doorkeeper/authorizations/error",
+      locals: {
+        error_description_override: _('This client must use its Client ID Metadata Document URL as client_id.')
+      },
+      status: :bad_request
+  end
+
+  # @note Only active users make GitLab fetch a document. Requests that later callbacks reject (unconfirmed
+  #   email, 2FA setup, maintenance) are left for them to render; this runs first, so those checks repeat here.
+  def can_fetch_client_metadata_document?
+    return false unless current_user&.active? && current_user.confirmed?
+    return false if organization_maintenance_mode?
+
+    !(two_factor_authentication_required? && current_user_requires_two_factor?)
+  end
+
+  def create_cimd_application(client_id)
+    return unless can_fetch_client_metadata_document?
+
+    result = ::Authn::OauthApplications::CreateFromClientMetadataDocumentService.new(
+      url: client_id, organization: ::Current.organization, user: current_user, request: request
+    ).execute
+    return result.payload[:application] if result.success?
+
+    render_cimd_error(result)
+  end
+
+  def refresh_cimd_application(application)
+    return application unless can_fetch_client_metadata_document?
+
+    result = ::Authn::OauthApplications::RefreshFromClientMetadataDocumentService.new(
+      application, current_user: current_user, request: request
+    ).execute
+    return application if result.success?
+
+    render_cimd_error(result, _('Client metadata update failed: %{error}'))
+  end
+
+  def render_cimd_error(result, error_format = _('Client registration failed: %{error}'))
+    response.headers['Retry-After'] = result.payload[:retry_after].to_s if result.reason == :rate_limited
+
+    render "doorkeeper/authorizations/error",
+      locals: {
+        error_description_override:
+          format(error_format, error: result.message)
+      },
+      status: result.reason == :rate_limited ? :too_many_requests : :bad_request
+    nil
+  end
 
   def application_has_read_user_scope?
     doorkeeper_application&.includes_scope?(Gitlab::Auth::READ_USER_SCOPE)
@@ -208,24 +370,44 @@ class Oauth::AuthorizationsController < Doorkeeper::AuthorizationsController
     ) && !doorkeeper_application&.trusted?
   end
 
-  def validate_pkce_for_dynamic_applications
-    return unless doorkeeper_application&.dynamic?
+  def explain_missing_dynamic_client
+    return if ::Gitlab::CurrentSettings.dynamic_client_registration_enabled?
+    return if params.permit(:client_id)[:client_id].blank?
+    return if doorkeeper_application.present?
 
-    if params[:code_challenge].blank?
-      pre_auth.error = :pkce_required_for_dynamic_applications
+    render "doorkeeper/authorizations/error", locals: {
+      error_description_override:
+        _("The OAuth client is not recognized. When dynamic client registration is " \
+          "disabled, clients registered that way are removed and new ones cannot " \
+          "register. Create an OAuth application and configure your MCP client with its " \
+          "client ID:"),
+      error_description_docs_url: help_page_url(
+        'user/model_context_protocol/mcp_server.md',
+        anchor: 'reuse-a-single-oauth-application'
+      )
+    }
+  end
+
+  def validate_pkce_for_dynamic_applications
+    return unless doorkeeper_application&.dynamic? || doorkeeper_application&.cimd?
+
+    if permitted_params[:code_challenge].blank?
+      pre_auth.error =
+        if doorkeeper_application.cimd?
+          :pkce_required_for_client_id_metadata_document_applications
+        else
+          :pkce_required_for_dynamic_applications
+        end
+
       render "doorkeeper/authorizations/error"
       return
     end
 
-    return unless params[:code_challenge_method].present? && params[:code_challenge_method] != 'S256'
+    code_challenge_method = permitted_params[:code_challenge_method]
+    return unless code_challenge_method.present? && code_challenge_method != 'S256'
 
     pre_auth.error = :invalid_code_challenge_method
     render "doorkeeper/authorizations/error"
-  end
-
-  # Used by `set_current_organization` in BaseActionController
-  def organization_params
-    {}
   end
 end
 

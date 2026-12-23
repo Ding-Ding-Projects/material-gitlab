@@ -12,7 +12,7 @@ import workItemNotesByIidQuery from '~/work_items/graphql/notes/work_item_notes_
 import {
   mockAwardEmojiThumbsUp,
   mockWorkItemNotesResponseWithComments,
-} from 'jest/work_items/mock_data';
+} from 'ee_else_ce_jest/work_items/mock_data';
 import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
 
 jest.mock('~/work_items/notes/award_utils', () => ({
@@ -25,8 +25,7 @@ Vue.use(VueApollo);
 describe('Work Item Note Awards List', () => {
   let wrapper;
   const { workItem } = mockWorkItemNotesResponseWithComments().data.namespace;
-  const firstNote = workItem.widgets.find((w) => w.type === 'NOTES').discussions.nodes[0].notes
-    .nodes[0];
+  const firstNote = workItem.features.notes.discussions.nodes[0].notes.nodes[0];
   const fullPath = 'test-project-path';
   const workItemIid = workItem.iid;
   const currentUserId = getIdFromGraphQLId(mockAwardEmojiThumbsUp.user.id);

@@ -5,7 +5,7 @@ import StatusFilters from 'ee/security_orchestration/components/policy_editor/sc
 import AgeFilter from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/age_filter.vue';
 import AttributeFilters from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/attribute_filters.vue';
 import ScanFilterSelector from 'ee/security_orchestration/components/policy_editor/scan_filter_selector.vue';
-import { SEVERITY_LEVELS } from 'ee/security_dashboard/constants';
+import { SEVERITY_LEVELS } from 'ee/vulnerability_management_domain/constants';
 import {
   FIX_AVAILABLE,
   FALSE_POSITIVE,
@@ -49,12 +49,16 @@ describe('GlobalSettings', () => {
       expect(findSeverityFilter().exists()).toBe(true);
     });
 
-    it('renders status filters when status filter is selected', () => {
-      expect(findStatusFilters().exists()).toBe(true);
+    describe('when status filter is selected', () => {
+      it('renders status filters', () => {
+        expect(findStatusFilters().exists()).toBe(true);
+      });
     });
 
-    it('renders attribute filters when attribute filter is selected', () => {
-      expect(findAttributeFilters().exists()).toBe(true);
+    describe('when attribute filter is selected', () => {
+      it('renders attribute filters', () => {
+        expect(findAttributeFilters().exists()).toBe(true);
+      });
     });
 
     it('renders scan filter selector', () => {
@@ -74,8 +78,10 @@ describe('GlobalSettings', () => {
       });
     });
 
-    it('returns all severity levels when none are defined', () => {
-      expect(findSeverityFilter().props('selected')).toEqual(Object.keys(SEVERITY_LEVELS));
+    describe('when none are defined', () => {
+      it('returns all severity levels', () => {
+        expect(findSeverityFilter().props('selected')).toEqual(Object.keys(SEVERITY_LEVELS));
+      });
     });
 
     it('returns vulnerability age from initRule', () => {
@@ -97,14 +103,16 @@ describe('GlobalSettings', () => {
         createComponent();
       });
 
-      it('emits changed event when severity levels change', () => {
-        const newLevels = ['high'];
+      describe('when severity levels change', () => {
+        it('emits changed event', () => {
+          const newLevels = ['high'];
 
-        findSeverityFilter().vm.$emit('input', newLevels);
+          findSeverityFilter().vm.$emit('input', newLevels);
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
-        expect(wrapper.emitted('changed')[0][0]).toMatchObject({
-          severity_levels: newLevels,
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')[0][0]).toMatchObject({
+            severity_levels: newLevels,
+          });
         });
       });
 
@@ -159,10 +167,12 @@ describe('GlobalSettings', () => {
           ]);
         });
 
-        it('removes age filter when remove is triggered', () => {
-          findAgeFilter().vm.$emit('remove');
+        describe('when remove is triggered', () => {
+          it('removes age filter', () => {
+            findAgeFilter().vm.$emit('remove');
 
-          expect(wrapper.emitted('changed')[0][0]).not.toHaveProperty('vulnerability_age');
+            expect(wrapper.emitted('changed')[0][0]).not.toHaveProperty('vulnerability_age');
+          });
         });
       });
 

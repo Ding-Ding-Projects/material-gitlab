@@ -24,7 +24,8 @@ export default {
     GlTooltip: GlTooltipDirective,
   },
   inject: [
-    'canAdminCrmContact',
+    'canCreateCrmContact',
+    'canUpdateCrmContact',
     'canReadCrmOrganization',
     'groupFullPath',
     'groupWorkItemsPath',
@@ -107,6 +108,7 @@ export default {
     fetchSortedData({ sortBy, sortDesc }) {
       const sortingColumn = convertToSnakeCase(sortBy).toUpperCase();
       const sortingDirection = sortDesc ? 'DESC' : 'ASC';
+      this.sortDesc = sortDesc;
       this.pagination = initialPaginationState;
       this.sort = `${sortingColumn}_${sortingDirection}`;
     },
@@ -130,15 +132,16 @@ export default {
   fields: [
     { key: 'firstName', sortable: true },
     { key: 'lastName', sortable: true },
-    { key: 'email', sortable: true },
+    { key: 'email', sortable: true, tdClass: 'gl-break-anywhere' },
     { key: 'phone', sortable: true },
-    { key: 'description', sortable: true },
+    { key: 'description', sortable: true, tdClass: 'gl-break-anywhere' },
     {
       key: 'organization',
       formatter: (organization) => {
         return organization?.name;
       },
       sortable: true,
+      tdClass: 'gl-break-anywhere',
     },
     {
       key: 'id',
@@ -207,7 +210,7 @@ export default {
             data-testid="organizations-link"
             >{{ $options.i18n.organizations }}</a
           >
-          <router-link v-if="canAdminCrmContact" :to="{ name: $options.NEW_ROUTE_NAME }">
+          <router-link v-if="canCreateCrmContact" :to="{ name: $options.NEW_ROUTE_NAME }">
             <gl-button variant="confirm" data-testid="new-contact-button">
               {{ $options.i18n.newContact }}
             </gl-button>
@@ -227,7 +230,7 @@ export default {
           stacked="md"
           :tbody-tr-class="tbodyTrClass"
           sort-direction="asc"
-          :sort-desc.sync="sortDesc"
+          :sort-desc="sortDesc"
           sort-by="createdAt"
           show-empty
           no-local-sorting
@@ -245,8 +248,9 @@ export default {
             />
             <router-link :to="getEditRoute(id)">
               <gl-button
-                v-if="canAdminCrmContact"
+                v-if="canUpdateCrmContact"
                 v-gl-tooltip.hover.bottom="$options.i18n.editButtonLabel"
+                data-testid="edit-contact-button"
                 icon="pencil"
                 :aria-label="$options.i18n.editButtonLabel"
               />

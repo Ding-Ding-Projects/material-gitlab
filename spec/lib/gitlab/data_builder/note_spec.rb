@@ -7,7 +7,7 @@ RSpec.describe Gitlab::DataBuilder::Note, feature_category: :webhooks do
   let_it_be(:user) { create(:user) }
   let(:action) { :create }
   let(:data) { described_class.build(note, user, action) }
-  let(:fixed_time) { Time.at(1425600000) } # Avoid time precision errors
+  let(:fixed_time) { Time.zone.at(1425600000) } # Avoid time precision errors
 
   shared_examples 'includes general data' do
     specify do

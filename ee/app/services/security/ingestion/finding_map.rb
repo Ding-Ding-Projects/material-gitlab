@@ -8,10 +8,12 @@ module Security
     # You can think this as the Message object in the pipeline design pattern
     # which is passed between tasks.
     class FindingMap
+      include Gitlab::Ingestion::VulnerabilityMapConcern
+
       FINDING_ATTRIBUTES = %i[metadata_version name raw_metadata report_type severity details description message solution].freeze
 
       attr_reader :pipeline, :tracked_context, :security_finding, :report_finding
-      attr_accessor :finding_id, :vulnerability_id, :new_record, :transitioned_to_detected, :identifier_ids
+      attr_accessor :new_record, :transitioned_to_detected
 
       delegate :uuid, :scanner_id, :severity, to: :security_finding
       delegate :scan, to: :security_finding, private: true
@@ -24,20 +26,6 @@ module Security
         @security_finding = security_finding
         @report_finding = report_finding
         @identifier_ids = []
-      end
-
-      def identifiers
-        @identifiers ||= report_finding.identifiers.first(Vulnerabilities::Finding::MAX_NUMBER_OF_IDENTIFIERS)
-      end
-
-      def identifier_data
-        identifiers.map do |identifier|
-          identifier.to_hash.merge(project_id: project.id)
-        end
-      end
-
-      def set_identifier_ids_by(fingerprint_id_map)
-        @identifier_ids = identifiers.map { |identifier| fingerprint_id_map[identifier.fingerprint] }
       end
 
       def to_hash

@@ -4,6 +4,7 @@ module Analytics
   module CycleAnalytics
     class StageAggregatorService
       include Validations
+      include Gitlab::Utils::StrongMemoize
 
       delegate :namespace, to: :aggregation
 
@@ -23,6 +24,8 @@ module Analytics
           return error_response
         end
 
+        return unless prepare_run
+
         aggregation_models.each { |model| run_aggregation(model) }
 
         refresh_aggregation_metadata
@@ -32,8 +35,26 @@ module Analytics
 
       attr_reader :aggregation, :runtime, :processed_records, :runtime_limiter
 
+      # @note The stage is loaded once, before the aggregation is reloaded, and keeps the hash it had then. An edit
+      #   in between is caught when saving, and the run never starts from a cursor that an edit has since reset.
+      def stage
+        aggregation.stage
+      end
+      strong_memoize_attr :stage
+
+      def prepare_run
+        return true unless guard_against_reset?
+        return false unless stage
+
+        aggregation.reload # rubocop:disable Cop/ActiveRecordAssociationReload -- re-reads the cursor, not an association
+
+        true
+      rescue ActiveRecord::RecordNotFound
+        false
+      end
+
       def aggregation_models
-        [aggregation.stage.subject_class]
+        [stage.subject_class]
       end
 
       def run_aggregation(model)
@@ -51,7 +72,7 @@ module Analytics
       def data_loader_service(model)
         Analytics::CycleAnalytics::DataLoaderService.new(
           namespace: namespace,
-          stages: [aggregation.stage],
+          stages: [stage],
           model: model,
           context: Analytics::CycleAnalytics::AggregationContext.new(cursor: aggregation.cursor_for(model),
             runtime_limiter: runtime_limiter)
@@ -66,8 +87,27 @@ module Analytics
         aggregation.refresh_last_run
         aggregation.set_stats(runtime, processed_records)
         aggregation.complete if aggregation_completed?
-        aggregation.save!
+        save_aggregation
       end
+
+      # @note An edit that changes the stage hash resets the aggregation. The share lock makes that edit wait for
+      #   this save, or lets us see its hash, so the reset is never overwritten by the old run's progress.
+      def save_aggregation
+        return aggregation.save! unless guard_against_reset?
+
+        Analytics::CycleAnalytics::Stage.transaction do
+          next unless Analytics::CycleAnalytics::Stage.share_lock_with_hash?(stage.id, stage.stage_event_hash_id)
+
+          aggregation.save!
+        end
+      end
+
+      # @note Only a reset can be overwritten, so the guard follows the flag that turns the reset on. It is read once
+      #   per run, before the reload, so the reload and the save agree.
+      def guard_against_reset?
+        Feature.enabled?(:vsa_reset_stage_aggregation_on_hash_change, namespace.root_ancestor)
+      end
+      strong_memoize_attr :guard_against_reset?
 
       def aggregation_completed?
         !@aggregation_interrupted

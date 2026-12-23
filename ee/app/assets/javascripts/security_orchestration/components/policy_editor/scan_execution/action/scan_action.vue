@@ -24,6 +24,7 @@ import RunnerTagsFilter from './scan_filters/runner_tags_filter.vue';
 import ScanSettingsToggle from './scan_filters/scan_settings_toggle.vue';
 
 export default {
+  name: 'ScanAction',
   ACTION_AND_LABEL,
   CI_VARIABLE,
   FILTERS,
@@ -59,6 +60,11 @@ export default {
       type: Array,
       required: false,
       default: () => [],
+    },
+    isEditing: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   },
   emits: ['changed', 'parsing-error', 'remove'],
@@ -176,12 +182,17 @@ export default {
         siteProfile,
         scannerProfile,
         id: this.initAction.id,
+        applySecureDefaults: scanner !== this.selectedScanner && !this.isEditing,
       });
 
-      const { tags, variables } = this.initAction;
+      const { tags, variables, scan_settings: scanSettings } = this.initAction;
 
       if (tags) {
         updatedAction.tags = [...tags];
+      }
+
+      if (scanSettings) {
+        updatedAction.scan_settings = { ...scanSettings };
       }
 
       if (scanner !== this.selectedScanner) {
@@ -198,7 +209,6 @@ export default {
     },
   },
   i18n: {
-    scannersHeaderText: s__('ScanExecutionPolicy|Select a scanner'),
     addVariableButtonText: s__('ScanExecutionPolicy|Add new CI variables'),
   },
 };
@@ -224,7 +234,7 @@ export default {
                     <gl-collapsible-listbox
                       data-testid="scan-type-selector"
                       :items="actionScannerList"
-                      :header-text="$options.i18n.scannersHeaderText"
+                      :header-text="s__('ScanExecutionPolicy|Select a scanner')"
                       :selected="selectedScanner"
                       :toggle-text="selectedScannerText"
                       @select="setSelectedScanner({ scanner: $event })"

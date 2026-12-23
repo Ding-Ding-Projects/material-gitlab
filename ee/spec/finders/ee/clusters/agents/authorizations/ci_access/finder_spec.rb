@@ -15,7 +15,7 @@ RSpec.describe Clusters::Agents::Authorizations::CiAccess::Finder, feature_categ
     subject { described_class.new(requesting_project).execute }
 
     shared_examples_for 'licensed access_as' do
-      context 'impersonate' do
+      context 'with impersonate access' do
         let(:config) { { access_as: { impersonate: {} } } }
 
         it { is_expected.to be_empty }
@@ -29,7 +29,7 @@ RSpec.describe Clusters::Agents::Authorizations::CiAccess::Finder, feature_categ
         end
       end
 
-      context 'ci_user' do
+      context 'with ci_user access' do
         let(:config) { { access_as: { ci_user: {} } } }
 
         it { is_expected.to be_empty }
@@ -43,7 +43,7 @@ RSpec.describe Clusters::Agents::Authorizations::CiAccess::Finder, feature_categ
         end
       end
 
-      context 'ci_job' do
+      context 'with ci_job access' do
         let(:config) { { access_as: { ci_job: {} } } }
 
         it { is_expected.to be_empty }

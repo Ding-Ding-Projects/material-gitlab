@@ -15,7 +15,7 @@ RSpec.describe API::API, feature_category: :system_access do
     it 'updates the users last_activity_on to the current date' do
       expect(Users::ActivityService).to receive(:new).with(author: user, project: nil, namespace: nil).and_call_original
 
-      expect { get api('/groups', user) }.to change { user.reload.last_activity_on }.to(Date.today)
+      expect { get api('/groups', user) }.to change { user.reload.last_activity_on }.to(Date.current)
     end
 
     context "with a project-specific path" do
@@ -110,13 +110,9 @@ RSpec.describe API::API, feature_category: :system_access do
     # to represent any API endpoint
 
     context 'when personal access token has only read_api scope' do
-      let_it_be(:user) { create(:user) }
       let_it_be(:group) { create(:group) }
+      let_it_be(:user) { create(:user, owner_of: group) }
       let_it_be(:token) { create(:personal_access_token, user: user, scopes: [:read_api]) }
-
-      before_all do
-        group.add_owner(user)
-      end
 
       it 'does authorize user for get request' do
         get api('/groups', personal_access_token: token)
@@ -312,6 +308,17 @@ RSpec.describe API::API, feature_category: :system_access do
 
     context 'when the endpoint is handled by the application' do
       context 'when the endpoint supports all possible fields' do
+        it 'does not attribute ordinary user API traffic to the indexer service' do
+          expect(described_class::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+            expect(data.stringify_keys).to include('meta.user' => user.username)
+            expect(data.stringify_keys).not_to have_key('meta.client_service')
+          end
+
+          get(api("/projects/#{project.id}/issues", user))
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
         it 'logs all application context fields and the route' do
           expect(described_class::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
             expect(data.stringify_keys).to include(
@@ -488,6 +495,44 @@ RSpec.describe API::API, feature_category: :system_access do
     end
   end
 
+  describe 'mount point' do
+    before do
+      allow(described_class).to receive(:call).and_call_original
+    end
+
+    it 'is not dispatched for a request outside /api/' do
+      get '/dashboard/todos'
+
+      expect(described_class).not_to have_received(:call)
+      expect(response).to redirect_to(new_user_session_path)
+    end
+
+    it 'is dispatched for a request under /api/' do
+      get '/api/v4/version'
+
+      expect(described_class).to have_received(:call)
+    end
+
+    it 'is dispatched for a request with repeated leading slashes' do
+      get '//api/v4/version'
+
+      expect(described_class).to have_received(:call)
+    end
+
+    it 'is dispatched when GitLab is served from a relative URL root' do
+      get '/api/v4/version', headers: { 'SCRIPT_NAME' => '/gitlab' }
+
+      expect(described_class).to have_received(:call)
+    end
+
+    # recognize_path builds a synthetic request, so the constraint must not read
+    # session or warden state. Gitlab::Middleware::ReadOnly and Admin::SessionsController call it.
+    it 'still recognizes a non-API path without a real request' do
+      expect(Rails.application.routes.recognize_path('/dashboard/todos'))
+        .to eq({ controller: 'dashboard/todos', action: 'index' })
+    end
+  end
+
   describe 'supported content-types' do
     context 'GET /user/:id.txt' do
       let_it_be(:user) { create(:user) }
@@ -513,8 +558,10 @@ RSpec.describe API::API, feature_category: :system_access do
     subject { get api("/users/#{user.id}", user) }
 
     before do
-      allow(Rails.application.config).to receive(:content_security_policy).and_return(csp)
-      allow(Rails.application.config).to receive(:content_security_policy_report_only).and_return(report_only)
+      allow(Rails.application.config).to receive_messages(
+        content_security_policy: csp,
+        content_security_policy_report_only: report_only
+      )
     end
 
     context 'when CSP is not configured globally' do
@@ -589,10 +636,9 @@ RSpec.describe API::API, feature_category: :system_access do
 
   describe 'Handle Gitlab::Git::ResourceExhaustedError exception' do
     let_it_be(:user) { create(:user) }
-    let_it_be(:project) { create(:project, :repository, creator: user) }
+    let_it_be(:project) { create(:project, :repository, creator: user, maintainers: user) }
 
     before do
-      project.add_maintainer(user)
       allow(Gitlab::GitalyClient).to receive(:call).with(any_args).and_raise(
         Gitlab::Git::ResourceExhaustedError.new("Upstream Gitaly has been exhausted. Try again later", 50)
       )
@@ -753,18 +799,16 @@ RSpec.describe API::API, feature_category: :system_access do
     context 'with allowed clients' do
       using RSpec::Parameterized::TableSyntax
 
-      where(:is_dedicated, :enforce_language_server_version, :enable_language_server_restrictions, :client_version,
+      where(:enforce_language_server_version, :enable_language_server_restrictions, :client_version,
         :user_agent) do
-        false | false | false | '0.1.0' | 'gitlab-language-server 0.1.0'
-        false | false | true  | '0.1.0' | 'gitlab-language-server 0.1.0'
-        false | false | false | nil     | 'code-completions-language-server-experiment (gitlab.vim: 1.0.0)'
-        false | false | false | nil     | 'gitlab-language-server 1.0.0'
-        false | false | false | nil     | 'unknown-app 1.0.0'
-        false | false | false | nil     | nil
-        false | true  | true  | '1.0.0' | 'gitlab-language-server 1.0.0'
-        false | true  | true  | '2.0.0' | 'gitlab-language-server 2.0.0'
-        true  | false | true  | '1.0.0' | 'gitlab-language-server 1.0.0'
-        true  | false | true  | '2.0.0' | 'gitlab-language-server 2.0.0'
+        false | false | '0.1.0' | 'gitlab-language-server 0.1.0'
+        false | true  | '0.1.0' | 'gitlab-language-server 0.1.0'
+        false | false | nil     | 'code-completions-language-server-experiment (gitlab.vim: 1.0.0)'
+        false | false | nil     | 'gitlab-language-server 1.0.0'
+        false | false | nil     | 'unknown-app 1.0.0'
+        false | false | nil     | nil
+        true  | true  | '1.0.0' | 'gitlab-language-server 1.0.0'
+        true  | true  | '2.0.0' | 'gitlab-language-server 2.0.0'
       end
 
       with_them do
@@ -773,7 +817,6 @@ RSpec.describe API::API, feature_category: :system_access do
 
           allow(Gitlab::CurrentSettings.current_application_settings).to receive_messages(
             enable_language_server_restrictions: enable_language_server_restrictions,
-            gitlab_dedicated_instance?: is_dedicated,
             minimum_language_server_version: '1.0.0')
         end
 
@@ -811,26 +854,12 @@ RSpec.describe API::API, feature_category: :system_access do
       end
     end
 
-    context 'with unallowed clients on dedicated' do
-      before do
-        stub_feature_flags(enforce_language_server_version: false)
-
-        allow(Gitlab::CurrentSettings.current_application_settings).to receive_messages(
-          enable_language_server_restrictions: true,
-          gitlab_dedicated_instance?: true,
-          minimum_language_server_version: '1.0.0')
-      end
-
-      it_behaves_like 'unallowed clients'
-    end
-
-    context 'with unallowed clients outside of dedicated' do
+    context 'with unallowed clients' do
       before do
         stub_feature_flags(enforce_language_server_version: true)
 
         allow(Gitlab::CurrentSettings.current_application_settings).to receive_messages(
           enable_language_server_restrictions: true,
-          gitlab_dedicated_instance?: false,
           minimum_language_server_version: '1.0.0')
       end
 

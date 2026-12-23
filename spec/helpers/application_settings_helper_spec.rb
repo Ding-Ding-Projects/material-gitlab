@@ -84,6 +84,10 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
       expect(helper.visible_attributes).to include(:require_sha_for_merge)
     end
 
+    it 'does not contain :transitive_sharing_cutoff_at' do
+      expect(helper.visible_attributes).not_to include(:transitive_sharing_cutoff_at)
+    end
+
     describe ':mcp_server_enabled' do
       context 'when self-managed' do
         it 'is included' do
@@ -117,9 +121,31 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
         *%i[
           issues_create_limit notes_create_limit project_export_limit
           project_download_export_limit project_export_limit project_import_limit
+          project_export_limit_per_root_namespace
+          github_gists_import_limit bitbucket_server_import_limit gitea_import_limit
           raw_blob_request_limit raw_blob_request_limit_unauthenticated group_export_limit group_download_export_limit
+          repository_read_request_limit repository_read_request_limit_unauthenticated
+          repository_read_request_limit_unauthenticated_per_namespace
+          project_relations_export_limit project_relations_export_download_limit
+          group_relations_export_limit group_relations_export_download_limit
           group_import_limit users_get_by_id_limit search_rate_limit search_rate_limit_unauthenticated
           members_delete_limit downstream_pipeline_trigger_limit_per_project_user_sha
+          release_evidence_collections_limit_per_user
+          release_writes_limit_per_project release_writes_limit_per_user
+          pipeline_cancel_limit_per_user_project
+          pipeline_retry_limit_per_user_project
+          runner_job_list_completed_statuses_limit_per_user
+          runner_job_list_project_filtered_limit_per_user
+          runner_manager_list_limit_per_user
+          pipeline_schedule_management_limit_per_user
+          pipeline_trigger_management_limit_per_user
+          release_evidence_max_size_bytes
+          job_retry_limit_per_user_project job_play_limit_per_user_project
+          pipeline_delete_limit_per_user_project
+          job_erase_limit_per_user_project
+          job_cancel_limit_per_user_project
+          git_push_per_project_limit
+          gitlab_shell_operation_per_actor_limit
           group_api_limit group_projects_api_limit groups_api_limit project_api_limit projects_api_limit
           user_contributed_projects_api_limit user_projects_api_limit user_starred_projects_api_limit
           users_api_limit_followers users_api_limit_following users_api_limit_status users_api_limit_ssh_keys
@@ -134,9 +160,35 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
           runner_jobs_request_api_limit
           runner_jobs_patch_trace_api_limit
           runner_jobs_endpoints_api_limit
+          runner_manager_creation_limit
           pipeline_limit_per_user
+          group_hooks_create_limit
+          discussions_resolve_limit
+          merge_request_branches_autocomplete_request_limit
+          merge_request_branches_autocomplete_unauthenticated_request_limit
+          merge_request_closes_issues_request_limit
+          merge_request_diff_download_request_limit
+          merge_request_notes_index_unauthenticated_limit
+          merge_requests_create_limit
+          environment_delete_rows_limit_per_user
+          feature_flag_user_list_write_bytes_limit_per_user
+          merge_requests_merge_ref_limit
+          merge_requests_rebase_limit
+          draft_notes_create_limit
+          notes_update_limit
+          pages_domain_create_limit
+          pages_domain_verify_limit
+          project_hooks_create_limit
+          system_hooks_create_limit
           web_hook_event_resend_limit
           web_hook_test_limit
+          wiki_read_request_limit_unauthenticated
+          merge_request_diffs_page_request_limit
+          markdown_upload_limit_megabytes_per_day
+          ipv6_rate_limit_prefix_length
+          merge_request_diff_resources_request_limit
+          graphql_participant_fields_request_limit
+          participant_walk_seconds_limit
         ])
     end
 
@@ -151,6 +203,7 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
       expected_fields = %i[
         global_search_snippet_titles_enabled
         global_search_users_enabled
+        global_search_groups_enabled
         global_search_work_items_enabled
         global_search_merge_requests_enabled
         global_search_block_anonymous_searches_enabled
@@ -549,12 +602,7 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
   end
 
   describe '#global_search_settings_checkboxes', feature_category: :global_search do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:application_setting, freeze: false) { build(:application_setting) }
+    let(:application_setting) { build(:application_setting) }
 
     before do
       application_setting.global_search_work_items_enabled = true
@@ -562,6 +610,7 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
       application_setting.global_search_users_enabled = false
       application_setting.global_search_snippet_titles_enabled = true
       application_setting.global_search_block_anonymous_searches_enabled = true
+      application_setting.global_search_groups_enabled = true
       helper.instance_variable_set(:@application_setting, application_setting)
     end
 
@@ -571,15 +620,16 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
         expect(result[0]).to have_checked_field('Allow unauthenticated users to use search', with: 1)
         expect(result[1]).to have_checked_field('Restrict global search to authenticated users only', with: 1)
         expect(result[2]).to have_checked_field('Show work items in global search results', with: 1)
-        expect(result[3]).not_to have_checked_field('Show merge requests in global search results', with: 1)
+        expect(result[3]).to have_no_checked_field('Show merge requests in global search results', with: 1)
         expect(result[4]).to have_checked_field('Show snippets in global search results', with: 1)
-        expect(result[5]).not_to have_checked_field('Show users in global search results', with: 1)
+        expect(result[5]).to have_no_checked_field('Show users in global search results', with: 1)
+        expect(result[6]).to have_checked_field('Show groups in global search results', with: 1)
       end
     end
   end
 
   describe '#restricted_level_checkboxes' do
-    let_it_be(:application_setting, freeze: false) { build_stubbed(:application_setting) }
+    let(:application_setting) { build_stubbed(:application_setting) }
 
     before do
       allow(current_user).to receive(:can_admin_all_resources?).and_return(true)
@@ -597,7 +647,7 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
         result = helper.restricted_level_checkboxes(form)
 
         expect(result[0]).to have_checked_field(s_('VisibilityLevel|Private'), with: Gitlab::VisibilityLevel::PRIVATE)
-        expect(result[0]).to have_selector('[data-testid="lock-icon"]')
+        expect(result[0]).to have_css('[data-testid="lock-icon"]')
         expect(result[0]).to have_content(
           s_(
             'AdminSettings|If selected, only administrators are able to create private groups, projects, and ' \
@@ -606,7 +656,7 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
         )
 
         expect(result[1]).to have_checked_field(s_('VisibilityLevel|Internal'), with: Gitlab::VisibilityLevel::INTERNAL)
-        expect(result[1]).to have_selector('[data-testid="shield-icon"]')
+        expect(result[1]).to have_css('[data-testid="shield-icon"]')
         expect(result[1]).to have_content(
           s_(
             'AdminSettings|If selected, only administrators are able to create internal groups, projects, and ' \
@@ -615,7 +665,7 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
         )
 
         expect(result[2]).to have_checked_field(s_('VisibilityLevel|Public'), with: Gitlab::VisibilityLevel::PUBLIC)
-        expect(result[2]).to have_selector('[data-testid="earth-icon"]')
+        expect(result[2]).to have_css('[data-testid="earth-icon"]')
         expect(result[2]).to have_content(
           s_(
             'AdminSettings|If selected, only administrators are able to create public groups, projects, ' \
@@ -627,7 +677,7 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
   end
 
   describe '.deletion_protection_data' do
-    let_it_be(:application_setting, freeze: false) { build(:application_setting) }
+    let(:application_setting) { build(:application_setting) }
 
     before do
       application_setting.deletion_adjourned_period = 1
@@ -685,7 +735,7 @@ RSpec.describe ApplicationSettingsHelper, feature_category: :shared do
       # Extract values (second element of each pair), excluding the first "system default"
       values = options[1..].map(&:last)
 
-      expected_order = %w[projects blobs work_items merge_requests wiki_blobs commits notes milestones
+      expected_order = %w[projects groups blobs work_items merge_requests wiki_blobs commits notes milestones
         users snippet_titles]
 
       expect(values).to eq(expected_order)

@@ -16,11 +16,6 @@ export default {
   },
   emits: ['updated'],
   DRAWER_Z_INDEX,
-  i18n: {
-    addExclusionTitle: s__('SecurityExclusions|Add exclusion'),
-    editExclusionTitle: s__('SecurityExclusions|Update exclusion'),
-    viewExclusionTitle: s__('SecurityExclusions|Exclusion details'),
-  },
   data() {
     return {
       isOpen: false,
@@ -37,9 +32,9 @@ export default {
     },
     drawerTitle() {
       const titles = {
-        [DRAWER_MODES.VIEW]: this.$options.i18n.viewExclusionTitle,
-        [DRAWER_MODES.ADD]: this.$options.i18n.addExclusionTitle,
-        [DRAWER_MODES.EDIT]: this.$options.i18n.editExclusionTitle,
+        [DRAWER_MODES.VIEW]: s__('SecurityExclusions|Exclusion details'),
+        [DRAWER_MODES.ADD]: s__('SecurityExclusions|Add exclusion'),
+        [DRAWER_MODES.EDIT]: s__('SecurityExclusions|Update exclusion'),
       };
 
       return titles[this.mode];
@@ -74,7 +69,7 @@ export default {
     @close="close"
   >
     <template #title
-      ><h4 class="gl-my-0 gl-mr-3 gl-text-size-h2">{{ drawerTitle }}</h4></template
+      ><h2 class="gl-heading-scale-500 gl-my-0 gl-mr-3">{{ drawerTitle }}</h2></template
     >
     <exclusion-details v-if="isViewOnlyMode" :exclusion="exclusion" />
     <exclusion-form v-else :exclusion="exclusion" :mode="mode" @saved="submit" @cancel="close" />

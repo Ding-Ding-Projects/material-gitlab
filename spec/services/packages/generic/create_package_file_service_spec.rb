@@ -10,7 +10,7 @@ RSpec.describe Packages::Generic::CreatePackageFileService, feature_category: :p
   let_it_be(:pipeline) { create(:ci_pipeline, user: user) }
   let_it_be(:file_name) { 'myfile.tar.gz.1' }
 
-  let(:build) { double('build', pipeline: pipeline) }
+  let(:build) { instance_double(::Ci::Build, pipeline: pipeline) }
 
   let(:service) { described_class.new(project, user, params) }
 
@@ -45,7 +45,8 @@ RSpec.describe Packages::Generic::CreatePackageFileService, feature_category: :p
 
     before do
       FileUtils.touch(temp_file)
-      allow(::Packages::Generic::FindOrCreatePackageService).to receive(:new).with(project, user, package_params).and_return(package_service)
+      allow(::Packages::Generic::FindOrCreatePackageService)
+        .to receive(:new).with(project, user, package_params).and_return(package_service)
       allow(package_service).to receive(:execute).and_return(ServiceResponse.success(payload: { package: package }))
     end
 
@@ -91,14 +92,46 @@ RSpec.describe Packages::Generic::CreatePackageFileService, feature_category: :p
       let(:params) { super().merge(status: 'hidden') }
       let(:package_params) { super().merge(status: 'hidden') }
 
-      it 'updates an existing packages status' do
-        expect { response }.to change { package.package_files.count }.by(1)
-          .and change { Packages::PackageFileBuildInfo.count }.by(1)
-
-        package_file = package.package_files.last
-        aggregate_failures do
-          expect(package_file.package.status).to eq('hidden')
+      context 'when the user can update packages' do
+        before_all do
+          project.add_maintainer(user)
         end
+
+        it 'updates an existing packages status' do
+          expect { response }.to change { package.package_files.count }.by(1)
+            .and change { Packages::PackageFileBuildInfo.count }.by(1)
+
+          package_file = package.package_files.last
+          aggregate_failures do
+            expect(package_file.package.status).to eq('hidden')
+          end
+        end
+      end
+
+      context 'when the user cannot update packages' do
+        before_all do
+          project.add_developer(user)
+        end
+
+        it_behaves_like 'returning an error service response',
+          message: 'Insufficient permissions to change the package status'
+
+        it { is_expected.to have_attributes reason: :package_status_change_not_allowed }
+
+        it 'does not change the status and does not create the package file' do
+          expect { response }.to not_change { package.reload.status }
+            .and not_change { ::Packages::PackageFile.for_projects(project).count }
+        end
+      end
+
+      context 'when the requested status matches the existing status' do
+        let(:package) { create(:generic_package, :hidden, project: project) }
+
+        before_all do
+          project.add_developer(user)
+        end
+
+        it_behaves_like 'allows creating the file'
       end
     end
 
@@ -151,8 +184,8 @@ RSpec.describe Packages::Generic::CreatePackageFileService, feature_category: :p
         end
 
         context 'with multiple files for the same package and the same pipeline' do
-          let(:file_2_params) { params.merge(file_name:  'myfile.tar.gz.2', file: file2) }
-          let(:file_3_params) { params.merge(file_name:  'myfile.tar.gz.3', file: file3) }
+          let(:file_2_params) { params.merge(file_name: 'myfile.tar.gz.2', file: file2) }
+          let(:file_3_params) { params.merge(file_name: 'myfile.tar.gz.3', file: file3) }
 
           let(:temp_file2) { Tempfile.new("test2") }
           let(:temp_file3) { Tempfile.new("test3") }
@@ -163,8 +196,6 @@ RSpec.describe Packages::Generic::CreatePackageFileService, feature_category: :p
           before do
             FileUtils.touch(temp_file2)
             FileUtils.touch(temp_file3)
-            expect(::Packages::Generic::FindOrCreatePackageService).to receive(:new).with(project, user, package_params).and_return(package_service).exactly(3).times
-            expect(package_service).to receive(:execute).and_return(ServiceResponse.success(payload: { package: package })).exactly(3).times
           end
 
           after do
@@ -172,12 +203,16 @@ RSpec.describe Packages::Generic::CreatePackageFileService, feature_category: :p
             FileUtils.rm_f(temp_file3)
           end
 
-          it 'creates the build info only once' do
+          it 'creates the build info only once', :aggregate_failures do
             expect do
               described_class.new(project, user, params).execute
               described_class.new(project, user, file_2_params).execute
               described_class.new(project, user, file_3_params).execute
             end.to change { package.build_infos.count }.by(1)
+
+            expect(::Packages::Generic::FindOrCreatePackageService)
+              .to have_received(:new).with(project, user, package_params).exactly(3).times
+            expect(package_service).to have_received(:execute).exactly(3).times
           end
         end
       end

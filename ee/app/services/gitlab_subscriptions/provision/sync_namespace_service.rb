@@ -61,7 +61,7 @@ module GitlabSubscriptions
 
         error_messages = []
         error_messages.concat(sync_namespace.to_a)
-        error_messages.concat(sync_namespace_settings.to_a) if auto_enable_restricted_access?
+        error_messages.concat(sync_namespace_settings.to_a)
         return sync_success_response if error_messages.blank?
 
         sync_error_response(error_messages)
@@ -134,10 +134,6 @@ module GitlabSubscriptions
 
       def format_message(message)
         Array(message).flatten.compact.join(', ')
-      end
-
-      def auto_enable_restricted_access?
-        Feature.enabled?(:auto_enable_restricted_access_on_saas, namespace)
       end
     end
   end

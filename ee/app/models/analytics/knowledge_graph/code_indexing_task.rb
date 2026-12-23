@@ -15,9 +15,10 @@ module Analytics
       belongs_to :project
 
       validates :ref, presence: true, length: { maximum: 255 }
-      validates :commit_sha, presence: true, length: { maximum: 40 }
+      validates :commit_sha, presence: true, length: { maximum: Gitlab::Git::Commit::MAX_SHA_LENGTH }
       validates :project_id, presence: true
       validates :traversal_path, presence: true, length: { maximum: 1024 }
+      validates :repository_storage, length: { maximum: 255 }
 
       def self.create_for_project(project_id, ref, commit_sha)
         project = Project.find_by_id(project_id)
@@ -27,6 +28,7 @@ module Analytics
           project_id: project_id,
           ref: ref,
           commit_sha: commit_sha,
+          repository_storage: project.repository_storage,
           traversal_path: project.project_namespace.traversal_path(with_organization: true)
         )
       end

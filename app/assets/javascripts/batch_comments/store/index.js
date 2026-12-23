@@ -8,8 +8,10 @@ export const useBatchComments = defineStore('batchComments', {
     return {
       isDraftsFetched: false,
       fetchDraftsPromise: null,
+      refreshDraftsPromise: null,
       drafts: [],
       isPublishing: false,
+      publishReviewId: null,
       currentlyPublishingDrafts: [],
       shouldAnimateReviewButton: false,
       isMergeRequest: false,

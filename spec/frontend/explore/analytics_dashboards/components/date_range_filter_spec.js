@@ -1,5 +1,5 @@
-import { GlCollapsibleListbox, GlDaterangePicker, GlIcon } from '@gitlab/ui';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { GlBadge, GlCollapsibleListbox, GlDaterangePicker, GlFormGroup, GlIcon } from '@gitlab/ui';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import DateRangeFilter from '~/explore/analytics_dashboards/components/date_range_filter.vue';
 import {
@@ -9,6 +9,11 @@ import {
   DEFAULT_SELECTED_DATE_RANGE_OPTION,
 } from '~/explore/analytics_dashboards/components/constants';
 import { dateRangeOptionToFilter } from '~/explore/analytics_dashboards/components/utils';
+import {
+  CHART_STYLER_INJECTION_KEY,
+  CHART_STYLE_MODERN,
+  createStyler,
+} from '~/explore/analytics_dashboards/components/visualizations/chart_styles';
 
 describe('DateRangeFilter', () => {
   /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
@@ -18,20 +23,39 @@ describe('DateRangeFilter', () => {
   const dateRangeOption = AVAILABLE_OPTIONS.find((option) => !option.showDateRangePicker);
   const customRangeOption = AVAILABLE_OPTIONS.find((option) => option.showDateRangePicker);
 
-  const createWrapper = (props = {}) => {
+  const createWrapper = (props = {}, slots = {}) => {
     wrapper = shallowMountExtended(DateRangeFilter, {
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
       },
+      stubs: { GlFormGroup },
       propsData: {
         ...props,
       },
+      slots,
+    });
+  };
+
+  const createModernWrapper = (props = {}, slots = {}) => {
+    wrapper = mountExtended(DateRangeFilter, {
+      directives: {
+        GlTooltip: createMockDirective('gl-tooltip'),
+      },
+      propsData: props,
+      slots,
+      provide: { [CHART_STYLER_INJECTION_KEY]: createStyler(CHART_STYLE_MODERN) },
     });
   };
 
   const findDateRangePicker = () => wrapper.findComponent(GlDaterangePicker);
   const findCollapsibleListBox = () => wrapper.findComponent(GlCollapsibleListbox);
-  const findHelpIcon = () => wrapper.findComponent(GlIcon);
+  const findFormGroup = () => wrapper.findComponent(GlFormGroup);
+  const findHelpIcon = () => findFormGroup().findComponent(GlIcon);
+  const findDateRangeText = () => wrapper.findByTestId('date-range-text');
+  const findDateRangeDetails = () => wrapper.findByTestId('date-range-details');
+  const findLimitText = () => wrapper.findByTestId('date-range-limit-text');
+  const findBadge = () => wrapper.findComponent(GlBadge);
+  const findUtcIcon = () => wrapper.findByTestId('date-range-utc-icon');
 
   describe('default behaviour', () => {
     beforeEach(() => {
@@ -50,13 +74,36 @@ describe('DateRangeFilter', () => {
       });
     });
 
-    it('emits the selected date range when a dropdown item with a date range is clicked', () => {
-      findCollapsibleListBox().vm.$emit('select', dateRangeOption.key);
+    describe('when a dropdown item with a date range is clicked', () => {
+      beforeEach(() => {
+        findCollapsibleListBox().vm.$emit('select', dateRangeOption.key);
+      });
 
-      expect(wrapper.emitted('change')).toStrictEqual([[dateRangeOptionToFilter(dateRangeOption)]]);
+      it('emits the selected date range', () => {
+        expect(wrapper.emitted('change')).toStrictEqual([
+          [dateRangeOptionToFilter(dateRangeOption)],
+        ]);
+      });
     });
 
-    it('should show an icon with a tooltip explaining dates are in UTC', () => {
+    it('labels the dropdown "Date range"', () => {
+      expect(findFormGroup().text()).toContain('Date range');
+    });
+
+    it('shows the selected range as text', () => {
+      expect(findDateRangeText().text()).toBe(
+        new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).formatRange(
+          DATE_RANGE_OPTIONS[DEFAULT_SELECTED_DATE_RANGE_OPTION].startDate,
+          DATE_RANGE_OPTIONS[DEFAULT_SELECTED_DATE_RANGE_OPTION].endDate,
+        ),
+      );
+    });
+
+    it('does not show the date range limit text', () => {
+      expect(findLimitText().exists()).toBe(false);
+    });
+
+    it('shows an icon next to the label with a tooltip explaining dates are in UTC', () => {
       const helpIcon = findHelpIcon();
       const tooltip = getBinding(helpIcon.element, 'gl-tooltip');
 
@@ -113,74 +160,290 @@ describe('DateRangeFilter', () => {
         createWrapper({ startDate, endDate });
       });
 
-      it('adds the class "gl-flex-col" when a custom date range is selected', async () => {
-        await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+      describe('when a custom date range is selected', () => {
+        beforeEach(async () => {
+          await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+        });
 
-        expect(wrapper.classes()).toContain('gl-flex-col');
+        it('adds the class "gl-flex-col"', () => {
+          expect(wrapper.classes()).toContain('gl-flex-col');
+        });
+
+        it('does not emit a new date range', () => {
+          expect(wrapper.emitted('change')).toBeUndefined();
+        });
+
+        it('shows the date range picker with the provided date range', () => {
+          expect(findDateRangePicker().props()).toMatchObject({
+            toLabel: 'To',
+            fromLabel: 'From',
+            tooltip: '',
+            defaultMinDate: null,
+            defaultMaxDate: TODAY,
+            maxDateRange: 0,
+            value: {
+              startDate,
+              endDate,
+            },
+            defaultStartDate: startDate,
+            defaultEndDate: endDate,
+          });
+        });
       });
 
-      it('does not emit a new date range when the option shows the date range picker', async () => {
-        await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
-
-        expect(wrapper.emitted('change')).toBeUndefined();
-      });
-
-      it('shows the date range picker with the provided date range when the option enables it', async () => {
+      it('does not show the date range picker', () => {
         expect(findDateRangePicker().exists()).toBe(false);
+      });
 
+      describe('once a custom range is selected', () => {
+        const customRange = {
+          startDate: new Date(Date.UTC(2026, 0, 5)),
+          endDate: new Date(Date.UTC(2026, 2, 31)),
+        };
+
+        beforeEach(async () => {
+          await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+        });
+
+        it('emits the range the picker sets', () => {
+          findDateRangePicker().vm.$emit('input', customRange);
+
+          expect(wrapper.emitted('change')).toStrictEqual([
+            [{ ...customRange, dateRangeOption: 'custom' }],
+          ]);
+        });
+
+        // The picker emits each bound as it is picked, and a panel would fill the missing one
+        // with a default, querying a window nobody asked for.
+        it.each([
+          ['start', { ...customRange, startDate: null }],
+          ['end', { ...customRange, endDate: null }],
+        ])('does not emit a range that is still missing its %s', (_, halfFilledRange) => {
+          findDateRangePicker().vm.$emit('input', halfFilledRange);
+
+          expect(wrapper.emitted('change')).toBeUndefined();
+        });
+      });
+    });
+
+    describe('with a custom range selected', () => {
+      const startDate = new Date(2026, 0, 1);
+      const endDate = new Date(2026, 1, 1);
+
+      beforeEach(async () => {
+        createWrapper({ startDate, endDate });
         await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+      });
 
-        expect(findDateRangePicker().props()).toMatchObject({
-          toLabel: 'To',
-          fromLabel: 'From',
-          tooltip: '',
-          defaultMaxDate: TODAY,
-          maxDateRange: 0,
-          value: {
-            startDate,
-            endDate,
-          },
-          defaultStartDate: startDate,
-          defaultEndDate: endDate,
+      it('does not repeat the custom range as text', () => {
+        expect(findDateRangeText().exists()).toBe(false);
+      });
+
+      describe('when there is no limit', () => {
+        it('does not render the line', () => {
+          expect(findDateRangeDetails().exists()).toBe(false);
         });
       });
     });
 
     describe.each([
-      { dateRangeLimit: 0, expectedTooltip: 'Dates and times are displayed in the UTC timezone.' },
-      {
-        dateRangeLimit: 1,
-        expectedTooltip:
-          'Dates and times are displayed in the UTC timezone. Date range is limited to 1 day.',
-      },
-      {
-        dateRangeLimit: 12,
-        expectedTooltip:
-          'Dates and times are displayed in the UTC timezone. Date range is limited to 12 days.',
-      },
-      {
-        dateRangeLimit: 31,
-        expectedTooltip:
-          'Dates and times are displayed in the UTC timezone. Date range is limited to 31 days.',
-      },
-    ])(
-      'when given a date range limit of $dateRangeLimit',
-      ({ dateRangeLimit, expectedTooltip }) => {
-        beforeEach(() => {
-          createWrapper({ dateRangeLimit });
-        });
+      { dateRangeLimit: 1, expectedText: 'Up to 1 day' },
+      { dateRangeLimit: 12, expectedText: 'Up to 12 days' },
+      { dateRangeLimit: 180, expectedText: 'Up to 180 days' },
+    ])('when given a date range limit of $dateRangeLimit', ({ dateRangeLimit, expectedText }) => {
+      beforeEach(() => {
+        createWrapper({ dateRangeLimit });
+      });
 
-        it('shows the date range picker with date range limit applied', async () => {
-          expect(findDateRangePicker().exists()).toBe(false);
+      it('does not show the limit text for a preset range', () => {
+        expect(findLimitText().exists()).toBe(false);
+      });
 
+      describe('when a custom range is selected', () => {
+        beforeEach(async () => {
           await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
-
-          expect(findDateRangePicker().props()).toMatchObject({
-            maxDateRange: dateRangeLimit,
-          });
-          expect(findHelpIcon().attributes('title')).toBe(expectedTooltip);
         });
-      },
-    );
+
+        it('applies the limit to the date range picker', () => {
+          expect(findDateRangePicker().props('maxDateRange')).toBe(dateRangeLimit);
+        });
+
+        it('shows the limit as plain text', () => {
+          expect(findLimitText().text()).toBe(expectedText);
+          expect(findBadge().exists()).toBe(false);
+        });
+
+        it('keeps the tooltip to the UTC note', () => {
+          expect(findHelpIcon().attributes('title')).toBe(
+            'Dates and times are displayed in the UTC timezone.',
+          );
+        });
+      });
+    });
+
+    describe('when given a date range history limit', () => {
+      beforeEach(async () => {
+        createWrapper({ dateRangeHistoryLimit: 730 });
+        await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+      });
+
+      it('does not allow a custom range to start more than that many days ago', () => {
+        expect(findDateRangePicker().props('defaultMinDate')).toEqual(new Date(2018, 6, 7));
+      });
+    });
+  });
+
+  describe('in the modern theme', () => {
+    const findToggle = () => wrapper.find('[data-testid="base-dropdown-toggle"] button');
+
+    beforeEach(() => {
+      createModernWrapper();
+    });
+
+    it('drops the form group label, leaving the toggle to name the filter', () => {
+      expect(wrapper.findComponent(GlFormGroup).exists()).toBe(false);
+      expect(wrapper.text().match(/Date range/g) ?? []).toHaveLength(1);
+    });
+
+    it('shows Date range and the selected option on the toggle', () => {
+      expect(wrapper.findByTestId('dashboard-filter-toggle-label').text()).toBe('Date range');
+      expect(wrapper.findByTestId('dashboard-filter-toggle-value').text()).toBe('Last 30 days');
+      expect(findToggle().attributes('aria-label')).toBe('Date range: Last 30 days');
+    });
+
+    it('names the panel after the toggle', () => {
+      const listbox = wrapper.find('[role="listbox"]');
+
+      expect(listbox.attributes('aria-labelledby')).toBe(findToggle().attributes('id'));
+    });
+
+    describe('when another option is picked', () => {
+      beforeEach(async () => {
+        await findCollapsibleListBox().vm.$emit('select', dateRangeOption.key);
+      });
+
+      it('updates the toggle', () => {
+        expect(findToggle().attributes('aria-label')).toBe(`Date range: ${dateRangeOption.text}`);
+      });
+    });
+
+    it('moves the UTC note next to the dates of a preset range', () => {
+      expect(findDateRangeText().exists()).toBe(true);
+      expect(findUtcIcon().attributes('title')).toBe(
+        'Dates and times are displayed in the UTC timezone.',
+      );
+      expect(getBinding(findUtcIcon().element, 'gl-tooltip')).toBeDefined();
+      expect(findLimitText().exists()).toBe(false);
+    });
+
+    describe('with a custom range selected', () => {
+      beforeEach(() => findCollapsibleListBox().vm.$emit('select', customRangeOption.key));
+
+      it('does not render the line, UTC icon included, without a limit', () => {
+        expect(findDateRangeDetails().exists()).toBe(false);
+        expect(findUtcIcon().exists()).toBe(false);
+      });
+
+      it('keeps the From and To labels for screen readers only', () => {
+        expect(findDateRangePicker().props('labelClass')).toBe('gl-sr-only');
+      });
+    });
+  });
+
+  describe('in the modern theme with a custom range and a limit', () => {
+    beforeEach(async () => {
+      createModernWrapper({ dateRangeLimit: 90 });
+      await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+    });
+
+    it('shows the limit text followed by the UTC icon, without dates or a badge', () => {
+      expect(findLimitText().text()).toBe('Up to 90 days');
+      expect(findUtcIcon().exists()).toBe(true);
+      expect(findLimitText().element.nextElementSibling).toBe(findUtcIcon().element);
+      expect(findDateRangeText().exists()).toBe(false);
+      expect(findBadge().exists()).toBe(false);
+    });
+  });
+
+  describe.each`
+    theme        | create                                       | groupClasses
+    ${'classic'} | ${(...args) => createWrapper(...args)}       | ${['md:gl-gap-3']}
+    ${'modern'}  | ${(...args) => createModernWrapper(...args)} | ${['dashboard-filter-group', 'md:gl-gap-0']}
+  `('in the $theme theme', ({ create, groupClasses }) => {
+    const ONE_LINE_DATES_CLASSES = ['md:gl-max-w-max', 'md:gl-flex-nowrap'];
+    const findRoot = () => wrapper.findByTestId('dashboard-filters-date-range');
+    const findToggles = () => wrapper.findByTestId('date-range-toggles');
+    const findDates = () => wrapper.findByTestId('date-range-dates');
+
+    describe.each`
+      range               | selectCustom
+      ${'a preset range'} | ${false}
+      ${'a custom range'} | ${true}
+    `('with $range', ({ selectCustom }) => {
+      const setup = async (props) => {
+        create({ dateRangeLimit: 90, ...props });
+        if (selectCustom) await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+      };
+
+      it('keeps the toggle and the dates in its own box by default', async () => {
+        await setup();
+
+        expect(findRoot().classes()).toContain('gl-flex');
+        expect(findToggles().classes()).toEqual(['gl-contents']);
+        ONE_LINE_DATES_CLASSES.forEach((cls) => expect(findDates().classes()).not.toContain(cls));
+      });
+
+      it('makes the toggles and the dates items of the parent row with joinParentRow', async () => {
+        await setup({ joinParentRow: true });
+
+        expect(findRoot().classes()).toEqual(['gl-contents']);
+        expect(findToggles().classes()).toEqual(
+          expect.arrayContaining(['gl-flex', 'md:gl-flex-row', ...groupClasses]),
+        );
+        ONE_LINE_DATES_CLASSES.forEach((cls) => expect(findDates().classes()).toContain(cls));
+      });
+    });
+
+    it('puts the toggles it is given in its own group, before the period toggle', () => {
+      create({ joinParentRow: true }, { default: '<button data-testid="other-toggle" />' });
+
+      expect(findToggles().element.firstElementChild).toBe(
+        wrapper.findByTestId('other-toggle').element,
+      );
+      expect(findToggles().findComponent(GlCollapsibleListbox).exists()).toBe(true);
+    });
+  });
+
+  describe('in the classic theme', () => {
+    it('keeps the UTC note off the dates', () => {
+      createWrapper();
+
+      expect(findUtcIcon().exists()).toBe(false);
+    });
+
+    describe('with a limit', () => {
+      beforeEach(() => {
+        createWrapper({ dateRangeLimit: 90 });
+      });
+
+      it('shows the dates but no limit or UTC icon for a preset range', () => {
+        expect(findDateRangeText().exists()).toBe(true);
+        expect(findLimitText().exists()).toBe(false);
+        expect(findUtcIcon().exists()).toBe(false);
+      });
+
+      describe('and a custom range', () => {
+        beforeEach(async () => {
+          await findCollapsibleListBox().vm.$emit('select', customRangeOption.key);
+        });
+
+        it('shows only the limit text', () => {
+          expect(findLimitText().text()).toBe('Up to 90 days');
+          expect(findUtcIcon().exists()).toBe(false);
+          expect(findDateRangeText().exists()).toBe(false);
+          expect(findBadge().exists()).toBe(false);
+        });
+      });
+    });
   });
 });

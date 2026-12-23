@@ -12,12 +12,19 @@ import {
   AI_CATALOG_FLOWS_SHOW_ROUTE,
   AI_CATALOG_FLOWS_EDIT_ROUTE,
   AI_CATALOG_FLOWS_DUPLICATE_ROUTE,
+  AI_CATALOG_SKILLS_ROUTE,
+  AI_CATALOG_SKILLS_SHOW_ROUTE,
 } from 'ee/ai/catalog/router/constants';
 import {
   AGENTS_PLATFORM_INDEX_ROUTE,
   MCP_SERVERS_INDEX_ROUTE,
   MCP_SERVERS_SHOW_ROUTE,
+  SOFTWARE_FACTORY_ROUTE,
+  AI_CATALOG_NAMESPACE_ROUTE,
+  AI_CATALOG_VIEW_IN_SCOPE,
+  AI_CATALOG_VIEW_DISCOVER,
 } from 'ee/ai/duo_agents_platform/router/constants';
+import AutomationsIndex from 'ee/ai/duo_agents_platform/pages/flow_triggers/index/automations_index.vue';
 
 describe('Agents Platform Router', () => {
   let router;
@@ -30,8 +37,7 @@ describe('Agents Platform Router', () => {
     });
 
     it('configures router with correct base path', () => {
-      // Support Vue2 and Vue3
-      expect(router.options.base || router.options.history?.base).toBe(baseRoute);
+      expect(router.options.history.base).toBe(baseRoute);
     });
   });
 
@@ -43,8 +49,7 @@ describe('Agents Platform Router', () => {
     });
 
     it('uses the custom base path', () => {
-      // Support Vue2 and Vue3
-      expect(router.options.base || router.options.history?.base).toBe(customBase);
+      expect(router.options.history.base).toBe(customBase);
     });
   });
 
@@ -60,40 +65,94 @@ describe('Agents Platform Router', () => {
   });
 
   describe('triggers', () => {
-    it('redirect to triggers base route when ID to edit does not exist', async () => {
-      router = createRouter(baseRoute, 'project');
-      await router.push('/triggers/invalid-id/edit');
+    describe('when ID to edit does not exist', () => {
+      beforeEach(async () => {
+        router = createRouter(baseRoute, 'project');
+        await router.push('/triggers/invalid-id/edit');
+      });
 
-      expect(router.currentRoute.path).toBe('/triggers');
+      it('redirect to triggers base route', () => {
+        expect(router.currentRoute.path).toBe('/triggers');
+      });
     });
 
     describe('triggers new route', () => {
-      it.each`
-        readAiCatalogThirdPartyFlow | createAiCatalogThirdPartyFlow | readAiCatalogFlow | expectedPath
-        ${true}                     | ${false}                      | ${false}          | ${'/triggers/new'}
-        ${false}                    | ${true}                       | ${false}          | ${'/triggers/new'}
-        ${false}                    | ${false}                      | ${true}           | ${'/triggers/new'}
-        ${false}                    | ${false}                      | ${false}          | ${'/agent-sessions'}
+      describe.each`
+        createAiFlowTrigger | readAiCatalogThirdPartyFlow | createAiCatalogThirdPartyFlow | readAiCatalogFlow | expectedPath
+        ${true}             | ${true}                     | ${false}                      | ${false}          | ${'/triggers/new'}
+        ${true}             | ${false}                    | ${true}                       | ${false}          | ${'/triggers/new'}
+        ${true}             | ${false}                    | ${false}                      | ${true}           | ${'/triggers/new'}
+        ${true}             | ${false}                    | ${false}                      | ${false}          | ${'/triggers'}
+        ${false}            | ${true}                     | ${true}                       | ${true}           | ${'/triggers'}
       `(
-        'navigates to $expectedPath when readAiCatalogThirdPartyFlow=$readAiCatalogThirdPartyFlow, createAiCatalogThirdPartyFlow=$createAiCatalogThirdPartyFlow, readAiCatalogFlow=$readAiCatalogFlow',
-        async ({
+        'when createAiFlowTrigger=$createAiFlowTrigger, readAiCatalogThirdPartyFlow=$readAiCatalogThirdPartyFlow, createAiCatalogThirdPartyFlow=$createAiCatalogThirdPartyFlow, readAiCatalogFlow=$readAiCatalogFlow',
+        ({
+          createAiFlowTrigger,
           readAiCatalogThirdPartyFlow,
           createAiCatalogThirdPartyFlow,
           readAiCatalogFlow,
           expectedPath,
         }) => {
-          gon.abilities = {
-            readAiCatalogThirdPartyFlow,
-            createAiCatalogThirdPartyFlow,
-            readAiCatalogFlow,
-          };
-          router = createRouter(baseRoute, 'project');
+          beforeEach(async () => {
+            gon.abilities = {
+              createAiFlowTrigger,
+              readAiCatalogThirdPartyFlow,
+              createAiCatalogThirdPartyFlow,
+              readAiCatalogFlow,
+            };
+            router = createRouter(baseRoute, 'project');
 
-          await router.push('/triggers/new');
+            await router.push('/triggers/new');
+          });
 
-          expect(router.currentRoute.path).toBe(expectedPath);
+          it(`navigates to ${expectedPath}`, () => {
+            expect(router.currentRoute.path).toBe(expectedPath);
+          });
         },
       );
+    });
+
+    describe('triggers edit route', () => {
+      describe.each`
+        updateAiFlowTrigger | expectedPath
+        ${true}             | ${'/triggers/1/edit'}
+        ${false}            | ${'/triggers'}
+      `(
+        'when updateAiFlowTrigger=$updateAiFlowTrigger',
+        ({ updateAiFlowTrigger, expectedPath }) => {
+          beforeEach(async () => {
+            gon.abilities = { updateAiFlowTrigger };
+            router = createRouter(baseRoute, 'project');
+
+            await router.push('/triggers/1/edit');
+          });
+
+          it(`navigates to ${expectedPath}`, () => {
+            expect(router.currentRoute.path).toBe(expectedPath);
+          });
+        },
+      );
+    });
+
+    describe('index route', () => {
+      it('renders the automations index', async () => {
+        router = createRouter(baseRoute, 'project');
+
+        await router.push('/triggers');
+
+        expect(router.currentRoute.matched.at(-1).components.default).toBe(AutomationsIndex);
+      });
+    });
+
+    describe('automation route', () => {
+      it('renders the automations index for /triggers/1', async () => {
+        router = createRouter(baseRoute, 'project');
+
+        await router.push('/triggers/1');
+
+        expect(router.currentRoute.path).toBe('/triggers/1');
+        expect(router.currentRoute.matched.at(-1).components.default).toBe(AutomationsIndex);
+      });
     });
   });
 
@@ -102,10 +161,14 @@ describe('Agents Platform Router', () => {
       router = createRouter(baseRoute, 'project');
     });
 
-    it('redirect to agents base route when path does not exist', async () => {
-      await router.push('/agents/invalid');
+    describe('when path does not exist', () => {
+      beforeEach(async () => {
+        await router.push('/agents/invalid');
+      });
 
-      expect(router.currentRoute.path).toBe('/agents');
+      it('redirect to agents base route', () => {
+        expect(router.currentRoute.path).toBe('/agents');
+      });
     });
 
     it('includes agents routes', () => {
@@ -182,6 +245,104 @@ describe('Agents Platform Router', () => {
     });
   });
 
+  describe('unified AI Catalog route', () => {
+    describe('when aiCatalogUnifiedViews feature flag is on', () => {
+      beforeEach(() => {
+        gon.features = { aiCatalogUnifiedViews: true };
+        router = createRouter(baseRoute, 'project');
+      });
+
+      it.each`
+        path                 | expectedView
+        ${'/'}               | ${AI_CATALOG_VIEW_IN_SCOPE}
+        ${'/?view=unknown'}  | ${AI_CATALOG_VIEW_IN_SCOPE}
+        ${'/?view=in_scope'} | ${AI_CATALOG_VIEW_IN_SCOPE}
+        ${'/?view=discover'} | ${AI_CATALOG_VIEW_DISCOVER}
+      `('navigates $path to the $expectedView view', async ({ path, expectedView }) => {
+        // A fresh router already sits on `/`, so leave it first to trigger a real navigation.
+        await router.push('/agents');
+        await router.push(path);
+
+        expect(router.currentRoute.name).toBe(AI_CATALOG_NAMESPACE_ROUTE);
+        expect(router.currentRoute.query.view).toBe(expectedView);
+      });
+
+      it.each(['/agents', '/agents/1', '/foundational_agents/ref', '/flows', '/skills'])(
+        'scopes the active sidebar item for %s to the AI Catalog item',
+        async (path) => {
+          gon.features = {
+            aiCatalogUnifiedViews: true,
+            aiCatalogSyntheticFoundationalItems: true,
+            aiCatalogSkills: true,
+          };
+          router = createRouter(baseRoute, 'project');
+          await router.push(path);
+
+          expect(router.currentRoute.matched[0].meta.navScope).toBe(baseRoute);
+        },
+      );
+
+      it.each(['/mcp-servers', '/mcp-servers/1'])(
+        'keeps the MCP servers sidebar scope for %s',
+        async (path) => {
+          await router.push(path);
+
+          expect(router.currentRoute.matched[0].meta.navScope).toBeUndefined();
+        },
+      );
+
+      it('scopes the active sidebar item for the AI Catalog root to the AI Catalog item', async () => {
+        await router.push('/agents');
+        await router.push('/');
+
+        expect(router.currentRoute.matched[0].meta.navScope).toBe(baseRoute);
+      });
+
+      describe('when defaulting the view', () => {
+        it('preserves other query params', async () => {
+          await router.push('/?search=test');
+
+          expect(router.currentRoute.query).toEqual({
+            search: 'test',
+            view: AI_CATALOG_VIEW_IN_SCOPE,
+          });
+        });
+
+        it('replaces the history entry', async () => {
+          await router.push('/agents');
+          const pushStateSpy = jest.spyOn(window.history, 'pushState');
+
+          await router.push('/');
+
+          expect(pushStateSpy).not.toHaveBeenCalled();
+          expect(router.currentRoute.query.view).toBe(AI_CATALOG_VIEW_IN_SCOPE);
+        });
+      });
+    });
+
+    describe('when aiCatalogUnifiedViews feature flag is off', () => {
+      beforeEach(() => {
+        gon.features = { aiCatalogUnifiedViews: false };
+        router = createRouter(baseRoute, 'project');
+      });
+
+      it.each(['/', '/?view=discover'])('redirects %s to the sessions index', async (path) => {
+        await router.push(path);
+
+        expect(router.currentRoute.name).toBe(AGENTS_PLATFORM_INDEX_ROUTE);
+      });
+
+      it.each(['/agents', '/flows', '/mcp-servers'])(
+        'keeps the default sidebar scope for %s',
+        async (path) => {
+          await router.push(path);
+
+          expect(router.currentRoute.matched[0].meta.navScope).toBeUndefined();
+        },
+      );
+    });
+  });
+
   describe('flows routes', () => {
     it('includes flows routes', () => {
       router = createRouter(baseRoute, 'project');
@@ -191,11 +352,15 @@ describe('Agents Platform Router', () => {
       expect(flowsRoute).toBeDefined();
     });
 
-    it('redirect to flows base route when path does not exist', async () => {
-      router = createRouter(baseRoute, 'project');
-      await router.push('/flows/invalid');
+    describe('when path does not exist', () => {
+      beforeEach(async () => {
+        router = createRouter(baseRoute, 'project');
+        await router.push('/flows/invalid');
+      });
 
-      expect(router.currentRoute.path).toBe('/flows');
+      it('redirect to flows base route', () => {
+        expect(router.currentRoute.path).toBe('/flows');
+      });
     });
 
     describe('flows child routes', () => {
@@ -214,6 +379,48 @@ describe('Agents Platform Router', () => {
         await router.push(path);
 
         expect(router.currentRoute.name).toBe(expectedRouteName);
+      });
+    });
+  });
+
+  describe('skills routes', () => {
+    describe('when aiCatalogSkills feature flag is on', () => {
+      beforeEach(() => {
+        gon.features = { aiCatalogSkills: true };
+        router = createRouter(baseRoute, 'project');
+      });
+
+      it.each`
+        testName          | path               | expectedRouteName
+        ${'skills index'} | ${'/skills'}       | ${AI_CATALOG_SKILLS_ROUTE}
+        ${'skills show'}  | ${`/skills/${id}`} | ${AI_CATALOG_SKILLS_SHOW_ROUTE}
+      `('renders $testName child route', async ({ path, expectedRouteName }) => {
+        await router.push(path);
+
+        expect(router.currentRoute.name).toBe(expectedRouteName);
+      });
+
+      describe('when path does not exist', () => {
+        beforeEach(async () => {
+          await router.push('/skills/invalid');
+        });
+
+        it('redirects to skills base route', () => {
+          expect(router.currentRoute.path).toBe('/skills');
+        });
+      });
+    });
+
+    describe('when aiCatalogSkills feature flag is off', () => {
+      beforeEach(() => {
+        gon.features = { aiCatalogSkills: false };
+        router = createRouter(baseRoute, 'project');
+      });
+
+      it('redirects skills path to agent sessions', async () => {
+        await router.push('/skills');
+
+        expect(router.currentRoute.path).toBe('/agent-sessions');
       });
     });
   });
@@ -255,14 +462,44 @@ describe('Agents Platform Router', () => {
     });
   });
 
+  describe('software factory route', () => {
+    describe.each`
+      dapSoftwareFactory | aiCatalogDapFactories | updateAiFlowTrigger | namespace    | expectedRouteName
+      ${true}            | ${true}               | ${true}             | ${'project'} | ${SOFTWARE_FACTORY_ROUTE}
+      ${true}            | ${true}               | ${true}             | ${'group'}   | ${AGENTS_PLATFORM_INDEX_ROUTE}
+      ${true}            | ${true}               | ${false}            | ${'project'} | ${AGENTS_PLATFORM_INDEX_ROUTE}
+      ${false}           | ${true}               | ${true}             | ${'project'} | ${AGENTS_PLATFORM_INDEX_ROUTE}
+      ${true}            | ${false}              | ${true}             | ${'project'} | ${AGENTS_PLATFORM_INDEX_ROUTE}
+    `(
+      'when dapSoftwareFactory=$dapSoftwareFactory, aiCatalogDapFactories=$aiCatalogDapFactories and updateAiFlowTrigger=$updateAiFlowTrigger in a $namespace',
+      ({
+        dapSoftwareFactory,
+        aiCatalogDapFactories,
+        updateAiFlowTrigger,
+        namespace,
+        expectedRouteName,
+      }) => {
+        beforeEach(async () => {
+          gon.features = { dapSoftwareFactory, aiCatalogDapFactories };
+          gon.abilities = { updateAiFlowTrigger };
+          router = createRouter(baseRoute, namespace);
+          await router.push('/software-factory');
+        });
+
+        it(`resolves to ${expectedRouteName}`, () => {
+          expect(router.currentRoute.name).toBe(expectedRouteName);
+        });
+      },
+    );
+  });
+
   describe('catchall redirect', () => {
     it('adds the * redirect path as the last route', () => {
       router = createRouter(baseRoute, 'project');
       const { routes } = router.options;
       const lastRoute = routes[routes.length - 1];
 
-      // In Vue3, the received result is "/:pathMatch(.*)*"
-      expect(lastRoute.path.endsWith('*')).toBe(true);
+      expect(lastRoute.path).toBe('/:pathMatch(.*)*');
       expect(lastRoute.redirect).toBe('/agent-sessions');
       expect(lastRoute.name).toBeUndefined();
     });
@@ -274,21 +511,29 @@ describe('Agents Platform Router', () => {
       router = createRouter(baseRoute, 'project');
     });
 
-    it('calls setPreviousRoute when from route has a name', async () => {
-      await router.push('/agents');
-      await router.push('/agents/new');
+    describe('when from route has a name', () => {
+      beforeEach(async () => {
+        await router.push('/agents');
+        await router.push('/agents/new');
+      });
 
-      expect(utils.setPreviousRoute).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: AI_CATALOG_AGENTS_ROUTE,
-        }),
-      );
+      it('calls setPreviousRoute', () => {
+        expect(utils.setPreviousRoute).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: AI_CATALOG_AGENTS_ROUTE,
+          }),
+        );
+      });
     });
 
-    it('does not call setPreviousRoute when from route has no name', async () => {
-      await router.push('/invalid-path');
+    describe('when from route has no name', () => {
+      beforeEach(async () => {
+        await router.push('/invalid-path');
+      });
 
-      expect(utils.setPreviousRoute).not.toHaveBeenCalled();
+      it('does not call setPreviousRoute', () => {
+        expect(utils.setPreviousRoute).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -327,7 +572,13 @@ describe('Agents Platform Router', () => {
     it('sets document title for triggers route', async () => {
       await router.push('/triggers');
 
-      expect(document.title).toBe('Triggers · Automate · GitLab');
+      expect(document.title).toBe('Automations · Automate · GitLab');
+    });
+
+    it('sets document title for mcp-servers route', async () => {
+      await router.push('/mcp-servers');
+
+      expect(document.title).toBe('MCP servers · Automate · GitLab');
     });
 
     it('sets document title for agent-sessions route', async () => {
@@ -352,6 +603,43 @@ describe('Agents Platform Router', () => {
       await router.push(`/agents/${id}`);
 
       expect(document.title).toBe(titleAfterAgents);
+    });
+  });
+
+  describe('item breadcrumb routes', () => {
+    beforeEach(() => {
+      gon.features = { aiCatalogSkills: true };
+      // A group router has no sessions index component, so Vue Router warns on navigation.
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      gon.features = {};
+    });
+
+    // The breadcrumbs link an unnamed route through its indexRoute. Without it the link is the
+    // route pattern, such as `/agents/:id(\\d+)`.
+    it.each`
+      namespace    | path
+      ${'project'} | ${`/agents/${id}/edit`}
+      ${'project'} | ${`/flows/${id}/edit`}
+      ${'project'} | ${`/skills/${id}`}
+      ${'group'}   | ${`/agents/${id}`}
+      ${'group'}   | ${`/flows/${id}`}
+      ${'group'}   | ${`/mcp-servers/${id}`}
+    `('links the item crumb to the item for $path in a $namespace', async ({ namespace, path }) => {
+      router = createRouter(baseRoute, namespace);
+      await router.push(path);
+
+      const itemRoute = router.currentRoute.matched.find((route) => route.meta.useId);
+      expect(itemRoute.meta.indexRoute).toEqual(expect.any(String));
+
+      const { href } = router.resolve({
+        name: itemRoute.meta.indexRoute,
+        params: router.currentRoute.params,
+      });
+
+      expect(href).toBe(`${baseRoute}${path.match(/^\/[\w-]+\/\d+/)[0]}`);
     });
   });
 });

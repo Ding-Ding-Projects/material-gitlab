@@ -55,6 +55,6 @@ RSpec.describe 'devise/sessions/unified_registration/successful_verification.htm
     render
 
     expect(rendered).to have_css("[data-testid='successful-verification-root']")
-    expect(rendered).not_to have_css('[data-track-action]')
+    expect(rendered).to have_no_css('[data-track-action]')
   end
 end

@@ -1,8 +1,6 @@
 <script>
 import { GlModal, GlTabs, GlTab, GlSprintf, GlBadge, GlFilteredSearch } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
-import { markRaw } from 'vue';
+import { mapState, mapActions } from 'pinia';
 import ReviewTabContainer from '~/add_context_commits_modal/components/review_tab_container.vue';
 import { createAlert } from '~/alert';
 import { BV_SHOW_MODAL } from '~/lib/utils/constants';
@@ -19,6 +17,7 @@ import {
   removeIfReadyToBeRemoved,
   removeIfPresent,
 } from '../utils';
+import { useAddContextCommits } from '../store';
 import Token from './token.vue';
 import DateOption from './date_option.vue';
 
@@ -53,7 +52,8 @@ export default {
   },
   data() {
     return {
-      availableTokens: markRaw([
+      currentTabIndex: 0,
+      availableTokens: [
         {
           icon: 'pencil',
           title: __('Author'),
@@ -93,12 +93,11 @@ export default {
           unique: true,
           optionComponent: DateOption,
         },
-      ]),
+      ],
     };
   },
   computed: {
-    ...mapState([
-      'tabIndex',
+    ...mapState(useAddContextCommits, [
       'isLoadingCommits',
       'commits',
       'commitsLoadingError',
@@ -106,18 +105,8 @@ export default {
       'contextCommits',
       'contextCommitsLoadingError',
       'selectedCommits',
-      // eslint-disable-next-line vue/no-unused-properties -- searchText is mapped from Vuex and used in handleSearchCommits(),
-      'searchText',
       'toRemoveCommits',
     ]),
-    currentTabIndex: {
-      get() {
-        return this.tabIndex;
-      },
-      set(newTabIndex) {
-        this.setTabIndex(newTabIndex);
-      },
-    },
     selectedCommitsCount() {
       return this.selectedCommits.filter((selectedCommit) => selectedCommit.isSelected).length;
     },
@@ -140,7 +129,7 @@ export default {
     },
   },
   watch: {
-    tabIndex(newTabIndex) {
+    currentTabIndex(newTabIndex) {
       this.handleTabChange(newTabIndex);
     },
   },
@@ -152,20 +141,18 @@ export default {
       projectId: this.projectId,
     });
   },
-  beforeDestroy() {
+  beforeUnmount() {
     eventHub.$off('open-modal', this.openModal);
   },
   methods: {
-    ...mapActions([
+    ...mapActions(useAddContextCommits, [
       'setBaseConfig',
-      'setTabIndex',
       'searchCommits',
       'setCommits',
       'createContextCommits',
       'fetchContextCommits',
       'removeContextCommits',
       'setSelectedCommits',
-      'setSearchText',
       'setToRemoveCommits',
       'resetModalState',
       'fetchAuthors',
@@ -199,7 +186,7 @@ export default {
         if (!isEqualSearch && typeof searchFilter === 'object') return acc;
 
         if (typeof searchFilter === 'string' && searchFilter.length >= 3) {
-          acc.searchText = searchFilter;
+          acc.search = searchFilter;
         } else if (searchFilter?.type === 'author' && searchFilter?.value?.data?.length >= 3) {
           acc.author = searchFilter?.value?.data;
         } else if (searchFilter?.type === 'committed-before-date') {
@@ -213,12 +200,12 @@ export default {
 
       this.searchCommits(searchValues);
       this.blurSearchInput();
-      this.setSearchText(searchValues.searchText);
     },
     handleCommitRowSelect(event) {
       const index = event[0];
       const selected = event[1];
-      const tempCommit = this.tabIndex === 0 ? this.commits[index] : this.selectedCommits[index];
+      const tempCommit =
+        this.currentTabIndex === 0 ? this.commits[index] : this.selectedCommits[index];
       const commitIndex = findCommitIndex(this.commits, tempCommit.short_id);
       const tempCommits = setCommitStatus(this.commits, commitIndex, selected);
       const selectedCommitIndex = findCommitIndex(this.selectedCommits, tempCommit.short_id);
@@ -236,7 +223,7 @@ export default {
         );
       } else {
         // If user is present in first tab and deselects a commit, remove it directly
-        if (this.tabIndex === 0) {
+        if (this.currentTabIndex === 0) {
           tempSelectedCommits = removeIfPresent(tempSelectedCommits, tempCommit.short_id);
         }
 
@@ -277,10 +264,8 @@ export default {
 
       return this.removeContextCommits(true);
     },
-    handleModalClose() {
-      this.resetModalState();
-    },
-    handleModalHide() {
+    resetModal() {
+      this.currentTabIndex = 0;
       this.resetModalState();
     },
   },
@@ -301,9 +286,7 @@ export default {
     :title="__('Add or remove previously merged commits')"
     :ok-disabled="disableSaveButton"
     @ok="handleCreateContextCommits"
-    @cancel="handleModalClose"
-    @close="handleModalClose"
-    @hide="handleModalHide"
+    @hide="resetModal"
   >
     <gl-tabs v-model="currentTabIndex" content-class="!gl-pt-0">
       <gl-tab>

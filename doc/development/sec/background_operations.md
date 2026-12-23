@@ -1,6 +1,6 @@
 ---
-stage: Security Risk Management
-group: Security Platform Management
+stage: Security Governance
+group: Security Controls
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Background operations for security inventory
 ---
@@ -30,8 +30,10 @@ flowchart LR
 1. **Initiate**: User triggers bulk operation through `BulkUpdateService`
 1. **Schedule**: `BulkUpdateSchedulerWorker` collects projects and creates Redis operation
 1. **Process**: `BackgroundOperationBulkUpdateWorker` processes projects in batches
-1. **Finalize**: Last batch detects completion and sends email if failures occurred
-1. **Cleanup**: Redis entities are deleted after notification
+1. **Finalize**: Last batch detects completion and claims the operation. Batches that complete at the
+   same time race for the claim, and only the batch that wins it sends the email
+1. **Cleanup**: Claiming the operation reads the failed items and deletes both Redis entities, so the
+   email is sent from what the winning batch already holds in memory
 
 ### Components
 
@@ -72,11 +74,17 @@ Items: JSON objects with:
   - entity_type: 'Project' or 'Group'
   - entity_name: name of the entity
   - entity_full_path: full path for linking
-  - error_message: human-readable error
+  - error_message: human-readable error, or an array of them
   - error_code: machine-readable error code
+  - omitted_error_messages: count of messages dropped from error_message, when any
   - created_at: timestamp
 TTL: 72 hours
 ```
+
+The list holds at most `RedisStore::MAX_FAILED_ITEMS` entries, each with at most
+`RedisStore::MAX_ERROR_MESSAGES` error messages of at most `RedisStore::MAX_ERROR_MESSAGE_LENGTH`
+characters. That bounds one operation's error text at roughly 500 KB, rather than growing with the
+number of failed items. The `failed_items` counter on the operation entity stays the true total.
 
 ## Error codes
 
@@ -85,21 +93,15 @@ TTL: 72 hours
 | `service_error` | Service returned error response |
 | `unexpected_error` | Unexpected exception occurred |
 
-## Feature flag
-
-The `security_bulk_operations_notifications` feature flag controls background operations tracking.
-
-- **Disabled**: Uses legacy `BulkUpdateWorker` (no tracking or notifications)
-- **Enabled**: Uses `BackgroundOperationBulkUpdateWorker` (with tracking and notifications)
-
 ## Email notifications
 
-Emails are sent **only when failures occur** after the operation completes.
+Emails are sent only when failures occur after the operation completes.
 
 Email includes:
 
 - Summary: total, successful, failed counts
-- List of failed items (projects or groups) with error details and links
+- List of failed items (projects or groups) with error details and links. When the failure count
+  exceeds the stored list, the email states how many of the failures it shows
 
 ## Usage
 

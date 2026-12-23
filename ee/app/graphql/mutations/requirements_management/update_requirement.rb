@@ -6,6 +6,8 @@ module Mutations
       graphql_name 'UpdateRequirement'
 
       authorize :update_requirement
+      authorize_granular_token permissions: :update_requirement, boundary_argument: :project_path,
+        boundary_type: :project
 
       argument :state, Types::RequirementsManagement::RequirementStateEnum,
         required: false,

@@ -102,7 +102,30 @@ RSpec.describe Groups::IssuesController, feature_category: :team_planning do
         stub_licensed_features(group_bulk_edit: true, epics: true, issuable_health_status: true)
       end
 
+      it 'returns status 200' do
+        post_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when user is a reporter' do
+        before do
+          login_as(reporter)
+        end
+
+        it 'updates issues milestone and epic' do
+          expect { post_request }
+            .to change { issue1.reload.milestone }.from(milestone1).to(milestone2)
+            .and change { issue2.reload.milestone }.from(milestone1).to(milestone2)
+            .and change { issue1.reload.epic }.from(epic1).to(epic2)
+            .and change { issue2.reload.epic }.from(epic1).to(epic2)
+        end
+      end
+
       it 'updates attributes for selected issues' do
+        # The controller allows 433; resolving project access from memberships adds a query (!263759).
+        allow(Gitlab::QueryLimiting).to receive(:threshold).and_return(434)
+
         expect do
           post_request
 
@@ -118,6 +141,45 @@ RSpec.describe Groups::IssuesController, feature_category: :team_planning do
             change { updatable_issues.map { |i| i.subscribed?(developer, project) } }.from([true] * 2).to([false] * 2)
           )
           .and(change { ResourceMilestoneEvent.count }.from(0).to(2))
+      end
+
+      context 'when params are incorrect' do
+        let(:external_epic) { create(:epic, group: create(:group, :private)) }
+        let(:params) do
+          {
+            group_id: group.id,
+            update: { issuable_ids: "#{issue1.id}, #{issue2.id}", epic_id: external_epic.id }
+          }
+        end
+
+        it 'returns 422 status', :aggregate_failures do
+          post_request
+
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+          expect(response.body).to include(_('Epic not found for given params'))
+        end
+      end
+
+      context 'when user does not have permissions to bulk update issues' do
+        let_it_be(:guest) { create(:user, guest_of: group) }
+
+        before do
+          login_as(guest)
+        end
+
+        it 'returns status 404' do
+          post_request
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+
+        it 'does not update issues milestone or epic' do
+          expect { post_request }
+            .to not_change { issue1.reload.milestone }
+            .and not_change { issue2.reload.milestone }
+            .and not_change { issue1.epic }
+            .and not_change { issue2.epic }
+        end
       end
 
       context 'when setting arguments to null or none' do

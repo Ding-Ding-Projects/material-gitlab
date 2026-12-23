@@ -98,7 +98,11 @@ module Types
         description: 'Web path to blob blame page.'
 
       field :blame, Types::Blame::BlameType, null: true,
-        description: 'Blob blame.', experiment: { milestone: '16.3' }, resolver: Resolvers::BlameResolver
+        description: 'Blob blame. Rate limited for each user and project by the ' \
+          '`project_repositories_blame_limit` application setting, and for each IP address for ' \
+          'unauthenticated requests by the `project_repositories_blame_unauthenticated_limit` ' \
+          'application setting. Each blob in a query counts as one request.',
+        experiment: { milestone: '16.3' }, resolver: Resolvers::BlameResolver
 
       field :history_path, GraphQL::Types::String, null: true,
         description: 'Web path to blob history page.'
@@ -125,6 +129,14 @@ module Types
       field :rich_viewer, type: Types::BlobViewerType,
         description: 'Blob content rich viewer.',
         null: true
+
+      field :auxiliary_viewer, type: Types::BlobViewerType,
+        description: 'Blob auxiliary viewer, such as a license or dependency manager notice. ' \
+          'Returns `null` when the blob has no auxiliary viewer, or it is not shown to the current user.',
+        null: true,
+        method: :visible_auxiliary_viewer,
+        calls_gitaly: true,
+        experiment: { milestone: '19.6' }
 
       field :plain_data, GraphQL::Types::String,
         description: 'Blob plain highlighted data.',
@@ -153,7 +165,8 @@ module Types
         calls_gitaly: true
 
       field :code_navigation_path, GraphQL::Types::String, null: true, calls_gitaly: true,
-        description: 'Web path for code navigation.'
+        description: 'Web path for code navigation.',
+        deprecated: { reason: 'Code Intelligence (LSIF) is planned for removal in 20.0', milestone: '19.7' }
 
       field :project_blob_path_root, GraphQL::Types::String, null: true,
         description: 'Web path for the root of the blob.'
@@ -162,6 +175,7 @@ module Types
         Gitlab::Graphql::Loaders::BatchLfsOidLoader.new(object.repository, object.id).find
       end
     end
+    # rubocop: enable Graphql/AuthorizeTypes
   end
 end
 

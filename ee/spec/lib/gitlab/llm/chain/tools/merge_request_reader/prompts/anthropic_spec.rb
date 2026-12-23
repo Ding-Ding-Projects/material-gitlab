@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::MergeRequestReader::Prompts::Anthropic, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::MergeRequestReader::Prompts::Anthropic, feature_category: :chat_engine do
   describe '.prompt' do
     let(:options) { { input: 'test input', suggestions: 'test suggestions' } }
 

@@ -4,14 +4,12 @@ require 'spec_helper'
 
 RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, feature_category: :security_policy_management do
   let_it_be(:project) { create(:project) }
-  let_it_be(:target_branch_report) { create(:ci_reports_license_scanning_report) }
-  let_it_be(:pipeline_report) { create(:ci_reports_license_scanning_report) }
-  let_it_be(:approval_policy_rule) { nil }
+  let_it_be(:target_branch_report) { build(:ci_reports_license_scanning_report) }
+  let_it_be(:pipeline_report) { build(:ci_reports_license_scanning_report) }
   let(:approval_policy_source) do
     Security::ApprovalPolicySource.new(
       project: project,
       action_idx: 0,
-      scan_result_policy_read: scan_result_policy_read,
       approval_policy_rule: approval_policy_rule
     )
   end
@@ -48,17 +46,19 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
     include_context 'for denied_licenses_checker without package exceptions'
 
     with_them do
-      let_it_be(:target_branch_report) { create(:ci_reports_license_scanning_report) }
-      let_it_be(:pipeline_report) { create(:ci_reports_license_scanning_report) }
+      let_it_be(:target_branch_report) { build(:ci_reports_license_scanning_report) }
+      let_it_be(:pipeline_report) { build(:ci_reports_license_scanning_report) }
       let(:license_states) { states }
       let(:licenses) { { policy_state.to_sym => [{ name: policy_license }] } }
 
-      let(:scan_result_policy_read) do
-        create(:scan_result_policy_read,
-          project: project,
-          license_states: license_states,
-          licenses: licenses
-        )
+      let(:approval_policy_rule) do
+        build(:approval_policy_rule, :license_finding,
+          content: {
+            type: 'license_finding',
+            branches: [],
+            license_states: license_states,
+            licenses: licenses
+          })
       end
 
       before do
@@ -84,19 +84,11 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
       include_context 'for denied_licenses_checker with package exceptions'
 
       with_them do
-        let_it_be(:target_branch_report) { create(:ci_reports_license_scanning_report) }
-        let_it_be(:pipeline_report) { create(:ci_reports_license_scanning_report) }
+        let_it_be(:target_branch_report) { build(:ci_reports_license_scanning_report) }
+        let_it_be(:pipeline_report) { build(:ci_reports_license_scanning_report) }
         let(:license_states) { states }
         let(:licenses) do
           { policy_state.to_sym => [{ name: policy_license, packages: { excluding: { purls: excluded_packages } } }] }
-        end
-
-        let(:scan_result_policy_read) do
-          create(:scan_result_policy_read,
-            project: project,
-            license_states: license_states,
-            licenses: licenses
-          )
         end
 
         let(:approval_policy_rule_content) do
@@ -109,7 +101,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
         end
 
         let(:approval_policy_rule) do
-          create(:approval_policy_rule, :license_finding_with_allowed_licenses,
+          build(:approval_policy_rule, :license_finding_with_allowed_licenses,
             content: approval_policy_rule_content)
         end
 
@@ -137,8 +129,8 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
   end
 
   context 'when approval_policy_source is nil' do
-    let(:target_branch_report) { create(:ci_reports_license_scanning_report) }
-    let(:pipeline_report) { create(:ci_reports_license_scanning_report) }
+    let(:target_branch_report) { build(:ci_reports_license_scanning_report) }
+    let(:pipeline_report) { build(:ci_reports_license_scanning_report) }
 
     let(:service) do
       described_class.new(project, pipeline_report, target_branch_report, nil)
@@ -162,12 +154,17 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
 
   context 'with a name-only license (no SPDX identifier)' do
     let(:custom_license) { 'Acme Internal License v2' }
-    let(:target_branch_report) { create(:ci_reports_license_scanning_report) }
-    let(:pipeline_report) { create(:ci_reports_license_scanning_report) }
+    let(:target_branch_report) { build(:ci_reports_license_scanning_report) }
+    let(:pipeline_report) { build(:ci_reports_license_scanning_report) }
 
-    let(:scan_result_policy_read) do
-      create(:scan_result_policy_read, project: project,
-        license_states: %w[newly_detected detected], licenses: licenses)
+    let(:approval_policy_rule) do
+      build(:approval_policy_rule, :license_finding,
+        content: {
+          type: 'license_finding',
+          branches: [],
+          license_states: %w[newly_detected detected],
+          licenses: licenses
+        })
     end
 
     before do
@@ -214,17 +211,11 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
   end
 
   context 'when approval_policy_source resolves through approval_policy_rule' do
-    let(:target_branch_report) { create(:ci_reports_license_scanning_report) }
-    let(:pipeline_report) { create(:ci_reports_license_scanning_report) }
-
-    let(:scan_result_policy_read) do
-      create(:scan_result_policy_read, project: project,
-        license_states: %w[detected], match_on_inclusion_license: true,
-        licenses: { denied: [{ name: 'MIT' }] })
-    end
+    let(:target_branch_report) { build(:ci_reports_license_scanning_report) }
+    let(:pipeline_report) { build(:ci_reports_license_scanning_report) }
 
     let(:approval_policy_rule) do
-      create(:approval_policy_rule, :license_finding,
+      build(:approval_policy_rule, :license_finding,
         content: {
           type: 'license_finding', branches: [],
           match_on_inclusion_license: true,
@@ -243,25 +234,10 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
     it 'denies licenses listed by approval_policy_rule content' do
       expect(denied_licenses_with_dependencies).to eq({ 'GPL v3' => ['gpl_lib'] })
     end
-
-    context 'when the deprecate_scan_result_policies flag is disabled' do
-      include_context 'with deprecate_scan_result_policies flag disabled'
-
-      it 'denies licenses listed by scan_result_policy_read content' do
-        expect(denied_licenses_with_dependencies).to eq({ 'MIT' => ['mit_lib'] })
-      end
-    end
   end
 
   context 'with license overrides' do
-    let(:target_branch_report) { create(:ci_reports_license_scanning_report) }
-    let(:scan_result_policy_read) do
-      create(:scan_result_policy_read,
-        project: project,
-        license_states: license_states,
-        licenses: licenses
-      )
-    end
+    let(:target_branch_report) { build(:ci_reports_license_scanning_report) }
 
     let(:approval_policy_rule) do
       rule_content = {
@@ -272,10 +248,10 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
       }
       rule_content[:license_overrides] = license_overrides if license_overrides.present?
 
-      create(:approval_policy_rule, :license_finding_with_allowed_licenses, content: rule_content)
+      build(:approval_policy_rule, :license_finding_with_allowed_licenses, content: rule_content)
     end
 
-    let(:pipeline_report) { create(:ci_reports_license_scanning_report) }
+    let(:pipeline_report) { build(:ci_reports_license_scanning_report) }
 
     let(:license_states) { %w[newly_detected] }
     let(:licenses) { { 'allowed' => [{ 'name' => 'MIT License' }] } }
@@ -463,7 +439,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
       end
 
       let(:approval_policy_rule) do
-        create(:approval_policy_rule, :license_finding_with_denied_licenses,
+        build(:approval_policy_rule, :license_finding_with_denied_licenses,
           content: {
             type: 'license_finding',
             branches: [],
@@ -490,7 +466,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::DeniedLicensesChecker, fe
       end
 
       let(:approval_policy_rule) do
-        create(:approval_policy_rule, :license_finding_with_denied_licenses,
+        build(:approval_policy_rule, :license_finding_with_denied_licenses,
           content: {
             type: 'license_finding',
             branches: [],

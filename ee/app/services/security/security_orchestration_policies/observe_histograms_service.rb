@@ -51,6 +51,10 @@ module Security
         gitlab_security_policies_vulnerability_management_auto_severity_override: {
           description: 'The amount of time to evaluate auto-severity-override policies',
           buckets: [1, 3, 5, 10, 20, 50].freeze
+        },
+        gitlab_security_policies_approval_evaluation_latency_seconds: {
+          description: 'Time from pipeline completion until its merge request approval policy evaluation is saved',
+          buckets: [1, 5, 15, 30, 60, 120, 180, 300, 600, 1800, 3600, 7200, 14400].freeze
         }
       }.freeze
 

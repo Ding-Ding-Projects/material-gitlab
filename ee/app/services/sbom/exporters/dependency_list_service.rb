@@ -34,6 +34,7 @@ module Sbom
         [
           :component,
           :component_version,
+          :source,
           :vulnerabilities
         ]
       end

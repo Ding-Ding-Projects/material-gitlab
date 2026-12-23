@@ -34,11 +34,11 @@ RSpec.describe AppSec::Dast::SiteProfiles::CreateService, feature_category: :dyn
   end
 
   describe '#execute' do
-    subject { described_class.new(project, user).execute(**params) }
+    subject(:service_response) { described_class.new(project, user).execute(**params) }
 
-    let(:status) { subject.status }
-    let(:message) { subject.message }
-    let(:payload) { subject.payload }
+    let(:status) { service_response.status }
+    let(:message) { service_response.message }
+    let(:payload) { service_response.payload }
 
     context 'when a user does not have access to the project' do
       it 'returns an error status' do
@@ -60,11 +60,11 @@ RSpec.describe AppSec::Dast::SiteProfiles::CreateService, feature_category: :dyn
       end
 
       it 'creates a dast_site_profile' do
-        expect { subject }.to change { DastSiteProfile.count }.by(1)
+        expect { service_response }.to change { DastSiteProfile.count }.by(1)
       end
 
       it 'creates a dast_site' do
-        expect { subject }.to change { DastSite.count }.by(1)
+        expect { service_response }.to change { DastSite.count }.by(1)
       end
 
       it 'sets attributes correctly' do
@@ -110,7 +110,7 @@ RSpec.describe AppSec::Dast::SiteProfiles::CreateService, feature_category: :dyn
         end
 
         it 'does not create a new dast_site' do
-          expect { subject }.not_to change { DastSite.count }
+          expect { service_response }.not_to change { DastSite.count }
         end
       end
 
@@ -204,7 +204,7 @@ RSpec.describe AppSec::Dast::SiteProfiles::CreateService, feature_category: :dyn
 
       context 'when an existing dast_site_validation does not exist' do
         it 'does not create a dast_site_validation association' do
-          dast_site = subject.payload.dast_site
+          dast_site = service_response.payload.dast_site
 
           expect(dast_site.dast_site_validation).to be_nil
         end
@@ -215,7 +215,7 @@ RSpec.describe AppSec::Dast::SiteProfiles::CreateService, feature_category: :dyn
         let(:target_url) { dast_site_validation.dast_site_token.url }
 
         it 'gets associated with the dast_site' do
-          dast_site = subject.payload.dast_site
+          dast_site = service_response.payload.dast_site
 
           expect(dast_site.dast_site_validation).to eq(dast_site_validation)
         end

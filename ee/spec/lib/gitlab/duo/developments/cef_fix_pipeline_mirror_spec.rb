@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Developments::CefFixPipelineMirror, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Developments::CefFixPipelineMirror, feature_category: :chat_engine do
   describe 'constants' do
     it 'defines the production source as gitlab.com' do
       expect(described_class::SOURCE_GITLAB_URL).to eq('https://gitlab.com')
@@ -127,6 +127,63 @@ RSpec.describe Gitlab::Duo::Developments::CefFixPipelineMirror, feature_category
         second = described_class.send(:find_or_create_local_stage, pipeline, 'test', 0)
         expect(second.id).to eq(first.id)
       end.not_to change { pipeline.stages.count }
+    end
+  end
+
+  describe '.create_local_child_pipeline' do
+    subject(:child_pipeline) do
+      described_class.send(:create_local_child_pipeline, 'group/project', 456, parent_pipeline, bridge, 'token', user)
+    end
+
+    let_it_be(:project) { create(:project) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:parent_pipeline) { create(:ci_pipeline, project: project) }
+    let_it_be(:bridge) { create(:ci_bridge, pipeline: parent_pipeline) }
+
+    let(:prod_child) { { 'ref' => 'feature', 'status' => 'success' } }
+    let(:prod_job) { { 'name' => 'rspec', 'status' => 'failed' } }
+
+    before do
+      allow(described_class).to receive(:gitlab_com_get)
+        .with('/api/v4/projects/group%2Fproject/pipelines/456', 'token')
+        .and_return(prod_child.to_json)
+      allow(described_class).to receive(:fetch_jobs).with('group/project', 456, 'token').and_return([prod_job])
+      allow(described_class).to receive(:create_local_build_from_prod)
+    end
+
+    it 'creates the child pipeline from the prod pipeline' do
+      expect(child_pipeline).to have_attributes(
+        project: project,
+        ref: 'feature',
+        sha: parent_pipeline.sha,
+        source: 'parent_pipeline',
+        partition_id: parent_pipeline.partition_id,
+        user: user,
+        status: 'success'
+      )
+    end
+
+    it 'links the child pipeline to the parent pipeline and the bridge' do
+      expect(child_pipeline.source_pipeline).to have_attributes(
+        project: project,
+        source_project: project,
+        source_pipeline: parent_pipeline,
+        source_job: bridge
+      )
+    end
+
+    it 'creates a local job from each prod job' do
+      child_pipeline
+
+      expect(described_class).to have_received(:create_local_build_from_prod).with(child_pipeline, prod_job, user)
+    end
+
+    context 'when the prod pipeline has no ref or status' do
+      let(:prod_child) { {} }
+
+      it 'uses the parent ref and the failed status' do
+        expect(child_pipeline).to have_attributes(ref: parent_pipeline.ref, status: 'failed')
+      end
     end
   end
 
@@ -399,6 +456,26 @@ RSpec.describe Gitlab::Duo::Developments::CefFixPipelineMirror, feature_category
         expect(described_class.mirror(group_path: 'gitlab-duo',
           project_path: 'duofixfailingpipelinecef')).to be false
       end
+    end
+  end
+
+  describe '.find_destination_project!' do
+    it 'exits when the destination project does not exist' do
+      allow(Project).to receive(:find_by_full_path).with('missing/project').and_return(nil)
+
+      expect do
+        described_class.send(:find_destination_project!, 'missing/project')
+      end.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+    end
+  end
+
+  describe '.find_root_user' do
+    it 'exits when the root user does not exist' do
+      allow(User).to receive(:find_by_username).with('root').and_return(nil)
+
+      expect do
+        described_class.send(:find_root_user)
+      end.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
     end
   end
 end

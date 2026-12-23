@@ -5,6 +5,7 @@ import {
   BLOB_RENDER_ERRORS,
   BLOB_RENDER_EVENT_LOAD,
   BLOB_RENDER_EVENT_SHOW_SOURCE,
+  SNIPPET_EXPAND_MAX_SIZE,
 } from './constants';
 
 export default {
@@ -22,6 +23,11 @@ export default {
       type: Object,
       required: false,
       default: () => ({}),
+    },
+    isSnippet: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   },
   emits: [BLOB_RENDER_EVENT_LOAD, BLOB_RENDER_EVENT_SHOW_SOURCE],
@@ -41,6 +47,9 @@ export default {
     renderErrorOptions() {
       const load = {
         ...BLOB_RENDER_ERRORS.OPTIONS.LOAD,
+        href: this.isSnippet
+          ? `${BLOB_RENDER_ERRORS.OPTIONS.LOAD.href}&path=${encodeURIComponent(this.blob.path)}`
+          : BLOB_RENDER_ERRORS.OPTIONS.LOAD.href,
         condition: this.shouldShowLoadBtn,
       };
       const showSource = {
@@ -53,11 +62,22 @@ export default {
       };
       return [load, showSource, download];
     },
+    isSnippetOverExpandLimit() {
+      return this.isSnippet && this.blob.size >= SNIPPET_EXPAND_MAX_SIZE;
+    },
     shouldShowLoadBtn() {
-      return this.viewerError === BLOB_RENDER_ERRORS.REASONS.COLLAPSED.id;
+      return (
+        this.viewerError === BLOB_RENDER_ERRORS.REASONS.COLLAPSED.id &&
+        !this.isSnippetOverExpandLimit
+      );
     },
     shouldShowSourceBtn() {
-      return this.blob.richViewer && this.blob.renderedAsText && this.notStoredExternally;
+      return (
+        this.blob.richViewer &&
+        this.blob.renderedAsText &&
+        this.notStoredExternally &&
+        !this.isSnippetOverExpandLimit
+      );
     },
   },
   errorMessage: __(

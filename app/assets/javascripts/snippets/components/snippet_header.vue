@@ -13,7 +13,7 @@ import {
 import { isEmpty } from 'lodash-es';
 import CanCreateProjectSnippet from 'shared_queries/snippet/project_permissions.query.graphql';
 import CanCreatePersonalSnippet from 'shared_queries/snippet/user_permissions.query.graphql';
-import { fetchPolicies } from '~/lib/graphql';
+import { fetchPolicies, ERROR_POLICY_NONE } from '~/lib/graphql';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import axios from '~/lib/utils/axios_utils';
 import { __, s__, sprintf } from '~/locale';
@@ -65,6 +65,7 @@ export default {
   apollo: {
     canCreateSnippet: {
       fetchPolicy: fetchPolicies.NO_CACHE,
+      errorPolicy: ERROR_POLICY_NONE,
       query() {
         return this.snippet.project ? CanCreateProjectSnippet : CanCreatePersonalSnippet;
       },
@@ -75,7 +76,7 @@ export default {
       },
       update(data) {
         return this.snippet.project
-          ? data.project.userPermissions.createSnippet
+          ? data.project?.userPermissions.createSnippet
           : data.currentUser?.userPermissions.createSnippet;
       },
     },
@@ -143,18 +144,18 @@ export default {
           : newSnippetPath(),
       };
     },
-    hasAdminSnippetPermission() {
-      return this.snippet.userPermissions.adminSnippet;
+    hasDeleteSnippetPermission() {
+      return Boolean(this.snippet.userPermissions?.deleteSnippet);
     },
     hasUpdateSnippetPermission() {
-      return this.snippet.userPermissions.updateSnippet;
+      return Boolean(this.snippet.userPermissions?.updateSnippet);
     },
     showActionDropdown() {
       return (
         this.hasUpdateSnippetPermission ||
         this.canCreateSnippet ||
         this.canReportSpaCheck ||
-        this.hasAdminSnippetPermission
+        this.hasDeleteSnippetPermission
       );
     },
     hasPersonalSnippetActions() {
@@ -274,7 +275,7 @@ export default {
     <div class="gl-flex gl-flex-col gl-items-start gl-gap-3 gl-pt-3 @sm/panel:gl-flex-row">
       <span
         v-if="snippet.hidden"
-        class="gl-mt-2 gl-h-6 gl-w-6 gl-rounded-base gl-bg-orange-50 gl-text-center gl-leading-24 gl-text-orange-600"
+        class="gl-mt-2 gl-h-6 gl-w-6 gl-rounded-base gl-bg-feedback-warning gl-text-center gl-leading-24 gl-text-orange-600"
       >
         <gl-icon
           v-gl-tooltip.bottom
@@ -307,6 +308,7 @@ export default {
           {{ editItem.text }}
         </gl-button>
 
+        <!-- eslint-disable local-rules/vue-no-web-url -- The Embed and Share items need the absolute URL. -->
         <clone-code-dropdown
           v-if="canBeClonedOrEmbedded"
           :ssh-url="snippet.sshUrlToRepo"
@@ -315,6 +317,7 @@ export default {
           :embeddable="embeddable"
           data-testid="code-button"
         />
+        <!-- eslint-enable local-rules/vue-no-web-url -->
 
         <gl-disclosure-dropdown
           v-if="showActionDropdown"
@@ -350,11 +353,11 @@ export default {
           <gl-disclosure-dropdown-item v-if="hasUpdateSnippetPermission" :item="editItem" />
           <gl-disclosure-dropdown-item v-if="canCreateSnippet" :item="newSnippetItem" />
           <gl-disclosure-dropdown-group
-            v-if="canReportSpaCheck || hasAdminSnippetPermission"
+            v-if="canReportSpaCheck || hasDeleteSnippetPermission"
             bordered
           >
             <gl-disclosure-dropdown-item v-if="canReportSpaCheck" :item="spamItem" />
-            <gl-disclosure-dropdown-item v-if="hasAdminSnippetPermission" :item="deleteItem" />
+            <gl-disclosure-dropdown-item v-if="hasDeleteSnippetPermission" :item="deleteItem" />
           </gl-disclosure-dropdown-group>
         </gl-disclosure-dropdown>
       </div>
@@ -366,7 +369,6 @@ export default {
           class="has-tooltip gl-mr-2 gl-mt-3 gl-flex gl-self-baseline"
           data-testid="snippet-container"
           :title="snippetVisibilityLevelDescription"
-          data-container="body"
         >
           <span class="gl-sr-only">{{ snippetVisibilityLevelDescription }}</span>
           <gl-icon :name="visibilityLevelIcon" :size="14" class="gl-relative gl-top-1" />
@@ -384,7 +386,7 @@ export default {
               />
             </template>
             <template #author>
-              <a :href="snippet.author.webUrl" class="gl-font-bold">
+              <a :href="snippet.author.webPath" class="gl-font-bold">
                 {{ snippet.author.name }}
               </a>
             </template>

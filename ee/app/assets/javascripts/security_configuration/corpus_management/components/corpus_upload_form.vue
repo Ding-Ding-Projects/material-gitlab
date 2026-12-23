@@ -7,7 +7,7 @@ import {
   GlLoadingIcon,
   GlFormGroup,
 } from '@gitlab/ui';
-import { s__, __, sprintf } from '~/locale';
+import { __, sprintf } from '~/locale';
 import { VALID_CORPUS_MIMETYPE } from '../constants';
 
 export default {
@@ -27,12 +27,6 @@ export default {
     },
   },
   emits: ['begin-file-upload', 'reset-corpus'],
-  i18n: {
-    corpusName: s__('CorpusManagement|Corpus name'),
-    corpusFile: s__('CorpusManagement|Corpus file'),
-    uploadButtonText: __('Choose File…'),
-    uploadMessage: s__('CorpusManagement|Corpus files must be in *.zip format. Maximum 5 GB'),
-  },
   data() {
     return {
       attachmentName: '',
@@ -87,7 +81,7 @@ export default {
       return this.states?.errors.file;
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.resetAttachment();
     this.cancelUpload();
   },
@@ -122,7 +116,7 @@ export default {
 <template>
   <gl-form>
     <gl-form-group
-      :label="$options.i18n.corpusName"
+      :label="s__('CorpusManagement|Corpus name')"
       label-size="sm"
       label-for="corpus-name"
       :invalid-feedback="nameError"
@@ -152,7 +146,7 @@ export default {
     </gl-form-group>
 
     <gl-form-group
-      :label="$options.i18n.corpusFile"
+      :label="s__('CorpusManagement|Corpus file')"
       label-size="sm"
       label-for="corpus-file"
       :invalid-feedback="fileError"
@@ -164,7 +158,7 @@ export default {
         :disabled="isUploading"
         @click="openFileUpload"
       >
-        {{ $options.i18n.uploadButtonText }}
+        {{ __('Choose File…') }}
       </gl-button>
 
       <span v-if="isShowingAttachmentName" class="gl-ml-3">
@@ -188,7 +182,9 @@ export default {
       />
     </gl-form-group>
 
-    <span v-if="isShowingUploadText" class="gl-text-subtle">{{ $options.i18n.uploadMessage }}</span>
+    <span v-if="isShowingUploadText" class="gl-text-subtle">{{
+      s__('CorpusManagement|Corpus files must be in *.zip format. Maximum 5 GB')
+    }}</span>
 
     <gl-form-group>
       <gl-button

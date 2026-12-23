@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../support/helpers/api_validators_helpers'
+require 'grape'
 
-RSpec.describe API::Validations::Validators::UntrustedRegexp do
+RSpec.describe API::Validations::Validators::UntrustedRegexp, feature_category: :api do
   include ApiValidatorsHelpers
 
   subject do

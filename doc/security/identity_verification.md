@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Identity verification
 ---
 
@@ -13,7 +13,7 @@ title: Identity verification
 {{< /details >}}
 
 Identity verification provides multiple layers of GitLab account security.
-Depending on your [risk score](../integration/arkose.md), you might be required to perform up to
+Depending on your [risk score](../development/integrations/arkose.md), you might be required to perform up to
 three stages of verification to create a user account:
 
 - **All users** - Email verification.
@@ -27,6 +27,10 @@ domain matches.
 
 If you encounter identity verification errors when running CI/CD pipelines,
 see [debugging pipeline errors](../ci/debugging.md#error-identity-verification-is-required-in-order-to-run-ci-jobs).
+
+You might also have to verify your identity to add external participants to issues and
+Service Desk tickets.
+For more information, see [add an external participant](../user/project/service_desk/external_participants.md#add-an-external-participant).
 
 ## Email verification
 

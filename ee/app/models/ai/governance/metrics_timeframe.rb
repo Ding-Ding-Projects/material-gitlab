@@ -9,7 +9,12 @@ module Ai
         last_30_days: { duration: 30.days, step: 1.day }
       }.freeze
 
-      attr_reader :from, :to, :previous_from, :step
+      # How far before the window the cumulative series is seeded from. Reading a
+      # hierarchy's full history is unbounded work on PostgreSQL (see #616814), so
+      # both backends count from here; items first seen earlier are not counted.
+      CUMULATIVE_LOOKBACK = 30.days
+
+      attr_reader :from, :to, :previous_from, :lookback_from, :step
 
       def initialize(timeframe)
         window = WINDOWS.fetch(timeframe.to_sym)
@@ -17,6 +22,7 @@ module Ai
         @to = Time.current.utc
         @from = align(@to - window[:duration])
         @previous_from = @from - window[:duration]
+        @lookback_from = @from - CUMULATIVE_LOOKBACK
       end
 
       def hourly?

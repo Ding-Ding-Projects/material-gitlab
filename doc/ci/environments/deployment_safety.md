@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Deployment safety
 ---
 
@@ -83,7 +83,7 @@ This creates a race condition where the older deployment finishes later,
 overwriting the "newer" deployment.
 
 You can prevent older deployment jobs from running when a newer deployment
-job is started with the [**Prevent outdated deployment jobs**](../pipelines/settings.md#prevent-outdated-deployment-jobs) setting.
+job is started with the [{{< ui text="Prevent outdated deployment jobs" >}}](../pipelines/settings.md#prevent-outdated-deployment-jobs) setting.
 
 When an older deployment job starts, it fails and is labeled:
 
@@ -91,8 +91,9 @@ When an older deployment job starts, it fails and is labeled:
 - `The deployment job is older than the latest deployment, and therefore failed.`
   when viewing the completed job.
 
-When an older deployment job is manual, the **Run** ({{< icon name="play" >}}) button is disabled with a message
-`This deployment job does not run automatically and must be started manually, but it's older than the latest deployment, and therefore can't run.`.
+When an older deployment job is manual, the {{< ui text="Run" >}} ({{< icon name="play" >}}) button is disabled with a message
+`A newer deployment has already run.`. The job page shows
+`This deployment job must be started manually, but it cannot run because it is older than the latest deployment.`.
 
 Job age is determined by the job start time, not the commit time, so a newer commit might be prevented in some circumstances.
 For example, pipeline A (older commit) and pipeline B (newer commit) both have manual deployment jobs. If you start pipeline A's
@@ -100,21 +101,39 @@ job after you create pipeline B, pipeline B's manual deploy job is blocked as ou
 
 ### Job retries for rollback deployments
 
+{{< history >}}
+
+- Preventing retries of unsuccessful outdated deployment jobs [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273140) in GitLab 19.7 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_prevent_unsuccessful_outdated_deployment_retries`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
 You might need to quickly roll back to a stable, outdated deployment.
 By default, pipeline job retries for [deployment rollback](deployments.md#deployment-rollback) are enabled.
+When the `ci_prevent_unsuccessful_outdated_deployment_retries` feature flag is enabled,
+rollback by retry applies only to deployment jobs that succeeded.
+GitLab prevents retries of outdated deployment jobs that failed, were canceled, or were skipped.
 
-To disable pipeline retries, clear the **Allow job retries for rollback deployments** checkbox. You should disable pipeline retries in sensitive projects.
+If a retry is blocked, you can recover in one of these ways:
+
+- Roll back the environment. Go to {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}, select the environment, then select {{< ui text="Environments|Rollback environment" >}} next to a previously successful deployment.
+- Run a new pipeline from the earlier commit.
+
+To disable pipeline retries, clear the {{< ui text="Allow job retries for rollback deployments" >}} checkbox. You should disable pipeline retries in sensitive projects.
 
 When a rollback is required, you must run a new pipeline with a previous commit.
 
 ### Example
 
-Example of a problematic pipeline flow with the **Prevent outdated deployment jobs** setting disabled:
+Example of a problematic pipeline flow with the {{< ui text="Prevent outdated deployment jobs" >}} setting disabled:
 
 1. Pipeline-A is created on the default branch.
 1. Later, Pipeline-B is created on the default branch (with a newer commit SHA).
 1. The `deploy` job in Pipeline-B finishes first, and deploys the newer code.
-1. The `deploy` job in Pipeline-A finished later, and deploys the older code, **overwriting** the newer (latest) deployment.
+1. The `deploy` job in Pipeline-A finished later, and deploys the older code, overwriting the newer (latest) deployment.
 
 The improved pipeline flow with the setting enabled:
 

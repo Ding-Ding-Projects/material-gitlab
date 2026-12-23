@@ -24,11 +24,14 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
     let_it_be(:project) { create(:project, :public, namespace: group, name: 'project A', path: 'project-a') }
 
     let_it_be(:package1) do
-      create(:npm_package, project: project, version: '3.1.0', name: "@#{project.root_namespace.path}/foo1")
+      create(:npm_package, project: project, version: '3.1.0', name: "@#{project.root_namespace.path}/foo1",
+        without_package_files: true)
     end
 
-    let_it_be(:package2) { create(:nuget_package, project: project, version: '2.0.4') }
-    let(:package3) { create(:maven_package, project: project, version: '1.1.1', name: 'zzz') }
+    let_it_be(:package2) { create(:nuget_package, project: project, version: '2.0.4', without_package_files: true) }
+    let(:package3) do
+      create(:maven_package, project: project, version: '1.1.1', name: 'zzz', without_package_files: true)
+    end
 
     before do
       travel_to(1.day.ago) do
@@ -82,7 +85,8 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
     it_behaves_like 'package sorting by attribute', 'project_path' do
       let_it_be(:another_project) { create(:project, :public, namespace: group, name: 'project B', path: 'project-b') }
       let_it_be(:package4) do
-        create(:npm_package, project: another_project, version: '3.1.0', name: "@#{project.root_namespace.path}/bar")
+        create(:npm_package, project: another_project, version: '3.1.0',
+          name: "@#{project.root_namespace.path}/bar", without_package_files: true)
       end
 
       let(:packages) { [package3, package2, package1, package4] }
@@ -91,9 +95,9 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '.for_projects' do
-    let_it_be(:package1) { create(:maven_package) }
-    let_it_be(:package2) { create(:maven_package) }
-    let_it_be(:package3) { create(:maven_package) }
+    let_it_be(:package1) { create(:maven_package, without_package_files: true) }
+    let_it_be(:package2) { create(:maven_package, without_package_files: true) }
+    let_it_be(:package3) { create(:maven_package, without_package_files: true) }
 
     let(:projects) { ::Project.id_in([package1.project_id, package2.project_id]) }
 
@@ -188,8 +192,8 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '.without_package_type' do
-    let!(:package1) { create(:npm_package) }
-    let!(:package2) { create(:terraform_module_package) }
+    let!(:package1) { create(:npm_package, without_package_files: true) }
+    let!(:package2) { create(:terraform_module_package, without_package_files: true) }
     let(:package_type) { :terraform_module }
 
     subject { described_class.without_package_type(package_type) }
@@ -197,10 +201,53 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
     it { is_expected.to eq([package1]) }
   end
 
+  describe '.not_downloaded_since' do
+    let_it_be(:never_downloaded_old) { create(:generic_package, created_at: 10.days.ago) }
+    let_it_be(:never_downloaded_new) { create(:generic_package, created_at: 1.day.ago) }
+    let_it_be(:downloaded_old) { create(:generic_package, created_at: 10.days.ago, last_downloaded_at: 8.days.ago) }
+    let_it_be(:downloaded_new) { create(:generic_package, created_at: 10.days.ago, last_downloaded_at: 1.day.ago) }
+    let_it_be(:uploaded_new) { create(:generic_package, created_at: 10.days.ago) }
+
+    subject { described_class.not_downloaded_since(5.days.ago) }
+
+    before_all do
+      create(:package_file, package: never_downloaded_old, created_at: 10.days.ago)
+      create(:package_file, package: uploaded_new, created_at: 10.days.ago)
+      create(:package_file, package: uploaded_new, created_at: 1.day.ago)
+    end
+
+    it { is_expected.to contain_exactly(never_downloaded_old, downloaded_old) }
+  end
+
+  describe '.without_delete_protection_rules' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:protected_package) { create(:generic_package, project: project, name: 'protected-cache') }
+    let_it_be(:unprotected_package) { create(:generic_package, project: project, name: 'other') }
+    let_it_be(:other_type_package) { create(:npm_package, project: project, name: '@scope/protected-cache') }
+    let_it_be(:other_project_package) { create(:generic_package, name: 'protected-cache') }
+
+    subject { described_class.for_projects([project, other_project_package.project]).without_delete_protection_rules }
+
+    before_all do
+      create(:package_protection_rule, project: project, package_type: :generic,
+        package_name_pattern: 'protected-*', minimum_access_level_for_delete: :owner)
+    end
+
+    it { is_expected.to contain_exactly(unprotected_package, other_type_package, other_project_package) }
+
+    context 'when the rule only protects push' do
+      before do
+        ::Packages::Protection::Rule.update_all(minimum_access_level_for_delete: nil)
+      end
+
+      it { is_expected.to include(protected_package) }
+    end
+  end
+
   context 'for version scopes' do
-    let_it_be(:package1) { create(:npm_package, version: '1.0.0') }
-    let_it_be(:package2) { create(:npm_package, version: '1.0.1') }
-    let_it_be(:package3) { create(:npm_package, version: '1.0.1') }
+    let_it_be(:package1) { create(:npm_package, version: '1.0.0', without_package_files: true) }
+    let_it_be(:package2) { create(:npm_package, version: '1.0.1', without_package_files: true) }
+    let_it_be(:package3) { create(:npm_package, version: '1.0.1', without_package_files: true) }
 
     describe '.has_version' do
       subject { described_class.has_version }
@@ -244,9 +291,9 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '.limit_recent' do
-    let!(:package1) { create(:nuget_package) }
-    let!(:package2) { create(:nuget_package) }
-    let!(:package3) { create(:nuget_package) }
+    let!(:package1) { create(:nuget_package, without_package_files: true) }
+    let!(:package2) { create(:nuget_package, without_package_files: true) }
+    let!(:package3) { create(:nuget_package, without_package_files: true) }
 
     subject { described_class.limit_recent(2) }
 
@@ -254,10 +301,10 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   context 'with several packages' do
-    let_it_be(:package1) { create(:nuget_package, name: 'FooBar') }
-    let_it_be(:package2) { create(:nuget_package, name: 'foobar') }
-    let_it_be(:package3) { create(:npm_package) }
-    let_it_be(:package4) { create(:npm_package) }
+    let_it_be(:package1) { create(:nuget_package, name: 'FooBar', without_package_files: true) }
+    let_it_be(:package2) { create(:nuget_package, name: 'foobar', without_package_files: true) }
+    let_it_be(:package3) { create(:npm_package, without_package_files: true) }
+    let_it_be(:package4) { create(:npm_package, without_package_files: true) }
 
     describe '.pluck_names' do
       subject { described_class.pluck_names }
@@ -309,7 +356,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
     end
 
     describe '.with_case_insensitive_version' do
-      let_it_be(:nuget_package) { create(:nuget_package, version: '1.0.0-ABC') }
+      let_it_be(:nuget_package) { create(:nuget_package, version: '1.0.0-ABC', without_package_files: true) }
 
       subject { described_class.with_case_insensitive_version('1.0.0-abC') }
 
@@ -317,7 +364,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
     end
 
     describe '.with_case_insensitive_name' do
-      let_it_be(:nuget_package) { create(:nuget_package, name: 'TestPackage') }
+      let_it_be(:nuget_package) { create(:nuget_package, name: 'TestPackage', without_package_files: true) }
 
       subject { described_class.with_case_insensitive_name('testpackage') }
 
@@ -325,11 +372,11 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
     end
 
     context 'for status scopes' do
-      let_it_be(:default_package) { create(:maven_package, :default) }
-      let_it_be(:hidden_package) { create(:maven_package, :hidden) }
-      let_it_be(:processing_package) { create(:maven_package, :processing) }
-      let_it_be(:error_package) { create(:maven_package, :error) }
-      let_it_be(:deprecated_package) { create(:maven_package, :deprecated) }
+      let_it_be(:default_package) { create(:maven_package, :default, without_package_files: true) }
+      let_it_be(:hidden_package) { create(:maven_package, :hidden, without_package_files: true) }
+      let_it_be(:processing_package) { create(:maven_package, :processing, without_package_files: true) }
+      let_it_be(:error_package) { create(:maven_package, :error, without_package_files: true) }
+      let_it_be(:deprecated_package) { create(:maven_package, :deprecated, without_package_files: true) }
 
       describe '.displayable' do
         subject { described_class.displayable }
@@ -357,14 +404,16 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '.select_distinct_name' do
-    let_it_be(:nuget_package) { create(:nuget_package) }
+    let_it_be(:nuget_package) { create(:nuget_package, without_package_files: true) }
     let_it_be(:nuget_packages) do
-      create_list(:nuget_package, 3, name: nuget_package.name, project: nuget_package.project)
+      create_list(:nuget_package, 3, name: nuget_package.name, project: nuget_package.project,
+        without_package_files: true)
     end
 
-    let_it_be(:maven_package) { create(:maven_package) }
+    let_it_be(:maven_package) { create(:maven_package, without_package_files: true) }
     let_it_be(:maven_packages) do
-      create_list(:maven_package, 3, name: maven_package.name, project: maven_package.project)
+      create_list(:maven_package, 3, name: maven_package.name, project: maven_package.project,
+        without_package_files: true)
     end
 
     subject(:packages) { described_class.select_distinct_name }
@@ -422,7 +471,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '.preload_tags' do
-    let_it_be(:package) { create(:npm_package) }
+    let_it_be(:package) { create(:npm_package, without_package_files: true) }
     let_it_be(:tags) { create_list(:packages_tag, 2, package: package) }
 
     subject(:packages) { described_class.preload_tags }
@@ -434,7 +483,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
 
   describe '.preload_project' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:package) { create_list(:npm_package, 2, project: project) }
+    let_it_be(:package) { create_list(:npm_package, 2, project: project, without_package_files: true) }
 
     subject(:packages) { described_class.preload_project }
 
@@ -470,11 +519,13 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
 
   describe '#versions' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:package) { create(:maven_package, project: project) }
-    let_it_be(:package2) { create(:maven_package, project: project) }
-    let_it_be(:package3) { create(:maven_package, :error, project: project) }
-    let_it_be(:package4) { create(:maven_package, project: project, name: 'foo') }
-    let_it_be(:pending_destruction_package) { create(:maven_package, :pending_destruction, project: project) }
+    let_it_be(:package) { create(:maven_package, project: project, without_package_files: true) }
+    let_it_be(:package2) { create(:maven_package, project: project, without_package_files: true) }
+    let_it_be(:package3) { create(:maven_package, :error, project: project, without_package_files: true) }
+    let_it_be(:package4) { create(:maven_package, project: project, name: 'foo', without_package_files: true) }
+    let_it_be(:pending_destruction_package) do
+      create(:maven_package, :pending_destruction, project: project, without_package_files: true)
+    end
 
     it 'returns other package versions of the same package name belonging to the project' do
       expect(package.versions).to contain_exactly(package2, package3)
@@ -486,7 +537,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '#pipeline' do
-    let_it_be_with_refind(:package) { create(:maven_package) }
+    let_it_be_with_refind(:package) { create(:maven_package, without_package_files: true) }
 
     context 'for package without pipeline' do
       it 'returns nil if there is no pipeline' do
@@ -508,7 +559,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '#pipelines' do
-    let_it_be_with_refind(:package) { create(:maven_package) }
+    let_it_be_with_refind(:package) { create(:maven_package, without_package_files: true) }
 
     subject { package.pipelines }
 
@@ -530,7 +581,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '#tag_names' do
-    let_it_be(:package) { create(:nuget_package) }
+    let_it_be(:package) { create(:nuget_package, without_package_files: true) }
 
     subject { package.tag_names }
 
@@ -567,7 +618,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '#last_build_info' do
-    let_it_be_with_refind(:package) { create(:npm_package) }
+    let_it_be_with_refind(:package) { create(:npm_package, without_package_files: true) }
 
     context 'without build_infos' do
       it 'returns nil' do
@@ -588,7 +639,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   describe '#package_settings' do
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project, group: group) }
-    let_it_be(:package) { create(:maven_package, project: project) }
+    let_it_be(:package) { create(:maven_package, project: project, without_package_files: true) }
 
     it 'returns the namespace package_settings' do
       expect(package.package_settings).to eq(group.package_settings)
@@ -596,7 +647,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
   end
 
   describe '#mark_package_files_for_destruction' do
-    let_it_be(:package) { create(:npm_package, :pending_destruction) }
+    let_it_be(:package) { create(:npm_package, :pending_destruction, without_package_files: true) }
 
     subject(:mark_package_files_for_destruction) { package.mark_package_files_for_destruction }
 
@@ -608,7 +659,7 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
     end
 
     context 'for a package non pending destruction' do
-      let_it_be(:package) { create(:npm_package) }
+      let_it_be(:package) { create(:npm_package, without_package_files: true) }
 
       it 'does not enqueues a sync worker job' do
         expect(::Packages::MarkPackageFilesForDestructionWorker)

@@ -103,6 +103,25 @@ RSpec.describe MergeRequests::ReviewerAssignment::AssignService, feature_categor
       end
     end
 
+    # Rows created before the bespoke path was removed can still hold `dap_powered`.
+    # It maps to no strategy, so it is treated as disabled up front rather than
+    # falling through to the strategy lookup. See #607678.
+    context 'when reviewer_assignment_strategy is still dap_powered' do
+      before do
+        project.project_setting.update!(reviewer_assignment_strategy: 'dap_powered')
+      end
+
+      it 'skips as disabled without looking up a strategy', :aggregate_failures do
+        expect(MergeRequests::ReviewerAssignment::StrategyFactory).not_to receive(:build)
+
+        result = service.execute
+
+        expect(result).to be_success
+        expect(result.message).to eq('Feature disabled')
+        expect(result.payload[:skipped]).to be true
+      end
+    end
+
     context 'when strategy returns reviewers' do
       it 'assigns reviewers from strategy' do
         service.execute
@@ -124,6 +143,13 @@ RSpec.describe MergeRequests::ReviewerAssignment::AssignService, feature_categor
         result = service.execute
 
         expect(result).to be_success
+      end
+
+      it 'does not track a Duo suggested reviewer as adopted' do
+        create(:ai_suggested_reviewer, merge_request: merge_request, user: reviewer1)
+        allow(::Gitlab::Duo::RecommendReviewers).to receive(:available?).with(merge_request.project).and_return(true)
+
+        expect { service.execute }.not_to trigger_internal_events('assign_duo_suggested_reviewer')
       end
     end
 

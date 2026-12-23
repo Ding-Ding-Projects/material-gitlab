@@ -19,7 +19,7 @@ module Database
       expect(table_oid(replacement_table)).to be_nil
     end
 
-    def expect_table_columns_to_match(expected_column_attributes, table_name)
+    def expect_table_columns_to_match(column_attributes, table_name)
       expect(connection.table_exists?(table_name)).to be(true)
 
       actual_columns = connection.columns(table_name)
@@ -32,7 +32,13 @@ module Database
           actual_value = actual_column.public_send(name)
           message = "expected #{actual_column.name}.#{name} to be #{value}, but got #{actual_value}"
 
-          expect(actual_value).to eq(value), message
+          # Rails 8.1 deserializes column defaults with the column's cast type, so an integer
+          # default reads back as 0 rather than "0". Compare defaults by value, not by type.
+          if name == :default && !actual_value.nil? && !value.nil?
+            expect(actual_value.to_s).to eq(value.to_s), message
+          else
+            expect(actual_value).to eq(value), message
+          end
         end
       end
     end

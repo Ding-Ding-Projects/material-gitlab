@@ -9,6 +9,7 @@ async function build({ shouldWatch = false, content = false } = {}) {
     '--watch': shouldWatch,
     '--output': path.join(ROOT_PATH, 'app/assets/builds', 'tailwind.css'),
     '--input': path.join(ROOT_PATH, 'app/assets/stylesheets', 'tailwind.css'),
+    '--no-autoprefixer': true,
   };
 
   const config = path.join(ROOT_PATH, 'config', 'tailwind.config.js');
@@ -48,17 +49,8 @@ function viteTailwindCompilerPlugin({ shouldWatch = true }) {
   };
 }
 
-function webpackTailwindCompilerPlugin({ shouldWatch = true }) {
-  return {
-    async start() {
-      return build({ shouldWatch });
-    },
-  };
-}
-
 if (wasScriptCalledDirectly()) {
   build()
-    // eslint-disable-next-line promise/always-return
     .then(() => {
       console.log('Tailwind utils built successfully');
     })
@@ -72,5 +64,4 @@ if (wasScriptCalledDirectly()) {
 Object.assign(module.exports, {
   build,
   viteTailwindCompilerPlugin,
-  webpackTailwindCompilerPlugin,
 });

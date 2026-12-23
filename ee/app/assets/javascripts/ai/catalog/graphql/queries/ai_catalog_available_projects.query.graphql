@@ -1,4 +1,4 @@
-# @feature_category: workflow_catalog
+# @feature_category: ai_catalog_curation
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 
 query aiCatalogAvailableProjects(
@@ -30,10 +30,11 @@ query aiCatalogAvailableProjects(
       id
       name
       nameWithNamespace
-      aiCatalogItemConsumerForItem(id: $itemId) @gl_introduced(version: "19.0.0") {
+      aiCatalogItemConsumerForItem(id: $itemId) {
         id
         enabled
       }
+      webPath
     }
     pageInfo {
       ...PageInfo

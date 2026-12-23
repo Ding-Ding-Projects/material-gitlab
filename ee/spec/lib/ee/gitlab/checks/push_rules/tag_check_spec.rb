@@ -15,14 +15,14 @@ RSpec.describe EE::Gitlab::Checks::PushRules::TagCheck, feature_category: :sourc
     it_behaves_like 'use predefined push rules'
 
     it 'returns an error if the rule denies tag deletion' do
-      expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You cannot delete a tag')
+      expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You cannot delete a tag')
     end
 
     context 'when tag is deleted in web UI' do
       let(:protocol) { 'web' }
 
       it 'ignores the push rule' do
-        expect(subject.validate!).to be_truthy
+        expect(change_check.validate!).to be_truthy
       end
     end
   end

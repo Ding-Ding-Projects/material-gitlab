@@ -24,10 +24,6 @@ module QA
               element 'compliance-framework-label'
             end
 
-            view 'ee/app/assets/javascripts/compliance_dashboard/components/violations_report/report.vue' do
-              element 'violation-reason-content'
-            end
-
             def switch_to_violations_tab
               click_violations_tab unless has_active_element?('violations-tab', wait: 1)
             end
@@ -64,16 +60,6 @@ module QA
 
               click_element('apply-bulk-operation-button')
               wait_for_requests
-            end
-
-            RSpec::Matchers.define :have_violation do |reason, merge_request_title|
-              match do |page|
-                page.has_element?('violation-reason-content', text: reason, description: merge_request_title)
-              end
-
-              match_when_negated do |page|
-                page.has_no_element?('violation-reason-content', text: reason, description: merge_request_title)
-              end
             end
 
             def unselect_project_row

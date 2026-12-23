@@ -14,7 +14,7 @@ module ApprovalRules
     }
 
     belongs_to :group, inverse_of: :approval_rules
-    has_and_belongs_to_many :protected_branches
+    has_and_belongs_to_many :protected_branches # rubocop:todo Rails/HasAndBelongsToMany -- https://gitlab.com/gitlab-org/gitlab/-/work_items/642960
 
     validates :applies_to_all_protected_branches, inclusion: { in: [true], message: N_('must be enabled.') }
     validates :name, uniqueness: { scope: [:group_id, :rule_type] }

@@ -12,13 +12,13 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       start_tls: false,
       mailbox: 'inbox',
       idle_timeout: 60,
-      log_path: Rails.root.join('log', 'mail_room_json.log').to_s,
+      log_path: Rails.root.join('log/mail_room_json.log').to_s,
       expunge_deleted: false
     }
   end
 
-  let(:incoming_email_secret_path) { Rails.root.join('tmp', 'tests', '.incoming_email_secret').to_s }
-  let(:service_desk_email_secret_path) { Rails.root.join('tmp', 'tests', '.service_desk_email').to_s }
+  let(:incoming_email_secret_path) { Rails.root.join('tmp/tests/.incoming_email_secret').to_s }
+  let(:service_desk_email_secret_path) { Rails.root.join('tmp/tests/.service_desk_email').to_s }
 
   let(:enabled_configs) do
     {
@@ -55,7 +55,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
   end
 
   describe "POST /internal/mail_room/*mailbox_type" do
-    context 'handle incoming_email successfully' do
+    context 'when handling incoming_email successfully' do
       let(:auth_headers) do
         jwt_token = JWT.encode(auth_payload, incoming_email_secret, 'HS256')
         { Gitlab::MailRoom::INTERNAL_API_REQUEST_HEADER => jwt_token }
@@ -75,7 +75,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       end
     end
 
-    context 'handle service_desk_email successfully' do
+    context 'when handling service_desk_email successfully' do
       let(:auth_headers) do
         jwt_token = JWT.encode(auth_payload, service_desk_email_secret, 'HS256')
         { Gitlab::MailRoom::INTERNAL_API_REQUEST_HEADER => jwt_token }
@@ -95,7 +95,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       end
     end
 
-    context 'email content exceeds limit' do
+    context 'when email content exceeds limit' do
       let(:auth_headers) do
         jwt_token = JWT.encode(auth_payload, incoming_email_secret, 'HS256')
         { Gitlab::MailRoom::INTERNAL_API_REQUEST_HEADER => jwt_token }
@@ -117,7 +117,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
         end
 
         expect(response).to have_gitlab_http_status(:bad_request)
-        expect(Gitlab::Json.parse(response.body)).to match a_hash_including(
+        expect(Gitlab::Json::SafeParser.parse(response.body)).to match a_hash_including(
           "success" => false,
           "message" => "We couldn't process your email because it is too large. Please create your issue or comment through the web interface."
         )
@@ -130,7 +130,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       end
     end
 
-    context 'not authenticated' do
+    context 'when not authenticated' do
       it 'responds with 401 Unauthorized' do
         post api("/internal/mail_room/incoming_email")
 
@@ -138,7 +138,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       end
     end
 
-    context 'wrong token authentication' do
+    context 'with wrong token authentication' do
       let(:auth_headers) do
         jwt_token = JWT.encode(auth_payload, 'wrongsecret', 'HS256')
         { Gitlab::MailRoom::INTERNAL_API_REQUEST_HEADER => jwt_token }
@@ -151,7 +151,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       end
     end
 
-    context 'wrong mailbox type authentication' do
+    context 'with wrong mailbox type authentication' do
       let(:auth_headers) do
         jwt_token = JWT.encode(auth_payload, service_desk_email_secret, 'HS256')
         { Gitlab::MailRoom::INTERNAL_API_REQUEST_HEADER => jwt_token }
@@ -164,7 +164,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       end
     end
 
-    context 'not supported mailbox type' do
+    context 'with an unsupported mailbox type' do
       let(:auth_headers) do
         jwt_token = JWT.encode(auth_payload, incoming_email_secret, 'HS256')
         { Gitlab::MailRoom::INTERNAL_API_REQUEST_HEADER => jwt_token }
@@ -177,7 +177,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       end
     end
 
-    context 'not enabled mailbox type' do
+    context 'when the mailbox type is not enabled' do
       let(:enabled_configs) do
         {
           incoming_email: base_configs.merge(secret_file: incoming_email_secret_path)
@@ -196,9 +196,9 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       end
     end
 
-    context 'handle invalid utf-8 email content' do
+    context 'when handling invalid utf-8 email content' do
       let(:email_content) do
-        File.open(expand_fixture_path("emails/service_desk_reply_illegal_utf8.eml"), "r:SHIFT_JIS") { |f| f.read }
+        File.open(expand_fixture_path("emails/service_desk_reply_illegal_utf8.eml"), "r:SHIFT_JIS", &:read)
       end
 
       let(:encoded_email_content) { Gitlab::EncodingHelper.encode_utf8(email_content) }
@@ -221,7 +221,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
       end
     end
 
-    context 'handle text/plain request content type' do
+    context 'when handling text/plain request content type' do
       let(:auth_headers) do
         jwt_token = JWT.encode(auth_payload, incoming_email_secret, 'HS256')
         {

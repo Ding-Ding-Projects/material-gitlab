@@ -7,6 +7,9 @@ module Types
       graphql_name 'VulnerabilitiesByIdentifier'
       description 'Represents vulnerability metrics by identifier with filtering'
 
+      # Only SecurityMetrics.vulnerabilitiesByIdentifier returns it.
+      authorize_granular_token skip_reason: :parent_authorizes
+
       field :name,
         GraphQL::Types::String,
         null: false,

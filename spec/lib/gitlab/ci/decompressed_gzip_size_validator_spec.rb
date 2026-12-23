@@ -13,14 +13,18 @@ RSpec.describe Gitlab::Ci::DecompressedGzipSizeValidator, feature_category: :imp
     FileUtils.rm(filepath)
   end
 
-  subject { described_class.new(archive_path: filepath, max_bytes: max_bytes) }
+  subject(:validator) { described_class.new(archive_path: filepath, max_bytes: max_bytes) }
 
   describe '#valid?' do
     let(:max_bytes) { 20 }
 
     context 'when file does not exceed allowed decompressed size' do
       it 'returns true' do
-        expect(subject.valid?).to eq(true)
+        expect(validator.valid?).to be(true)
+      end
+
+      it 'returns the decompressed size' do
+        expect(validator.decompressed_size).to eq('Hello World!'.bytesize)
       end
 
       it 'caps the decompressed output at max_bytes + 1' do
@@ -29,14 +33,14 @@ RSpec.describe Gitlab::Ci::DecompressedGzipSizeValidator, feature_category: :imp
           original.call(*cmds, **opts)
         end
 
-        expect(subject.valid?).to eq(true)
+        expect(validator.valid?).to be(true)
       end
 
       context 'when the waiter thread no longer exists due to being terminated or crashing' do
         it 'gracefully handles the absence of the waiter without raising exception' do
           allow(Process).to receive(:getpgid).and_raise(Errno::ESRCH)
 
-          expect(subject.valid?).to eq(true)
+          expect(validator.valid?).to be(true)
         end
       end
     end
@@ -45,7 +49,27 @@ RSpec.describe Gitlab::Ci::DecompressedGzipSizeValidator, feature_category: :imp
       let(:max_bytes) { 1 }
 
       it 'returns false' do
-        expect(subject.valid?).to eq(false)
+        expect(validator.valid?).to be(false)
+      end
+
+      it 'does not return a decompressed size' do
+        expect(validator.decompressed_size).to be_nil
+      end
+    end
+
+    context 'when the archive is truncated' do
+      let(:filepath) { File.join(Dir.mktmpdir, 'truncated.gz') }
+
+      before do
+        File.binwrite(filepath, ActiveSupport::Gzip.compress('Hello World!')[0..-9])
+      end
+
+      after do
+        FileUtils.rm_rf(File.dirname(filepath))
+      end
+
+      it 'does not return a decompressed size' do
+        expect(validator.decompressed_size).to be_nil
       end
     end
 
@@ -64,7 +88,7 @@ RSpec.describe Gitlab::Ci::DecompressedGzipSizeValidator, feature_category: :imp
 
         it 'terminates validator process group' do
           expect(Process).to receive(:kill).with(-1, 2).twice
-          expect(subject.valid?).to eq(false)
+          expect(validator.valid?).to be(false)
         end
       end
 
@@ -89,7 +113,7 @@ RSpec.describe Gitlab::Ci::DecompressedGzipSizeValidator, feature_category: :imp
         let(:filepath) { '/foo/../bar' }
 
         it 'does not pass validation' do
-          expect(subject.valid?).to eq(false)
+          expect(validator.valid?).to be(false)
         end
       end
     end
@@ -98,7 +122,7 @@ RSpec.describe Gitlab::Ci::DecompressedGzipSizeValidator, feature_category: :imp
       let(:filepath) { 123 }
 
       it 'returns false' do
-        expect(subject.valid?).to eq(false)
+        expect(validator.valid?).to be(false)
       end
     end
 
@@ -110,7 +134,7 @@ RSpec.describe Gitlab::Ci::DecompressedGzipSizeValidator, feature_category: :imp
       end
 
       it 'returns false' do
-        expect(subject.valid?).to eq(false)
+        expect(validator.valid?).to be(false)
       end
     end
 
@@ -120,7 +144,7 @@ RSpec.describe Gitlab::Ci::DecompressedGzipSizeValidator, feature_category: :imp
       end
 
       it 'returns false' do
-        expect(subject).not_to be_valid
+        expect(validator).not_to be_valid
       end
     end
 
@@ -133,7 +157,7 @@ RSpec.describe Gitlab::Ci::DecompressedGzipSizeValidator, feature_category: :imp
       end
 
       it 'returns false' do
-        expect(subject.valid?).to eq(false)
+        expect(validator.valid?).to be(false)
       end
     end
   end

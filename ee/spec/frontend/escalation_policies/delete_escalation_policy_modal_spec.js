@@ -34,7 +34,7 @@ describe('DeleteEscalationPolicyModal', () => {
   const cachedPolicy =
     getEscalationPoliciesQueryResponse.data.project.incidentManagementEscalationPolicies.nodes[0];
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     mutate = jest.fn().mockResolvedValue(destroyPolicyResponse);
 
     const apolloProvider = createMockApollo([
@@ -52,7 +52,6 @@ describe('DeleteEscalationPolicyModal', () => {
       propsData: {
         modalId: deleteEscalationPolicyModalId,
         escalationPolicy,
-        ...props,
       },
       provide: {
         projectPath,

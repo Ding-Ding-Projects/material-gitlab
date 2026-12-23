@@ -12,7 +12,7 @@ module Packages
 
         delegate :dependency_proxy_feature_available?, :full_path, :licensed_feature_available?,
           :max_member_access_for_user, :member?, :owned_by?, :public?, :root_ancestor,
-          :root_ancestor_ip_restrictions, to: :group
+          :root_ancestor_ip_restrictions, :traversal_ids, to: :group
 
         def initialize(group)
           @group = group

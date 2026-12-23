@@ -25,7 +25,6 @@ module Banzai
           Filter::KrokiFilter,
           Filter::GollumTagsFilter,
           Filter::WikiLinkGollumFilter,
-          Filter::AttributesFilter,
           Filter::IframeLinkFilter, # keep before <img> handling filters
           Filter::AssetProxyFilter,
           Filter::MathFilter,
@@ -58,6 +57,7 @@ module Banzai
           Filter::References::IssueReferenceFilter,
           Filter::References::WorkItemReferenceFilter,
           Filter::References::ExternalIssueReferenceFilter,
+          # keep filters that resolve issues above this line, IssueReferenceExtractionPipeline drops the rest
           Filter::References::MergeRequestReferenceFilter,
           Filter::References::SnippetReferenceFilter,
           Filter::References::PersonalSnippetReferenceFilter,

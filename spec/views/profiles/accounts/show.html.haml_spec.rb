@@ -10,13 +10,22 @@ RSpec.describe 'profiles/accounts/show', feature_category: :user_profile do
     allow(view).to receive(:current_user).and_return(user)
   end
 
+  context 'for reassigned import contributions' do
+    it 'renders the section' do
+      render
+
+      expect(rendered).to have_text(s_('UserMapping|Reassigned import contributions'))
+      expect(rendered).to have_css('#js-reassigned-source-users')
+    end
+  end
+
   context 'for account deletion' do
     context 'when user can delete profile' do
       before do
         allow(user).to receive(:can_be_removed?).and_return(true)
         allow(view)
           .to receive(:can?)
-          .with(user, :destroy_user, user)
+          .with(user, :delete_user, user)
           .and_return(true)
 
         render
@@ -32,14 +41,14 @@ RSpec.describe 'profiles/accounts/show', feature_category: :user_profile do
         allow(user).to receive(:can_be_removed?).and_return(true)
         allow(view)
           .to receive(:can?)
-          .with(user, :destroy_user, user)
+          .with(user, :delete_user, user)
           .and_return(false)
 
         render
       end
 
       it 'does not render delete button' do
-        expect(rendered).not_to have_css("[data-testid='delete-account-button']")
+        expect(rendered).to have_no_css("[data-testid='delete-account-button']")
       end
 
       it 'renders correct help text' do
@@ -52,14 +61,14 @@ RSpec.describe 'profiles/accounts/show', feature_category: :user_profile do
         allow(user).to receive_messages(can_be_removed?: true, can_remove_self?: false)
         allow(view)
           .to receive(:can?)
-          .with(user, :destroy_user, user)
+          .with(user, :delete_user, user)
           .and_return(false)
 
         render
       end
 
       it 'does not render delete button' do
-        expect(rendered).not_to have_css("[data-testid='delete-account-button']")
+        expect(rendered).to have_no_css("[data-testid='delete-account-button']")
       end
 
       it 'renders correct help text' do
@@ -74,14 +83,14 @@ RSpec.describe 'profiles/accounts/show', feature_category: :user_profile do
         allow(user).to receive_messages(can_be_removed?: false, solo_owned_groups: [group])
         allow(view)
           .to receive(:can?)
-          .with(user, :destroy_user, user)
+          .with(user, :delete_user, user)
           .and_return(true)
 
         render
       end
 
       it 'does not render delete button' do
-        expect(rendered).not_to have_css("[data-testid='delete-account-button']")
+        expect(rendered).to have_no_css("[data-testid='delete-account-button']")
       end
 
       it 'renders correct help text' do
@@ -101,7 +110,7 @@ RSpec.describe 'profiles/accounts/show', feature_category: :user_profile do
         allow(user).to receive_messages(can_be_removed?: false, solo_owned_organizations: [organization])
         allow(view)
           .to receive(:can?)
-          .with(user, :destroy_user, user)
+          .with(user, :delete_user, user)
           .and_return(true)
       end
 
@@ -113,7 +122,7 @@ RSpec.describe 'profiles/accounts/show', feature_category: :user_profile do
         end
 
         it 'does not render delete button' do
-          expect(rendered).not_to have_css("[data-testid='delete-account-button']")
+          expect(rendered).to have_no_css("[data-testid='delete-account-button']")
         end
 
         it 'renders correct help text' do
@@ -121,8 +130,8 @@ RSpec.describe 'profiles/accounts/show', feature_category: :user_profile do
         end
 
         it 'does not render organization as a link in the list' do
-          expect(rendered).not_to have_text('Organizations')
-          expect(rendered).not_to have_link(organization.name, href: organization.web_url)
+          expect(rendered).to have_no_text('Organizations')
+          expect(rendered).to have_no_link(organization.name, href: organization.web_url)
         end
       end
 
@@ -134,7 +143,7 @@ RSpec.describe 'profiles/accounts/show', feature_category: :user_profile do
         end
 
         it 'does not render delete button' do
-          expect(rendered).not_to have_css("[data-testid='delete-account-button']")
+          expect(rendered).to have_no_css("[data-testid='delete-account-button']")
         end
 
         it 'renders correct help text' do
@@ -216,12 +225,15 @@ RSpec.describe 'profiles/accounts/show', feature_category: :user_profile do
           project_id: non_existent_project_id
         )
 
-        expect { render }.not_to raise_error
+        output = nil
+        expect { output = render }.not_to raise_error
 
-        expect(rendered).to have_css("#{test_id_selector} ul li", count: 6)
+        # Asserts on this render's output: `rendered` accumulates every render
+        # before Rails 8.1, but holds only the last one from 8.1 on.
+        expect(output).to have_css("#{test_id_selector} ul li", count: 3)
         within(test_id_selector) do
-          expect(rendered).not_to have_content(orphaned_description)
-          expect(rendered).to have_content(active_schedules[0].description)
+          expect(output).to have_no_content(orphaned_description)
+          expect(output).to have_content(active_schedules[0].description)
         end
       end
     end

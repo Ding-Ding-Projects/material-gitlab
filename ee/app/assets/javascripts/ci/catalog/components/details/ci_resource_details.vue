@@ -28,9 +28,25 @@ export default {
       type: String,
       required: true,
     },
-    version: {
+    components: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
+    isLoadingComponents: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    readmeHtml: {
       type: String,
-      required: true,
+      required: false,
+      default: null,
+    },
+    isLoadingReadme: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   },
   data() {
@@ -131,7 +147,13 @@ export default {
 
 <template>
   <gl-loading-icon v-if="isWaitingForPermissionsCheck" size="lg" />
-  <ce-ci-resource-details v-else :resource-path="resourcePath" :version="version">
+  <ce-ci-resource-details
+    v-else
+    :components="components"
+    :is-loading-components="isLoadingComponents"
+    :readme-html="readmeHtml"
+    :is-loading-readme="isLoadingReadme"
+  >
     <template v-if="isFeatureAvailable" #extra-tabs>
       <gl-tab
         :title="s__('CiCatalog|Usage')"

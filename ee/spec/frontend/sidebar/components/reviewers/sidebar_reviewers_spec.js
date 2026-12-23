@@ -44,25 +44,25 @@ describe('sidebar reviewers', () => {
   );
 
   const findAssignButton = () => wrapper.findByTestId('sidebar-reviewers-assign-button');
+  const findSuggestedReviewers = () => wrapper.findComponent({ name: 'SuggestedReviewers' });
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = ({ provide = {} } = {}) => {
     wrapper = mountExtended(SidebarReviewers, {
       apolloProvider: apolloMock,
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         issuableIid: '1',
         issuableId: 1,
         mediator,
         field: '',
         projectPath: 'projectPath',
-        changing: false,
-        ...props,
       },
       provide: {
         projectPath: 'projectPath',
         issuableId: 1,
         issuableIid: 1,
         multipleApprovalRulesAvailable: false,
+        ...provide,
       },
       stubs: {
         ...stubChildren(SidebarReviewers),
@@ -88,14 +88,35 @@ describe('sidebar reviewers', () => {
     axiosMock.restore();
   });
 
-  it('sends the telemetry event when the reviewers panel is opened', async () => {
+  it('renders the suggested reviewers only if they are available', async () => {
     createComponent();
     await waitForPromises();
 
-    const assign = findAssignButton();
+    expect(findSuggestedReviewers().exists()).toBe(false);
 
-    assign.trigger('click');
+    createComponent({ provide: { aiSuggestedReviewersAvailable: true } });
+    await waitForPromises();
 
-    expect(trackEventSpy).toHaveBeenCalledWith('open_reviewer_sidebar_panel_in_mr', {}, undefined);
+    expect(findSuggestedReviewers().exists()).toBe(true);
+  });
+
+  describe('when the reviewers panel is opened', () => {
+    beforeEach(async () => {
+      createComponent();
+
+      await waitForPromises();
+
+      const assign = findAssignButton();
+
+      assign.trigger('click');
+    });
+
+    it('sends the telemetry event', () => {
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'open_reviewer_sidebar_panel_in_mr',
+        {},
+        undefined,
+      );
+    });
   });
 });

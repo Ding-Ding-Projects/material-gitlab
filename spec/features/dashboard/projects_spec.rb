@@ -20,7 +20,7 @@ RSpec.describe 'Dashboard Projects', :js, :with_current_organization, feature_ca
     wait_for_requests
 
     expect(page).to have_content('Projects')
-    expect(page).to have_selector('a[aria-selected="true"]', text: 'Contributed')
+    expect(page).to have_css('a[aria-selected="true"]', text: 'Contributed')
   end
 
   it_behaves_like "an autodiscoverable RSS feed with current_user's feed token" do
@@ -78,7 +78,7 @@ RSpec.describe 'Dashboard Projects', :js, :with_current_organization, feature_ca
     visit personal_dashboard_projects_path
     wait_for_requests
 
-    expect(page).not_to have_content(project.name)
+    expect(page).to have_no_content(project.name)
     expect(page).to have_content(personal_project.name)
   end
 
@@ -102,10 +102,10 @@ RSpec.describe 'Dashboard Projects', :js, :with_current_organization, feature_ca
         expect(member_tab).to have_text("Member 3")
         personal_tab.click
         expect(personal_tab).to have_text("Personal 2")
-        expect(page).not_to have_content(archived_project.name)
+        expect(page).to have_no_content(archived_project.name)
         member_tab.click
         expect(member_tab).to have_text("Member 3")
-        expect(page).not_to have_content(archived_project.name)
+        expect(page).to have_no_content(archived_project.name)
       end
     end
   end
@@ -133,12 +133,12 @@ RSpec.describe 'Dashboard Projects', :js, :with_current_organization, feature_ca
     end
 
     it 'shows only starred projects' do
-      user.toggle_star(project2)
+      Projects::ToggleStarService.new(project: project2, current_user: user).execute
 
       visit(starred_dashboard_projects_path)
       wait_for_requests
 
-      expect(page).not_to have_content(project.name)
+      expect(page).to have_no_content(project.name)
       expect(page).to have_content(project2.name)
       expect(find('a[aria-selected="true"]')).to have_content('1')
     end
@@ -173,7 +173,7 @@ RSpec.describe 'Dashboard Projects', :js, :with_current_organization, feature_ca
         wait_for_requests
 
         within_testid("projects-list-item-#{project_with_private_pipelines.id}") do
-          expect(page).not_to have_css("[data-testid='ci-icon']")
+          expect(page).to have_no_css("[data-testid='ci-icon']")
         end
       end
     end
@@ -184,7 +184,7 @@ RSpec.describe 'Dashboard Projects', :js, :with_current_organization, feature_ca
         wait_for_requests
 
         within_testid("projects-list-item-#{personal_project.id}") do
-          expect(page).not_to have_css("[data-testid='ci-icon']")
+          expect(page).to have_no_css("[data-testid='ci-icon']")
         end
       end
     end
@@ -209,7 +209,7 @@ RSpec.describe 'Dashboard Projects', :js, :with_current_organization, feature_ca
       wait_for_requests
 
       within_testid("projects-list-item-#{project.id}") do
-        expect(page).not_to have_selector('[data-testid="project-topics"]')
+        expect(page).to have_no_css('[data-testid="project-topics"]')
       end
     end
   end
@@ -227,12 +227,16 @@ RSpec.describe 'Dashboard Projects', :js, :with_current_organization, feature_ca
 
     it 'shows "Create merge request" button' do
       expect(page).to have_content 'You pushed to feature'
+      expect(page).to have_css(
+        '[data-event-tracking="click_create_merge_request_in_branch_alert"][data-event-label="last_push"]',
+        visible: :all
+      )
 
       within('#content-body') do
         find_link('Create merge request', visible: false).click
       end
 
-      expect(page).to have_selector('.merge-request-form')
+      expect(page).to have_css('.merge-request-form')
       expect(page).to have_current_path project_new_merge_request_path(project), ignore_query: true
       expect(find('#merge_request_target_project_id', visible: false).value).to eq project.id.to_s
       expect(page).to have_content "From feature into master"

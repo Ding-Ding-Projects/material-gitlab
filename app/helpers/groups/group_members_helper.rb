@@ -19,9 +19,11 @@ module Groups::GroupMembersHelper
     params: {}
   )
     {
-      user: group_members_list_data(group, members, { param_name: :page, params: { invited_members_page: nil, search_invited: nil } }),
+      user: group_members_list_data(group, members,
+        { param_name: :page, params: { invited_members_page: nil, search_invited: nil } }),
       group: group_group_links_list_data(group, include_relations, params),
-      invite: group_members_list_data(group, invited.nil? ? [] : invited, { param_name: :invited_members_page, params: { page: nil } }),
+      invite: group_members_list_data(group, invited.nil? ? [] : invited,
+        { param_name: :invited_members_page, params: { page: nil } }),
       access_request: group_members_list_data(group, access_requests.nil? ? [] : access_requests),
       source_id: group.id,
       can_manage_members: can?(current_user, :admin_group_member, group),
@@ -46,7 +48,7 @@ module Groups::GroupMembersHelper
   end
 
   # Overridden in ee/app/helpers/ee/groups/group_members_helper.rb
-  def allow_group_owner_enterprise_bypass?(group)
+  def allow_group_owner_enterprise_bypass?(_group)
     false
   end
 

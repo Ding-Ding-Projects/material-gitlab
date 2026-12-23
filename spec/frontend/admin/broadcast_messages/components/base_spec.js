@@ -47,18 +47,26 @@ describe('BroadcastMessagesBase', () => {
     axiosMock.restore();
   });
 
-  it('renders the table and pagination when there are existing messages', () => {
-    createComponent();
+  describe('when there are existing messages', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findTable().exists()).toBe(true);
-    expect(findPagination().exists()).toBe(true);
+    it('renders the table and pagination', () => {
+      expect(findTable().exists()).toBe(true);
+      expect(findPagination().exists()).toBe(true);
+    });
   });
 
-  it('does not render the table when there are no visible messages', () => {
-    createComponent({ messages: [] });
+  describe('when there are no visible messages', () => {
+    beforeEach(() => {
+      createComponent({ messages: [] });
+    });
 
-    expect(findTable().exists()).toBe(false);
-    expect(findPagination().exists()).toBe(true);
+    it('does not render the table', () => {
+      expect(findTable().exists()).toBe(false);
+      expect(findPagination().exists()).toBe(true);
+    });
   });
 
   it('does not remove a deleted message if it was not in visibleMessages', async () => {
@@ -69,6 +77,7 @@ describe('BroadcastMessagesBase', () => {
 
     expect(axiosMock.history.delete).toHaveLength(0);
     expect(findTable().props('messages')).toHaveLength(MOCK_MESSAGES.length);
+    expect(createAlert).not.toHaveBeenCalled();
   });
 
   it('does not remove a deleted message if the request fails', async () => {
@@ -86,7 +95,7 @@ describe('BroadcastMessagesBase', () => {
     ).not.toBeUndefined();
     expect(createAlert).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: BroadcastMessagesBase.i18n.deleteError,
+        message: 'There was an issue deleting this message, please try again later.',
       }),
     );
   });
@@ -107,18 +116,19 @@ describe('BroadcastMessagesBase', () => {
     expect(findPagination().props('totalItems')).toBe(MOCK_MESSAGES.length - 1);
   });
 
-  it('redirects to the first page when totalMessages changes from 21 to 20', async () => {
-    window.location.pathname = `${TEST_HOST}/admin/broadcast_messages`;
+  describe('when totalMessages changes from 21 to 20', () => {
+    beforeEach(async () => {
+      window.location.pathname = `${TEST_HOST}/admin/broadcast_messages`;
+      const messages = generateMockMessages(21);
+      const { id, delete_path } = messages[0];
+      createComponent({ messages, messagesCount: messages.length });
+      axiosMock.onDelete(delete_path).replyOnce(HTTP_STATUS_OK);
+      findTable().vm.$emit('delete-message', id);
+      await waitForPromises();
+    });
 
-    const messages = generateMockMessages(21);
-    const { id, delete_path } = messages[0];
-    createComponent({ messages, messagesCount: messages.length });
-
-    axiosMock.onDelete(delete_path).replyOnce(HTTP_STATUS_OK);
-
-    findTable().vm.$emit('delete-message', id);
-    await waitForPromises();
-
-    expect(visitUrl).toHaveBeenCalledWith(`${TEST_HOST}/admin/broadcast_messages?page=1`);
+    it('redirects to the first page', () => {
+      expect(visitUrl).toHaveBeenCalledWith(`${TEST_HOST}/admin/broadcast_messages?page=1`);
+    });
   });
 });

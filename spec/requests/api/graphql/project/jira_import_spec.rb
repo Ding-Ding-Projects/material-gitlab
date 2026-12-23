@@ -169,7 +169,7 @@ RSpec.describe 'query Jira import data', feature_category: :importers do
     end
 
     context 'when user can access project' do
-      before do
+      before_all do
         project.add_guest(current_user)
       end
 

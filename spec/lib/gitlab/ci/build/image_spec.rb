@@ -71,14 +71,14 @@ RSpec.describe Gitlab::Ci::Build::Image, feature_category: :pipeline_composition
           end
 
           it 'populates fabricated object with the proper attributes' do
-            expect(subject.name).to eq(image_name)
-            expect(subject.entrypoint).to eq(entrypoint)
-            expect(subject.executor_opts).to eq(executor_opts)
-            expect(subject.pull_policy).to eq(pull_policy)
+            expect(from_image.name).to eq(image_name)
+            expect(from_image.entrypoint).to eq(entrypoint)
+            expect(from_image.executor_opts).to eq(executor_opts)
+            expect(from_image.pull_policy).to eq(pull_policy)
           end
 
           it 'populates the ports' do
-            port = subject.ports.first
+            port = from_image.ports.first
             expect(port.number).to eq 80
             expect(port.protocol).to eq 'http'
             expect(port.name).to eq 'default_port'

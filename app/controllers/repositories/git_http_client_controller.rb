@@ -10,13 +10,18 @@ module Repositories
 
     delegate :authentication_abilities, to: :authentication_result, allow_nil: true
     delegate :type, to: :authentication_result, allow_nil: true, prefix: :auth_result
-    delegate :personal_access_token, to: :authentication_result, allow_nil: true
+    delegate :personal_access_token, :oauth_access_token, to: :authentication_result, allow_nil: true
 
     # Git clients will not know what authenticity token to send along
     skip_around_action :set_session_storage
     skip_before_action :verify_authenticity_token
 
-    prepend_before_action :authenticate_user, :parse_repo_path
+    # Listed in reverse execution order: set_current_organization runs first
+    # (it only needs the repository_path param), so the repository lookup and
+    # authentication both run in the context of the request's organization.
+    # The data context is set last, once the Git user is known.
+    skip_before_action :set_current_organization
+    prepend_before_action :set_data_context, :authenticate_user, :parse_repo_path, :set_current_organization
 
     # Make sure IP address is set before #authenticate_user evaluates policies
     # (evaluated policies are cached, and IP enforcement in EE would never be
@@ -27,7 +32,7 @@ module Repositories
     skip_around_action :sessionless_bypass_admin_mode!
     around_action :bypass_admin_mode!, if: :authenticated_user
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     def authenticated_user
       authentication_result&.user || authentication_result&.deploy_token
@@ -56,6 +61,8 @@ module Repositories
         if handle_basic_authentication(login, password)
           return # Allow access
         end
+
+        return render_authentication_unavailable if authentication_result.iam_revocation_check_failed?
       elsif allow_kerberos_auth? && spnego_provided?
         kerberos_user = find_kerberos_user
 
@@ -79,6 +86,15 @@ module Repositories
       render_access_denied
     end
 
+    # @note Authentication must find a Git user of any organization, so no data context is set
+    #   before it: the guard skips the call from `set_current_organization`. Git clients have no
+    #   session, so the user comes from the authentication result.
+    def set_data_context
+      return unless authentication_result
+
+      super(user: authentication_result.user)
+    end
+
     def render_access_denied
       help_page = help_page_url(
         'topics/git/troubleshooting_git.md',
@@ -89,6 +105,15 @@ module Repositories
         plain: format(_("HTTP Basic: Access denied. If a password was provided for Git authentication, the password was incorrect or you're required to use a token instead of a password. If a token was provided, it was either incorrect, expired, or improperly scoped. See %{help_page_url}"), help_page_url: help_page),
         status: :unauthorized
       )
+    end
+
+    # @note No Basic challenge: after a 401 Git erases the stored credentials, which are still valid.
+    def render_authentication_unavailable
+      headers['Retry-After'] = Authn::Tokens::IamOauthToken::REVOCATION_CHECK_RETRY_AFTER_SECONDS.to_s
+      # Workhorse replaces a plain-text 5xx body on LFS routes unless this is set.
+      headers['X-GitLab-Custom-Error'] = '1'
+
+      render plain: _('Authentication is temporarily unavailable. Try again later.'), status: :service_unavailable
     end
 
     def basic_auth_provided?
@@ -114,8 +139,14 @@ module Repositories
       @project
     end
 
+    # Git HTTP routes have no namespace_id param; the organization is resolved
+    # from the *repository_path glob instead (Gitlab::Current::Organization).
+    def organization_params
+      super.merge(repository_path: repository_path)
+    end
+
     def repository_path
-      @repository_path ||= params[:repository_path]
+      @repository_path ||= params.permit(:repository_path)[:repository_path]
     end
 
     def parse_repo_path
@@ -123,10 +154,9 @@ module Repositories
     end
 
     def repository
-      strong_memoize(:repository) do
-        repo_type.repository_for(container)
-      end
+      repo_type.repository_for(container)
     end
+    strong_memoize_attr :repository
 
     def repo_type
       parse_repo_path unless defined?(@repo_type)
@@ -137,6 +167,8 @@ module Repositories
     def handle_basic_authentication(login, password)
       @authentication_result = Gitlab::Auth.find_for_git_client(
         login, password, project: project, request: request)
+
+      ::Gitlab::ApplicationContext.push(job: @authentication_result.ci_job) if @authentication_result.ci_job
 
       @authentication_result.success?
     end

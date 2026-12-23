@@ -55,6 +55,40 @@ RSpec.describe 'BulkUpdateSecurityAttributes', feature_category: :security_asset
         namespace.add_maintainer(current_user)
       end
 
+      context 'with a granular token' do
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_attribute do
+          let(:user) { current_user }
+          let(:boundary_object) { project1 }
+          let(:items) { [project1.to_global_id.to_s] }
+          let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_attribute do
+          let(:user) { current_user }
+          let(:boundary_object) { subgroup }
+          let(:items) { [subgroup.to_global_id.to_s] }
+          let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+        end
+
+        context 'when an item is a group the token does not cover' do
+          let(:items) { [project1.to_global_id.to_s, subgroup.to_global_id.to_s] }
+
+          let(:pat) do
+            create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project1),
+              permissions: ::Authz::PermissionGroups::Assignable
+                .preferred_for_permission(:update_security_attribute).name)
+          end
+
+          it 'returns an access error and schedules no update', :aggregate_failures do
+            expect(::Security::Attributes::BulkUpdateSchedulerWorker).not_to receive(:perform_async)
+
+            post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+            expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+          end
+        end
+      end
+
       context 'with valid arguments' do
         it 'schedules bulk update scheduler worker' do
           expect(Security::Attributes::BulkUpdateSchedulerWorker).to receive(:perform_async)
@@ -64,6 +98,21 @@ RSpec.describe 'BulkUpdateSecurityAttributes', feature_category: :security_asset
 
           expect(response).to have_gitlab_http_status(:success)
           expect(mutation_result['errors']).to be_empty
+        end
+
+        it 'triggers an internal event for each attribute', :clean_gitlab_redis_shared_state do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .to trigger_internal_events('bulk_update_security_attributes').with(
+              category: 'Mutations::Security::Attributes::BulkUpdate',
+              user: current_user,
+              namespace: root_namespace,
+              additional_properties: { label: 'custom', property: 'add' }
+            ).twice.and increment_usage_metrics(
+              'redis_hll_counters.count_distinct_user_id_from_bulk_update_security_attributes_monthly',
+              'redis_hll_counters.count_distinct_user_id_from_bulk_update_security_attributes_weekly',
+              'redis_hll_counters.count_distinct_namespace_id_from_bulk_update_security_attributes_monthly',
+              'redis_hll_counters.count_distinct_namespace_id_from_bulk_update_security_attributes_weekly'
+            )
         end
 
         it 'returns success response' do
@@ -88,6 +137,16 @@ RSpec.describe 'BulkUpdateSecurityAttributes', feature_category: :security_asset
 
           expect(response).to have_gitlab_http_status(:success)
         end
+
+        it 'triggers an internal event with the mode as property' do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .to trigger_internal_events('bulk_update_security_attributes').with(
+              category: 'Mutations::Security::Attributes::BulkUpdate',
+              user: current_user,
+              namespace: root_namespace,
+              additional_properties: { label: 'custom', property: 'remove' }
+            ).twice
+        end
       end
 
       context 'with REPLACE mode' do
@@ -100,6 +159,49 @@ RSpec.describe 'BulkUpdateSecurityAttributes', feature_category: :security_asset
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(response).to have_gitlab_http_status(:success)
+        end
+
+        it 'triggers an internal event with the mode as property' do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .to trigger_internal_events('bulk_update_security_attributes').with(
+              category: 'Mutations::Security::Attributes::BulkUpdate',
+              user: current_user,
+              namespace: root_namespace,
+              additional_properties: { label: 'custom', property: 'replace' }
+            ).twice
+        end
+      end
+
+      context 'with a repeated attribute' do
+        let(:attributes) { [attribute1.to_global_id.to_s, attribute1.to_global_id.to_s] }
+
+        it 'triggers one internal event for the attribute' do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .to trigger_internal_events('bulk_update_security_attributes').with(
+              category: 'Mutations::Security::Attributes::BulkUpdate',
+              user: current_user,
+              namespace: root_namespace,
+              additional_properties: { label: 'custom', property: 'add' }
+            ).once
+        end
+      end
+
+      context 'with a template attribute' do
+        let_it_be(:template_attribute) do
+          create(:security_attribute, security_category: category, name: 'Business critical',
+            namespace: root_namespace, template_type: :business_critical)
+        end
+
+        let(:attributes) { [template_attribute.to_global_id.to_s] }
+
+        it 'triggers an internal event labelled with the template type' do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .to trigger_internal_events('bulk_update_security_attributes').with(
+              category: 'Mutations::Security::Attributes::BulkUpdate',
+              user: current_user,
+              namespace: root_namespace,
+              additional_properties: { label: 'business_critical', property: 'add' }
+            )
         end
       end
 
@@ -141,6 +243,11 @@ RSpec.describe 'BulkUpdateSecurityAttributes', feature_category: :security_asset
 
           expect(response).to have_gitlab_http_status(:success)
           expect(mutation_result['errors']).to include('Service failed')
+        end
+
+        it 'does not trigger an internal event' do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .not_to trigger_internal_events('bulk_update_security_attributes')
         end
       end
 
@@ -286,14 +393,65 @@ RSpec.describe 'BulkUpdateSecurityAttributes', feature_category: :security_asset
         end
       end
 
-      context 'when user lacks permission for some items' do
-        let_it_be(:other_namespace) { create(:group) }
-        let_it_be(:other_project) { create(:project, namespace: other_namespace) }
-        let(:items) { [project1.to_global_id.to_s, other_project.to_global_id.to_s] }
+      context 'when the items are not all authorized' do
+        shared_examples 'a rejected bulk update' do
+          it 'returns a resource not available error without scheduling the worker' do
+            expect(Security::Attributes::BulkUpdateSchedulerWorker).not_to receive(:perform_async)
 
-        it 'schedules scheduler worker with all provided GIDs' do
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(graphql_errors.first['message']).to include('does not exist')
+          end
+        end
+
+        context 'when the user cannot administer an item in the attributes root namespace' do
+          let_it_be(:excluded_project) do
+            create(:project, :security_and_compliance_disabled, namespace: namespace)
+          end
+
+          let(:items) { [project1.to_global_id.to_s, excluded_project.to_global_id.to_s] }
+
+          it_behaves_like 'a rejected bulk update'
+        end
+
+        context 'when the user cannot administer an item in another root namespace' do
+          let_it_be(:other_project) { create(:project, :public) }
+
+          let(:items) { [project1.to_global_id.to_s, other_project.to_global_id.to_s] }
+
+          it_behaves_like 'a rejected bulk update'
+        end
+
+        context 'when an item the user administers is outside the attributes root namespace' do
+          let_it_be(:other_namespace) { create(:group, maintainers: current_user) }
+
+          let(:items) { [project1.to_global_id.to_s, other_namespace.to_global_id.to_s] }
+
+          it 'returns an argument error without scheduling the worker' do
+            expect(Security::Attributes::BulkUpdateSchedulerWorker).not_to receive(:perform_async)
+
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(graphql_errors.first['message'])
+              .to eq('Items must belong to the same namespace as the attributes')
+          end
+        end
+
+        context 'when an item does not exist' do
+          let(:items) { ["gid://gitlab/Project/#{non_existing_record_id}"] }
+
+          it_behaves_like 'a rejected bulk update'
+        end
+      end
+
+      context 'with a subgroup in items' do
+        let(:items) { [subgroup.to_global_id.to_s, subproject.to_global_id.to_s] }
+
+        it 'schedules scheduler worker' do
           expect(Security::Attributes::BulkUpdateSchedulerWorker).to receive(:perform_async)
-            .with([], [project1.id, other_project.id], [attribute1.id, attribute2.id], 'ADD', current_user.id)
+            .with([subgroup.id], [subproject.id], [attribute1.id, attribute2.id], 'ADD', current_user.id)
 
           post_graphql_mutation(mutation, current_user: current_user)
 
@@ -302,18 +460,34 @@ RSpec.describe 'BulkUpdateSecurityAttributes', feature_category: :security_asset
         end
       end
 
-      context 'when no accessible projects found' do
-        let_it_be(:inaccessible_project) { create(:project) }
-        let(:items) { [inaccessible_project.to_global_id.to_s] }
+      context 'with many items' do
+        # Each project sits in its own subgroup: a project directly under the root namespace
+        # resolves its root ancestor without a query and would hide an N+1 there.
+        let_it_be(:many_subgroups) { Array.new(5) { create(:group, parent: namespace) } }
+        let_it_be(:many_projects) { many_subgroups.map { |subgroup| create(:project, namespace: subgroup) } }
 
-        it 'schedules scheduler worker and lets it handle the filtering' do
-          expect(Security::Attributes::BulkUpdateSchedulerWorker).to receive(:perform_async)
-            .with([], [inaccessible_project.id], [attribute1.id, attribute2.id], 'ADD', current_user.id)
+        def post_items(items)
+          post_graphql_mutation(
+            graphql_mutation(:bulk_update_security_attributes,
+              { items: items.map { |item| item.to_global_id.to_s }, attributes: attributes, mode: mode }),
+            current_user: current_user
+          )
+        end
 
-          post_graphql_mutation(mutation, current_user: current_user)
+        it 'authorizes the items without an N+1' do
+          allow(Security::Attributes::BulkUpdateSchedulerWorker).to receive(:perform_async)
 
-          expect(response).to have_gitlab_http_status(:success)
-          expect(mutation_result['errors']).to be_empty
+          one_of_each = [many_subgroups.first, many_projects.first]
+
+          post_items(one_of_each) # warm up the request-level caches
+
+          # Cached queries are counted: every item shares the attributes' root namespace, so the
+          # per-item root ancestor and SAML lookups an N+1 would issue are identical SQL that the
+          # query cache serves and `exceed_query_limit` would discard.
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_items(one_of_each) }
+
+          expect { post_items(many_subgroups + many_projects) }.to issue_same_number_of_queries_as(control)
+          expect(graphql_errors).to be_blank
         end
       end
 

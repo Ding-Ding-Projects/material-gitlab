@@ -122,7 +122,7 @@ RSpec.describe 'Update instance level external audit event destination', feature
 
         context 'when activating within the limit' do
           before do
-            destinations_data = Array.new((plan_limit - 1)) do |i|
+            destinations_data = Array.new(plan_limit - 1) do |i|
               {
                 name: "Test Destination #{i}",
                 category: 0,
@@ -149,7 +149,7 @@ RSpec.describe 'Update instance level external audit event destination', feature
 
         context 'when deactivating' do
           before do
-            destinations_data = Array.new((plan_limit - 1)) do |i|
+            destinations_data = Array.new(plan_limit - 1) do |i|
               {
                 name: "Test Destination #{i}",
                 category: 0,
@@ -180,7 +180,7 @@ RSpec.describe 'Update instance level external audit event destination', feature
 
         context 'when destination is already active' do
           before do
-            destinations_data = Array.new((plan_limit - 1)) do |i|
+            destinations_data = Array.new(plan_limit - 1) do |i|
               {
                 name: "Test Destination #{i}",
                 category: 0,
@@ -281,10 +281,8 @@ RSpec.describe 'Update instance level external audit event destination', feature
             allow(mutation).to receive(:authorized_find!).with(id: destination_gid).and_return(destination)
           end
 
-          allow(destination).to receive(:update).and_return(false)
-
           errors = ActiveModel::Errors.new(destination).tap { |e| e.add(:base, 'error message') }
-          allow(destination).to receive(:errors).and_return(errors)
+          allow(destination).to receive_messages(update: false, errors: errors)
         end
 
         it 'does not update the destination and returns the error' do

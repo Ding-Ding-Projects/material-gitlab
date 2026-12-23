@@ -8,6 +8,16 @@ import {
 import SourceEditor from '~/editor/source_editor';
 import { DEFAULT_THEME, themes } from '~/ide/lib/themes';
 import { joinPaths } from '~/lib/utils/url_utility';
+import {
+  listenSystemColorSchemeChange,
+  removeListenerSystemColorSchemeChange,
+} from '~/lib/utils/css_utils';
+
+jest.mock('~/lib/utils/css_utils', () => ({
+  ...jest.requireActual('~/lib/utils/css_utils'),
+  listenSystemColorSchemeChange: jest.fn(),
+  removeListenerSystemColorSchemeChange: jest.fn(),
+}));
 
 describe('Base editor', () => {
   let editorEl;
@@ -123,7 +133,7 @@ describe('Base editor', () => {
         );
       });
 
-      it('disposes instance when the global editor is disposed', () => {
+      it('disposes instance if the global editor is disposed', () => {
         const instance = editor.createInstance(defaultArguments);
         instance.dispose = jest.fn();
 
@@ -159,28 +169,30 @@ describe('Base editor', () => {
         expect(layoutSpy).toHaveBeenCalled();
       });
 
-      it.each`
+      describe.each`
         params                                          | expectedLanguage
         ${{}}                                           | ${'markdown'}
         ${{ blobPath: undefined }}                      | ${'plaintext'}
         ${{ blobPath: undefined, language: 'ruby' }}    | ${'ruby'}
         ${{ language: 'go' }}                           | ${'go'}
         ${{ blobPath: undefined, language: undefined }} | ${'plaintext'}
-      `(
-        'correctly sets $expectedLanguage on the model when $params are passed',
-        ({ params, expectedLanguage }) => {
+      `('when $params are passed', ({ params, expectedLanguage }) => {
+        beforeEach(() => {
           jest.spyOn(monacoEditor, 'createModel');
           editor.createInstance({
             ...defaultArguments,
             ...params,
           });
+        });
+
+        it(`correctly sets ${expectedLanguage} on the model`, () => {
           expect(monacoEditor.createModel).toHaveBeenCalledWith(
             expect.anything(),
             expectedLanguage,
             expect.anything(),
           );
-        },
-      );
+        });
+      });
     });
 
     describe('instance of the Diff Editor', () => {
@@ -433,6 +445,22 @@ describe('Base editor', () => {
 
       expect(themeDefineSpy).not.toHaveBeenCalled();
       expect(themeSetSpy).toHaveBeenCalledWith(DEFAULT_THEME);
+    });
+
+    it('re-applies the theme on system color scheme change', () => {
+      const [[onSchemeChange]] = listenSystemColorSchemeChange.mock.calls;
+
+      onSchemeChange();
+
+      expect(themeSetSpy).toHaveBeenCalled();
+    });
+
+    it('stops re-applying the theme once disposed', () => {
+      const [[onSchemeChange]] = listenSystemColorSchemeChange.mock.calls;
+
+      editor.dispose();
+
+      expect(removeListenerSystemColorSchemeChange).toHaveBeenCalledWith(onSchemeChange);
     });
   });
 });

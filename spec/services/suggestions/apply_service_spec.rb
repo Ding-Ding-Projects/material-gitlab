@@ -98,7 +98,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
         apply(suggestions)
       end
 
-      context 'is not specified' do
+      context 'when it is not specified' do
         let(:message) { '' }
 
         it 'uses the default commit message' do
@@ -112,7 +112,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
         end
       end
 
-      context 'is specified' do
+      context 'when it is specified' do
         let(:message) do
           'refactor: %{project_name} %{branch_name} %{username}'
         end
@@ -179,7 +179,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
 
   let(:suggestions) { [suggestion, suggestion2, suggestion3] }
 
-  context 'patch is appliable' do
+  context 'when patch is appliable' do
     let(:popen_content) do
       <<-CONTENT.strip_heredoc
         require 'fileutils'
@@ -288,12 +288,28 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
       }
     end
 
-    context 'non-fork project' do
+    context 'with a non-fork project' do
       before do
         project.add_maintainer(user)
       end
 
       it_behaves_like 'successfully creates commit and updates suggestions'
+
+      context 'when the commit email of the user applying the suggestion is not verified' do
+        let(:committer) { create(:user) }
+
+        before do
+          project.add_maintainer(committer)
+          committer.update_column(:commit_email, create(:email, user: committer).email)
+        end
+
+        it 'authors the commit with the primary email', :aggregate_failures do
+          result = apply_service.new(committer, suggestion).execute
+
+          expect(result[:status]).to eq(:success)
+          expect(project.repository.commit.author_email).to eq(committer.email)
+        end
+      end
 
       context 'when it fails to apply because a file was changed' do
         before do
@@ -331,11 +347,11 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
         end
       end
 
-      context 'single suggestion' do
+      context 'with a single suggestion' do
         let(:author) { suggestions.first.note.author }
         let(:commit) { project.repository.commit }
 
-        context 'author of suggestion applies suggestion' do
+        context 'when the author of the suggestion applies it' do
           before do
             suggestion.note.update!(author_id: user.id)
 
@@ -352,7 +368,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
           end
         end
 
-        context 'another user applies suggestion' do
+        context 'when another user applies suggestion' do
           before do
             apply(suggestions)
           end
@@ -368,7 +384,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
         end
       end
 
-      context 'multiple suggestions' do
+      context 'with multiple suggestions' do
         let(:author_emails) { suggestions.map { |s| s.note.author.commit_email_or_default } }
         let(:first_author) { suggestion.note.author }
         let(:commit) { project.repository.commit }
@@ -398,7 +414,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
         end
       end
 
-      context 'multiple suggestions applied sequentially' do
+      context 'with multiple suggestions applied sequentially' do
         def apply_suggestion(suggestion)
           suggestion.reload
           merge_request.reload
@@ -468,7 +484,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
         end
       end
 
-      context 'multi-line suggestion' do
+      context 'with a multi-line suggestion' do
         let(:popen_content) do
           <<~CONTENT.strip_heredoc
             require 'fileutils'
@@ -523,7 +539,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
         it_behaves_like 'successfully creates commit and updates suggestions'
       end
 
-      context 'remove an empty line suggestion' do
+      context 'when removing an empty line suggestion' do
         let(:popen_content) do
           <<~CONTENT.strip_heredoc
             require 'fileutils'
@@ -581,7 +597,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
       end
     end
 
-    context 'fork-project' do
+    context 'with a fork project' do
       let(:project) { create(:project, :public, :repository) }
 
       let(:forked_project) do
@@ -621,7 +637,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
     end
   end
 
-  context 'no permission' do
+  context 'without permission' do
     let(:merge_request) do
       create(:merge_request, source_project: project, target_project: project)
     end
@@ -631,7 +647,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
         noteable: merge_request, position: position, project: project)
     end
 
-    context 'user cannot write in project repo' do
+    context 'when user cannot write in project repo' do
       before do
         project.add_reporter(user)
       end
@@ -650,7 +666,7 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
     end
   end
 
-  context 'patch is not appliable' do
+  context 'when patch is not appliable' do
     let(:merge_request) do
       create(:merge_request, source_project: project, target_project: project)
     end
@@ -673,15 +689,21 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
       end
     end
 
-    context 'diff file was not found' do
+    context 'when diff file was not found' do
       let(:result) { apply_service.new(user, suggestion).execute }
 
       before do
-        expect(suggestion.note).to receive(:latest_diff_file).and_return(nil)
+        allow(suggestion.note).to receive(:latest_diff_file).and_return(nil)
       end
 
       it 'returns error message' do
         expect(result).to eq(message: 'A file was not found.', status: :error)
+      end
+
+      it 'looks up the diff file once' do
+        result
+
+        expect(suggestion.note).to have_received(:latest_diff_file).once
       end
 
       it_behaves_like 'service not tracking apply suggestion event'
@@ -729,23 +751,46 @@ RSpec.describe Suggestions::ApplyService, feature_category: :code_review_workflo
       it_behaves_like 'service not tracking apply suggestion event'
     end
 
-    context 'suggestion is not appliable' do
+    context 'when suggestion is not appliable' do
       let(:inapplicable_reason) { "Can't apply this suggestion." }
       let(:result) { apply_service.new(user, suggestion).execute }
 
       before do
-        expect(suggestion).to receive(:appliable?).and_return(false)
-        expect(suggestion).to receive(:inapplicable_reason).and_return(inapplicable_reason)
+        allow(suggestion).to receive_messages(appliable?: false, inapplicable_reason: inapplicable_reason)
       end
 
       it 'returns error message' do
         expect(result).to eq(message: inapplicable_reason, status: :error)
       end
 
+      it 'checks appliability once and reads the reason once' do
+        result
+
+        expect(suggestion).to have_received(:appliable?).once
+        expect(suggestion).to have_received(:inapplicable_reason).once
+      end
+
       it_behaves_like 'service not tracking apply suggestion event'
     end
 
-    context 'lines of suggestions overlap' do
+    context 'when suggestion is oversized' do
+      let(:suggestion) do
+        create(:suggestion, note: diff_note, lines_below: Suggestible::MAX_LINES_CONTEXT + 1)
+      end
+
+      let(:result) { apply_service.new(user, suggestion).execute }
+
+      it 'returns error message' do
+        expect(result).to eq(
+          message: 'Cannot apply as this suggestion spans more than 100 lines.',
+          status: :error
+        )
+      end
+
+      it_behaves_like 'service not tracking apply suggestion event'
+    end
+
+    context 'when lines of suggestions overlap' do
       let(:suggestion) do
         create_suggestion(
           to_content: "      raise RuntimeError, 'Explosion'\n      # explosion?\n")

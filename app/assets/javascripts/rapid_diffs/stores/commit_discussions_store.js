@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import { HTTP_STATUS_GONE } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_GONE } from '~/lib/utils/http_status';
 import { useDiffDiscussions } from '~/rapid_diffs/stores/diff_discussions';
 import { useDiffsView } from '~/rapid_diffs/stores/diffs_view';
 
@@ -19,15 +19,16 @@ export const useCommitDiffDiscussions = defineStore('commitDiffDiscussions', () 
     );
   });
 
+  // A note made only of quick actions is applied but not saved, so the response has no
+  // discussion; the actions return quick_actions_status so the caller can show it
   async function createNewDiscussion(noteData) {
-    const {
-      data: { discussion },
-    } = await axios.post(endpoint.value, { note: noteData });
-    diffDiscussions.addDiscussion(discussion);
+    const { data } = await axios.post(endpoint.value, { note: noteData });
+    if (data.discussion) diffDiscussions.addDiscussion(data.discussion);
+    return data.quick_actions_status;
   }
 
   async function createImageDiscussion({ position, noteBody }) {
-    await createNewDiscussion({ note: noteBody, position });
+    return createNewDiscussion({ note: noteBody, position });
   }
 
   async function createLineDiscussion({ discussion: formDiscussion, noteBody, showWhitespace }) {
@@ -36,22 +37,24 @@ export const useCommitDiffDiscussions = defineStore('commitDiffDiscussions', () 
       ...formDiscussion.position,
       ignore_whitespace_change: !resolvedShowWhitespace,
     };
-    const {
-      data: { discussion },
-    } = await axios.post(endpoint.value, {
+    const { data } = await axios.post(endpoint.value, {
       note: { note: noteBody, position },
     });
-    diffDiscussions.replaceDiscussionForm(formDiscussion, discussion);
+    if (data.discussion) {
+      diffDiscussions.replaceDiscussionForm(formDiscussion, data.discussion);
+    } else {
+      diffDiscussions.removeNewLineDiscussionForm(formDiscussion);
+    }
+    return data.quick_actions_status;
   }
 
   async function replyToDiscussion(discussion, noteText) {
-    const {
-      data: { discussion: updated },
-    } = await axios.post(endpoint.value, {
+    const { data } = await axios.post(endpoint.value, {
       in_reply_to_discussion_id: discussion.reply_id,
       note: { note: noteText },
     });
-    diffDiscussions.replaceDiscussion(discussion, updated);
+    if (data.discussion) diffDiscussions.replaceDiscussion(discussion, data.discussion);
+    return data.quick_actions_status;
   }
 
   async function saveNote(note, noteText) {
@@ -114,7 +117,9 @@ export const useCommitDiffDiscussions = defineStore('commitDiffDiscussions', () 
     setDiscussionFormText: diffDiscussions.setDiscussionFormText,
     setNewLineDiscussionFormAutofocus: diffDiscussions.setNewLineDiscussionFormAutofocus,
     setFileDiscussionsHidden: diffDiscussions.setFileDiscussionsHidden,
-    setPositionDiscussionsHidden: diffDiscussions.setPositionDiscussionsHidden,
+    expandLineDiscussions: diffDiscussions.expandLineDiscussions,
+    collapseDiscussion: diffDiscussions.collapseDiscussion,
+    expandDiscussion: diffDiscussions.expandDiscussion,
     discussionsWithForms: computed(() => diffDiscussions.discussionsWithForms),
     findDiscussionsForFile: computed(() => diffDiscussions.findDiscussionsForFile),
     findLinePositionsForFile: computed(() => diffDiscussions.findLinePositionsForFile),

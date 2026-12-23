@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: クラスター証明書を使用したEKSクラスターへの接続（非推奨）
 ---
 
@@ -36,7 +36,7 @@ GitLabから新しいクラスターを作成するには、[Infrastructure as C
 
 {{< /history >}}
 
-前提要件: 
+前提条件: 
 
 - [Amazon Web Services](https://aws.amazon.com/)アカウント。
 - IAMリソースを管理するための権限。

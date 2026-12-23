@@ -1,5 +1,6 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import GitlabSlackApplication from './components/gitlab_slack_application.vue';
 
 export default () => {
@@ -7,8 +8,16 @@ export default () => {
 
   if (!el) return null;
 
-  const { projects, isSignedIn, signInPath, slackLinkPath, gitlabLogoPath, slackLogoPath } =
-    el.dataset;
+  const {
+    projects,
+    groups,
+    instanceWorkspace,
+    isSignedIn,
+    signInPath,
+    slackLinkPath,
+    gitlabLogoPath,
+    slackLogoPath,
+  } = el.dataset;
 
   return initVueApp({
     el,
@@ -16,6 +25,10 @@ export default () => {
     component: GitlabSlackApplication,
     props: {
       projects: JSON.parse(projects),
+      groups: groups ? JSON.parse(groups) : [],
+      instanceWorkspace: instanceWorkspace
+        ? convertObjectPropsToCamelCase(JSON.parse(instanceWorkspace))
+        : null,
       isSignedIn: parseBoolean(isSignedIn),
       signInPath,
       slackLinkPath,

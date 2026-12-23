@@ -17,9 +17,16 @@ module MergeRequests
         sync_any_merge_request_approval_rules
         sync_preexisting_states_approval_rules
         sync_unenforceable_approval_rules
+        recheck_automatic_security_policy_bypasses
       end
 
       private
+
+      def recheck_automatic_security_policy_bypasses
+        ::Security::ScanResultPolicies::AutomaticMergeRequestBypass.schedule_push_rechecks(
+          project, merge_requests_for_source_branch, merge_requests_for_target_branch, actor: current_user
+        )
+      end
 
       def update_approvers_for_source_branch_merge_requests
         merge_requests_for_source_branch.each do |merge_request|
@@ -37,9 +44,9 @@ module MergeRequests
         # only bridges the ~10s until MergeRequestResetApprovalsWorker runs, and
         # code owner rules are already synced synchronously above, so this flag
         # is not the code owner race guard (that is the create flow's longer
-        # TTL). A short TTL avoids leaving a flagged-but-not-reset MR (e.g. one
-        # with no approvals) stuck in `checking` for the full 5 minutes.
-        merge_requests_for(push.branch_name, mr_states: [:opened]).each do |mr|
+        # TTL). Flag only the MRs that the worker processes: it clears the flag
+        # and re-runs auto-merge for those, so no MR is left flagged without it.
+        merge_requests_for_approval_reset(push.branch_name).each do |mr|
           next unless reset_approvals?(mr, newrev)
 
           mr.approval_state.temporarily_unapprove!(ApprovalState::TEMPORARILY_UNAPPROVED_TTL_ON_RESET)
@@ -48,11 +55,7 @@ module MergeRequests
         # We need to make sure the code owner approval rules have all been synced
         #   first, so we delay for 10s. We are trying to pin down and fix the race
         #   condition: https://gitlab.com/gitlab-org/gitlab/-/issues/373846
-        if Feature.enabled?(:use_oldrev_for_approval_reset, project)
-          MergeRequestResetApprovalsWorker.perform_in(10.seconds, project.id, current_user.id, ref, newrev, push.oldrev)
-        else
-          MergeRequestResetApprovalsWorker.perform_in(10.seconds, project.id, current_user.id, ref, newrev)
-        end
+        MergeRequestResetApprovalsWorker.perform_in(10.seconds, project.id, current_user.id, ref, newrev, push.oldrev)
       end
 
       def update_approvers_for_target_branch_merge_requests
@@ -64,10 +67,19 @@ module MergeRequests
       end
 
       def sync_any_merge_request_approval_rules
-        return unless project.approval_policy_rules_targeting_commits?
-
+        # The service's `@project` is the pushed-to project - the fork for fork
+        # merge requests - but policies are enforced by each merge request's
+        # target project.
         merge_requests_for_source_branch.each do |merge_request|
+          next unless approval_policy_rules_targeting_commits?(merge_request.target_project)
+
           ::Security::ScanResultPolicies::SyncAnyMergeRequestApprovalRulesWorker.perform_async(merge_request.id)
+        end
+      end
+
+      def approval_policy_rules_targeting_commits?(target_project)
+        strong_memoize_with(:approval_policy_rules_targeting_commits, target_project.id) do
+          target_project.approval_policy_rules_targeting_commits?
         end
       end
 

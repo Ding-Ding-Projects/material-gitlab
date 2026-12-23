@@ -141,7 +141,7 @@ RSpec.describe ::Search::Elastic::TriggerIndexingWorker, :elastic, feature_categ
 
             it 'enables indexing and reschedules itself' do
               expect(ApplicationSettings::UpdateService).to receive(:new).with(
-                Gitlab::CurrentSettings.current_application_settings,
+                Gitlab::CurrentSettings.writable_application_settings,
                 nil,
                 { elasticsearch_indexing: true }).and_call_original
               expect(task_executor_service).not_to receive(:execute)
@@ -158,7 +158,7 @@ RSpec.describe ::Search::Elastic::TriggerIndexingWorker, :elastic, feature_categ
 
               it 'enables indexing and runs itself without delay' do
                 expect(ApplicationSettings::UpdateService).to receive(:new).with(
-                  Gitlab::CurrentSettings.current_application_settings,
+                  Gitlab::CurrentSettings.writable_application_settings,
                   nil,
                   { elasticsearch_indexing: true }).and_call_original
                 expect(task_executor_service).not_to receive(:execute)
@@ -188,6 +188,30 @@ RSpec.describe ::Search::Elastic::TriggerIndexingWorker, :elastic, feature_categ
           end
 
           perform
+        end
+      end
+
+      context 'with a newer saved setting', :request_store do
+        let(:job_args) { 'initiate' }
+
+        before do
+          stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+          create(:application_setting, elasticsearch_indexing: false)
+          Gitlab::CurrentSettings.expire_current_application_settings
+          stub_ee_application_setting(elasticsearch_indexing: false)
+
+          allow(described_class).to receive(:perform_in)
+        end
+
+        it 'keeps the newer saved value of another setting stored in the same column' do
+          Gitlab::CurrentSettings.current_application_settings
+          ApplicationSetting.current_without_cache.update!(elasticsearch_requeue_workers: true)
+
+          perform
+
+          expect(ApplicationSetting.current_without_cache.elasticsearch).to include(
+            'elasticsearch_requeue_workers' => true
+          )
         end
       end
     end

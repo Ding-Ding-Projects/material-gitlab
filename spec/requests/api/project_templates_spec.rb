@@ -3,21 +3,22 @@
 require 'spec_helper'
 
 RSpec.describe API::ProjectTemplates, feature_category: :source_code_management do
-  let_it_be(:public_project) { create(:project, :public, :repository, create_templates: :merge_request, path: 'path.with.dot') }
+  let_it_be(:public_project) do
+    create(:project, :public, :repository, create_templates: :merge_request, path: 'path.with.dot')
+  end
+
   let_it_be(:private_project) { create(:project, :private, :repository, create_templates: :issue) }
-  let_it_be(:reporter) { create(:user) }
-  let_it_be(:guest) { create(:user) }
+  let_it_be(:reporter) { create(:user, reporter_of: private_project) }
+  let_it_be(:guest) { create(:user, guest_of: private_project) }
 
   let(:url_encoded_path) { "#{public_project.namespace.path}%2F#{public_project.path}" }
 
   before do
     stub_feature_flags(remove_monitor_metrics: false)
-    private_project.add_developer(reporter)
-    private_project.add_guest(guest)
   end
 
   shared_examples 'accepts project paths with dots' do
-    it do
+    it 'responds with 200 OK' do
       subject
 
       expect(response).to have_gitlab_http_status(:ok)
@@ -60,7 +61,7 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to include_pagination_headers
       expect(response).to match_response_schema('public_api/v4/template_list')
-      expect(json_response.map { |t| t['key'] }).to match_array(%w[bug feature_proposal template_test (test)])
+      expect(json_response.pluck('key')).to match_array(%w[bug feature_proposal template_test (test)])
     end
 
     it 'returns merge request templates' do
@@ -69,7 +70,7 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to include_pagination_headers
       expect(response).to match_response_schema('public_api/v4/template_list')
-      expect(json_response.map { |t| t['key'] }).to match_array(%w[bug feature_proposal template_test (test)])
+      expect(json_response.pluck('key')).to match_array(%w[bug feature_proposal template_test (test)])
     end
 
     it 'returns 400 for an unknown template type' do
@@ -84,7 +85,7 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
-    it 'permits access to a developer on a private project' do
+    it 'permits access to a reporter on a private project' do
       get api("/projects/#{private_project.id}/templates/licenses", reporter)
 
       expect(response).to have_gitlab_http_status(:ok)
@@ -96,35 +97,50 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
         get api("/projects/#{private_project.id}/templates/dockerfiles", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the dockerfiles template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the dockerfiles " \
+            "template. Contact your project administrator for assistance."
+        )
       end
 
       it 'denies access to the gitignore' do
         get api("/projects/#{private_project.id}/templates/gitignores", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the gitignores template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the gitignores " \
+            "template. Contact your project administrator for assistance."
+        )
       end
 
       it 'denies access to the gitlab_ci_yml' do
         get api("/projects/#{private_project.id}/templates/gitlab_ci_ymls", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the gitlab_ci_ymls template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the gitlab_ci_ymls " \
+            "template. Contact your project administrator for assistance."
+        )
       end
 
       it 'denies access to the license' do
         get api("/projects/#{private_project.id}/templates/licenses", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the licenses template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the licenses " \
+            "template. Contact your project administrator for assistance."
+        )
       end
 
       it 'denies access to the merge request' do
         get api("/projects/#{private_project.id}/templates/merge_requests", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the merge_requests template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the merge_requests " \
+            "template. Contact your project administrator for assistance."
+        )
       end
     end
 
@@ -135,7 +151,7 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to include_pagination_headers
         expect(response).to match_response_schema('public_api/v4/template_list')
-        expect(json_response.map { |t| t['key'] }).to match_array(%w[bug feature_proposal template_test (test)])
+        expect(json_response.pluck('key')).to match_array(%w[bug feature_proposal template_test (test)])
       end
     end
   end
@@ -241,7 +257,7 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
-    it 'permits access to a developer on a private project' do
+    it 'permits access to a reporter on a private project' do
       get api("/projects/#{private_project.id}/templates/licenses/mit", reporter)
 
       expect(response).to have_gitlab_http_status(:ok)
@@ -255,7 +271,9 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
     it_behaves_like 'authorizing granular token permissions', :read_template do
       let(:user) { reporter }
       let(:boundary_object) { private_project }
-      let(:request) { get api("/projects/#{private_project.id}/templates/dockerfiles/Binary", personal_access_token: pat) }
+      let(:request) do
+        get api("/projects/#{private_project.id}/templates/dockerfiles/Binary", personal_access_token: pat)
+      end
     end
 
     context 'when a guest has no permission to a template' do
@@ -263,35 +281,50 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
         get api("/projects/#{private_project.id}/templates/dockerfiles/Binary", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the dockerfiles template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the dockerfiles " \
+            "template. Contact your project administrator for assistance."
+        )
       end
 
       it 'denies access to the gitignore' do
         get api("/projects/#{private_project.id}/templates/gitignores/Actionscript", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the gitignores template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the gitignores " \
+            "template. Contact your project administrator for assistance."
+        )
       end
 
       it 'denies access to the gitlab_ci_yml' do
         get api("/projects/#{private_project.id}/templates/gitlab_ci_ymls/Android", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the gitlab_ci_ymls template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the gitlab_ci_ymls " \
+            "template. Contact your project administrator for assistance."
+        )
       end
 
       it 'denies access to the license' do
         get api("/projects/#{private_project.id}/templates/licenses/mit", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the licenses template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the licenses " \
+            "template. Contact your project administrator for assistance."
+        )
       end
 
       it 'denies access to the merge request' do
         get api("/projects/#{private_project.id}/templates/merge_requests/feature_proposal", guest)
 
         expect(response).to have_gitlab_http_status(:forbidden)
-        expect(json_response['message']).to eq("403 Forbidden - Your current role does not have the required permissions to access the merge_requests template. Contact your project administrator for assistance.")
+        expect(json_response['message']).to eq(
+          "403 Forbidden - Your current role does not have the required permissions to access the merge_requests " \
+            "template. Contact your project administrator for assistance."
+        )
       end
     end
 
@@ -308,7 +341,7 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
   end
 
   describe 'GET /projects/:id/templates/licenses/:key' do
-    it 'fills placeholders in the license' do
+    it 'keeps instructional appendix placeholders in the AGPL template' do
       get api("/projects/#{public_project.id}/templates/licenses/agpl-3.0"),
         params: { project: 'Project Placeholder', fullname: 'Fullname Placeholder' }
 
@@ -317,8 +350,10 @@ RSpec.describe API::ProjectTemplates, feature_category: :source_code_management 
 
       content = json_response['content']
 
-      expect(content).to include('Project Placeholder')
-      expect(content).to include("Copyright (C) #{Time.now.year}  Fullname Placeholder")
+      expect(content).not_to include('Project Placeholder')
+      expect(content).not_to include("Copyright (C) #{Time.now.year}  Fullname Placeholder")
+      expect(content).to include('<year>')
+      expect(content).to include('<name of author>')
     end
 
     it_behaves_like 'accepts project paths with dots' do

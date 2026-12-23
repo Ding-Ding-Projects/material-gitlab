@@ -364,7 +364,9 @@ module Search
       def klass_to_alias_name(klass:)
         return target_name if klass == Repository
 
-        return ::Search::Elastic::MigrationsIndexConfig.alias_name if klass == ::Search::Elastic::MigrationsIndexConfig
+        if klass == ::Search::Elastic::Types::MigrationsIndexConfig
+          return ::Search::Elastic::Types::MigrationsIndexConfig.index_name
+        end
 
         # If klass is already a proxy object, just return its index_name
         return klass.index_name if klass.is_a?(::Elasticsearch::Model::Proxy::ClassMethodsProxy)

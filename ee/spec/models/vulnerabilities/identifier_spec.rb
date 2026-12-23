@@ -2,8 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Vulnerabilities::Identifier, feature_category: :vulnerability_management do
+RSpec.describe Vulnerabilities::Identifier, feature_category: :vulnerability_management, factory_default: :keep do
   using RSpec::Parameterized::TableSyntax
+
+  let_it_be(:project) { create_default(:project) }
 
   describe 'associations' do
     it { is_expected.to have_many(:finding_identifiers).class_name('Vulnerabilities::FindingIdentifier') }
@@ -13,8 +15,6 @@ RSpec.describe Vulnerabilities::Identifier, feature_category: :vulnerability_man
   end
 
   describe 'validations' do
-    let!(:identifier) { create(:vulnerabilities_identifier) }
-
     it { is_expected.to validate_presence_of(:name) }
     it { is_expected.to validate_presence_of(:project) }
     it { is_expected.to validate_presence_of(:external_type) }
@@ -64,12 +64,12 @@ RSpec.describe Vulnerabilities::Identifier, feature_category: :vulnerability_man
   end
 
   describe '.with_fingerprint' do
-    let(:fingerprint) { 'f5724386167705667ae25a1390c0a516020690ba' }
+    let_it_be(:fingerprint) { 'f5724386167705667ae25a1390c0a516020690ba' }
 
     subject { described_class.with_fingerprint(fingerprint) }
 
     context 'when identifier has the corresponding fingerprint' do
-      let!(:identifier) { create(:vulnerabilities_identifier, fingerprint: fingerprint) }
+      let_it_be(:identifier) { create(:vulnerabilities_identifier, fingerprint: fingerprint) }
 
       it 'selects the identifier' do
         is_expected.to match_array([identifier])
@@ -77,30 +77,7 @@ RSpec.describe Vulnerabilities::Identifier, feature_category: :vulnerability_man
     end
 
     context 'when identifier does not have the corresponding fingerprint' do
-      let!(:identifier) { create(:vulnerabilities_identifier) }
-
-      it 'does not select the identifier' do
-        is_expected.to be_empty
-      end
-    end
-  end
-
-  describe '.with_external_type' do
-    let(:external_type_scope) { 'cwe' }
-    let(:external_type_not_in_scope) { 'cve' }
-
-    subject { described_class.with_external_type(external_type_scope) }
-
-    context 'when identifier has the corresponding external_type' do
-      let!(:identifier) { create(:vulnerabilities_identifier, external_type: external_type_scope) }
-
-      it 'selects the identifier' do
-        is_expected.to match_array([identifier])
-      end
-    end
-
-    context 'when identifier does not have the corresponding external_type' do
-      let!(:identifier) { create(:vulnerabilities_identifier, external_type: external_type_not_in_scope) }
+      let_it_be(:identifier) { create(:vulnerabilities_identifier) }
 
       it 'does not select the identifier' do
         is_expected.to be_empty
@@ -241,11 +218,12 @@ RSpec.describe Vulnerabilities::Identifier, feature_category: :vulnerability_man
       let_it_be(:group) { create(:group) }
       let_it_be(:subgroup) { create(:group, parent: group) }
       let_it_be(:other_group) { create(:group) }
+      let_it_be(:project_creator) { create(:user) }
 
-      let_it_be(:group_project_1) { create(:project, group: group) }
-      let_it_be(:group_project_2) { create(:project, group: group) }
-      let_it_be(:subgroup_project_1) { create(:project, group: subgroup) }
-      let_it_be(:other_group_project) { create(:project, group: other_group) }
+      let_it_be(:group_project_1) { create(:project, group: group, creator: project_creator) }
+      let_it_be(:group_project_2) { create(:project, group: group, creator: project_creator) }
+      let_it_be(:subgroup_project_1) { create(:project, group: subgroup, creator: project_creator) }
+      let_it_be(:other_group_project) { create(:project, group: other_group, creator: project_creator) }
 
       let_it_be(:group_project_1_stat) { create(:vulnerability_statistic, project: group_project_1) }
       let_it_be(:group_project_2_stat) { create(:vulnerability_statistic, project: group_project_2) }

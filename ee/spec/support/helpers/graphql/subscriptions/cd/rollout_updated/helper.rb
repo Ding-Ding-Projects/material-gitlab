@@ -11,11 +11,12 @@ module Graphql
             subscription_channel.mock_broadcasted_messages.first
           end
 
-          def cd_rollout_updated_subscription(application, current_user)
+          def cd_rollout_updated_subscription(application, current_user, access_token: nil)
             mock_channel = Graphql::Subscriptions::ActionCable::MockActionCable.get_mock_channel
             query = cd_rollout_updated_subscription_query(application)
 
-            GitlabSchema.execute(query, context: { current_user: current_user, channel: mock_channel })
+            GitlabSchema.execute(query,
+              context: { current_user: current_user, channel: mock_channel, access_token: access_token }.compact)
 
             mock_channel
           end

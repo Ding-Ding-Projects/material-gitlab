@@ -1,9 +1,13 @@
 import { GlAlert, GlSkeletonLoader } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import {
+  REPOSITORY_KIND_HOSTED,
+  REPOSITORY_KIND_REMOTE,
+} from 'ee/packages_and_registries/artifact_registry/constants';
 import ArtifactsEmptyState from 'ee/packages_and_registries/artifact_registry/repositories/detail/artifacts_empty_state.vue';
 import ArtifactsSection from 'ee/packages_and_registries/artifact_registry/repositories/detail/artifacts_section.vue';
 import ArtifactsTable from 'ee/packages_and_registries/artifact_registry/repositories/detail/artifacts_table.vue';
-import { mockImagePage, mockRepository } from '../../mock_data';
+import { mockImagePage, mockRepository, mockRepositoryPermissions } from '../../mock_data';
 
 describe('ArtifactRegistryArtifactsSection', () => {
   let wrapper;
@@ -15,7 +19,12 @@ describe('ArtifactRegistryArtifactsSection', () => {
 
   const createComponent = (props = {}) => {
     wrapper = shallowMountExtended(ArtifactsSection, {
-      propsData: { name: mockRepository.name, format: 'DOCKER', ...props },
+      propsData: {
+        name: mockRepository.name,
+        format: 'DOCKER',
+        kind: REPOSITORY_KIND_HOSTED,
+        ...props,
+      },
     });
   };
 
@@ -33,13 +42,20 @@ describe('ArtifactRegistryArtifactsSection', () => {
     });
   });
 
+  describe('while a refetch is in flight over rows it already holds', () => {
+    beforeEach(() => createComponent({ loading: true, artifacts: mockImagePage.nodes }));
+
+    it('keeps the table mounted and marks it as loading', () => {
+      expect(findSkeleton().exists()).toBe(false);
+      expect(findTable().props('isLoading')).toBe(true);
+    });
+  });
+
   describe('when the read failed', () => {
     beforeEach(() => createComponent({ hasError: true }));
 
-    it('reports the failure in this region', () => {
-      expect(wrapper.findByTestId('artifacts-error').text()).toBe(
-        'The Artifact Registry service is unavailable.',
-      );
+    it('says in this region that the artifacts failed to load', () => {
+      expect(wrapper.findByTestId('artifacts-error').text()).toBe('Failed to load artifacts.');
     });
 
     it('renders no table and no empty state', () => {
@@ -54,37 +70,93 @@ describe('ArtifactRegistryArtifactsSection', () => {
       expect(findAlert().exists()).toBe(true);
       expect(findEmptyState().exists()).toBe(false);
     });
+
+    it('reports it ahead of a remote repository’s empty table, for the same reason', () => {
+      createComponent({ kind: REPOSITORY_KIND_REMOTE, hasError: true, artifacts: [] });
+
+      expect(findAlert().exists()).toBe(true);
+      expect(findTable().exists()).toBe(false);
+    });
   });
 
   describe('when the repository holds artifacts', () => {
     beforeEach(() => createComponent({ artifacts: mockImagePage.nodes }));
 
     it('renders them in the table', () => {
-      expect(findTable().props()).toMatchObject({
+      expect(findTable().props()).toEqual({
         name: mockRepository.name,
         format: 'DOCKER',
+        kind: REPOSITORY_KIND_HOSTED,
         artifacts: mockImagePage.nodes,
+        permissions: null,
+        isLoading: false,
       });
     });
 
     it('renders no empty state', () => {
       expect(findEmptyState().exists()).toBe(false);
     });
+
+    // The kind decides the table's columns and whether a row links, so a section that kept the
+    // hosted shape would render a remote repository as a hosted one.
+    it('hands the table a remote repository’s kind', () => {
+      createComponent({ kind: REPOSITORY_KIND_REMOTE, artifacts: mockImagePage.nodes });
+
+      expect(findTable().props('kind')).toBe(REPOSITORY_KIND_REMOTE);
+    });
   });
 
-  describe('when the repository holds no artifacts', () => {
+  describe('when the table reports an accepted delete', () => {
+    beforeEach(() => {
+      createComponent({ artifacts: mockImagePage.nodes });
+      findTable().vm.$emit('delete-accepted');
+    });
+
+    it('passes it on, so the page refreshes its list', () => {
+      expect(wrapper.emitted('delete-accepted')).toHaveLength(1);
+    });
+  });
+
+  describe('when the repository holds artifacts and the verdicts have resolved', () => {
+    const permissions = mockRepositoryPermissions();
+
+    beforeEach(() => createComponent({ artifacts: mockImagePage.nodes, permissions }));
+
+    it('hands the table the verdicts it was given', () => {
+      expect(findTable().props('permissions')).toEqual(permissions);
+    });
+  });
+
+  describe('when a hosted repository holds no artifacts', () => {
     beforeEach(() => createComponent({ artifacts: [] }));
 
     it('shows the empty state', () => {
       expect(findEmptyState().props()).toEqual({
         name: mockRepository.name,
         format: 'DOCKER',
+        kind: REPOSITORY_KIND_HOSTED,
       });
     });
 
     it('renders no table', () => {
       expect(findTable().exists()).toBe(false);
       expect(findAlert().exists()).toBe(false);
+    });
+  });
+
+  describe('when a remote repository holds no artifacts', () => {
+    beforeEach(() => createComponent({ kind: REPOSITORY_KIND_REMOTE, artifacts: [] }));
+
+    it('shows the empty state for a remote repository', () => {
+      expect(findEmptyState().props()).toEqual({
+        name: mockRepository.name,
+        format: 'DOCKER',
+        kind: REPOSITORY_KIND_REMOTE,
+      });
+    });
+
+    it('renders no table', () => {
+      expect(findTable().exists()).toBe(false);
     });
   });
 });

@@ -10,32 +10,28 @@ RSpec.describe Gitlab::Cleanup::OrphanJobArtifactFilesBatch, feature_category: :
 
   subject(:batch) { described_class.new(batch_size: batch_size, dry_run: dry_run) }
 
-  context 'Geo secondary' do
-    let(:max_artifact_id) { Ci::JobArtifact.maximum(:id).to_i }
-    let(:orphan_id_1) { max_artifact_id + 1 }
-    let(:orphan_id_2) { max_artifact_id + 2 }
-    let!(:orphan_registry_1) { create(:geo_job_artifact_registry, artifact_id: orphan_id_1) }
-    let!(:orphan_registry_2) { create(:geo_job_artifact_registry, artifact_id: orphan_id_2) }
+  context 'with Geo secondary' do
+    let!(:orphan_registry_1) { create(:geo_job_artifact_registry, :orphan) }
+    let!(:orphan_registry_2) { create(:geo_job_artifact_registry, :orphan) }
 
     before do
       stub_secondary_node
 
-      batch << "/tmp/foo/bar/#{orphan_id_1}"
-      batch << "/tmp/foo/bar/#{orphan_id_2}"
+      batch << "/tmp/foo/bar/#{orphan_registry_1.artifact_id}"
+      batch << "/tmp/foo/bar/#{orphan_registry_2.artifact_id}"
     end
 
-    context 'no dry run' do
+    context 'without dry run' do
       let(:dry_run) { false }
 
-      it 'deletes registries for the found artifacts',
-        quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/444876' do
+      it 'deletes registries for the found artifacts' do
         expect { batch.clean! }.to change { Geo::JobArtifactRegistry.count }.by(-2)
         expect(batch.geo_registries_count).to eq(2)
       end
     end
 
     context 'with dry run' do
-      it 'does not remove registries', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/463508' do
+      it 'does not remove registries' do
         create(:geo_job_artifact_registry)
         create(:geo_job_artifact_registry, :orphan)
 

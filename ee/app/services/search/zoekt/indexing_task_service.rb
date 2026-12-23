@@ -6,8 +6,6 @@ module Search
       include ::Gitlab::Utils::StrongMemoize
       include Gitlab::Loggable
 
-      WATERMARK_RESCHEDULE_INTERVAL = 30.minutes
-
       def self.execute(...)
         new(...).execute
       end

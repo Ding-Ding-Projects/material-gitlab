@@ -4,12 +4,19 @@ module Dora
   class AggregateScoresService < BaseContainerService
     include ::Gitlab::Utils::StrongMemoize
 
+    CACHE_TTL = 10.minutes
+
     def execute
       return ServiceResponse.error(message: _('Container must be a group.')) unless group_container?
       return authorization_error unless authorized?
 
-      ServiceResponse.success(payload: { aggregations: aggregated_counts_by_metric,
-                                         projects_without_dora_data_count: projects_without_any_scores_count })
+      payload = with_cache do
+        { aggregations: aggregated_counts_by_metric,
+          projects_without_dora_data_count: projects_without_any_scores_count,
+          authorized_projects_count: authorized_projects.count }
+      end
+
+      ServiceResponse.success(payload: payload)
     end
 
     def authorized_projects
@@ -20,6 +27,22 @@ module Dora
     strong_memoize_attr :authorized_projects
 
     private
+
+    # The user is part of the key because GroupProjectsFinder filters by what the user can see.
+    def with_cache(&block)
+      Rails.cache.fetch(cache_key, expires_in: CACHE_TTL, &block)
+    end
+
+    def cache_key
+      filters = params.to_h.transform_values { |value| value.is_a?(Array) ? value.sort : value }.sort.to_h
+      # Digest of the JSON, because expand_cache_key joins with '/' and topic names may contain it.
+      filters_digest = OpenSSL::Digest::SHA256.hexdigest(Gitlab::Json.dump(filters))
+
+      [
+        'dora', 'aggregate_scores', 'v1', group.id, current_user.id,
+        filters_digest, beginning_of_last_month.to_date.iso8601
+      ]
+    end
 
     def aggregated_counts_by_metric
       DailyMetrics::AVAILABLE_METRICS.map { |metric_name| counts_by_metric(metric_name) }
@@ -80,7 +103,7 @@ module Dora
     end
 
     def authorized?
-      can?(current_user, :read_dora4_analytics, container)
+      Ability.allowed?(current_user, :read_dora4_analytics, container)
     end
 
     def authorization_error

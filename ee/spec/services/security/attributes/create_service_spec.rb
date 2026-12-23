@@ -89,6 +89,7 @@ RSpec.describe Security::Attributes::CreateService, feature_category: :security_
         audit_events.each do |audit_event|
           expect(audit_event.details).to include(
             event_name: 'security_attribute_created',
+            organization_id: namespace.organization_id,
             author_name: user.name,
             category_name: category.name
           )
@@ -241,7 +242,9 @@ RSpec.describe Security::Attributes::CreateService, feature_category: :security_
     end
   end
 
+  # @param event [Object] Audit event pushed to Gitlab::Audit::EventQueue
+  # @return [Boolean]
   def security_attribute_created_event?(event)
-    event.is_a?(AuditEvent) && event.details[:event_name] == 'security_attribute_created'
+    event.is_a?(AuditEvents::GroupAuditEvent) && event.details[:event_name] == 'security_attribute_created'
   end
 end

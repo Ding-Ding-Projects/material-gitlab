@@ -2,20 +2,22 @@
 
 module MergeTrains
   class CreatePipelineService < BaseService
-    def execute(merge_request, previous_ref, create_mergeable_ref)
+    def execute(merge_request, previous_ref, create_mergeable_ref, timings: MergeTrains::RefreshTimings.new)
       validation_status = validate(merge_request)
       return validation_status unless validation_status[:status] == :success
 
-      merge_status = create_train_ref(merge_request, previous_ref, create_mergeable_ref)
+      merge_status = timings.instrument(:train_ref) do
+        create_train_ref(merge_request, previous_ref, create_mergeable_ref)
+      end
       return error(merge_status[:message]) unless merge_status[:status] == :success
 
-      create_pipeline(merge_request, merge_status)
+      create_pipeline(merge_request, merge_status, timings)
     end
 
     private
 
     def validate(merge_request)
-      return error('merge trains is disabled') unless merge_request.project.merge_trains_enabled?
+      return error('merge trains are disabled.') unless merge_request.project.merge_trains_enabled?
       return error('merge request is not on a merge train') unless merge_request.on_train?
 
       success
@@ -53,13 +55,15 @@ module MergeTrains
       end
     end
 
-    def create_pipeline(merge_request, merge_status)
-      response = ::Ci::CreatePipelineService.new(merge_request.target_project, merge_request.merge_user,
-        ref: merge_request.train_ref_path,
-        checkout_sha: merge_status[:commit_id],
-        target_sha: merge_status[:target_id],
-        source_sha: merge_status[:source_id])
-        .execute(:merge_request_event, merge_request: merge_request)
+    def create_pipeline(merge_request, merge_status, timings)
+      response = timings.instrument(:pipeline_creation) do
+        ::Ci::CreatePipelineService.new(merge_request.target_project, merge_request.merge_user,
+          ref: merge_request.train_ref_path,
+          checkout_sha: merge_status[:commit_id],
+          target_sha: merge_status[:target_id],
+          source_sha: merge_status[:source_id])
+          .execute(:merge_request_event, merge_request: merge_request)
+      end
 
       return error(response.message) if response.error? && !response.payload.persisted?
 

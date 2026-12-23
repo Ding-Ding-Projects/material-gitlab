@@ -42,27 +42,7 @@ export default {
     },
   },
   i18n: {
-    nameLabel: s__('VirtualRegistry|Name'),
-    upstreamUrlLabel: s__('VirtualRegistry|Upstream URL'),
-    upstreamUrlDescription: s__(
-      'VirtualRegistry|You can add GitLab-hosted repositories as upstreams. Use your GitLab username and a personal access token as the password.',
-    ),
-    upstreamUrlWarning: s__(
-      'VirtualRegistry|Changing the URL will clear the username and password.',
-    ),
-    descriptionLabel: s__('VirtualRegistry|Description (optional)'),
-    usernameLabel: s__('VirtualRegistry|Username (optional)'),
-    passwordLabel: s__('VirtualRegistry|Password (optional)'),
-    passwordDescription: s__(
-      'VirtualRegistry|Enter a personal access token for GitLab-hosted upstreams.',
-    ),
-    passwordPlaceholder: s__('VirtualRegistry|Enter password'),
-    cacheValidityHoursLabel: s__('VirtualRegistry|Artifact caching period'),
     cacheValidityHoursHelpText: s__('VirtualRegistry|Time in hours'),
-    createUpstreamButtonLabel: s__('VirtualRegistry|Create upstream'),
-    metadataCacheValidityHoursLabel: s__('VirtualRegistry|Metadata caching period'),
-    invalidUrl: s__('VirtualRegistry|Please provide a valid URL.'),
-    cancelButtonLabel: __('Cancel'),
   },
   /**
    * @event submit - Emitted when the form is submitted
@@ -144,7 +124,7 @@ export default {
       return '';
     },
     saveButtonText() {
-      return this.upstream.id ? __('Save changes') : this.$options.i18n.createUpstreamButtonLabel;
+      return this.upstream.id ? __('Save changes') : s__('VirtualRegistry|Create upstream');
     },
     isMavenCentralUrl() {
       return this.mavenCentralUrl && this.form.url.startsWith(this.mavenCentralUrl);
@@ -179,7 +159,7 @@ export default {
 </script>
 <template>
   <gl-form @submit.prevent="submit">
-    <gl-form-group :label="$options.i18n.nameLabel" :label-for="$options.ids.nameInputId">
+    <gl-form-group :label="s__('VirtualRegistry|Name')" :label-for="$options.ids.nameInputId">
       <gl-form-input
         :id="$options.ids.nameInputId"
         v-model="form.name"
@@ -189,9 +169,9 @@ export default {
       />
     </gl-form-group>
     <gl-form-group
-      :label="$options.i18n.upstreamUrlLabel"
+      :label="s__('VirtualRegistry|Upstream URL')"
       :label-for="$options.ids.upstreamUrlInputId"
-      :invalid-feedback="$options.i18n.invalidUrl"
+      :invalid-feedback="s__('VirtualRegistry|Please provide a valid URL.')"
       :state="isValidUrlState"
     >
       <gl-form-input
@@ -204,13 +184,21 @@ export default {
       />
       <template #description>
         <div data-testid="upstream-url-description">
-          <p>{{ $options.i18n.upstreamUrlDescription }}</p>
-          <p v-if="upstream.id">{{ $options.i18n.upstreamUrlWarning }}</p>
+          <p>
+            {{
+              s__(
+                'VirtualRegistry|You can add GitLab-hosted repositories as upstreams. Use your GitLab username and a personal access token as the password.',
+              )
+            }}
+          </p>
+          <p v-if="upstream.id">
+            {{ s__('VirtualRegistry|Changing the URL will clear the username and password.') }}
+          </p>
         </div>
       </template>
     </gl-form-group>
     <gl-form-group
-      :label="$options.i18n.descriptionLabel"
+      :label="s__('VirtualRegistry|Description (optional)')"
       :label-for="$options.ids.descriptionInputId"
     >
       <gl-form-textarea
@@ -219,7 +207,10 @@ export default {
         data-testid="description-input"
       />
     </gl-form-group>
-    <gl-form-group :label="$options.i18n.usernameLabel" :label-for="$options.ids.usernameInputId">
+    <gl-form-group
+      :label="s__('VirtualRegistry|Username (optional)')"
+      :label-for="$options.ids.usernameInputId"
+    >
       <gl-form-input
         :id="$options.ids.usernameInputId"
         v-model="form.username"
@@ -227,9 +218,11 @@ export default {
       />
     </gl-form-group>
     <gl-form-group
-      :label="$options.i18n.passwordLabel"
+      :label="s__('VirtualRegistry|Password (optional)')"
       :label-for="$options.ids.passwordInputId"
-      :description="$options.i18n.passwordDescription"
+      :description="
+        s__('VirtualRegistry|Enter a personal access token for GitLab-hosted upstreams.')
+      "
     >
       <gl-form-input
         :id="$options.ids.passwordInputId"
@@ -240,7 +233,7 @@ export default {
       />
     </gl-form-group>
     <gl-form-group
-      :label="$options.i18n.cacheValidityHoursLabel"
+      :label="s__('VirtualRegistry|Artifact caching period')"
       :label-for="$options.ids.cacheValidityHoursInputId"
       :label-description="$options.i18n.cacheValidityHoursHelpText"
       :description="cacheValidityHoursDescription"
@@ -268,7 +261,7 @@ export default {
     </gl-form-group>
     <gl-form-group
       v-if="isMavenUpstream"
-      :label="$options.i18n.metadataCacheValidityHoursLabel"
+      :label="s__('VirtualRegistry|Metadata caching period')"
       :label-for="$options.ids.metadataCacheValidityHoursInputId"
       :label-description="$options.i18n.cacheValidityHoursHelpText"
     >
@@ -301,7 +294,7 @@ export default {
           category="secondary"
           @click="cancel"
         >
-          {{ $options.i18n.cancelButtonLabel }}
+          {{ __('Cancel') }}
         </gl-button>
         <test-upstream-button
           :disabled="isTestUpstreamButtonDisabled"
@@ -312,7 +305,7 @@ export default {
         />
       </div>
       <div>
-        <slot name="actions"></slot>
+        <slot name="actions" />
       </div>
     </div>
   </gl-form>

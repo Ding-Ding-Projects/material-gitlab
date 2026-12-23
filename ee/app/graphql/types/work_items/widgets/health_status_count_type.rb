@@ -8,6 +8,8 @@ module Types
         graphql_name 'WorkItemWidgetHealthStatusCount'
         description 'Represents work item counts for the health status'
 
+        authorize_granular_token parent_authorizes: :read_work_item
+
         field :health_status, ::Types::HealthStatusEnum, null: false,
           description: 'Health status of the work items.'
 

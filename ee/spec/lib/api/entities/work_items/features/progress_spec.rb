@@ -32,6 +32,25 @@ RSpec.describe API::Entities::WorkItems::Features::Progress, feature_category: :
       )
     end
 
+    context 'when the values are stored as floats' do
+      # The work_item_progresses value columns are double precision.
+      let(:widget) do
+        instance_double(
+          WorkItems::Widgets::Progress,
+          progress: 65,
+          updated_at: updated_at,
+          current_value: 13.0,
+          start_value: 0.0,
+          end_value: 20.0
+        )
+      end
+
+      it 'exposes the values as integers' do
+        expect(representation.values_at(:current_value, :start_value, :end_value)).to all(be_an(Integer))
+        expect(representation).to include(current_value: 13, start_value: 0, end_value: 20)
+      end
+    end
+
     context 'when progress is nil' do
       let(:widget) do
         instance_double(

@@ -45,8 +45,11 @@ RSpec.describe 'getting approval project rules for a branch rule', feature_categ
   end
 
   context 'when the user does not have read_approval_rule abilities' do
-    before do
+    before_all do
       project.add_guest(current_user)
+    end
+
+    before do
       post_graphql(query, current_user: current_user, variables: variables)
     end
 

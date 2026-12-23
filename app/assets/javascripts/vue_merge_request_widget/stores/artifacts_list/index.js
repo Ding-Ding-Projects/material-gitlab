@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import Visibility from 'visibilityjs';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { s__, n__ } from '~/locale';
 import Poll from '~/lib/utils/poll';
 

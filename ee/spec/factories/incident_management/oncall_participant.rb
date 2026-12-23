@@ -2,7 +2,7 @@
 
 FactoryBot.define do
   factory :incident_management_oncall_participant, class: 'IncidentManagement::OncallParticipant' do
-    association :rotation, factory: :incident_management_oncall_rotation
+    rotation { association(:incident_management_oncall_rotation, **@overrides.slice(:project).compact) }
     association :user, factory: :user
     project { rotation.project }
     color_palette { IncidentManagement::OncallParticipant.color_palettes.first.first }
@@ -19,7 +19,7 @@ FactoryBot.define do
     end
 
     trait :utc do
-      association :rotation, :utc, factory: :incident_management_oncall_rotation
+      rotation { association(:incident_management_oncall_rotation, :utc, **@overrides.slice(:project).compact) }
     end
   end
 end

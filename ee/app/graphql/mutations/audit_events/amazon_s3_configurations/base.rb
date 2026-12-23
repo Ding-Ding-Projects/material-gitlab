@@ -15,7 +15,7 @@ module Mutations
             scope: config.group,
             target: config.group,
             message: "#{action.capitalize} Amazon S3 configuration with name: #{config.name} bucket: " \
-                     "#{config.bucket_name} and AWS region: #{config.aws_region}"
+              "#{config.bucket_name} and AWS region: #{config.aws_region}"
           }
 
           ::Gitlab::Audit::Auditor.audit(audit_context)

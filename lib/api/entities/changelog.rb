@@ -3,7 +3,8 @@
 module API
   module Entities
     class Changelog < Grape::Entity
-      expose :to_s, as: :notes, documentation: { type: 'String', example: '## 1.0.0 (2023-01-01)' }
+      expose :to_s, as: :notes, documentation: { type: 'String', example: '## 1.0.0 (2023-01-01)',
+                                                 desc: 'Generated changelog data in Markdown format.' }
     end
   end
 end

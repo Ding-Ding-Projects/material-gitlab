@@ -5,7 +5,7 @@ import EMPTY_CHART_SVG from '@gitlab/svgs/dist/illustrations/empty-state/empty-c
 import { GlFormTextarea, GlButton, GlDashboardPanel, GlEmptyState, GlLink } from '@gitlab/ui';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import AnalyticsDashboardPanel from '~/analytics/shared/components/analytics_dashboard_panel.vue';
+import AnalyticsDashboardPanel from '~/explore/analytics_dashboards/components/analytics_dashboard_panel.vue';
 import { wrapGlqlInVisualization, parseGlqlTitle } from 'ee/explore/analytics_dashboards/utils';
 
 export default {

@@ -104,7 +104,12 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
       new_bigint_columns.each do |column, expectation|
         metadata = all_columns[column.to_s]
         expect(metadata.sql_type).to eq(type)
-        expect(metadata).to have_attributes(expectation)
+
+        # Rails 8.1 type-casts column defaults, so an integer default reads back
+        # as 0 rather than "0". Compare it by value, not by type.
+        attributes = expectation.except(:default)
+        expect(metadata).to have_attributes(attributes)
+        expect(metadata.default&.to_s).to eq(expectation[:default]&.to_s) if expectation.key?(:default)
       end
     end
   end
@@ -311,6 +316,74 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
                   nullable_column_with_default_convert_to_bigint: 222
                 )
               end
+
+              context 'when a nullable column has a not-null check constraint' do
+                before do
+                  migration.add_not_null_constraint(
+                    table_name,
+                    :nullable_column,
+                    constraint_name: 'check_nullable_column_not_null'
+                  )
+                end
+
+                it 'copies the constraint to the conversion column as not valid' do
+                  execution
+
+                  constraint = not_null_check_constraint(:nullable_column_convert_to_bigint)
+
+                  expect(constraint).to be_present
+                  expect(constraint).not_to be_validated
+                end
+
+                it 'keeps an existing not-null check on the conversion column without duplicating it' do
+                  migration.add_column(table_name, :nullable_column_convert_to_bigint, :bigint)
+                  migration.add_not_null_constraint(
+                    table_name,
+                    :nullable_column_convert_to_bigint,
+                    constraint_name: 'check_bigint_not_null',
+                    validate: false
+                  )
+
+                  execution
+
+                  expect(connection.check_constraints(table_name).map(&:name))
+                    .to contain_exactly('check_nullable_column_not_null', 'check_bigint_not_null')
+                end
+              end
+
+              context 'when a nullable column has a not valid not-null check constraint' do
+                before do
+                  migration.add_not_null_constraint(
+                    table_name,
+                    :nullable_column,
+                    constraint_name: 'check_nullable_column_not_null',
+                    validate: false
+                  )
+                end
+
+                it 'does not copy the constraint to the conversion column' do
+                  execution
+
+                  expect(not_null_check_constraint(:nullable_column_convert_to_bigint)).to be_nil
+                end
+              end
+
+              context 'when a nullable column has another check constraint' do
+                before do
+                  migration.add_check_constraint(
+                    table_name,
+                    'nullable_column > 0',
+                    'check_nullable_column_positive'
+                  )
+                end
+
+                it 'does not copy the constraint to the conversion column' do
+                  execution
+
+                  expect(connection.check_constraints(table_name).map(&:expression))
+                    .to contain_exactly('nullable_column > 0')
+                end
+              end
             end
 
             context 'when columns include all bigint columns as well' do
@@ -485,6 +558,52 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
           )
         end
 
+        context 'when a nullable source column has a not-null check constraint' do
+          before do
+            migration.add_not_null_constraint(
+              table_name,
+              :nullable_column,
+              constraint_name: migration.check_constraint_name(
+                table_name,
+                :nullable_column_convert_to_bigint,
+                'not_null'
+              )
+            )
+          end
+
+          it 'copies the constraint to the restored column as not valid' do
+            execution
+
+            constraint = not_null_check_constraint(:nullable_column_convert_to_bigint)
+
+            expect(constraint).to be_present
+            expect(constraint).not_to be_validated
+            expect(constraint.name).to eq(
+              migration.check_constraint_name(table_name, :nullable_column, 'not_null')
+            )
+          end
+
+          context 'when run inside the transaction of a transactional migration' do
+            before do
+              allow(migration).to receive(:transaction_open?).and_call_original
+              allow(connection).to receive(:transaction_open?).and_call_original
+            end
+
+            it 'copies the constraint to the restored column as not valid' do
+              migration.transaction do
+                expect(migration.transaction_open?).to be(true)
+
+                execution
+              end
+
+              constraint = not_null_check_constraint(:nullable_column_convert_to_bigint)
+
+              expect(constraint).to be_present
+              expect(constraint).not_to be_validated
+            end
+          end
+        end
+
         context 'for composite primary key' do
           let(:create_table) do
             migration.create_table table_name, primary_key: [:id, :partition_id] do |t|
@@ -595,11 +714,17 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
                 t.bigint :id, primary_key: true
                 t.integer :partition_id
               end
+
+              migration.add_not_null_constraint(table_name, :partition_id)
             end
 
             it 'removes the swapped columns' do
               expect(migration.column_for(table_name, column_names.first).sql_type).to eq('integer')
+              complete_backfill
+              converter.dup.validate_not_null_constraints
               migration.extend(Gitlab::Database::MigrationHelpers::Swapping)
+              # The shared stub reports no open transaction, which `swap_columns` requires.
+              allow(migration).to receive(:transaction_open?).and_return(true)
               migration.swap_columns(table_name, :partition_id, :partition_id_convert_to_bigint)
               expect(migration.column_for(table_name, column_names.first).sql_type).to eq('bigint')
 
@@ -615,6 +740,44 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
 
               expect_function_not_to_exist(removed_trigger_name)
               expect_trigger_not_to_exist(table_name, removed_trigger_name)
+
+              constraint = not_null_check_constraint(:partition_id)
+
+              expect(constraint).to be_present
+              expect(constraint).to be_validated
+              expect(constraint.name).to eq(
+                migration.check_constraint_name(table_name, :partition_id, 'not_null')
+              )
+              expect { table(table_name).create!(id: 1, partition_id: nil) }
+                .to raise_error(ActiveRecord::StatementInvalid)
+            end
+
+            it 'restores the canonical constraint when cleanup is reverted' do
+              complete_backfill
+              converter.dup.validate_not_null_constraints
+              migration.extend(Gitlab::Database::MigrationHelpers::Swapping)
+              swap_columns = -> do
+                allow(migration).to receive(:transaction_open?).and_return(true)
+                migration.swap_columns(table_name, :partition_id, :partition_id_convert_to_bigint)
+                allow(migration).to receive(:transaction_open?).and_return(false)
+              end
+
+              swap_columns.call
+              execution
+
+              converter.restore_cleanup
+              swap_columns.call
+              converter.revert_init
+
+              constraint = not_null_check_constraint(:partition_id)
+
+              expect(constraint).to be_present
+              expect(constraint.name).to eq(
+                migration.check_constraint_name(table_name, :partition_id, 'not_null')
+              )
+              expect(not_null_check_constraint(:partition_id_convert_to_bigint)).to be_nil
+              expect { table(table_name).create!(id: 1, partition_id: nil) }
+                .to raise_error(ActiveRecord::StatementInvalid)
             end
           end
         end
@@ -699,6 +862,8 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
             it 'removes the swapped columns' do
               expect(migration.column_for(table_name, column_names.first).sql_type).to eq('integer')
               migration.extend(Gitlab::Database::MigrationHelpers::Swapping)
+              # The shared stub reports no open transaction, which `swap_columns` requires.
+              allow(migration).to receive(:transaction_open?).and_return(true)
               migration.swap_columns(table_name, :partition_id, :partition_id_convert_to_bigint)
               expect(migration.column_for(table_name, column_names.first).sql_type).to eq('bigint')
 
@@ -894,6 +1059,80 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
                 .to('finalized')
           end
         end
+
+        context 'when the source column has a not-null check constraint' do
+          before do
+            migration.add_not_null_constraint(table_name, :nullable_column)
+            converter.dup.init
+            queue_backfill
+          end
+
+          it 'finishes the backfill in a DML-only migration and leaves the constraint not valid' do
+            expect { run_as_migration { execution } }
+              .to change { Gitlab::Database::BackgroundMigration::BatchedMigration.first.human_status_name }
+                .to('finalized')
+
+            expect(not_null_check_constraint(:nullable_column_convert_to_bigint)).not_to be_validated
+          end
+        end
+      end
+    end
+  end
+
+  describe '#validate_not_null_constraints' do
+    let(:execution) do
+      converter.validate_not_null_constraints
+    end
+
+    it_behaves_like 'raising error when table does not exist'
+
+    context 'when target table exists' do
+      before do
+        create_table
+      end
+
+      it_behaves_like 'raising error when some column does not exist'
+
+      context 'when all columns exist' do
+        let(:column_names) do
+          [:id, :ids, :non_nullable_column, :non_nullable_column_with_default, :nullable_column,
+            :nullable_column_with_default, :bigint_id, :bigint_ids]
+        end
+
+        context 'when the conversion column has a copied not-null check constraint' do
+          before do
+            migration.add_not_null_constraint(table_name, :nullable_column)
+            converter.dup.init
+            complete_backfill
+          end
+
+          it 'validates the copied constraint' do
+            expect { execution }
+              .to change { not_null_check_constraint(:nullable_column_convert_to_bigint).validated? }
+                .from(false).to(true)
+          end
+
+          it 'skips validation when the copied constraint is already validated' do
+            constraint = not_null_check_constraint(:nullable_column_convert_to_bigint)
+            migration.validate_check_constraint(table_name, constraint.name)
+
+            expect(migration).not_to receive(:validate_check_constraint)
+
+            execution
+          end
+        end
+
+        context 'when no conversion column has a not-null check constraint' do
+          before do
+            converter.dup.init
+          end
+
+          it 'does not validate any constraint' do
+            expect(migration).not_to receive(:validate_check_constraint)
+
+            execution
+          end
+        end
       end
     end
   end
@@ -969,6 +1208,33 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
 
   def all_column_names
     migration.columns(table_name).map(&:name)
+  end
+
+  def not_null_check_constraint(column)
+    connection.check_constraints(table_name).find do |constraint|
+      constraint.expression == "#{column} IS NOT NULL"
+    end
+  end
+
+  # @note `exec_migration` enforces the schema restriction of `migration_class`, as a real migration run does.
+  def run_as_migration
+    migration.define_singleton_method(:up) { yield }
+    migration.exec_migration(connection, :up)
+  end
+
+  def queue_backfill
+    converter.dup.backfill(
+      primary_key: :id,
+      batch_size: 20_000,
+      sub_batch_size: 1000,
+      pause_ms: 100,
+      job_interval: 2.minutes
+    )
+  end
+
+  def complete_backfill
+    queue_backfill
+    converter.dup.ensure_backfill(primary_key: :id)
   end
 
   def latest_table_integer_ids

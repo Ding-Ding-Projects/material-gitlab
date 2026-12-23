@@ -8,6 +8,8 @@ module Types
         graphql_name 'ComparedSecurityReportScanner'
         description 'Represents a compared report vulnerability scanner'
 
+        authorize_granular_token parent_authorizes: :read_vulnerability
+
         field :name, GraphQL::Types::String,
           null: true, description: 'Name of the vulnerability scanner.'
 

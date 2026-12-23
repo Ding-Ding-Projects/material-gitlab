@@ -37,9 +37,9 @@ RSpec.describe 'Runner EE (JavaScript fixtures)', feature_category: :fleet_visib
         create(:ci_runner_version, version: '15.0.0', status: :available)
         create(:ci_runner_version, version: '15.1.0', status: :recommended)
         create(:ci_runner_version, version: '15.1.1', status: :unavailable)
-        create(:ci_runner_machine, runner: upgrade_available_runner, version: '15.0.0')
-        create(:ci_runner_machine, runner: upgrade_recommended_runner, version: '15.1.0')
-        create(:ci_runner_machine, runner: up_to_date_runner, version: '15.1.1')
+        create(:ci_runner_manager, runner: upgrade_available_runner, version: '15.0.0')
+        create(:ci_runner_manager, runner: upgrade_recommended_runner, version: '15.1.0')
+        create(:ci_runner_manager, runner: up_to_date_runner, version: '15.1.1')
       end
 
       it "#{fixtures_path}#{all_runners_query}.upgrade_status.json" do

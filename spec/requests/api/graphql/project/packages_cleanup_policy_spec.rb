@@ -23,11 +23,11 @@ RSpec.describe 'getting the packages cleanup policy linked to a project', featur
     )
   end
 
-  subject { post_graphql(query, current_user: current_user) }
+  subject(:post_query) { post_graphql(query, current_user: current_user) }
 
   it_behaves_like 'a working graphql query' do
     before do
-      subject
+      post_query
     end
   end
 
@@ -36,7 +36,7 @@ RSpec.describe 'getting the packages cleanup policy linked to a project', featur
 
     it_behaves_like 'a working graphql query' do
       before do
-        subject
+        post_query
       end
     end
   end
@@ -66,15 +66,48 @@ RSpec.describe 'getting the packages cleanup policy linked to a project', featur
       end
 
       it 'return the proper response' do
-        subject
+        post_query
 
         if policy_visible
-          expect(packages_cleanup_policy_response)
-            .to eq('keepNDuplicatedPackageFiles' => 'ALL_PACKAGE_FILES', 'nextRunAt' => nil)
+          expect(packages_cleanup_policy_response).to eq(
+            'keepNDuplicatedPackageFiles' => 'ALL_PACKAGE_FILES',
+            'deleteGenericPackagesNotDownloadedInDays' => nil,
+            'nextRunAt' => nil
+          )
         else
           expect(packages_cleanup_policy_response).to be_blank
         end
       end
+    end
+  end
+
+  context 'with a fine-grained personal access token' do
+    let_it_be(:user) { create(:user, maintainer_of: project) }
+
+    let(:boundary_object) { project }
+    let(:fields) { 'keepNDuplicatedPackageFiles' }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_package_cleanup_policy] do
+      let(:skipped_data_path) { %i[project packagesCleanupPolicy keepNDuplicatedPackageFiles] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project packagesCleanupPolicy] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+      [:read_project, :read_package] do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project packagesCleanupPolicy] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+      [:read_project, :read_package_setting] do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project packagesCleanupPolicy] }
     end
   end
 end

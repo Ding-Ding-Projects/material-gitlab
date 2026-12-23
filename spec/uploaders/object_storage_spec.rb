@@ -194,7 +194,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
   describe '#file_cache_storage?' do
     context 'when file storage is used' do
       before do
-        expect(uploader_class).to receive(:cache_storage) { CarrierWave::Storage::File }
+        expect(uploader_class).to receive(:cache_storage).and_return(CarrierWave::Storage::File)
       end
 
       it { expect(uploader).to be_file_cache_storage }
@@ -202,7 +202,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
     context 'when is remote storage' do
       before do
-        expect(uploader_class).to receive(:cache_storage) { CarrierWave::Storage::Fog }
+        expect(uploader_class).to receive(:cache_storage).and_return(CarrierWave::Storage::Fog)
       end
 
       it { expect(uploader).not_to be_file_cache_storage }
@@ -223,7 +223,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
     describe 'delegates the object_store logic to the `Upload` model' do
       it 'sets @upload to the found `upload`' do
-        expect(uploader.upload).to eq(uploader.upload)
+        expect(uploader.upload).to eq(object.uploads.find_by!(uploader: 'AvatarUploader'))
       end
 
       it 'sets @object_store to the `Upload` value' do
@@ -346,6 +346,22 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
           it "returns the file" do
             expect { |b| uploader.use_open_file(&b) }.to yield_with_args(an_instance_of(ObjectStorage::Concern::OpenFile))
+          end
+
+          context 'when the download fails' do
+            before do
+              stub_request(:get, %r{s3.amazonaws.com/#{uploader.path}})
+                .to_return(status: 503, body: 'Service Unavailable')
+            end
+
+            it 'raises an error and does not yield the file' do
+              yielded = false
+
+              expect { uploader.use_open_file { yielded = true } }
+                .to raise_error(described_class::DownloadError, 'Failed to download the file, status: 503')
+
+              expect(yielded).to be(false)
+            end
           end
         end
       end
@@ -503,17 +519,32 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
   end
 
   describe '#fog_credentials' do
-    let(:connection) { Gitlab::Configs.build_options("provider" => "AWS") }
+    let(:provider) { 'AWS' }
+    let(:object_store) { Gitlab::Configs.build_options('connection' => { 'provider' => provider }) }
 
     before do
       allow(uploader_class).to receive(:options) do
-        double(object_store: double(connection: connection))
+        double(object_store: object_store)
       end
     end
 
     subject { uploader.fog_credentials }
 
     it { is_expected.to eq(provider: 'AWS') }
+
+    context 'when FIPS mode is enabled' do
+      before do
+        allow(::Gitlab::FIPS).to receive(:enabled?).and_return(true)
+      end
+
+      it { is_expected.to eq(provider: 'AWS', disable_content_md5_validation: true) }
+
+      context 'with a non-AWS provider' do
+        let(:provider) { 'Google' }
+
+        it { is_expected.to eq(provider: 'Google') }
+      end
+    end
   end
 
   describe '#fog_public' do
@@ -551,6 +582,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
   describe '.workhorse_authorize' do
     let(:has_length) { true }
     let(:maximum_size) { nil }
+    let(:maximum_size_response) { nil }
     let(:use_final_store_path) { false }
     let(:upload_hash_functions) { nil }
     let(:final_store_path_root_hash) { nil }
@@ -560,6 +592,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
       uploader_class.workhorse_authorize(
         has_length: has_length,
         maximum_size: maximum_size,
+        maximum_size_response: maximum_size_response,
         upload_hash_functions: upload_hash_functions,
         use_final_store_path: use_final_store_path,
         final_store_path_config: final_store_path_config
@@ -616,6 +649,24 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
       end
     end
 
+    describe 'maximum size response' do
+      it 'is absent by default' do
+        expect(subject).not_to have_key(:MaximumSizeResponse)
+      end
+
+      context 'when given' do
+        let(:maximum_size_response) do
+          { status_code: 400, content_type: 'application/json', body: '{"message":"too large"}' }
+        end
+
+        it 'returns it with the Workhorse keys' do
+          expect(subject[:MaximumSizeResponse]).to eq(
+            StatusCode: 400, ContentType: 'application/json', Body: '{"message":"too large"}'
+          )
+        end
+      end
+    end
+
     shared_examples 'uses local storage' do
       it_behaves_like 'returns the maximum size given' do
         it "returns temporary path" do
@@ -623,6 +674,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
           expect(subject[:TempPath]).to start_with(uploader_class.root)
           expect(subject[:TempPath]).to include(described_class::TMP_UPLOAD_PATH)
+          expect(subject).not_to have_key(:LocalTempPath)
         end
       end
     end
@@ -642,6 +694,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
           expect(subject[:RemoteObject][:DeleteURL]).to include(upload_path)
           expect(subject[:RemoteObject][:StoreURL]).to include(upload_path)
           expect(subject[:RemoteObject][:SkipDelete]).to be(false)
+          expect(subject[:LocalTempPath]).to eq(Dir.tmpdir)
 
           ::Gitlab::Redis::SharedState.with do |redis|
             expect(redis.hlen(ObjectStorage::PendingDirectUpload::KEY)).to be_zero
@@ -794,7 +847,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
     context 'when object storage is disabled' do
       before do
-        allow(Gitlab.config.uploads.object_store).to receive(:enabled) { false }
+        allow(Gitlab.config.uploads.object_store).to receive(:enabled).and_return(false)
       end
 
       it_behaves_like 'uses local storage'
@@ -802,12 +855,12 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
     context 'when object storage is enabled' do
       before do
-        allow(Gitlab.config.uploads.object_store).to receive(:enabled) { true }
+        allow(Gitlab.config.uploads.object_store).to receive(:enabled).and_return(true)
       end
 
       context 'when direct upload is enabled' do
         before do
-          allow(Gitlab.config.uploads.object_store).to receive(:direct_upload) { true }
+          allow(Gitlab.config.uploads.object_store).to receive(:direct_upload).and_return(true)
         end
 
         context 'uses AWS' do
@@ -961,7 +1014,7 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
       context 'when direct upload is disabled' do
         before do
-          allow(Gitlab.config.uploads.object_store).to receive(:direct_upload) { false }
+          allow(Gitlab.config.uploads.object_store).to receive(:direct_upload).and_return(false)
         end
 
         it_behaves_like 'uses local storage'
@@ -1424,6 +1477,110 @@ RSpec.describe ObjectStorage, :clean_gitlab_redis_shared_state, feature_category
 
     it 'does not delegate path method' do
       expect { subject.path }.to raise_error(NoMethodError)
+    end
+  end
+
+  describe '#default_download_mode' do
+    before do
+      allow(uploader_class).to receive(:object_store_options) do
+        double(proxy_download: proxy_download)
+      end
+    end
+
+    context 'when proxy_download is true' do
+      let(:proxy_download) { true }
+
+      it 'returns :proxy' do
+        expect(uploader.default_download_mode).to eq(:proxy)
+        expect(uploader_class.default_download_mode).to eq(:proxy)
+      end
+    end
+
+    context 'when proxy_download is false' do
+      let(:proxy_download) { false }
+
+      it 'returns :direct' do
+        expect(uploader.default_download_mode).to eq(:direct)
+        expect(uploader_class.default_download_mode).to eq(:direct)
+      end
+    end
+  end
+
+  describe '#allowed_download_modes' do
+    before do
+      allow(uploader_class).to receive(:object_store_options) do
+        double(proxy_download: proxy_download, allowed_download_modes: allowed_download_modes)
+      end
+    end
+
+    context 'when allowed_download_modes is configured' do
+      let(:proxy_download) { true }
+      let(:allowed_download_modes) { %w[proxy direct] }
+
+      it 'returns the configured modes as symbols' do
+        expect(uploader.allowed_download_modes).to eq(%i[proxy direct])
+        expect(uploader_class.allowed_download_modes).to eq(%i[proxy direct])
+      end
+    end
+
+    context 'when allowed_download_modes is not configured' do
+      let(:proxy_download) { true }
+      let(:allowed_download_modes) { nil }
+
+      it 'defaults to only the default download mode' do
+        expect(uploader.allowed_download_modes).to eq([:proxy])
+        expect(uploader_class.allowed_download_modes).to eq([:proxy])
+      end
+    end
+
+    context 'when object_store_options is nil' do
+      before do
+        allow(uploader_class).to receive(:object_store_options).and_return(nil)
+      end
+
+      it 'raises because default_download_mode cannot be determined' do
+        expect { uploader.allowed_download_modes }.to raise_error(NoMethodError)
+      end
+    end
+  end
+
+  describe '#resolved_download_mode' do
+    using RSpec::Parameterized::TableSyntax
+
+    before do
+      allow(uploader_class).to receive(:object_store_options) do
+        double(proxy_download: proxy_download, allowed_download_modes: allowed_download_modes)
+      end
+    end
+
+    where(:proxy_download, :allowed_download_modes, :requested_mode, :supports_direct_download, :expected) do
+      true  | nil               | nil       | true  | :proxy
+      true  | nil               | 'direct'  | true  | :proxy
+      true  | %w[proxy]         | 'direct'  | true  | :proxy
+      true  | %w[proxy direct]  | nil       | true  | :proxy
+      true  | %w[proxy direct]  | 'direct'  | true  | :direct
+      true  | %w[proxy direct]  | :direct   | true  | :direct
+      true  | %w[proxy direct]  | 'direct'  | false | :proxy
+      true  | %w[proxy direct]  | 'invalid' | true  | :proxy
+      false | nil               | nil       | true  | :direct
+      false | nil               | 'proxy'   | true  | :direct
+      false | %w[direct]        | 'proxy'   | true  | :direct
+      false | %w[proxy direct]  | nil       | true  | :direct
+      false | %w[proxy direct]  | 'proxy'   | true  | :proxy
+      false | %w[proxy direct]  | :proxy    | true  | :proxy
+      false | %w[proxy direct]  | nil       | false | :proxy
+      false | %w[proxy direct]  | 'invalid' | true  | :direct
+    end
+
+    with_them do
+      it 'resolves the expected download mode' do
+        expect(
+          uploader.resolved_download_mode(
+            requested_mode: requested_mode,
+            supports_direct_download: supports_direct_download
+          )
+        ).to eq(expected)
+      end
     end
   end
 end

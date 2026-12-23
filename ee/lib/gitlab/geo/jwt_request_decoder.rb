@@ -43,6 +43,10 @@ module Gitlab
         attributes.all? { |attribute, value| decoded_attributes[attribute] == value }
       end
 
+      def valid_scope?(expected_scope)
+        valid_attributes?(scope: expected_scope)
+      end
+
       private
 
       def decode_geo_request

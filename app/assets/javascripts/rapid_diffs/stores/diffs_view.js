@@ -14,7 +14,12 @@ import { queueRedisHllEvents } from '~/diffs/utils/queue_events';
 import { mergeUrlParams } from '~/lib/utils/url_utility';
 import axios from '~/lib/utils/axios_utils';
 import { useDiffsList } from '~/rapid_diffs/stores/diffs_list';
-import { useFileBrowser } from '~/diffs/stores/file_browser';
+import { blobPathsKey, useFileBrowser } from '~/diffs/stores/file_browser';
+import { createAlert } from '~/alert';
+import { ENCODED_FILE_PATHS_TITLE, ENCODED_FILE_PATHS_MESSAGE } from '~/diffs/i18n';
+
+const toFile = (entry) =>
+  entry ? { oldPath: entry.filePaths.old, newPath: entry.filePaths.new } : null;
 
 export const useDiffsView = defineStore('diffsView', {
   state() {
@@ -23,18 +28,16 @@ export const useDiffsView = defineStore('diffsView', {
       showWhitespace: true,
       fileByFileMode: false,
       singleFileMode: false,
-      currentFileIndex: 0,
+      currentFile: null,
       updateUserEndpoint: undefined,
       diffFileEndpoint: undefined,
       streamUrl: undefined,
-      diffsStatsEndpoint: undefined,
       diffsStats: null,
       overflow: null,
     };
   },
   actions: {
-    async loadDiffsStats() {
-      const { data } = await axios.get(this.diffsStatsEndpoint);
+    setDiffsStats(data) {
       const {
         added_lines: addedLines,
         removed_lines: removedLines,
@@ -61,50 +64,50 @@ export const useDiffsView = defineStore('diffsView', {
       } else {
         this.overflow = null;
       }
+      if (data.has_encoded_file_paths) {
+        createAlert({
+          title: ENCODED_FILE_PATHS_TITLE,
+          message: ENCODED_FILE_PATHS_MESSAGE,
+          dismissible: false,
+          parent: document.querySelector('[data-rapid-diffs]'),
+          containerSelector: '[data-diffs-list-alert]',
+        });
+      }
     },
     updateDiffView() {
-      if (this.singleFileMode) {
-        this.loadCurrentFile();
-        return;
-      }
-      useDiffsList().reloadDiffs(mergeUrlParams(this.requestParams, this.streamUrl));
+      if (this.singleFileMode) return this.loadCurrentFile();
+      return useDiffsList().reloadDiffs(mergeUrlParams(this.requestParams, this.streamUrl));
     },
-    loadCurrentFile() {
-      const file = useFileBrowser().flatBlobsList[this.currentFileIndex];
+    async loadCurrentFile() {
+      const file = this.currentFile ?? toFile(useFileBrowser().flatBlobsList[0]);
       if (!file) return;
-      useDiffsList().loadSingleFile({
+      await useDiffsList().loadSingleFile({
         endpoint: this.diffFileEndpoint,
-        oldPath: file.filePaths.old,
-        newPath: file.filePaths.new,
+        ...file,
         viewType: this.viewType,
         showWhitespace: this.showWhitespace,
       });
     },
-    goToFile(index) {
-      const { flatBlobsList } = useFileBrowser();
-      if (index < 0 || index >= flatBlobsList.length) return;
-      this.currentFileIndex = index;
-      this.loadCurrentFile();
+    async goToFile({ oldPath, newPath }) {
+      if (!this.singleFileMode) return;
+      this.currentFile = { oldPath, newPath };
+      await this.loadCurrentFile();
     },
-    goToNextFile() {
-      this.goToFile(this.currentFileIndex + 1);
+    goToFileByHash(fileHash) {
+      const entry = useFileBrowser().flatBlobsList.find((item) => item.fileHash === fileHash);
+      if (!entry) return undefined;
+      return this.goToFile(toFile(entry));
     },
-    resolveInitialFileIndex({ linkedFileData } = {}) {
-      if (!linkedFileData) return;
-
-      const oldPath = linkedFileData.oldPath ?? linkedFileData.old_path;
-      const newPath = linkedFileData.newPath ?? linkedFileData.new_path;
-      const { flatBlobsList } = useFileBrowser();
-      const index = flatBlobsList.findIndex(
-        (entry) => entry.filePaths.old === oldPath && entry.filePaths.new === newPath,
-      );
-
-      if (index >= 0) {
-        this.currentFileIndex = index;
-      }
+    // the page already shows this file, so it isn't loaded again
+    setRenderedFile({ oldPath, newPath }) {
+      if (!this.singleFileMode) return;
+      this.currentFile = { oldPath, newPath };
     },
-    goToPrevFile() {
-      this.goToFile(this.currentFileIndex - 1);
+    async goToNextFile() {
+      if (this.nextFile) await this.goToFile(this.nextFile);
+    },
+    async goToPrevFile() {
+      if (this.prevFile) await this.goToFile(this.prevFile);
     },
     updateViewType(view) {
       this.viewType = view;
@@ -114,11 +117,12 @@ export const useDiffsView = defineStore('diffsView', {
         view === INLINE_DIFF_VIEW_TYPE ? TRACKING_DIFF_VIEW_INLINE : TRACKING_DIFF_VIEW_PARALLEL,
       ]);
       historyPushState(mergeUrlParams({ view }, window.location.href));
-      this.updateDiffView();
+      return this.updateDiffView();
     },
     toggleFileByFile(value) {
       this.fileByFileMode = value;
       this.singleFileMode = value;
+      this.currentFile = null;
       queueRedisHllEvents([
         TRACKING_CLICK_SINGLE_FILE_SETTING,
         value ? TRACKING_SINGLE_FILE_MODE : TRACKING_MULTIPLE_FILES_MODE,
@@ -126,7 +130,7 @@ export const useDiffsView = defineStore('diffsView', {
       if (this.updateUserEndpoint) {
         axios.put(this.updateUserEndpoint, { view_diffs_file_by_file: value });
       }
-      this.updateDiffView();
+      return this.updateDiffView();
     },
     updateShowWhitespace(value) {
       this.showWhitespace = value;
@@ -135,7 +139,7 @@ export const useDiffsView = defineStore('diffsView', {
         // we don't have to wait for the setting to be saved since whitespace param is passed explicitly
         axios.put(this.updateUserEndpoint, { show_whitespace_in_diffs: value });
       }
-      this.updateDiffView();
+      return this.updateDiffView();
     },
   },
   getters: {
@@ -148,6 +152,24 @@ export const useDiffsView = defineStore('diffsView', {
     },
     currentFileNumber() {
       return this.currentFileIndex + 1;
+    },
+    // no current file means single file mode shows the first one
+    currentFileIndex() {
+      if (!this.currentFile) return 0;
+      const { oldPath, newPath } = this.currentFile;
+      return useFileBrowser().blobIndexByPaths.get(blobPathsKey(oldPath, newPath)) ?? -1;
+    },
+    nextFile() {
+      if (!this.singleFileMode) return null;
+      return toFile(useFileBrowser().flatBlobsList[this.currentFileIndex + 1]);
+    },
+    prevFile() {
+      if (!this.singleFileMode) return null;
+      return toFile(useFileBrowser().flatBlobsList[this.currentFileIndex - 1]);
+    },
+    currentDiffFileHash() {
+      if (!this.singleFileMode) return null;
+      return useFileBrowser().flatBlobsList[this.currentFileIndex]?.fileHash ?? null;
     },
     hasNextFile() {
       return this.currentFileIndex < useFileBrowser().flatBlobsList.length - 1;

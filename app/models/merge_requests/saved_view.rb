@@ -20,7 +20,6 @@ module MergeRequests
     scope :for_user, ->(user) { where(user: user) }
     scope :order_id_asc, -> { order(id: :asc) }
 
-    # Overridden in EE
     def self.views_limit
       MAX_VIEWS_PER_USER
     end

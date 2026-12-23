@@ -32,7 +32,7 @@ module Mutations
               namespace: namespace
             )
 
-            if filter.save
+            if destination.with_lock { filter.save }
               sync_legacy_namespace_filter(destination, namespace)
               audit(filter, action: :created)
             end

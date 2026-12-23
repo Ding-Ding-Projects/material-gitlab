@@ -65,18 +65,18 @@ RSpec.describe ::Groups::ComplianceReportCsvService, :freeze_time, feature_categ
   end
 
   context 'when group is missing' do
-    subject { described_class.new(user, nil) }
+    subject(:service) { described_class.new(user, nil) }
 
     it "raises an ArgumentError" do
-      expect { subject }.to raise_error ArgumentError
+      expect { service }.to raise_error ArgumentError
     end
   end
 
   context 'when user is missing' do
-    subject { described_class.new(nil, group) }
+    subject(:service) { described_class.new(nil, group) }
 
     it "raises an ArgumentError" do
-      expect { subject }.to raise_error ArgumentError
+      expect { service }.to raise_error ArgumentError
     end
   end
 
@@ -165,7 +165,7 @@ RSpec.describe ::Groups::ComplianceReportCsvService, :freeze_time, feature_categ
 
         it { expect(service.csv_data).to be_success }
 
-        it do
+        it 'includes a row for the subgroup merge commit' do
           expect(row['Merge Commit']).to eq sub_group_merge_request.merge_commit_sha
         end
       end

@@ -2,6 +2,7 @@
 
 require 'fast_spec_helper'
 require 'tempfile'
+require 'yaml'
 
 require_relative '../../scripts/generate_jest_pipeline'
 
@@ -15,6 +16,8 @@ RSpec.describe GenerateJestPipeline, :silence_stdout, feature_category: :tooling
         <% if parallelism > 1 %>
           parallel: <%= parallelism %>
         <% end %>
+        jest-with-fixtures per-test-coverage:
+          parallel: <%= fixture_parallelism %>
       YAML
     end
 
@@ -66,12 +69,12 @@ RSpec.describe GenerateJestPipeline, :silence_stdout, feature_category: :tooling
         jest_files.rewind
       end
 
-      it 'renders without a parallel: directive' do
+      it 'renders the main pass without parallel: and the fixture pass at 1' do
         generator.generate!
 
         content = File.read("#{pipeline_template.path}.yml")
         expect(content).to include('jest per-test-coverage:')
-        expect(content).not_to include('parallel:')
+        expect(content.scan(/parallel: (\d+)/).flatten).to eq(%w[1])
       end
     end
 
@@ -83,11 +86,13 @@ RSpec.describe GenerateJestPipeline, :silence_stdout, feature_category: :tooling
         jest_files.rewind
       end
 
-      it 'renders with parallel: capped at the default max' do
+      it 'renders with parallel: capped at the default max and the fixture pass at its own cap' do
         generator.generate!
 
         content = File.read("#{pipeline_template.path}.yml")
-        expect(content).to include("parallel: #{described_class::MAX_PARALLEL_DEFAULT}")
+        expect(content.scan(/parallel: (\d+)/).flatten).to eq(
+          [described_class::MAX_PARALLEL_DEFAULT.to_s, described_class::MAX_FIXTURE_PARALLEL.to_s]
+        )
       end
     end
 
@@ -103,7 +108,7 @@ RSpec.describe GenerateJestPipeline, :silence_stdout, feature_category: :tooling
         generator.generate!
 
         content = File.read("#{pipeline_template.path}.yml")
-        expect(content).to include('parallel: 3')
+        expect(content.scan(/parallel: (\d+)/).flatten).to eq(%w[3 2])
       end
     end
 
@@ -154,6 +159,46 @@ RSpec.describe GenerateJestPipeline, :silence_stdout, feature_category: :tooling
             expect(content).to include("parallel: #{described_class::MAX_PARALLEL_DEFAULT}")
           end
         end
+      end
+    end
+
+    context 'with the real child pipeline template' do
+      let(:generated_pipeline) { Tempfile.new(['generated_pipeline', '.yml']) }
+
+      subject(:generator) do
+        described_class.new(
+          pipeline_template_path: '.gitlab/ci/per_test_coverage/jest_child_pipeline_template.erb',
+          jest_files_path: jest_files.path,
+          generated_pipeline_path: generated_pipeline.path
+        )
+      end
+
+      before do
+        jest_files.write(%w[spec/frontend/a_spec.js spec/frontend/b_spec.js].join("\n"))
+        jest_files.rewind
+      end
+
+      after do
+        generated_pipeline.close
+        generated_pipeline.unlink
+      end
+
+      it 'renders valid YAML with a non-fixture and a fixture capture pass' do
+        generator.generate!
+
+        yaml = YAML.safe_load(File.read(generated_pipeline.path))
+
+        expect(yaml.keys).to include('jest per-test-coverage', 'jest-with-fixtures per-test-coverage')
+
+        # Cross-pipeline needs cap at 5; shards are fetched by pattern instead.
+        fixture_needs = yaml['jest-with-fixtures per-test-coverage']['needs'].map { |need| need['job'] }
+        expect(fixture_needs.size).to be <= 5
+        expect(fixture_needs).not_to include(a_string_matching(%r{\Arspec-all frontend_fixture}))
+
+        fixture_script = yaml['jest-with-fixtures per-test-coverage']['script'].join
+        expect(fixture_script).to include('download_per_test_coverage_artifacts.rb')
+        expect(fixture_script).to include('--fixtures')
+        expect(yaml['jest per-test-coverage']['script'].join).not_to include('--fixtures')
       end
     end
   end

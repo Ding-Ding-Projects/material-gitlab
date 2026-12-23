@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting GitLab backups
 ---
 
@@ -134,7 +134,7 @@ You may need to reconfigure or restart GitLab for the changes to take effect.
    -- https://gitlab.com/gitlab-org/gitlab/-/issues/325965
    UPDATE application_settings SET encrypted_ci_jwt_signing_key = null;
    -- Clear runner tokens
-   UPDATE ci_runners SET token = null, token_encrypted = null;
+   UPDATE ci_runners SET token_encrypted = null;
    ```
 
 ### Reset pending pipeline jobs
@@ -157,7 +157,7 @@ You may need to reconfigure or restart GitLab for the changes to take effect.
 
    ```sql
    -- Clear build tokens
-   UPDATE ci_builds SET token_encrypted = null;
+   UPDATE p_ci_builds SET token_encrypted = null;
    ```
 
 A similar strategy can be employed for the remaining features. By removing the
@@ -191,7 +191,7 @@ You should verify that the secrets are the root cause before deleting any data.
 
    ```sql
    -- truncate web_hooks table
-   TRUNCATE integrations, chat_names, issue_tracker_data, jira_tracker_data, slack_integrations, web_hooks, zentao_tracker_data, web_hook_logs CASCADE;
+   TRUNCATE integrations, chat_names, issue_tracker_data, jira_tracker_data, slack_integrations, web_hooks, zentao_tracker_data, web_hook_logs_daily CASCADE;
    ```
 
 ## Container registry is not restored
@@ -201,6 +201,18 @@ to a newly installed environment where the container registry is not enabled, th
 
 To also restore the container registry, you need to [enable it](../packages/container_registry.md#enable-the-container-registry) in the new
 environment before you restore the backup.
+
+If the container registry was off when the backup was created, the backup does not include container registry images.
+If the container registry is on in the target environment, the restore skips the container registry images and leaves the existing container registry data unchanged.
+The restore also skips the container registry images if `registry.tar.gz` is missing from the backup for any other reason.
+The restore output includes this message:
+
+```plaintext
+Restoring container registry images ... [SKIPPED] registry.tar.gz is not in the backup
+```
+
+The restore does not stop when `registry.tar.gz` is missing.
+If you expect the backup to include container registry images, check that the backup archive contains `registry.tar.gz` before you restore it.
 
 ## Container registry push failures after restoring from a backup
 
@@ -320,7 +332,7 @@ Truncate the filenames in the `uploads` table:
 
 1. Search the `uploads` table for filenames longer than 246 characters:
 
-   The following query selects the `uploads` records with filenames longer than 246 characters in batches of 0 to 10000. This improves the performance on large GitLab instances with tables having thousand of records.
+   The following query selects the `uploads` records with filenames longer than 246 characters in batches of 0 to 10000. This improves the performance on large GitLab instances with tables having thousands of records.
 
    ```sql
    CREATE TEMP TABLE uploads_with_long_filenames AS
@@ -465,7 +477,7 @@ After following all the previous steps, re-run the backup task.
 ## Error: `pack-objects died` during server-side backup of a large repository
 
 When you run a server-side backup (with `REPOSITORIES_SERVER_SIDE=true`), and one or more large
-repositories fail consistently, you might see error this error:
+repositories fail consistently, you might see this error:
 
 ```plaintext
 backup repository: manager: write bundle: local repository: create bundle:
@@ -570,7 +582,7 @@ DROP EXTENSION IF EXISTS pg_stat_statements;
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;
 ```
 
-When trying to restore the backup in a PostgreSQL instance that doesn't have the `pg_stats_statements` extension,
+When trying to restore the backup in a PostgreSQL instance that doesn't have the `pg_stat_statements` extension,
 the following error message is displayed:
 
 ```plaintext
@@ -579,7 +591,7 @@ HINT: Must be superuser to create this extension.
 ERROR: extension "pg_stat_statements" does not exist
 ```
 
-When trying to restore in an instance that has the `pg_stats_statements` extension enabled, the cleaning up step
+When trying to restore in an instance that has the `pg_stat_statements` extension enabled, the cleaning up step
 fails with an error message similar to the following:
 
 ```plaintext
@@ -603,7 +615,7 @@ Tasks: TOP => gitlab:db:drop_tables
 (See full trace by running task with --trace)
 ```
 
-### Prevent the dump file to include `pg_stat_statements`
+### Prevent the dump file from including `pg_stat_statements`
 
 To prevent the inclusion of the extension in the PostgreSQL dump file that is part of the backup bundle,
 enable the extension in any schema except the `public` schema:

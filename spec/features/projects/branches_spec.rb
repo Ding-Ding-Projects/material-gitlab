@@ -8,15 +8,18 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
   let_it_be(:repository, freeze: false) { project.repository }
 
   context 'when logged in as reporter' do
+    before_all do
+      project.add_reporter(user)
+    end
+
     before do
       sign_in(user)
-      project.add_reporter(user)
     end
 
     it 'does not show delete button' do
       visit project_branches_path(project)
 
-      expect(page).not_to have_css '.js-delete-branch-button'
+      expect(page).to have_no_css '.js-delete-branch-button'
     end
   end
 
@@ -27,21 +30,26 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
     end
 
     context 'on the projects with 6 active branches and 4 stale branches' do
-      let(:project) { create(:project, :public, :empty_repo) }
-      let(:repository) { project.repository }
-      let(:threshold) { Gitlab::Git::Branch::STALE_BRANCH_THRESHOLD }
+      let_it_be(:project, freeze: false) { create(:project, :public, :empty_repo) }
+      let_it_be(:repository, freeze: false) { project.repository }
 
-      before do
+      before_all do
+        project.add_developer(user)
+
+        threshold = Gitlab::Git::Branch::STALE_BRANCH_THRESHOLD
+
         # Add 4 stale branches
         (1..4).reverse_each do |i|
           travel_to((threshold + i.hours).ago) do
-            create_file(message: "a commit in stale-#{i}", branch_name: "stale-#{i}")
+            repository.create_file(user, generate(:branch), 'content',
+              message: "a commit in stale-#{i}", branch_name: "stale-#{i}")
           end
         end
         # Add 6 active branches
         (1..6).each do |i|
           travel_to((threshold - i.hours).ago) do
-            create_file(message: "a commit in active-#{i}", branch_name: "active-#{i}")
+            repository.create_file(user, generate(:branch), 'content',
+              message: "a commit in active-#{i}", branch_name: "active-#{i}")
           end
         end
       end
@@ -50,8 +58,8 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
         it 'shows the first 5 active branches and the first 4 stale branches sorted by last updated' do
           visit project_branches_path(project)
 
-          expect(page).to have_content(sorted_branches(repository, count: 5, sort_by: :updated_desc, state: 'active'))
-          expect(page).to have_content(sorted_branches(repository, count: 4, sort_by: :updated_asc, state: 'stale'))
+          expect(page).to have_text(sorted_branches(repository, count: 5, sort_by: :updated_desc, state: 'active'))
+          expect(page).to have_text(sorted_branches(repository, count: 4, sort_by: :updated_asc, state: 'stale'))
 
           expect(page).to have_button('Copy branch name')
 
@@ -59,7 +67,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
             'Show more active branches',
             href: project_branches_filtered_path(project, state: 'active')
           )
-          expect(page).not_to have_content('Show more stale branches')
+          expect(page).to have_no_text('Show more stale branches')
         end
       end
 
@@ -67,7 +75,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
         it 'shows 6 active branches sorted by last updated' do
           visit project_branches_filtered_path(project, state: 'active')
 
-          expect(page).to have_content(sorted_branches(repository, count: 6, sort_by: :updated_desc, state: 'active'))
+          expect(page).to have_text(sorted_branches(repository, count: 6, sort_by: :updated_desc, state: 'active'))
         end
 
         it 'sorts the branches by oldest updated', :js do
@@ -78,7 +86,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
             first('span', text: 'Oldest updated').click
           end
 
-          expect(page).to have_content(sorted_branches(repository, count: 6, sort_by: :updated_asc, state: 'active'))
+          expect(page).to have_text(sorted_branches(repository, count: 6, sort_by: :updated_asc, state: 'active'))
           expect(page).to have_current_path(
             [project_branches_path(project, state: 'active'), 'sort=updated_asc'].join('&')
           )
@@ -89,7 +97,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
         it 'shows 4 stale branches sorted by last updated' do
           visit project_branches_filtered_path(project, state: 'stale')
 
-          expect(page).to have_content(sorted_branches(repository, count: 4, sort_by: :updated_asc, state: 'stale'))
+          expect(page).to have_text(sorted_branches(repository, count: 4, sort_by: :updated_asc, state: 'stale'))
         end
 
         it 'sorts the branches by oldest updated', :js do
@@ -100,7 +108,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
             first('span', text: 'Updated date').click
           end
 
-          expect(page).to have_content(sorted_branches(repository, count: 4, sort_by: :updated_desc, state: 'stale'))
+          expect(page).to have_text(sorted_branches(repository, count: 4, sort_by: :updated_desc, state: 'stale'))
           expect(page).to have_current_path(
             [project_branches_path(project, state: 'stale'), 'sort=updated_desc'].join('&')
           )
@@ -111,7 +119,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
         it 'shows 10 branches sorted by last updated' do
           visit project_branches_filtered_path(project, state: 'all')
 
-          expect(page).to have_content(sorted_branches(repository, count: 10, sort_by: :updated_desc))
+          expect(page).to have_text(sorted_branches(repository, count: 10, sort_by: :updated_desc))
         end
       end
 
@@ -123,7 +131,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
         it 'shows only default_per_page active branches sorted by last updated' do
           visit project_branches_filtered_path(project, state: 'active')
 
-          expect(page).to have_content(sorted_branches(
+          expect(page).to have_text(sorted_branches(
             repository,
             count: Kaminari.config.default_per_page,
             sort_by: :updated_desc,
@@ -134,7 +142,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
         it 'shows only default_per_page branches sorted by last updated on All branches' do
           visit project_branches_filtered_path(project, state: 'all')
 
-          expect(page).to have_content(sorted_branches(
+          expect(page).to have_text(sorted_branches(
             repository,
             count: Kaminari.config.default_per_page,
             sort_by: :updated_desc
@@ -149,8 +157,8 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
         search_for_branch('fix')
 
-        expect(page).to have_content('fix')
-        expect(find('.all-branches')).to have_selector('li', count: 1)
+        expect(page).to have_text('fix')
+        expect(find('.all-branches')).to have_css('li', count: 1)
       end
     end
 
@@ -158,11 +166,11 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
       it 'removes branch after confirmation', :js do
         visit project_branches_filtered_path(project, state: 'all')
 
-        expect(all('.all-branches').last).to have_selector('li', count: 20)
+        expect(all('.all-branches').last).to have_css('li', count: 20)
 
         delete_branch_and_confirm
 
-        expect(page).to have_content('Branch was deleted')
+        expect(page).to have_text(/Branch \S+ was deleted\./)
       end
     end
 
@@ -170,7 +178,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
       it 'shows all the branches sorted by last updated by default' do
         visit project_branches_filtered_path(project, state: 'all')
 
-        expect(page).to have_content(sorted_branches(repository, count: 20, sort_by: :updated_desc))
+        expect(page).to have_text(sorted_branches(repository, count: 20, sort_by: :updated_desc))
       end
 
       it 'sorts the branches by name', :js do
@@ -181,7 +189,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
           first('span', text: 'Name').click
         end
 
-        expect(page).to have_content(sorted_branches(repository, count: 20, sort_by: :name))
+        expect(page).to have_text(sorted_branches(repository, count: 20, sort_by: :name))
       end
 
       it 'sorts the branches by oldest updated', :js do
@@ -192,7 +200,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
           first('span', text: 'Oldest updated').click
         end
 
-        expect(page).to have_content(sorted_branches(repository, count: 20, sort_by: :updated_asc))
+        expect(page).to have_text(sorted_branches(repository, count: 20, sort_by: :updated_asc))
         expect(page).to have_current_path(
           [project_branches_path(project, state: 'all'), 'sort=updated_asc'].join('&')
         )
@@ -231,8 +239,8 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
         search_for_branch('fix')
 
-        expect(page).to have_content('fix')
-        expect(find('.all-branches')).to have_selector('li', count: 1)
+        expect(page).to have_text('fix')
+        expect(find('.all-branches')).to have_css('li', count: 1)
       end
     end
 
@@ -242,64 +250,75 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
         search_for_branch('fix')
 
-        expect(all('.all-branches').last).to have_selector('li', count: 1)
+        expect(all('.all-branches').last).to have_css('li', count: 1)
 
         delete_branch_and_confirm
 
-        expect(page).to have_content('Branch was deleted')
+        expect(page).to have_text('Branch fix was deleted.')
 
         page.refresh
 
         search_for_branch('fix')
         clear_search_input
-        expect(page).not_to have_content('fix')
-        expect(all('.all-branches', wait: false).last).to have_selector('li', count: 0)
+        expect(page).to have_no_text('fix')
+        expect(all('.all-branches', wait: false).last).to have_css('li', count: 0)
       end
     end
 
     describe 'Link to branch rules' do
       it 'does not have possibility to navigate to branch rules', :js do
-        expect(page).not_to have_content(s_("Branches|View branch rules"))
+        expect(page).to have_no_text(s_("Branches|View branch rules"))
       end
     end
 
     context 'on project with 0 branch' do
-      let(:project) { create(:project, :public, :empty_repo) }
-      let(:repository) { project.repository }
+      let_it_be(:project) { create(:project, :public, :empty_repo) }
+
+      before_all do
+        project.add_developer(user)
+      end
 
       describe '0 branches on Overview' do
         it 'shows warning' do
           visit project_branches_path(project)
 
-          expect(page).not_to have_selector('.all-branches')
+          expect(page).to have_no_css('.all-branches')
         end
       end
     end
   end
 
   context 'when logged in as maintainer' do
+    before_all do
+      project.add_maintainer(user)
+    end
+
     before do
       sign_in(user)
-      project.add_maintainer(user)
     end
 
     it 'shows the merge request button' do
       visit project_branches_path(project)
 
       page.within first('.all-branches li') do
-        expect(page).to have_content 'New'
+        branch_name = find_by_testid('branch-link').text
+
+        expect(page).to have_css("a[aria-label='New merge request from #{branch_name}']", text: 'New')
       end
     end
 
     context 'when the project is archived' do
-      let(:project) { create(:project, :public, :repository, :archived) }
-      let(:repository) { project.repository }
+      let_it_be(:project) { create(:project, :public, :repository, :archived) }
+
+      before_all do
+        project.add_maintainer(user)
+      end
 
       it 'does not show the merge request button when the project is archived' do
         visit project_branches_path(project)
 
         page.within first('.all-branches li') do
-          expect(page).not_to have_content 'New'
+          expect(page).to have_no_css("a[aria-label^='New merge request from']")
         end
       end
 
@@ -309,7 +328,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
           view_branch_rules
 
-          expect(page).to have_content(
+          expect(page).to have_text(
             _('Define rules for who can push, merge, and the required approvals for each branch.'))
         end
       end
@@ -334,16 +353,18 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
     end
 
     context 'when user has access to merge requests' do
-      before do
+      before_all do
         project.add_maintainer(user)
+      end
 
+      before do
         sign_in(user)
 
         visit project_branches_path(project)
       end
 
       it 'shows merge request badge' do
-        expect(page).to have_selector('.gl-badge', text: merge_request.to_reference)
+        expect(page).to have_css('.gl-badge', text: merge_request.to_reference)
       end
     end
 
@@ -355,7 +376,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
       end
 
       it 'shows merge request badge' do
-        expect(page).not_to have_selector('.gl-badge', text: merge_request.to_reference)
+        expect(page).to have_no_css('.gl-badge', text: merge_request.to_reference)
       end
     end
   end
@@ -367,7 +388,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
     it 'does not show merge request button' do
       page.within first('.all-branches li') do
-        expect(page).not_to have_content 'New'
+        expect(page).to have_no_css("a[aria-label^='New merge request from']")
       end
     end
   end
@@ -376,8 +397,9 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
     let_it_be(:project, freeze: false) { create(:project, :public, :empty_repo) }
     let_it_be(:repository, freeze: false) { project.repository }
 
-    before do
-      sha = create_file(branch_name: "branch")
+    before_all do
+      sha = repository.create_file(user, generate(:branch), 'content',
+        message: 'message', branch_name: "branch")
       # Older pipeline
       create(
         :ci_pipeline, :failed,
@@ -399,6 +421,9 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
         ref: "branch", sha: sha,
         created_at: 4.months.ago
       )
+    end
+
+    before do
       visit project_branches_path(project)
     end
 
@@ -419,7 +444,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
     it 'does not show placeholder or pipeline status' do
       page.all('.all-branches') do |branches|
-        expect(branches).not_to have_css '.pipeline-status svg.s24'
+        expect(branches).to have_no_css '.pipeline-status svg.s24'
       end
     end
   end
@@ -442,7 +467,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
           click_link 'Compare'
         end
 
-        expect(page).to have_content 'Commits'
+        expect(page).to have_text 'Commits'
       end
     end
 
@@ -461,17 +486,18 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
 
   def sorted_branches(repository, count:, sort_by:, state: nil)
     branches = repository.branches_sorted_by(sort_by)
-    branches = branches.select { |b| state == 'active' ? b.active? : b.stale? } if state
+    branches =
+      case state
+      when 'active' then branches.select(&:active?)
+      when 'stale' then branches.select(&:stale?)
+      else branches
+      end
     sorted_branches =
       branches.first(count).map do |branch|
         Regexp.escape(branch.name)
       end
 
     Regexp.new(sorted_branches.join('.*'))
-  end
-
-  def create_file(branch_name:, message: 'message')
-    repository.create_file(user, generate(:branch), 'content', message: message, branch_name: branch_name)
   end
 
   def search_for_branch(name)
@@ -492,7 +518,7 @@ RSpec.describe 'Branches', feature_category: :source_code_management do
     find_by_testid('delete-branch-button').click
 
     within '.modal-footer' do
-      click_button 'Yes, delete branch'
+      click_button 'Delete branch'
     end
   end
 

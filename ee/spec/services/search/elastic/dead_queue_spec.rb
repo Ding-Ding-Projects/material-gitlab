@@ -45,19 +45,25 @@ RSpec.describe Search::Elastic::DeadQueue,
       expect(described_class.queue_size).to eq(fake_refs.size)
     end
 
-    it 'logs a warning when items are added' do
+    it 'logs track_items at info level when items are added' do
       logger = double
       allow(described_class).to receive(:logger).and_return(logger)
-      allow(logger).to receive(:debug)
+      allow(logger).to receive(:info)
 
       described_class.track!(issue)
 
-      expect(logger).to have_received(:debug).with(
+      expect(logger).to have_received(:info).with(
         hash_including(
           'class' => 'Search::Elastic::DeadQueue',
           'message' => 'track_items'
         )
       )
+    end
+
+    it 'does not write a timeline entry, unlike the base class' do
+      described_class.track!(issue)
+
+      expect(described_class.oldest_enqueued_at).to be_nil
     end
   end
 

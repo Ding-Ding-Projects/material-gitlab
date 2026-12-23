@@ -70,32 +70,37 @@ describe('Pipeline Subscriptions Table', () => {
     createComponent();
 
     expect(findProject().text()).toBe(defaultProps.subscriptions[0].project.name);
-    expect(findProject().attributes('href')).toBe(defaultProps.subscriptions[0].project.webUrl);
+    expect(findProject().attributes('href')).toBe(defaultProps.subscriptions[0].project.webPath);
   });
 
-  it('emits subscription id when delete button is clicked', () => {
-    createComponent();
+  describe('when delete button is clicked', () => {
+    beforeEach(() => {
+      createComponent();
 
-    findDeleteBtn().vm.$emit('click');
+      findDeleteBtn().vm.$emit('click');
+    });
 
-    const expectedId = defaultProps.subscriptions[0].id;
+    it('emits subscription id', () => {
+      const expectedId = defaultProps.subscriptions[0].id;
 
-    expect(wrapper.emitted('show-modal')).toEqual([[expectedId]]);
+      expect(wrapper.emitted('show-modal')).toEqual([[expectedId]]);
+    });
   });
 
-  it.each`
+  describe.each`
     visible  | showActions
     ${true}  | ${true}
     ${false} | ${false}
-  `(
-    'should display actions: $visible when showActions prop is: $showActions',
-    ({ visible, showActions }) => {
+  `('when showActions prop is: $showActions', ({ visible, showActions }) => {
+    beforeEach(() => {
       createComponent({ ...defaultProps, showActions });
+    });
 
+    it(`displays actions: ${visible}`, () => {
       expect(findDeleteBtn().exists()).toBe(visible);
       expect(findAddNewBtn().exists()).toBe(visible);
-    },
-  );
+    });
+  });
 
   it('does not display form', () => {
     createComponent();
@@ -113,7 +118,7 @@ describe('Pipeline Subscriptions Table', () => {
     expect(findForm().exists()).toBe(true);
   });
 
-  it('hides new button after intial click', async () => {
+  it('hides new button after initial click', async () => {
     createComponent();
 
     expect(findAddNewBtn().exists()).toBe(true);

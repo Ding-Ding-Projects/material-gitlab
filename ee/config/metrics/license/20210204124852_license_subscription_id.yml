@@ -1,7 +1,7 @@
 ---
 key_path: license_subscription_id
 description: Licese zuora_subscription_id
-product_group: provision
+product_group: entitlements
 product_categories:
 - plan_provisioning
 value_type: string

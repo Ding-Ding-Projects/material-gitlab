@@ -1,5 +1,13 @@
 {
+  "agent": {
+    "labels": {
+      "caproni.gitlab.com/target": "gitlab-toolbox"
+    }
+  },
   "feature": {
+    "network": {
+      "incoming": "off"
+    },
     "fs": {
       "mode": "localwithoverrides",
       "read_only": "^/etc/gitlab",
@@ -8,7 +16,7 @@
       }
     },
     "env": {
-      "exclude": "ENABLE_BOOTSNAP;RAILS_ENV"
+      "exclude": "ENABLE_BOOTSNAP;RAILS_ENV;BOOTSNAP_CACHE_DIR"
     }
   }
 }

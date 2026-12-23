@@ -6,6 +6,7 @@ module Dora
 
     DEFAULT_ENVIRONMENT_TIERS = %w[production].freeze
     DEFAULT_INTERVAL = Dora::DailyMetrics::INTERVAL_DAILY
+    CACHE_TTL = 10.minutes
 
     def execute
       if error = validate_container
@@ -26,13 +27,9 @@ module Dora
         return error
       end
 
-      data = ::Analytics::DoraMetricsAggregator.aggregate_for(
-        projects: target_projects,
-        metrics: metrics,
-        interval: interval,
-        start_date: start_date,
-        end_date: end_date,
-        environment_tiers: environment_tiers)
+      data = with_cache do
+        ::Analytics::DoraMetricsAggregator.aggregate_for(use_click_house: use_click_house?, **aggregator_params)
+      end
 
       success(data: data)
     end
@@ -54,7 +51,7 @@ module Dora
     def authorized?
       return false unless project_container? || group_container?
 
-      can?(current_user, :read_dora4_analytics, container)
+      Ability.allowed?(current_user, :read_dora4_analytics, container)
     end
 
     def authorization_error
@@ -62,48 +59,76 @@ module Dora
     end
 
     def validate_container
-      unless project_container? || group_container?
-        error(_('Container must be a project or a group.'), :bad_request)
-      end
+      error(_('Container must be a project or a group.'), :bad_request) unless project_container? || group_container?
     end
 
     def validate
       unless (end_date - start_date).days <= MAX_RANGE
-        return error(_("Date range must be shorter than %{max_range} days.") % { max_range: MAX_RANGE.in_days.to_i },
+        return error(format(_("Date range must be shorter than %{max_range} days."), max_range: MAX_RANGE.in_days.to_i),
           :bad_request)
       end
 
-      unless start_date < end_date
-        return error(_('The start date must be earlier than the end date.'), :bad_request)
-      end
+      return error(_('The start date must be earlier than the end date.'), :bad_request) unless start_date < end_date
 
       if group_project_ids.present? && !group_container?
         return error(_('The group_project_ids parameter is only allowed for a group'), :bad_request)
       end
 
       unless ::Dora::DailyMetrics::AVAILABLE_INTERVALS.include?(interval)
-        return error(_("The interval must be one of %{intervals}.") % { intervals: ::Dora::DailyMetrics::AVAILABLE_INTERVALS.join(',') },
+        return error(format(_("The interval must be one of %{intervals}."), intervals: ::Dora::DailyMetrics::AVAILABLE_INTERVALS.join(',')),
           :bad_request)
       end
 
       if metrics.empty?
-        return error(_("The metric must be one of %{metrics}.") % { metrics: ::Dora::DailyMetrics::AVAILABLE_METRICS.join(',') },
+        return error(format(_("The metric must be one of %{metrics}."), metrics: ::Dora::DailyMetrics::AVAILABLE_METRICS.join(',')),
           :bad_request)
       end
 
       metrics.each do |metric|
         unless ::Dora::DailyMetrics::AVAILABLE_METRICS.include?(metric)
-          return error(_("The metric must be one of %{metrics}.") % { metrics: ::Dora::DailyMetrics::AVAILABLE_METRICS.join(',') },
+          return error(format(_("The metric must be one of %{metrics}."), metrics: ::Dora::DailyMetrics::AVAILABLE_METRICS.join(',')),
             :bad_request)
         end
       end
 
       unless environment_tiers.all? { |tier| Environment.tiers[tier] }
-        return error(_("The environment tiers must be from %{environment_tiers}.") % { environment_tiers: Environment.tiers.keys.join(', ') },
+        return error(format(_("The environment tiers must be from %{environment_tiers}."), environment_tiers: Environment.tiers.keys.join(', ')),
           :bad_request)
       end
 
       nil
+    end
+
+    def aggregator_params
+      {
+        container: container,
+        project_ids: group_project_ids,
+        projects: target_projects,
+        metrics: metrics,
+        interval: interval,
+        start_date: start_date,
+        end_date: end_date,
+        environment_tiers: environment_tiers
+      }
+    end
+
+    def use_click_house?
+      ::Analytics::DoraMetricsAggregator.use_click_house?(**aggregator_params)
+    end
+    strong_memoize_attr :use_click_house?
+
+    # No user in the key: the result only depends on the container's projects (see #target_projects).
+    def with_cache(&block)
+      Rails.cache.fetch(cache_key, expires_in: CACHE_TTL, &block)
+    end
+
+    def cache_key
+      [
+        'dora', 'aggregate_metrics', 'v1', container.class.name, container.id,
+        metrics.sort, interval, start_date.iso8601, end_date.iso8601,
+        environment_tiers.sort, group_project_ids.map(&:to_i).sort,
+        use_click_house? ? 'clickhouse' : 'postgresql'
+      ]
     end
 
     def target_projects

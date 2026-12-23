@@ -23,12 +23,12 @@ module Members
     private
 
     def days_after_invitation_sent
-      (Date.today - invitation.created_at.to_date).to_i
+      (Date.current - invitation.created_at.to_date).to_i
     end
 
     def days_on_which_to_send_reminders
       # Don't send any reminders if the invitation has expired or expires today
-      return [] if invitation.expires_at && invitation.expires_at <= Date.today
+      return [] if invitation.expires_at && invitation.expires_at <= Date.current
 
       # Calculate the number of days on which to send reminders based on the MAX_INVITATION_LIFESPAN and the REMINDER_RATIO
       REMINDER_RATIO.map { |number_of_days| ((number_of_days * invitation_lifespan_in_days) / MAX_INVITATION_LIFESPAN).ceil }.uniq

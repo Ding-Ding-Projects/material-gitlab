@@ -36,12 +36,12 @@ module RuboCop
       #   end
       class NamespacedClass < RuboCop::Cop::Base
         MSG = 'Classes must be declared inside a module indicating a product domain namespace. ' \
-          'For more info: https://docs.gitlab.com/ee/development/software_design.html#bounded-contexts'
+          'For more info: https://docs.gitlab.com/development/software_design/#bounded-contexts'
 
         # These namespaces are considered top-level semantically.
         # Note: Nested namespace like Foo::Bar are also supported.
         PSEUDO_TOPLEVEL = %w[Gitlab]
-          .map { _1.split('::') }.freeze
+          .map { |namespace| namespace.split('::') }.freeze
 
         def on_module(node)
           add_potential_domain_namespace(node)
@@ -50,7 +50,7 @@ module RuboCop
         def on_class(node)
           # Add potential namespaces from compact definitions like `class Foo::Bar`.
           # Remove class name because it's not a domain namespace.
-          add_potential_domain_namespace(node) { _1.pop }
+          add_potential_domain_namespace(node, &:pop)
 
           add_offense(node.loc.name) if domain_namespaces.none?
         end

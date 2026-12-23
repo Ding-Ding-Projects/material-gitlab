@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::ChatMessage, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::ChatMessage, feature_category: :chat_engine do
   let_it_be(:organization) { create(:organization) }
   let_it_be(:user) { create(:user, organizations: [organization]) }
   let_it_be(:thread, freeze: false) { create(:ai_conversation_thread) }
 
-  subject { build(:ai_chat_message, user: user, thread: thread) }
+  subject(:message) { build(:ai_chat_message, user: user, thread: thread) }
 
   describe '#conversation_reset?' do
     it 'returns true for reset message' do
@@ -15,7 +15,7 @@ RSpec.describe Gitlab::Llm::ChatMessage, feature_category: :duo_chat do
     end
 
     it 'returns false for regular message' do
-      expect(subject).not_to be_conversation_reset
+      expect(message).not_to be_conversation_reset
     end
   end
 
@@ -25,7 +25,7 @@ RSpec.describe Gitlab::Llm::ChatMessage, feature_category: :duo_chat do
     end
 
     it 'returns false for regular message' do
-      expect(subject).not_to be_clear_history
+      expect(message).not_to be_clear_history
     end
   end
 
@@ -42,26 +42,26 @@ RSpec.describe Gitlab::Llm::ChatMessage, feature_category: :duo_chat do
 
     with_them do
       it "returns expectation" do
-        subject.assign_attributes(role: role, content: content)
+        message.assign_attributes(role: role, content: content)
 
-        expect(subject.question?).to eq(expectation)
+        expect(message.question?).to eq(expectation)
       end
     end
   end
 
   describe '#save!' do
     it 'saves the message to chat storage' do
-      expect_next_instance_of(Gitlab::Llm::ChatStorage, subject.user, thread) do |instance|
-        expect(instance).to receive(:add).with(subject)
+      expect_next_instance_of(Gitlab::Llm::ChatStorage, message.user, thread) do |instance|
+        expect(instance).to receive(:add).with(message)
       end
 
-      subject.save!
+      message.save!
     end
 
     it 'raises error if thread is absent' do
-      subject.thread = nil
+      message.thread = nil
 
-      expect { subject.save! }.to raise_error "thread_absent"
+      expect { message.save! }.to raise_error "thread_absent"
     end
 
     context 'for /reset message' do
@@ -101,27 +101,27 @@ RSpec.describe Gitlab::Llm::ChatMessage, feature_category: :duo_chat do
 
   describe "#chat?" do
     it 'returns true for chat message' do
-      expect(subject).to be_chat
+      expect(message).to be_chat
     end
   end
 
   describe '#active_record' do
     it 'returns the active record if assigned' do
-      subject.active_record = build_stubbed(:ai_conversation_message)
+      message.active_record = build_stubbed(:ai_conversation_message)
 
-      expect(subject.active_record).to be_a(Ai::Conversation::Message)
+      expect(message.active_record).to be_a(Ai::Conversation::Message)
     end
 
     it 'returns the active record if saved' do
-      subject.save!
+      message.save!
 
-      expect(subject.active_record).to be_a(Ai::Conversation::Message)
+      expect(message.active_record).to be_a(Ai::Conversation::Message)
     end
 
     it 'returns nil if not saved' do
-      subject
+      message
 
-      expect(subject.active_record).to be_nil
+      expect(message.active_record).to be_nil
     end
   end
 end

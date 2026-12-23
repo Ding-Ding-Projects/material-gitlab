@@ -17,11 +17,11 @@ jest.mock('ee/hand_raise_leads/hand_raise_lead/components/hand_raise_lead_modal.
   mounted() {
     this.$options.mountedSpy();
     // Mirrors the real component's mounted() hook, which registers its own
-    // 'openModal' listener on the shared hub, so tests can verify the wrapper in
+    // 'open-modal' listener on the shared hub, so tests can verify the wrapper in
     // init_lazy_hand_raise_lead_modal.js hands off correctly and never double-invokes `openModal`.
     jest
       .requireActual('ee/hand_raise_leads/hand_raise_lead/event_hub')
-      .default.$on('openModal', (options) => this.openModal(options));
+      .default.$on('open-modal', (options) => this.openModal(options));
   },
   methods: {
     openModal: jest.fn(),
@@ -63,7 +63,7 @@ describe('initLazyHandRaiseLeadModal', () => {
   });
 
   afterEach(() => {
-    handRaiseLeadEventHub.$off('openModal');
+    handRaiseLeadEventHub.$off('open-modal');
     cleanUpMountedModals();
     cleanEl();
   });
@@ -72,28 +72,40 @@ describe('initLazyHandRaiseLeadModal', () => {
     const handRaiseLeadUser = JSON.stringify({ namespace_id: '1' });
     const handRaiseLeadSubmitPath = '/-/subscriptions/hand_raise_leads';
 
-    it.each`
+    describe.each`
       scenario                                | dataset                                           | expected
       ${'both are present'}                   | ${{ handRaiseLeadUser, handRaiseLeadSubmitPath }} | ${true}
       ${'handRaiseLeadUser is missing'}       | ${{ handRaiseLeadSubmitPath }}                    | ${false}
       ${'handRaiseLeadSubmitPath is missing'} | ${{ handRaiseLeadUser }}                          | ${false}
       ${'neither is present'}                 | ${{}}                                             | ${false}
-    `('returns $expected when $scenario', ({ dataset, expected }) => {
-      el = createElement(dataset);
+    `('when $scenario', ({ dataset, expected }) => {
+      beforeEach(() => {
+        el = createElement(dataset);
+      });
 
-      expect(initLazyHandRaiseLeadModal(el)).toBe(expected);
+      it('returns the expected availability', () => {
+        expect(initLazyHandRaiseLeadModal(el)).toBe(expected);
+      });
     });
 
-    it('returns true when the placeholder already exists on the page, even though no listener is registered', () => {
-      const placeholder = document.createElement('div');
-      placeholder.className = 'js-hand-raise-lead-modal';
-      document.body.appendChild(placeholder);
+    describe('when the placeholder already exists on the page', () => {
+      let placeholder;
 
-      el = createElement({ handRaiseLeadUser, handRaiseLeadSubmitPath });
+      beforeEach(() => {
+        placeholder = document.createElement('div');
+        placeholder.className = 'js-hand-raise-lead-modal';
+        document.body.appendChild(placeholder);
 
-      expect(initLazyHandRaiseLeadModal(el)).toBe(true);
+        el = createElement({ handRaiseLeadUser, handRaiseLeadSubmitPath });
+      });
 
-      placeholder.remove();
+      afterEach(() => {
+        placeholder.remove();
+      });
+
+      it('returns true, even though no listener is registered', () => {
+        expect(initLazyHandRaiseLeadModal(el)).toBe(true);
+      });
     });
   });
 
@@ -119,12 +131,15 @@ describe('initLazyHandRaiseLeadModal', () => {
       onSpy = jest.spyOn(handRaiseLeadEventHub, '$on');
     });
 
-    it('does not register a listener when handRaiseLeadUser/submitPath are not provided', () => {
-      el = createElement();
+    describe('when handRaiseLeadUser/submitPath are not provided', () => {
+      beforeEach(() => {
+        el = createElement();
+        initLazyHandRaiseLeadModal(el);
+      });
 
-      initLazyHandRaiseLeadModal(el);
-
-      expect(onSpy).not.toHaveBeenCalled();
+      it('does not register a listener', () => {
+        expect(onSpy).not.toHaveBeenCalled();
+      });
     });
 
     describe('when a hand raise lead modal placeholder already exists on the page', () => {
@@ -153,10 +168,10 @@ describe('initLazyHandRaiseLeadModal', () => {
       });
 
       it('registers a listener, then lazily imports and mounts the modal and opens it on click', async () => {
-        expect(onSpy).toHaveBeenCalledWith('openModal', expect.any(Function));
+        expect(onSpy).toHaveBeenCalledWith('open-modal', expect.any(Function));
 
         const options = { productInteraction: 'test', ctaTracking: {}, glmContent: 'glm' };
-        handRaiseLeadEventHub.$emit('openModal', options);
+        handRaiseLeadEventHub.$emit('open-modal', options);
 
         await waitForPromises();
 
@@ -168,8 +183,8 @@ describe('initLazyHandRaiseLeadModal', () => {
         const firstOptions = { productInteraction: 'first' };
         const secondOptions = { productInteraction: 'second' };
 
-        handRaiseLeadEventHub.$emit('openModal', firstOptions);
-        handRaiseLeadEventHub.$emit('openModal', secondOptions);
+        handRaiseLeadEventHub.$emit('open-modal', firstOptions);
+        handRaiseLeadEventHub.$emit('open-modal', secondOptions);
 
         await waitForPromises();
 
@@ -184,16 +199,16 @@ describe('initLazyHandRaiseLeadModal', () => {
       it('stops listening on the shared hub once mounted, so later clicks are not double-handled', async () => {
         const offSpy = jest.spyOn(handRaiseLeadEventHub, '$off');
 
-        handRaiseLeadEventHub.$emit('openModal', { productInteraction: 'first' });
+        handRaiseLeadEventHub.$emit('open-modal', { productInteraction: 'first' });
         await waitForPromises();
 
-        expect(offSpy).toHaveBeenCalledWith('openModal', expect.any(Function));
+        expect(offSpy).toHaveBeenCalledWith('open-modal', expect.any(Function));
 
         // A further click reaches only the modal's own listener (registered in its
         // `mounted()` hook), not our now-removed standalone handler, so `openModal`
         // is invoked exactly once for it.
         HandRaiseLeadModalStub.methods.openModal.mockClear();
-        handRaiseLeadEventHub.$emit('openModal', { productInteraction: 'second' });
+        handRaiseLeadEventHub.$emit('open-modal', { productInteraction: 'second' });
         await waitForPromises();
 
         expect(HandRaiseLeadModalStub.methods.openModal).toHaveBeenCalledTimes(1);

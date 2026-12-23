@@ -17,7 +17,7 @@ describe('FileBrowserDrawer', () => {
 
   const createComponent = (props = {}) => {
     wrapper = shallowMount(FileBrowserDrawer, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: props,
     });
   };
@@ -65,6 +65,18 @@ describe('FileBrowserDrawer', () => {
     expect(useFileBrowser().setFileBrowserDrawerVisibility).toHaveBeenCalledWith(false);
   });
 
+  describe('when a file is selected', () => {
+    beforeEach(async () => {
+      createComponent();
+      await wrapper.findComponent(DiffsFileTree).vm.$emit('select-file', { fileHash: 'foo' });
+    });
+
+    it('closes', () => {
+      expect(wrapper.emitted('click-file')).toBeUndefined();
+      expect(useFileBrowser().setFileBrowserDrawerVisibility).toHaveBeenCalledWith(false);
+    });
+  });
+
   it('updates state on destroy', () => {
     createComponent();
     wrapper.destroy();
@@ -78,15 +90,39 @@ describe('FileBrowserDrawer', () => {
     expect(useFileBrowser().toggleTreeOpen).toHaveBeenCalledWith(path);
   });
 
+  it.each`
+    singleFileMode | highlighted
+    ${true}        | ${'second'}
+    ${false}       | ${null}
+  `(
+    'highlights $highlighted (single file mode: $singleFileMode)',
+    async ({ singleFileMode, highlighted }) => {
+      useFileBrowser().tree = [
+        { type: 'blob', fileHash: 'first' },
+        { type: 'blob', fileHash: 'second' },
+      ];
+      useDiffsView().singleFileMode = singleFileMode;
+      createComponent();
+      useDiffsView().currentFileIndex = 1;
+      await nextTick();
+      expect(wrapper.findComponent(DiffsFileTree).props('currentDiffFileId')).toBe(highlighted);
+    },
+  );
+
   describe('linkedFilePath prop', () => {
     it('passes linkedFilePath to DiffsFileTree', () => {
       createComponent({ linkedFilePath: 'path/to/file.txt' });
       expect(wrapper.findComponent(DiffsFileTree).props('linkedFilePath')).toBe('path/to/file.txt');
     });
 
-    it('passes null when linkedFilePath is not provided', () => {
-      createComponent();
-      expect(wrapper.findComponent(DiffsFileTree).props('linkedFilePath')).toBeNull();
+    describe('when linkedFilePath is not provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('passes null', () => {
+        expect(wrapper.findComponent(DiffsFileTree).props('linkedFilePath')).toBeNull();
+      });
     });
   });
 });

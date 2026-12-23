@@ -24,7 +24,6 @@ describe('CreateTrialForm', () => {
 
   const createComponent = async ({
     userData = defaultUserData,
-    propsData = {},
     countriesLoading = false,
     statesLoading = false,
   } = {}) => {
@@ -50,7 +49,6 @@ describe('CreateTrialForm', () => {
       propsData: {
         userData,
         submitPath,
-        ...propsData,
       },
       stubs: {
         ListboxInput,
@@ -122,18 +120,22 @@ describe('CreateTrialForm', () => {
   });
 
   describe('form initialization', () => {
-    it('initializes form values with empty strings when user data is missing', async () => {
-      wrapper = await createComponent({
-        userData: {
-          firstName: '',
-          lastName: '',
-          emailAddress: '',
-        },
+    describe('when user data is missing', () => {
+      beforeEach(async () => {
+        wrapper = await createComponent({
+          userData: {
+            firstName: '',
+            lastName: '',
+            emailAddress: '',
+          },
+        });
       });
 
-      expect(wrapper.vm.formValues.first_name).toBe('');
-      expect(wrapper.vm.formValues.last_name).toBe('');
-      expect(wrapper.vm.formValues.email_address).toBe('');
+      it('initializes form values with empty strings', () => {
+        expect(wrapper.vm.formValues.first_name).toBe('');
+        expect(wrapper.vm.formValues.last_name).toBe('');
+        expect(wrapper.vm.formValues.email_address).toBe('');
+      });
     });
   });
 
@@ -175,6 +177,7 @@ describe('CreateTrialForm', () => {
       value     | result
       ${null}   | ${'First name is required.'}
       ${''}     | ${'First name is required.'}
+      ${'   '}  | ${'First name is required.'}
       ${'John'} | ${''}
     `('validates first_name with value of `$value`', ({ value, result }) => {
       const validator = fieldsProps().first_name.validators[0];
@@ -185,6 +188,7 @@ describe('CreateTrialForm', () => {
       value    | result
       ${null}  | ${'Last name is required.'}
       ${''}    | ${'Last name is required.'}
+      ${'   '} | ${'Last name is required.'}
       ${'Doe'} | ${''}
     `('validates last_name with value of `$value`', ({ value, result }) => {
       const validator = fieldsProps().last_name.validators[0];
@@ -195,6 +199,7 @@ describe('CreateTrialForm', () => {
       value                 | result
       ${null}               | ${'Email address is required.'}
       ${''}                 | ${'Email address is required.'}
+      ${'   '}              | ${'Email address is required.'}
       ${'john@example.com'} | ${''}
     `('validates email_address with value of `$value`', ({ value, result }) => {
       const validator = fieldsProps().email_address.validators[0];
@@ -202,9 +207,27 @@ describe('CreateTrialForm', () => {
     });
 
     it.each`
+      value                     | result
+      ${''}                     | ${'Email address is required.'}
+      ${'   '}                  | ${'Email address is required.'}
+      ${'john'}                 | ${'Please enter a valid email address.'}
+      ${'john@'}                | ${'Please enter a valid email address.'}
+      ${'@example.com'}         | ${'Please enter a valid email address.'}
+      ${'john@@example.com'}    | ${'Please enter a valid email address.'}
+      ${'john doe@example.com'} | ${'Please enter a valid email address.'}
+      ${'john@example.com'}     | ${''}
+    `('shows the first failing email_address message for `$value`', ({ value, result }) => {
+      const message = fieldsProps()
+        .email_address.validators.map((validator) => validator(value))
+        .find(Boolean);
+      expect(message ?? '').toBe(result);
+    });
+
+    it.each`
       value     | result
       ${null}   | ${'Company name is required.'}
       ${''}     | ${'Company name is required.'}
+      ${'   '}  | ${'Company name is required.'}
       ${'ACME'} | ${''}
     `('validates company_name with value of `$value`', ({ value, result }) => {
       const validator = fieldsProps().company_name.validators[0];
@@ -227,14 +250,20 @@ describe('CreateTrialForm', () => {
       wrapper = await createComponent();
     });
 
-    it('submits the form when submit button is clicked', async () => {
-      const submitSpy = jest.fn();
-      wrapper.vm.$refs.form.$el.submit = submitSpy;
+    describe('when submit button is clicked', () => {
+      let submitSpy;
 
-      findFormFields().vm.$emit('submit');
-      await nextTick();
+      beforeEach(async () => {
+        submitSpy = jest.fn();
+        wrapper.vm.$refs.form.$el.submit = submitSpy;
 
-      expect(submitSpy).toHaveBeenCalled();
+        findFormFields().vm.$emit('submit');
+        await nextTick();
+      });
+
+      it('submits the form', () => {
+        expect(submitSpy).toHaveBeenCalled();
+      });
     });
 
     it('includes authenticity token in form submission', () => {
@@ -274,40 +303,52 @@ describe('CreateTrialForm', () => {
       expect(trackEventSpy).toHaveBeenCalledWith('sm_trial_create_form_render', {}, undefined);
     });
 
-    it('tracks sm_trial_create_form_submit_click when form is submitted', async () => {
-      const submitSpy = jest.fn();
-      wrapper.vm.$refs.form.$el.submit = submitSpy;
+    describe('when form is submitted', () => {
+      beforeEach(async () => {
+        const submitSpy = jest.fn();
+        wrapper.vm.$refs.form.$el.submit = submitSpy;
 
-      findFormFields().vm.$emit('submit');
-      await nextTick();
+        findFormFields().vm.$emit('submit');
+        await nextTick();
+      });
 
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'sm_trial_create_form_submit_click',
-        {},
-        undefined,
-      );
+      it('tracks sm_trial_create_form_submit_click', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'sm_trial_create_form_submit_click',
+          {},
+          undefined,
+        );
+      });
     });
 
-    it('tracks sm_trial_create_form_uncheck_consent when consent checkbox is unchecked', async () => {
-      findConsentCheckbox().vm.$emit('change', '0');
-      await nextTick();
+    describe('when consent checkbox is unchecked', () => {
+      beforeEach(async () => {
+        findConsentCheckbox().vm.$emit('change', '0');
+        await nextTick();
+      });
 
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'sm_trial_create_form_uncheck_consent',
-        {},
-        undefined,
-      );
+      it('tracks sm_trial_create_form_uncheck_consent', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'sm_trial_create_form_uncheck_consent',
+          {},
+          undefined,
+        );
+      });
     });
 
-    it('does not track consent event when checkbox is checked', async () => {
-      findConsentCheckbox().vm.$emit('change', '1');
-      await nextTick();
+    describe('when checkbox is checked', () => {
+      beforeEach(async () => {
+        findConsentCheckbox().vm.$emit('change', '1');
+        await nextTick();
+      });
 
-      expect(trackEventSpy).not.toHaveBeenCalledWith(
-        'sm_trial_create_form_uncheck_consent',
-        {},
-        undefined,
-      );
+      it('does not track consent event', () => {
+        expect(trackEventSpy).not.toHaveBeenCalledWith(
+          'sm_trial_create_form_uncheck_consent',
+          {},
+          undefined,
+        );
+      });
     });
   });
 });

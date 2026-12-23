@@ -1,10 +1,11 @@
-# @feature_category: workflow_catalog
+# @feature_category: ai_catalog_curation
 mutation createAiCatalogItemConsumer($input: AiCatalogItemConsumerCreateInput!) {
   aiCatalogItemConsumerCreate(input: $input) {
     errors
+    warnings
     itemConsumer {
       id
-      webPath @gl_introduced(version: "18.9.0")
+      webPath
       project {
         id
         name

@@ -10,13 +10,14 @@ import {
   GlSprintf,
 } from '@gitlab/ui';
 
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { __, s__, sprintf } from '~/locale';
 import { createAlert } from '~/alert';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { PROMO_URL, DOCS_URL } from '~/constants';
 import { USER_MENU_TRACKING_DEFAULTS } from '~/super_sidebar/constants';
 import axios from '~/lib/utils/axios_utils';
-import { visitUrl, visitUrlWithAlerts } from '~/lib/utils/url_utility';
+import { visitUrl } from '~/lib/utils/url_utility';
 
 export default {
   name: 'UserMenuUpgradeSubscription',
@@ -56,11 +57,13 @@ export default {
     },
     alertParams() {
       return {
-        title: this.$options.i18n.title,
-        message: this.$options.i18n.message,
+        title: s__('UpgradeSubscription|Billing page is not available'),
+        message: s__(
+          'UpgradeSubscription|An error occurred while assigning your project to a group for billing. Try again or %{linkStart}learn more about pricing%{linkEnd}.',
+        ),
         messageLinks: { link: { href: this.$options.pricingLink, target: '_blank' } },
         primaryButton: {
-          text: this.$options.i18n.primaryButtonText,
+          text: s__('UpgradeSubscription|Try again'),
           clickHandler: this.transferPersonalProject,
         },
       };
@@ -73,7 +76,7 @@ export default {
     },
     confirmPrimaryAction() {
       return {
-        text: this.$options.i18n.confirmButton,
+        text: __('Confirm'),
         attributes: {
           variant: 'confirm',
           disabled: !this.isConfirmValid,
@@ -82,7 +85,7 @@ export default {
     },
     confirmCancelAction() {
       return {
-        text: this.$options.i18n.cancelButton,
+        text: __('Cancel'),
       };
     },
   },
@@ -96,7 +99,12 @@ export default {
         visitUrlWithAlerts(data.redirect_to, [
           {
             id: 'transfer-personal-project-success',
-            message: sprintf(this.$options.i18n.successMessage, { groupName: data.group_name }),
+            message: sprintf(
+              s__(
+                'UpgradeSubscription|Your personal project was assigned to %{groupName} for billing.',
+              ),
+              { groupName: data.group_name },
+            ),
             variant: 'success',
           },
         ]);
@@ -119,23 +127,9 @@ export default {
       this.transferPersonalProject();
     },
   },
-  i18n: {
-    title: s__('UpgradeSubscription|Billing page is not available'),
-    message: s__(
-      'UpgradeSubscription|An error occurred while assigning your project to a group for billing. Try again or %{linkStart}learn more about pricing%{linkEnd}.',
-    ),
-    primaryButtonText: s__('UpgradeSubscription|Try again'),
-    successMessage: s__(
-      'UpgradeSubscription|Your personal project was assigned to %{groupName} for billing.',
-    ),
-    confirmTitle: s__('UpgradeSubscription|Confirm group assignment'),
-    confirmMessage: s__(
-      "UpgradeSubscription|To upgrade your subscription, %{projectName} will be assigned to a new group. This action changes the %{pathLinkStart}project's path%{pathLinkEnd} and can lead to %{dataLossLinkStart}data loss%{dataLossLinkEnd}. %{learnMoreLinkStart}Learn more%{learnMoreLinkEnd}.",
-    ),
-    confirmPhraseLabel: __('Enter the following to confirm: %{phrase}'),
-    confirmButton: __('Confirm'),
-    cancelButton: __('Cancel'),
-  },
+  confirmMessage: s__(
+    "UpgradeSubscription|To upgrade your subscription, %{projectName} will be assigned to a new group. This action changes the %{pathLinkStart}project's path%{pathLinkEnd} and can lead to %{dataLossLinkStart}data loss%{dataLossLinkEnd}. %{learnMoreLinkStart}Learn more%{learnMoreLinkEnd}.",
+  ),
   pricingLink: `${PROMO_URL}/pricing`,
   namespaceChangeDocPath: helpPagePath('user/group/manage.md', {
     anchor: 'change-a-groups-path',
@@ -156,7 +150,7 @@ export default {
     >
       <template #list-item>
         <span class="hotspot-pulse gl-flex gl-items-center gl-gap-2">
-          <gl-icon name="license" variant="subtle" class="gl-mr-2" />
+          <gl-icon name="license" class="gl-mr-2" />
           {{ upgradeSubscriptionItem.text }}
         </span>
       </template>
@@ -166,13 +160,13 @@ export default {
       v-if="upgradeLink.is_personal_project"
       v-model="showConfirmModal"
       modal-id="confirm-group-assignment-modal"
-      :title="$options.i18n.confirmTitle"
+      :title="s__('UpgradeSubscription|Confirm group assignment')"
       :action-primary="confirmPrimaryAction"
       :action-cancel="confirmCancelAction"
       @primary="onConfirm"
     >
       <p>
-        <gl-sprintf :message="$options.i18n.confirmMessage">
+        <gl-sprintf :message="$options.confirmMessage">
           <template #projectName>
             <code class="gl-whitespace-pre-wrap">{{ upgradeLink.project_name }}</code>
           </template>
@@ -192,7 +186,7 @@ export default {
       </p>
 
       <label for="confirm_group_assignment_input" class="gl-mb-3 gl-block">
-        <gl-sprintf :message="$options.i18n.confirmPhraseLabel">
+        <gl-sprintf :message="__('Enter the following to confirm: %{phrase}')">
           <template #phrase>
             <code class="gl-whitespace-pre-wrap">{{ upgradeLink.project_full_path }}</code>
           </template>

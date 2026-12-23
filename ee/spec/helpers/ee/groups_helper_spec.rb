@@ -5,26 +5,20 @@ require 'spec_helper'
 RSpec.describe GroupsHelper, feature_category: :source_code_management do
   using RSpec::Parameterized::TableSyntax
 
-  let(:owner) { create(:user, group_view: :security_dashboard) }
+  let_it_be_with_reload(:owner) { create(:user, group_view: :security_dashboard) }
+  let_it_be_with_refind(:group) { create(:group, :private, name: 'Test Group', owners: owner) }
+
   let(:current_user) { owner }
-  let(:group) { create(:group, :private, name: 'Test Group') }
 
   before do
     allow(helper).to receive(:current_user) { current_user }
     helper.instance_variable_set(:@group, group)
-
-    group.add_owner(owner)
   end
 
   describe '#render_setting_to_allow_project_access_token_creation?' do
     context 'with self-managed' do
-      let_it_be(:parent) { create(:group) }
-      let_it_be(:group) { create(:group, parent: parent) }
-
-      before do
-        parent.add_owner(owner)
-        group.add_owner(owner)
-      end
+      let_it_be(:parent) { create(:group, owners: owner) }
+      let_it_be(:group) { create(:group, parent: parent, owners: owner) }
 
       it 'returns true if group is root' do
         expect(helper.render_setting_to_allow_project_access_token_creation?(parent)).to be(true)
@@ -42,7 +36,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
       end
 
       context 'with a free plan' do
-        let_it_be(:group) { create(:group) }
+        let_it_be(:group) { create(:group, owners: owner) }
 
         it 'returns false' do
           expect(helper.render_setting_to_allow_project_access_token_creation?(group)).to be(false)
@@ -50,12 +44,8 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
       end
 
       context 'with a paid plan' do
-        let_it_be(:parent) { create(:group_with_plan, plan: :bronze_plan) }
-        let_it_be(:group) { create(:group, parent: parent) }
-
-        before do
-          parent.add_owner(owner)
-        end
+        let_it_be(:parent) { create(:group_with_plan, plan: :bronze_plan, owners: owner) }
+        let_it_be(:group) { create(:group, parent: parent, owners: owner) }
 
         it 'returns true if group is root' do
           expect(helper.render_setting_to_allow_project_access_token_creation?(parent)).to be(true)
@@ -89,6 +79,44 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
       subject { helper.show_plan_indicator?(group) }
 
       it { is_expected.to eq(expected_result) }
+    end
+  end
+
+  describe '#show_trial_first_steps_checklist?' do
+    let(:presenter) { instance_double(GitlabSubscriptions::Trials::FirstStepsChecklistPresenter) }
+
+    where(:show_card) { [true, false] }
+
+    with_them do
+      before do
+        allow(GitlabSubscriptions::Trials::FirstStepsChecklistPresenter)
+          .to receive(:new).with(group, user: owner).and_return(presenter)
+        allow(presenter).to receive(:show_card?).and_return(show_card)
+      end
+
+      it 'returns whether to show the card' do
+        expect(helper.show_trial_first_steps_checklist?(group)).to be(show_card)
+      end
+    end
+  end
+
+  describe '#trial_first_steps_checklist_presenter' do
+    it 'builds the presenter for the group and the current user' do
+      expect(GitlabSubscriptions::Trials::FirstStepsChecklistPresenter)
+        .to receive(:new).with(group, user: owner).and_call_original
+
+      expect(helper.trial_first_steps_checklist_presenter(group))
+        .to be_a(GitlabSubscriptions::Trials::FirstStepsChecklistPresenter)
+    end
+  end
+
+  describe '#group_page_retrial_card_presenter' do
+    it 'builds the presenter for the group and the current user' do
+      expect(GitlabSubscriptions::Trials::GroupPageRetrialCardPresenter)
+        .to receive(:new).with(group, user: owner).and_call_original
+
+      expect(helper.group_page_retrial_card_presenter(group))
+        .to be_a(GitlabSubscriptions::Trials::GroupPageRetrialCardPresenter)
     end
   end
 
@@ -134,7 +162,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
 
     context 'when current user does not have access to the group' do
       let(:feature_available) { true }
-      let(:current_user) { create(:user) }
+      let(:current_user) { build_stubbed(:user) }
 
       it 'returns false' do
         expect(helper.show_group_activity_analytics?).to be false
@@ -169,7 +197,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
         end
 
         describe 'when user is not an owner of the root namespace' do
-          let(:current_user) { create(:user) }
+          let(:current_user) { build_stubbed(:user) }
 
           it { expect(helper.show_user_cap_alert?).to be false }
         end
@@ -188,6 +216,10 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
       context 'when namespace settings is nil' do
         let(:group) { build(:group) }
 
+        before do
+          allow(helper).to receive(:can?).with(current_user, :admin_group, group).and_return(true)
+        end
+
         it { expect(helper.show_user_cap_alert?).to be false }
       end
     end
@@ -203,7 +235,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
     it { expect(helper.pending_members_link).to eq link_to('', pending_members_group_usage_quotas_path(group)) }
 
     describe 'for a sub-group' do
-      let(:sub_group) { create(:group, :private, parent: group) }
+      let(:sub_group) { build_stubbed(:group, :private, parent: group) }
 
       before do
         helper.instance_variable_set(:@group, sub_group)
@@ -260,8 +292,8 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
     before do
       stub_ee_application_setting(dashboard_limit: 10)
 
-      expect_next_instance_of(::Namespaces::FreeUserCap::Enforcement, group) do |instance|
-        expect(instance).to receive(:enforce_cap?).and_return(enforcement_free_user_cap)
+      allow_next_instance_of(::Namespaces::FreeUserCap::Enforcement, group) do |instance|
+        allow(instance).to receive(:enforce_cap?).and_return(enforcement_free_user_cap)
       end
     end
 
@@ -279,8 +311,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
     end
 
     context 'when is public namespace' do
-      let_it_be(:group) { create(:group, :public) }
-
+      let(:group) { build_stubbed(:group, :public) }
       let(:expected_data) { data.merge({ is_public_namespace: 'true' }) }
 
       it { is_expected.to eql(expected_data) }
@@ -316,7 +347,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
         duo_foundational_flows_availability: 'true',
         duo_remote_flows_availability: 'true',
         duo_configuration_path: '/groups/test_group/-/settings/gitlab_duo/configuration',
-        duo_governance_path: '/groups/test_group/-/settings/gitlab_duo/governance',
+        duo_governance_path: '/groups/test_group/-/automate/governance',
         code_suggestions: 'data',
         are_experiment_settings_allowed: 'true',
         are_prompt_cache_settings_allowed: 'true',
@@ -340,6 +371,22 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
       end
     end
 
+    context 'when the user can read but not update model selection' do
+      before do
+        stub_ability(owner, group, update_model_selection: false)
+      end
+
+      it { is_expected.to include(model_switching_enabled: 'true') }
+    end
+
+    context 'when the user cannot read model selection' do
+      before do
+        stub_ability(owner, group, read_model_selection: false)
+      end
+
+      it { is_expected.to include(model_switching_enabled: 'false') }
+    end
+
     context 'with disabled duo_core_features_enabled' do
       before do
         namespace_settings.update!(duo_core_features_enabled: false)
@@ -352,7 +399,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
 
     context 'when feature flag `hide_gitlab_credits_page` is enabled', :saas do
       context 'when group is free' do
-        let_it_be(:group) { create(:group) }
+        let_it_be(:group) { create(:group, owners: owner) }
 
         before do
           stub_feature_flags(hide_gitlab_credits_page: true)
@@ -364,7 +411,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
       end
 
       context 'when group is paid' do
-        let_it_be(:group) { create(:group_with_plan, plan: :bronze_plan) }
+        let_it_be(:group) { create(:group_with_plan, plan: :bronze_plan, owners: owner) }
 
         it 'sets gitlab_credits_dashboard_path to nil' do
           expect(helper.duo_home_app_data(group)).to include(gitlab_credits_dashboard_path: gitlab_credits_dashboard_path(group))
@@ -391,15 +438,37 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
         expect(helper.duo_home_app_data(group)).to include(gitlab_credits_dashboard_path: nil)
       end
     end
+
+    context 'when the group is billed through its Organization', :saas do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:organization_gitlab_subscription) do
+        create(:organization_gitlab_subscription, organization: organization)
+      end
+
+      let_it_be_with_refind(:group) { create(:group, organization: organization, owners: owner) }
+
+      it 'sets gitlab_credits_dashboard_path to the group credits page' do
+        expect(duo_home_app_data).to include(
+          gitlab_credits_dashboard_path: "/groups/#{group.full_path}/-/settings/gitlab_credits_dashboard"
+        )
+      end
+
+      context 'when the user is an Organization owner' do
+        let_it_be(:organization_owner) { create(:user, owner_of: organization) }
+
+        let(:current_user) { organization_owner }
+
+        it 'sets gitlab_credits_dashboard_path to the Organization credits page' do
+          expect(duo_home_app_data).to include(
+            gitlab_credits_dashboard_path: "/o/#{organization.path}/-/gitlab_credits_dashboard"
+          )
+        end
+      end
+    end
   end
 
   describe '#code_suggestions_usage_app_data' do
     subject(:code_suggestions_usage_app_data) { helper.code_suggestions_usage_app_data(group) }
-
-    let(:include_trial_link) { true }
-    let(:trial_link) do
-      { duo_pro_trial_href: ::Gitlab::Routing.url_helpers.new_trials_duo_pro_path(namespace_id: group.id) }
-    end
 
     let(:data) do
       {
@@ -410,14 +479,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
         is_free_namespace: group.has_free_or_no_subscription?.to_s,
         buy_subscription_path: group_billings_path(group),
         duo_page_path: group_settings_gitlab_duo_path(group)
-      }.merge(trial_link)
-    end
-
-    before do
-      allow(GitlabSubscriptions::DuoPro)
-        .to receive(:no_add_on_purchase_for_namespace?).with(group).and_return(include_trial_link)
-      allow(GitlabSubscriptions::DuoPro)
-        .to receive(:namespace_eligible?).with(group).and_return(include_trial_link)
+      }
     end
 
     context 'when duo pro bulk assignment is available' do
@@ -427,11 +489,8 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
 
   describe '#active_subscription_data' do
     context 'when there is a current subscription', :saas do
-      let(:subscription) { create(:gitlab_subscription, namespace: group) }
-
-      before do
-        group.gitlab_subscription = subscription
-      end
+      let(:group) { build_stubbed(:group, gitlab_subscription: build_stubbed(:gitlab_subscription)) }
+      let(:subscription) { group.gitlab_subscription }
 
       it 'returns the subscription start date and end date' do
         expect(helper.active_subscription_data(group)).to eq({
@@ -444,6 +503,29 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
     context 'when there is no current subscription' do
       it 'returns empty' do
         expect(helper.active_subscription_data(group)).to eq({})
+      end
+    end
+
+    context 'when Organization billing applies to the group', :saas do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:billed_group) { create(:group, organization: billed_organization) }
+      let_it_be(:organization_subscription) do
+        create(:gitlab_subscription, :premium, namespace: nominated_group,
+          start_date: Date.new(2026, 3, 1), end_date: Date.new(2027, 3, 1))
+      end
+
+      before do
+        stub_feature_flags(organization_billing: billed_organization)
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: organization_subscription)
+      end
+
+      it 'returns the Organization subscription start date and end date' do
+        expect(helper.active_subscription_data(billed_group)).to eq({
+          subscription_start_date: Date.new(2026, 3, 1),
+          subscription_end_date: Date.new(2027, 3, 1)
+        })
       end
     end
   end
@@ -501,32 +583,8 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
       end
     end
 
-    context 'when on code suggestions tab' do
-      where(:show_gitlab_duo_settings_app?, :result) do
-        true | true
-        false | false
-      end
-
-      with_them do
-        before do
-          allow(helper).to receive(:show_gitlab_duo_settings_app?).and_return(show_gitlab_duo_settings_app?)
-        end
-
-        it { expect(helper.show_usage_quotas_tab?(group, :code_suggestions)).to eq(result) }
-      end
-
-      context 'on self managed' do
-        before do
-          stub_licensed_features(code_suggestions: true)
-          stub_saas_features(gitlab_com_subscriptions: false)
-        end
-
-        it { expect(helper.show_usage_quotas_tab?(group, :code_suggestions)).to be_falsy }
-      end
-    end
-
     context 'when on pipelines tab' do
-      where(:license_feature_available, :can_admin_ci_minutes, :result) do
+      where(:license_feature_available, :can_read_compute_minutes, :result) do
         true | true | true
         true | false | false
         false | false | false
@@ -536,8 +594,8 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
       with_them do
         before do
           stub_licensed_features(pipelines_usage_quotas: license_feature_available)
-          allow(Ability).to receive(:allowed?).with(current_user, :admin_ci_minutes, group)
-            .and_return(can_admin_ci_minutes)
+          allow(Ability).to receive(:allowed?).with(current_user, :read_compute_minutes, group)
+            .and_return(can_read_compute_minutes)
         end
 
         it { expect(helper.show_usage_quotas_tab?(group, :pipelines)).to eq(result) }
@@ -561,11 +619,23 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
         it { expect(helper.show_usage_quotas_tab?(group, :transfer)).to eq(result) }
       end
     end
+
+    context 'when on requests tab' do
+      it { expect(helper.show_usage_quotas_tab?(group, :requests)).to be true }
+
+      context 'when rate_limit_usage_tab is disabled' do
+        before do
+          stub_feature_flags(rate_limit_usage_tab: false)
+        end
+
+        it { expect(helper.show_usage_quotas_tab?(group, :requests)).to be false }
+      end
+    end
   end
 
   describe '#can_invite_group_member?' do
-    let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:group) { create(:group) }
+    let_it_be_with_reload(:user) { create(:user) }
+    let_it_be(:group) { create(:group, owners: owner) }
 
     before do
       allow(helper).to receive(:current_user).and_return(user)
@@ -634,6 +704,21 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
     end
   end
 
+  describe '#group_more_action_data' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group_with_ldap_group_link, :public) }
+
+    let(:current_user) { user }
+
+    before do
+      allow(Gitlab.config.ldap).to receive(:enabled).and_return(true)
+    end
+
+    it 'does not allow requesting access to a group synced from LDAP' do
+      expect(helper.group_more_action_data(group)[:can_request_access]).to eq('false')
+    end
+  end
+
   describe '#saml_sso_settings_generate_helper_text' do
     let(:text) { 'some text' }
     let(:result) { "<span class=\"js-helper-text gl-clearfix\">#{text}</span>" }
@@ -651,10 +736,10 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
   end
 
   describe '#subgroup_creation_data' do
-    subject { helper.subgroup_creation_data(group) }
+    subject(:creation_data) { helper.subgroup_creation_data(group) }
 
     it 'returns expected hash' do
-      expect(subject).to include({
+      expect(creation_data).to include({
         identity_verification_required: 'false',
         identity_verification_path: identity_verification_path,
         enforce_top_level_group_limit: 'false'
@@ -675,7 +760,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
 
     context 'when the enforce top level group limit is exceeded' do
       before do
-        allow(current_user).to receive(:enforce_top_level_group_limit?).and_return(true)
+        allow(::Namespaces::TopLevelGroupLimit).to receive(:reached?).with(current_user).and_return(true)
       end
 
       it { is_expected.to include(enforce_top_level_group_limit: 'true') }
@@ -683,7 +768,7 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
   end
 
   describe '#pages_deployments_app_data' do
-    let_it_be(:group) { create(:group) }
+    let_it_be(:group) { create(:group, owners: owner) }
     let_it_be(:project) { create(:project, namespace: group) }
     let_it_be(:project2) { create(:project, namespace: group) }
     let_it_be(:namespace_domain_project_without_deployments) { create(:project, namespace: group) }
@@ -754,6 +839,50 @@ RSpec.describe GroupsHelper, feature_category: :source_code_management do
         expect(deployments_by_project.pluck('name')).to all(be_in(limited_projects.map(&:name)))
         expect(deployments_by_project.pluck('count')).to all(be_positive)
         expect(deployments_by_project.sum { |deployment| deployment['count'] }).to eq(data[:deployments_count])
+      end
+    end
+  end
+
+  describe '#group_general_settings_data' do
+    subject(:data) { helper.group_general_settings_data(group) }
+
+    context 'when the user is an admin and the size limit is licensed', :enable_admin_mode do
+      let(:current_user) { build_stubbed(:admin) }
+
+      before do
+        stub_licensed_features(repository_size_limit: true)
+        group.update!(repository_size_limit: 100.megabytes)
+      end
+
+      it 'includes the editable repository size limit data' do
+        expect(data).to include(
+          can_edit_repository_size_limit: 'true',
+          repository_size_limit_value: 100,
+          repository_size_limit_lfs_enabled: group.lfs_enabled?.to_s
+        )
+      end
+    end
+
+    context 'when gitlab_com_subscriptions SaaS feature is available' do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: true)
+      end
+
+      it 'includes the billing path for the public visibility description' do
+        expect(data).to include(public_visibility_billing_path: group_billings_path(group))
+      end
+    end
+
+    context 'when the size limit is not licensed' do
+      before do
+        stub_licensed_features(repository_size_limit: false)
+      end
+
+      it 'does not expose the repository size limit value' do
+        expect(data).to include(
+          can_edit_repository_size_limit: 'false',
+          repository_size_limit_value: nil
+        )
       end
     end
   end

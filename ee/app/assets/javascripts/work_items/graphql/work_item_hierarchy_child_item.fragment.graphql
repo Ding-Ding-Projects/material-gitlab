@@ -1,5 +1,4 @@
 #import "~/work_items/graphql/work_item_parent_fields.fragment.graphql"
-#import "ee_else_ce/work_items/graphql/work_item_metadata_widgets.fragment.graphql"
 #import "ee_else_ce/work_items/graphql/work_item_child_metadata_features.fragment.graphql"
 
 fragment WorkItemHierarchyChildItemFields on WorkItemWidgetHierarchy {
@@ -41,28 +40,10 @@ fragment WorkItemHierarchyChildItem on WorkItem {
   createdAt
   closedAt
   webUrl
+  webPath
   reference(full: true)
-  widgets(
-    onlyTypes: [
-      HIERARCHY
-      ASSIGNEES
-      LABELS
-      LINKED_ITEMS
-      MILESTONE
-      HEALTH_STATUS
-      ITERATION
-      START_AND_DUE_DATE
-      STATUS
-      PROGRESS
-      WEIGHT
-    ]
-  ) @skip(if: $useWorkItemFeatures) {
-    ... on WorkItemWidgetHierarchy {
-      ...WorkItemHierarchyChildItemFields
-    }
-    ...WorkItemMetadataWidgets
-  }
-  features @include(if: $useWorkItemFeatures) {
+
+  features {
     hierarchy {
       ...WorkItemHierarchyChildItemFields
     }

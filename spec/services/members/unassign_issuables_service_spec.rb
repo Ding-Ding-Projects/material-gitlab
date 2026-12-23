@@ -24,7 +24,7 @@ RSpec.describe Members::UnassignIssuablesService, feature_category: :groups_and_
       end
     end
 
-    shared_examples 'stale objects are ignored and skipped' do
+    shared_examples 'stale objects are ignored and skipped' do |issue_count, mr_count|
       context 'when Issues::UpdateService raises StaleObjectError' do
         before do
           allow_next_instance_of(Issues::UpdateService) do |instance|
@@ -34,6 +34,10 @@ RSpec.describe Members::UnassignIssuablesService, feature_category: :groups_and_
 
         it 'does not raise an error' do
           expect { subject }.not_to raise_error
+        end
+
+        it 'does not count the stale issues' do
+          expect(subject.payload).to include(processed_issues_count: 0, processed_merge_requests_count: mr_count)
         end
       end
 
@@ -46,6 +50,10 @@ RSpec.describe Members::UnassignIssuablesService, feature_category: :groups_and_
 
         it 'does not raise an error' do
           expect { subject }.not_to raise_error
+        end
+
+        it 'does not count the stale merge requests' do
+          expect(subject.payload).to include(processed_issues_count: issue_count, processed_merge_requests_count: 0)
         end
       end
     end
@@ -67,6 +75,18 @@ RSpec.describe Members::UnassignIssuablesService, feature_category: :groups_and_
           .and change { user.assigned_merge_requests.count }.from(mr_count).to(0)
       end
 
+      it 'returns the counts for issues and merge requests', :aggregate_failures do
+        expect(subject).to be_success
+        expect(subject.payload).to include(
+          processed_issues_count: issue_count,
+          skipped_issues_count: 0,
+          still_assigned_issues_count: 0,
+          processed_merge_requests_count: mr_count,
+          skipped_merge_requests_count: 0,
+          still_assigned_merge_requests_count: 0
+        )
+      end
+
       it 'invalidates user cache', :aggregate_failures, :clean_gitlab_redis_cache do
         expect(user.assigned_open_merge_requests_count).to eq(open_mr_count)
         expect(user.assigned_open_issues_count).to eq(open_issue_count)
@@ -78,8 +98,18 @@ RSpec.describe Members::UnassignIssuablesService, feature_category: :groups_and_
       end
     end
 
+    context 'when entity is nil' do
+      subject(:result) { described_class.new(user, nil, requesting_user).execute }
+
+      it 'returns success with an empty payload and unassigns nothing', :aggregate_failures do
+        expect { result }.not_to change { user.assigned_issues.count }
+        expect(result).to be_success
+        expect(result.payload).to eq({})
+      end
+    end
+
     context 'when a user leaves a project' do
-      before do
+      before_all do
         project.add_maintainer(requesting_user)
         project.add_maintainer(user)
       end
@@ -89,7 +119,15 @@ RSpec.describe Members::UnassignIssuablesService, feature_category: :groups_and_
       it_behaves_like 'un-assigning issuables', 2, 2, 2, 1
       it_behaves_like 'unassignment events'
       it_behaves_like 'missing request_user raises an error'
-      it_behaves_like 'stale objects are ignored and skipped'
+      it_behaves_like 'stale objects are ignored and skipped', 2, 2
+
+      it 'unassigns every issue past the work item update limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        stub_application_setting(work_item_update_limit: 1)
+
+        described_class.new(user, project, requesting_user).execute
+
+        expect(user.assigned_issues).to be_empty
+      end
     end
 
     context 'when a user leaves a group' do
@@ -101,7 +139,7 @@ RSpec.describe Members::UnassignIssuablesService, feature_category: :groups_and_
       let!(:assigned_merge_request3) { create(:merge_request, :simple, :closed, target_project: project2, source_project: project2, assignees: [user], title: 'Test1') }
       let!(:assigned_merge_request4) { create(:merge_request, :simple, :opened, target_project: project2, source_project: project2, assignees: [user], title: 'Test2') }
 
-      before do
+      before_all do
         group.add_maintainer(requesting_user)
         group.add_maintainer(user)
       end
@@ -110,7 +148,7 @@ RSpec.describe Members::UnassignIssuablesService, feature_category: :groups_and_
 
       it_behaves_like 'un-assigning issuables', 4, 4, 4, 2
       it_behaves_like 'unassignment events'
-      it_behaves_like 'stale objects are ignored and skipped'
+      it_behaves_like 'stale objects are ignored and skipped', 4, 4
     end
   end
 end

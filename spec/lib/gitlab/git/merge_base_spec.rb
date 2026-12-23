@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Git::MergeBase do
+RSpec.describe Gitlab::Git::MergeBase, feature_category: :source_code_management do
   let_it_be(:project) { create(:project, :repository) }
 
   let(:repository) { project.repository }
 
   subject(:merge_base) { described_class.new(repository, refs) }
 
-  shared_context 'existing refs with a merge base' do
+  shared_context 'when refs exist with a merge base' do
     let(:refs) do
       %w[304d257dcb821665ab5110318fc58a007bd104ed 0031876facac3f2b2702a0e53a26e89939a42209]
     end
@@ -17,7 +17,7 @@ RSpec.describe Gitlab::Git::MergeBase do
 
   shared_context 'when passing a missing ref' do
     let(:refs) do
-      %w[304d257dcb821665ab5110318fc58a007bd104ed aaaa]
+      %w[aaaa 304d257dcb821665ab5110318fc58a007bd104ed]
     end
   end
 
@@ -27,7 +27,7 @@ RSpec.describe Gitlab::Git::MergeBase do
 
   describe '#sha' do
     context 'when the refs exist' do
-      include_context 'existing refs with a merge base'
+      include_context 'when refs exist with a merge base'
 
       it 'returns the SHA of the merge base' do
         expect(merge_base.sha).not_to be_nil
@@ -73,7 +73,7 @@ RSpec.describe Gitlab::Git::MergeBase do
 
   describe '#commit' do
     context 'for existing refs with a merge base' do
-      include_context 'existing refs with a merge base'
+      include_context 'when refs exist with a merge base'
 
       it 'finds the commit for the merge base' do
         expect(merge_base.commit).to be_a(Commit)
@@ -105,7 +105,7 @@ RSpec.describe Gitlab::Git::MergeBase do
     end
 
     it 'only looks up the commits once' do
-      expect(merge_base).to receive(:commits_for_refs).once.and_call_original
+      expect(repository).to receive(:list_commits_by_ref_name).once.and_call_original
 
       2.times { merge_base.unknown_refs }
     end

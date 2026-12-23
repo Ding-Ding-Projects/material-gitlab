@@ -212,7 +212,7 @@ RSpec.describe Gitlab::Ci::Config::Extendable::Entry do
         expect(subject.extend!).to eq(value: 'something')
       end
 
-      it 'does not mutate orignal context' do
+      it 'does not mutate original context' do
         original = hash.deep_dup
 
         subject.extend!
@@ -221,7 +221,7 @@ RSpec.describe Gitlab::Ci::Config::Extendable::Entry do
       end
     end
 
-    context 'when circular depenency gets detected' do
+    context 'when circular dependency gets detected' do
       let(:hash) do
         { test: { extends: 'test' } }
       end

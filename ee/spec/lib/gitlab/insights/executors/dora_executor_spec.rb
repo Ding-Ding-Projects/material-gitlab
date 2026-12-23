@@ -146,6 +146,19 @@ RSpec.describe Gitlab::Insights::Executors::DoraExecutor, time_travel_to: '2021-
       end
     end
 
+    context 'when it is already 16 May in Time.zone but still 15 May in the system time zone',
+      time_travel_to: '2021-05-15 12:30 UTC' do
+      let(:query_params) { { metric: 'deployment_frequency', group_by: 'day', period_limit: 3 } }
+
+      around do |example|
+        Time.use_zone('Pacific/Auckland') { example.run }
+      end
+
+      it 'ends the chart on the Time.zone date' do
+        expect(serialized_data['labels']).to eq(['14 May 21', '15 May 21', '16 May 21'])
+      end
+    end
+
     context 'when unknown group_by is given' do
       before do
         query_params[:group_by] = 'unknown'

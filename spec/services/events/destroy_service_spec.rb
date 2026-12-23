@@ -23,7 +23,7 @@ RSpec.describe Events::DestroyService, feature_category: :user_profile do
     it 'deletes the events' do
       response = nil
 
-      expect { response = subject.execute }.to change { Event.count }.by(-3)
+      expect { response = service.execute }.to change { Event.count }.by(-3)
 
       expect(response).to be_success
       expect(unrelated_event.reload).to be_present
@@ -37,7 +37,7 @@ RSpec.describe Events::DestroyService, feature_category: :user_profile do
       it 'splits delete queries into batches' do
         expect(project).to receive(:events).twice.and_call_original
 
-        subject.execute
+        service.execute
       end
     end
 
@@ -47,14 +47,14 @@ RSpec.describe Events::DestroyService, feature_category: :user_profile do
       end
 
       it 'returns error' do
-        response = subject.execute
+        response = service.execute
 
         expect(response).to be_error
         expect(response.message).to eq 'custom error'
       end
 
       it 'does not delete events' do
-        expect { subject.execute }.not_to change { Event.count }
+        expect { service.execute }.not_to change { Event.count }
       end
     end
   end

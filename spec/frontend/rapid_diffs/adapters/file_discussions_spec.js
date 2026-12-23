@@ -2,6 +2,7 @@ import { nextTick } from 'vue';
 import { setActivePinia } from 'pinia';
 import { resetHTMLFixture, setHTMLFixture } from 'helpers/fixtures';
 import { createFileDiscussionsAdapter } from '~/rapid_diffs/adapters/file_discussions';
+import { toggleFileAdapter } from '~/rapid_diffs/adapters/toggle_file';
 import { DiffFile } from '~/rapid_diffs/web_components/diff_file';
 import { useDiffDiscussions } from '~/rapid_diffs/stores/diff_discussions';
 import { useDiscussions } from '~/notes/store/discussions';
@@ -24,7 +25,7 @@ jest.mock('~/rapid_diffs/app/discussions/diff_file_discussions.vue', () => {
     mounted() {
       this.$el.instance = () => this;
     },
-    beforeDestroy() {
+    beforeUnmount() {
       this.$el.onDestroy?.();
     },
     render(h) {
@@ -53,7 +54,7 @@ describe('fileDiscussionsAdapter', () => {
     userPermissions: { can_create_note: true },
     discussionsEndpoint: 'discussionsEndpoint',
     previewMarkdownEndpoint: 'previewMarkdownEndpoint',
-    markdownDocsEndpoint: 'markdownDocsEndpoint',
+    markdownDocsPath: 'markdownDocsPath',
     registerPath: 'registerPath',
     signInPath: 'signInPath',
     noteableType: 'MergeRequest',
@@ -113,43 +114,53 @@ describe('fileDiscussionsAdapter', () => {
     expect(button.hasAttribute('aria-disabled')).toBe(false);
   });
 
-  it('mounts file discussions component when file discussions exist', async () => {
-    mountAdapter();
-    useDiscussions().discussions = [
-      {
-        id: 'file-disc',
-        diff_discussion: true,
-        position: {
-          old_path: oldPath,
-          new_path: newPath,
-          position_type: 'file',
-          old_line: null,
-          new_line: null,
+  describe('when file discussions exist', () => {
+    beforeEach(async () => {
+      mountAdapter();
+      useDiscussions().discussions = [
+        {
+          id: 'file-disc',
+          diff_discussion: true,
+          position: {
+            old_path: oldPath,
+            new_path: newPath,
+            position_type: 'file',
+            old_line: null,
+            new_line: null,
+          },
         },
-      },
-    ];
-    await nextTick();
-    expect(getFileDiscussionsComponent()).not.toBeNull();
+      ];
+      await nextTick();
+    });
+
+    it('mounts file discussions component', () => {
+      expect(getFileDiscussionsComponent()).not.toBeNull();
+    });
   });
 
-  it('mounts file discussions component when file discussions are hidden', async () => {
-    mountAdapter();
-    useDiscussions().discussions = [
-      {
-        id: 'file-disc',
-        diff_discussion: true,
-        hidden: true,
-        position: {
-          old_path: oldPath,
-          new_path: newPath,
-          position_type: 'file',
-          old_line: null,
-          new_line: null,
+  describe('when file discussions are hidden', () => {
+    beforeEach(async () => {
+      mountAdapter();
+      useDiscussions().discussions = [
+        {
+          id: 'file-disc',
+          diff_discussion: true,
+          hidden: true,
+          position: {
+            old_path: oldPath,
+            new_path: newPath,
+            position_type: 'file',
+            old_line: null,
+            new_line: null,
+          },
         },
-      },
-    ];
-    await nextTick();
-    expect(getFileDiscussionsComponent()).not.toBeNull();
+      ];
+      await nextTick();
+    });
+
+    it('mounts file discussions component', () => {
+      expect(getFileDiscussionsComponent()).not.toBeNull();
+    });
   });
 
   it('provides filePaths to the component', async () => {
@@ -200,17 +211,22 @@ describe('fileDiscussionsAdapter', () => {
     expect(JSON.parse(getFileDiscussionsComponent().dataset.diffRefs)).toStrictEqual(diffRefs);
   });
 
-  it('does not mount when there are no file discussions', async () => {
-    mountAdapter();
-    useDiscussions().discussions = [
-      {
-        id: 'line-disc',
-        diff_discussion: true,
-        position: { old_path: oldPath, new_path: newPath, old_line: 1, new_line: null },
-      },
-    ];
-    await nextTick();
-    expect(getFileDiscussionsComponent()).toBeNull();
+  describe('when there are no file discussions', () => {
+    beforeEach(async () => {
+      mountAdapter();
+      useDiscussions().discussions = [
+        {
+          id: 'line-disc',
+          diff_discussion: true,
+          position: { old_path: oldPath, new_path: newPath, old_line: 1, new_line: null },
+        },
+      ];
+      await nextTick();
+    });
+
+    it('does not mount', () => {
+      expect(getFileDiscussionsComponent()).toBeNull();
+    });
   });
 
   it('does not mount for discussions on different paths', async () => {
@@ -244,6 +260,42 @@ describe('fileDiscussionsAdapter', () => {
     await nextTick();
     expect(store.discussionForms).toHaveLength(1);
     expect(store.discussionForms[0].position.position_type).toBe('file');
+  });
+
+  it('expands a collapsed file so the comment form is visible', async () => {
+    setHTMLFixture(`
+      <diff-file data-file-data='${JSON.stringify({
+        viewer: 'text_inline',
+        old_path: oldPath,
+        new_path: newPath,
+      })}'>
+        <div data-collapsed="true">
+          <button disabled aria-disabled="true" data-click="fileComment"></button>
+          <details data-file-body></details>
+          <div data-file-discussions></div>
+        </div>
+      </diff-file>
+    `);
+    getDiffFile().mount({
+      adapterConfig: { text_inline: [createFileDiscussionsAdapter(store), toggleFileAdapter] },
+      appData,
+      unobserve: jest.fn(),
+    });
+    const fileRoot = getDiffFile().firstElementChild;
+    expect(fileRoot.dataset.collapsed).toBe('true');
+
+    let event;
+    const button = getDiffFile().querySelector('[data-click="fileComment"]');
+    button.addEventListener('click', (e) => {
+      event = e;
+    });
+    button.click();
+    getDiffFile().onClick(event);
+    await nextTick();
+
+    expect(fileRoot.dataset.collapsed).toBeUndefined();
+    expect(fileRoot.querySelector('[data-file-body]').open).toBe(true);
+    expect(store.discussionForms).toHaveLength(1);
   });
 
   it('cleans up on removal', async () => {
@@ -281,18 +333,28 @@ describe('fileDiscussionsAdapter', () => {
       },
     };
 
-    it('provides showWhitespace from this.data when set on the diff-file element', async () => {
-      mountAdapter({ show_whitespace: true });
-      useDiscussions().discussions = [fileDiscussion];
-      await nextTick();
-      expect(JSON.parse(getFileDiscussionsComponent().dataset.showWhitespace)).toBe(true);
+    describe('when set on the diff-file element', () => {
+      beforeEach(async () => {
+        mountAdapter({ show_whitespace: true });
+        useDiscussions().discussions = [fileDiscussion];
+        await nextTick();
+      });
+
+      it('provides showWhitespace from this.data', () => {
+        expect(JSON.parse(getFileDiscussionsComponent().dataset.showWhitespace)).toBe(true);
+      });
     });
 
-    it('provides undefined showWhitespace when not set on the diff-file element', async () => {
-      mountAdapter();
-      useDiscussions().discussions = [fileDiscussion];
-      await nextTick();
-      expect(getFileDiscussionsComponent().dataset.showWhitespace).toBeUndefined();
+    describe('when not set on the diff-file element', () => {
+      beforeEach(async () => {
+        mountAdapter();
+        useDiscussions().discussions = [fileDiscussion];
+        await nextTick();
+      });
+
+      it('provides undefined showWhitespace', () => {
+        expect(getFileDiscussionsComponent().dataset.showWhitespace).toBeUndefined();
+      });
     });
   });
 

@@ -1,12 +1,13 @@
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import GroupToolCoverageIndicator from 'ee/security_inventory/components/group_tool_coverage_indicator.vue';
 import GroupToolCoverageDetails from 'ee/security_inventory/components/group_tool_coverage_details.vue';
-import { subgroupsAndProjects } from 'ee_jest/security_inventory/mock_data';
+import { subgroupsSecurityDetails } from 'ee_jest/security_inventory/mock_data';
+import { BUSINESS_LOGIC_KEY, SKILLGUARD_KEY } from 'ee/security_inventory/constants';
 
 describe('GroupToolCoverageIndicator', () => {
   let wrapper;
 
-  const mockGroup = subgroupsAndProjects.data.group.descendantGroups.nodes[0];
+  const mockGroup = subgroupsSecurityDetails.data.group.descendantGroups.nodes[0];
   const groupPath = mockGroup.path;
 
   const findScannerBar = (key) => wrapper.findComponentByTestId(`${key}-${groupPath}-bar`);
@@ -32,28 +33,58 @@ describe('GroupToolCoverageIndicator', () => {
       createComponent();
       expect(findGroupToolCoverageDetails().exists()).toBe(true);
     });
+
+    describe.each`
+      flag     | shown
+      ${true}  | ${true}
+      ${false} | ${false}
+    `('when the bl_security_analyzer flag is $flag', ({ flag, shown }) => {
+      beforeEach(() => {
+        window.gon.features = { blSecurityAnalyzer: flag };
+        createComponent();
+      });
+
+      it('shows the business logic bar accordingly', () => {
+        expect(findScannerBar(BUSINESS_LOGIC_KEY).exists()).toBe(shown);
+      });
+    });
+
+    describe.each`
+      flag     | shown
+      ${true}  | ${true}
+      ${false} | ${false}
+    `('when the skillguard_analyzer flag is $flag', ({ flag, shown }) => {
+      beforeEach(() => {
+        window.gon.features = { skillguardAnalyzer: flag };
+        createComponent();
+      });
+
+      it('shows the skillguard bar accordingly', () => {
+        expect(findScannerBar(SKILLGUARD_KEY).exists()).toBe(shown);
+      });
+    });
   });
 
   describe('segments bar props', () => {
-    it('passes correct segments prop to segmented bar when there are two scanner types', () => {
+    it('passes correct segments for two scanner types', () => {
       createComponent();
       const key = 'SAST';
       expect(findScannerBar(key).props()).toStrictEqual({
         segments: [
           {
-            class: 'gl-bg-green-500',
+            color: 'var(--green-500)',
             count: 0,
           },
           {
-            class: 'gl-bg-red-500',
+            color: 'var(--red-500)',
             count: 1,
           },
           {
-            class: 'gl-bg-neutral-600',
+            color: 'var(--gl-color-neutral-600)',
             count: 2,
           },
           {
-            class: 'gl-bg-neutral-200',
+            color: 'var(--gl-color-neutral-200)',
             count: 3,
           },
         ],
@@ -64,25 +95,25 @@ describe('GroupToolCoverageIndicator', () => {
       expect(scannerLabel).toContain('Tool coverage: 1 of 3');
     });
 
-    it('passes correct segments prop to segmented bar when there is one scanner type', () => {
+    it('passes correct segments for one scanner type', () => {
       createComponent();
       const key = 'SAST_IAC';
       expect(findScannerBar(key).props()).toStrictEqual({
         segments: [
           {
-            class: 'gl-bg-green-500',
+            color: 'var(--green-500)',
             count: 1,
           },
           {
-            class: 'gl-bg-red-500',
+            color: 'var(--red-500)',
             count: 0,
           },
           {
-            class: 'gl-bg-neutral-600',
+            color: 'var(--gl-color-neutral-600)',
             count: 2,
           },
           {
-            class: 'gl-bg-neutral-200',
+            color: 'var(--gl-color-neutral-200)',
             count: 3,
           },
         ],
@@ -93,25 +124,25 @@ describe('GroupToolCoverageIndicator', () => {
       expect(scannerLabel).toContain('Tool coverage: 1 of 3');
     });
 
-    it('passes correct segments prop to segmented bar when there is no scanner type', () => {
+    it('passes correct segments for no scanner type', () => {
       createComponent();
       const key = 'DAST';
       expect(findScannerBar(key).props()).toStrictEqual({
         segments: [
           {
-            class: 'gl-bg-green-500',
+            color: 'var(--green-500)',
             count: 0,
           },
           {
-            class: 'gl-bg-red-500',
+            color: 'var(--red-500)',
             count: 0,
           },
           {
-            class: 'gl-bg-neutral-600',
+            color: 'var(--gl-color-neutral-600)',
             count: 0,
           },
           {
-            class: 'gl-bg-neutral-200',
+            color: 'var(--gl-color-neutral-200)',
             count: 0,
           },
         ],
@@ -140,5 +171,28 @@ describe('GroupToolCoverageIndicator', () => {
         });
       },
     );
+  });
+
+  describe('popover target', () => {
+    it('renders a labelled button as the popover target', () => {
+      createComponent();
+
+      const button = wrapper.findByTestId(`SAST-${groupPath}-button`);
+
+      expect(button.element.tagName).toBe('BUTTON');
+      expect(button.attributes()).toMatchObject({
+        id: `SAST-${groupPath}-bar`,
+        'aria-labelledby': `SAST-${groupPath}-label`,
+      });
+      expect(wrapper.findComponentByTestId('popover-SAST-bar').props('target')).toBe(
+        `SAST-${groupPath}-bar`,
+      );
+    });
+
+    it('renders the bar without a tab stop', () => {
+      createComponent();
+
+      expect(findScannerBar('SAST').attributes('tabindex')).toBeUndefined();
+    });
   });
 });

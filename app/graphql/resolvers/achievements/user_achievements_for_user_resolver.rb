@@ -10,6 +10,14 @@ module Resolvers
         default_value: false,
         description: 'Indicates whether or not achievements hidden from the profile should be included in the result.'
 
+      # `achievement.namespace` is authorized for each award, and the awards can come from many groups
+      before_connection_authorization do |user_achievements, current_user, context|
+        namespaces = user_achievements.map { |user_achievement| user_achievement.achievement.namespace }.uniq
+        ::Preloaders::GroupPolicyPreloader.new(namespaces, current_user).execute
+        ::Gitlab::Graphql::Authz::BoundaryExtractors::Preloader
+          .preload_boundaries(::Types::NamespaceType, namespaces, context)
+      end
+
       def resolve_with_lookahead(include_hidden:)
         super().then do |relation|
           next relation.shown_on_profile unless include_hidden && current_user
@@ -32,7 +40,7 @@ module Resolvers
         awarder_namespaces = ::Groups::AcceptingProjectImportsFinder.new(current_user).execute.select(:id)
         shown = relation.shown_on_profile
         awarder_relation = relation.for_namespaces(awarder_namespaces).hidden_on_profile
-        ::Achievements::UserAchievement.from_union([shown, awarder_relation])
+        apply_lookahead(::Achievements::UserAchievement.from_union([shown, awarder_relation]))
       end
     end
     # rubocop:enable Graphql/ResolverType

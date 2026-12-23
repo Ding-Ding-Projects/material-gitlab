@@ -55,17 +55,12 @@ class GroupsFinder < UnionFinder
   private
 
   def filtered_groups
-    all_groups.map do |groups|
-      filter_groups(groups)
-    end
-  end
-
-  def all_groups
-    return [owned_groups] if params[:owned]
-    return [groups_with_min_access_level] if min_access_level?
+    return filter_each(owned_groups) if params[:owned]
+    return filter_each(groups_with_min_access_level) if min_access_level?
     # Avoids the performance overhead from `authorized_groups` query. Additional filters applied by `by_visibility`.
-    return [Group.public_and_internal_only] if public_or_internal_only?
-    return [Group.all] if can_read_all_groups? && all_available?
+    return filter_each(Group.public_and_internal_only) if public_or_internal_only?
+    return filter_each(Group.all) if can_read_all_groups? && all_available?
+    return [filtered_parent_member_groups] if skip_authorized_groups_for_parent_member?
 
     groups = [
       authorized_groups,
@@ -74,7 +69,25 @@ class GroupsFinder < UnionFinder
 
     groups << Group.none if groups.empty?
 
-    groups
+    filter_each(*groups)
+  end
+
+  def filter_each(*groups_list)
+    groups_list.map { |groups| filter_groups(groups) }
+  end
+
+  def filtered_parent_member_groups
+    filtered = filter_groups(parent_member_groups, scoped_to_parent: true)
+
+    # MATERIALIZED, because Postgres underestimates large hierarchies and would otherwise walk
+    # a name or id index across every group to fill one page.
+    Gitlab::SQL::CTE.new(:parent_member_groups, filtered, materialized: true).apply_to(Group.all)
+  end
+
+  def parent_member_groups
+    return params[:parent].descendants if include_parent_descendants?
+
+    Group.by_parent(params[:parent])
   end
 
   def owned_groups
@@ -110,10 +123,10 @@ class GroupsFinder < UnionFinder
     Group.unscoped.public_to_user(current_user)
   end
 
-  def filter_groups(groups)
+  def filter_groups(groups, scoped_to_parent: false)
     groups = by_organization(groups)
     groups = by_active(groups)
-    groups = by_parent(groups)
+    groups = by_parent(groups) unless scoped_to_parent
     groups = by_custom_attributes(groups)
     groups = filter_group_ids(groups)
     groups = exclude_group_ids(groups)
@@ -193,6 +206,16 @@ class GroupsFinder < UnionFinder
     params.fetch(:include_parent_descendants, false)
   end
 
+  def skip_authorized_groups_for_parent_member?
+    parent = params[:parent]
+
+    return false unless Feature.enabled?(:groups_finder_parent_member_fast_path, current_user)
+    return false unless current_user && parent.is_a?(Group)
+    return false if include_parent_shared_groups?
+
+    parent.member?(current_user, Gitlab::Access::GUEST, only_concrete_membership: true)
+  end
+
   def include_public_groups?
     current_user.nil? || all_available?
   end
@@ -203,17 +226,24 @@ class GroupsFinder < UnionFinder
     # Auditors can :read_all_resources while admins can :read_all_resources and
     # read_admin_groups. In EE, a regular user can read_admin_groups through
     # custom admin roles.
-    current_user.can_read_all_resources? || current_user.can?(:read_admin_groups)
+    current_user.can_read_all_resources? || Ability.allowed?(current_user, :read_admin_groups)
   end
 
   def all_available?
     params.fetch(:all_available, true)
   end
 
-  def public_or_internal_only?
-    return false unless visibility_levels.present?
+  def can_sort_by_similarity?
+    super && membership_bounded_scope?
+  end
 
-    (visibility_levels - [Gitlab::VisibilityLevel::PUBLIC, Gitlab::VisibilityLevel::INTERNAL]).empty?
+  # Mirrors the branch order in `filtered_groups`. `SIMILARITY()` cannot be
+  # index-assisted, so scoring an unbounded scope would touch every namespace.
+  def membership_bounded_scope?
+    return true if params[:owned] || min_access_level?
+    return false if public_or_internal_only?
+
+    !all_available?
   end
 
   def by_aimed_for_deletion(groups)

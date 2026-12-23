@@ -3,11 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::BitbucketImport::Importers::RepositoryImporter, feature_category: :importers do
+  include StubRequests
+
   let_it_be_with_reload(:project) { create(:project, import_url: 'https://bitbucket.org/vim/vim.git') }
 
   subject(:importer) { described_class.new(project) }
 
   before do
+    stub_dns(project.import_url, ip_address: '8.8.8.9')
+
     allow_next_instance_of(Bitbucket::Client) do |client|
       allow(client).to receive(:repo).and_return(Bitbucket::Representation::Repo.new(
         { 'mainbranch' => { 'name' => 'develop' } }
@@ -17,10 +21,11 @@ RSpec.describe Gitlab::BitbucketImport::Importers::RepositoryImporter, feature_c
 
   describe '#execute' do
     context 'when repository is empty' do
-      it 'imports the repository' do
-        expect(project.repository).to receive(:import_repository).with(project.unsafe_import_url)
+      it 'imports the repository with the validated resolved address' do
+        expect(project.repository).to receive(:import_repository).with(project.unsafe_import_url,
+          resolved_address: '8.8.8.9')
         expect(project.repository).to receive(:fetch_as_mirror).with(project.unsafe_import_url,
-          refmap: ['+refs/pull-requests/*/to:refs/merge-requests/*/head'])
+          refmap: ['+refs/pull-requests/*/to:refs/merge-requests/*/head'], resolved_address: '8.8.8.9')
         expect(project.last_repository_updated_at).to be_present
 
         importer.execute
@@ -62,44 +67,67 @@ RSpec.describe Gitlab::BitbucketImport::Importers::RepositoryImporter, feature_c
         expect { importer.execute }.to raise_error(::Gitlab::Git::CommandError)
       end
     end
+  end
 
-    context 'when wiki import raises a Git CommandError' do
-      let(:exception) { ::Gitlab::Git::CommandError.new('remote: Repository not found') }
+  describe '#get_resolved_address' do
+    let(:url) { 'https://bitbucket.org/vim/vim.git' }
 
-      before do
-        allow(project).to receive(:empty_repo?).and_return(false)
-        allow(project.wiki).to receive(:repository_exists?).and_return(false)
-        allow(project.wiki.repository).to receive(:import_repository).and_raise(exception)
-      end
+    subject(:resolved_address) { importer.send(:get_resolved_address, url) }
 
-      it 'logs a warning and completes the import', :aggregate_failures do
-        expect(importer).to receive(:log_warn).with(
-          hash_including(
-            import_stage: 'import_wiki',
-            message: 'Wiki import skipped. The Bitbucket Cloud wiki repository is no longer accessible.'
-          )
-        )
+    context 'when the resolved host is present and the scheme is http(s)' do
+      it 'returns the validated hostname' do
+        allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!)
+          .and_return([URI('https://bitbucket.org/vim/vim.git'), '8.8.8.9'])
 
-        expect(importer.execute).to be(true)
+        expect(resolved_address).to eq('bitbucket.org')
       end
     end
 
-    context 'when wiki import raises a StandardError' do
-      let(:exception) { StandardError.new('unexpected failure') }
+    context 'when the resolved host is blank' do
+      it 'returns an empty string' do
+        allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!)
+          .and_return([URI('https://bitbucket.org/vim/vim.git'), nil])
 
-      before do
-        allow(project).to receive(:empty_repo?).and_return(false)
-        allow(project.wiki).to receive(:repository_exists?).and_return(false)
-        allow(project.wiki.repository).to receive(:import_repository).and_raise(exception)
+        expect(resolved_address).to eq('')
       end
+    end
 
-      it 'logs the exception and continues the import' do
-        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
-          exception,
-          hash_including(import_stage: 'import_repository', message: 'failed to import wiki')
-        )
+    context 'when the scheme is git' do
+      it 'returns the validated hostname' do
+        allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!)
+          .and_return([URI('git://bitbucket.org/vim/vim.git'), '8.8.8.9'])
 
-        expect(importer.execute).to be(true)
+        expect(resolved_address).to eq('bitbucket.org')
+      end
+    end
+
+    context 'when the scheme is not http(s) or git' do
+      it 'returns an empty string' do
+        allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!)
+          .and_return([URI('ssh://bitbucket.org/vim/vim.git'), '8.8.8.9'])
+
+        expect(resolved_address).to eq('')
+      end
+    end
+  end
+
+  describe '#dns_rebind_protection?' do
+    subject(:dns_rebind_protection) { importer.send(:dns_rebind_protection?) }
+
+    context 'when an http proxy is configured' do
+      it 'returns false' do
+        allow(Gitlab).to receive(:http_proxy_env?).and_return(true)
+
+        expect(dns_rebind_protection).to be(false)
+      end
+    end
+
+    context 'when no http proxy is configured' do
+      it 'returns the current setting' do
+        allow(Gitlab).to receive(:http_proxy_env?).and_return(false)
+        allow(Gitlab::CurrentSettings).to receive(:dns_rebinding_protection_enabled?).and_return(true)
+
+        expect(dns_rebind_protection).to be(true)
       end
     end
   end

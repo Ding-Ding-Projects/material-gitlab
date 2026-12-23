@@ -6,7 +6,11 @@ module Mutations
       class UpdateToolCallApprovals < BaseMutation
         graphql_name 'UpdateDuoWorkflowToolCallApprovals'
 
+        include ::Mutations::Ai::DuoWorkflows::RequiresIdentityVerification
+
         authorize :update_duo_workflow
+        authorize_granular_token permissions: :update_duo_workflow,
+          boundary: :user, boundary_type: :user
 
         argument :workflow_id,
           ::Types::GlobalIDType[::Ai::DuoWorkflows::Workflow],
@@ -21,7 +25,7 @@ module Mutations
         argument :tool_call_args, # rubocop:disable Graphql/JSONType -- Different tools will have different call args
           GraphQL::Types::JSON,
           required: false,
-          description: 'Arguments for the tool call.'
+          description: 'Arguments for the tool call as a JSON-encoded string.'
 
         argument :pattern,
           GraphQL::Types::String,
@@ -49,7 +53,17 @@ module Mutations
             return { workflow: nil, errors: ['Exactly one of toolCallArgs or pattern must be provided'] }
           end
 
-          workflow = authorized_find!(id: workflow_id)
+          # Session approvals hash the raw JSON args string the gateway sends,
+          # so anything else cannot match and crashes while hashing. A JSON
+          # false is falsy, so nil? is the check, not truthiness.
+          unless tool_call_args.nil? || tool_call_args.is_a?(String)
+            return { workflow: nil, errors: ['toolCallArgs must be a JSON string'] }
+          end
+
+          workflow = ::Gitlab::Graphql::Lazy.force(find_object(id: workflow_id))
+
+          raise_if_identity_verification_required!(workflow&.resource_parent)
+          authorize!(workflow)
 
           result = ::Ai::DuoWorkflows::UpdateToolCallApprovalsService.new(
             workflow: workflow,

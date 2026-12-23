@@ -21,7 +21,7 @@ module Search
     private
 
     def extract_user_ids(event)
-      payload = event.is_a?(::Gitlab::EventStore::CloudEvent) ? event.event_data : event.data
+      payload = event.event_data
 
       payload[:user_ids] ||
         payload[:invited_user_ids] ||

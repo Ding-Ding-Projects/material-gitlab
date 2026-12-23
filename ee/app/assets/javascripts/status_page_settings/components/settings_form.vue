@@ -8,12 +8,11 @@ import {
   GlFormInput,
   GlFormCheckbox,
 } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState } from 'vuex';
+import { mapActions, mapState, mapWritableState } from 'pinia';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import SettingsBlock from '~/vue_shared/components/settings/settings_block.vue';
 import { __, s__ } from '~/locale';
-import { mapComputed } from '~/vuex_shared/bindings';
+import { useStatusPageSettings } from '../store';
 
 export default {
   name: 'SettingsForm',
@@ -28,17 +27,6 @@ export default {
     SettingsBlock,
   },
   i18n: {
-    headerText: s__('StatusPage|Status page'),
-    expandBtnLabel: __('Expand'),
-    saveBtnLabel: __('Save changes'),
-    subHeaderText: s__(
-      'StatusPage|Configure file storage settings to link issues in this project to an external status page.',
-    ),
-    introText: s__(
-      'StatusPage|To publish incidents to an external status page, GitLab stores a JSON file in your Amazon S3 account at a location that your external status page service can access. Make sure to also set up %{docsLink}',
-    ),
-    introLinkText: s__('StatusPage|your status page frontend.'),
-    activeLabel: s__('StatusPage|Active'),
     url: {
       label: s__('StatusPage|Status page URL'),
       linkText: __('Configuration help'),
@@ -61,14 +49,14 @@ export default {
     },
   },
   computed: {
-    ...mapState(['loading']),
-    ...mapComputed([
-      { key: 'enabled', updateFn: 'setStatusPageEnabled' },
-      { key: 'url', updateFn: 'setStatusPageUrl' },
-      { key: 'bucketName', updateFn: 'setStatusPageBucketName' },
-      { key: 'region', updateFn: 'setStatusPageRegion' },
-      { key: 'awsAccessKey', updateFn: 'setStatusPageAccessKey' },
-      { key: 'awsSecretKey', updateFn: 'setStatusPageSecretAccessKey' },
+    ...mapState(useStatusPageSettings, ['loading']),
+    ...mapWritableState(useStatusPageSettings, [
+      'enabled',
+      'url',
+      'bucketName',
+      'region',
+      'awsAccessKey',
+      'awsSecretKey',
     ]),
     statusPageHelpUrl() {
       return helpPagePath('/operations/incident_management/status_page', {
@@ -77,7 +65,7 @@ export default {
     },
   },
   methods: {
-    ...mapActions(['updateStatusPageSettings']),
+    ...mapActions(useStatusPageSettings, ['updateStatusPageSettings']),
   },
 };
 </script>
@@ -85,20 +73,30 @@ export default {
 <template>
   <settings-block
     id="status-page"
-    :title="$options.i18n.headerText"
+    :title="s__('StatusPage|Status page')"
     class="js-status-page-settings"
   >
     <template #description>
-      <span ref="sectionSubHeader">{{ $options.i18n.subHeaderText }}</span>
+      <span ref="sectionSubHeader">{{
+        s__(
+          'StatusPage|Configure file storage settings to link issues in this project to an external status page.',
+        )
+      }}</span>
     </template>
 
     <template #default>
       <!-- eslint-disable @gitlab/vue-require-i18n-attribute-strings -->
       <p>
-        <gl-sprintf :message="$options.i18n.introText">
+        <gl-sprintf
+          :message="
+            s__(
+              'StatusPage|To publish incidents to an external status page, GitLab stores a JSON file in your Amazon S3 account at a location that your external status page service can access. Make sure to also set up %{docsLink}',
+            )
+          "
+        >
           <template #docsLink>
             <gl-link target="_blank" :href="statusPageHelpUrl">
-              <span>{{ $options.i18n.introLinkText }}</span>
+              <span>{{ s__('StatusPage|your status page frontend.') }}</span>
             </gl-link>
           </template>
         </gl-sprintf>
@@ -106,7 +104,7 @@ export default {
       <form ref="settingsForm" @submit.prevent="updateStatusPageSettings">
         <gl-form-group class="!gl-mb-5 gl-pl-0">
           <gl-form-checkbox v-model="enabled">
-            <span class="gl-font-bold">{{ $options.i18n.activeLabel }}</span></gl-form-checkbox
+            <span class="gl-font-bold">{{ s__('StatusPage|Active') }}</span></gl-form-checkbox
           >
         </gl-form-group>
 
@@ -202,7 +200,7 @@ export default {
           type="submit"
           class="js-no-auto-disable"
         >
-          {{ $options.i18n.saveBtnLabel }}
+          {{ __('Save changes') }}
         </gl-button>
       </form>
     </template>

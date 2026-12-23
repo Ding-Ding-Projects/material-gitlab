@@ -33,17 +33,15 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
   end
 
   describe 'GET show' do
-    subject { get :show, params: { group_id: group } }
+    subject(:get_show) { get :show, params: { group_id: group } }
 
     context 'when user is not authorized to view productivity analytics' do
-      before do
-        expect(Ability).to receive(:allowed?).with(current_user, :log_in, :global).and_call_original
-        expect(Ability).to receive(:allowed?).with(current_user, :read_group, group).and_return(true)
-        expect(Ability).to receive(:allowed?).with(current_user, :view_productivity_analytics, group).and_return(false)
+      before_all do
+        group.add_guest(current_user)
       end
 
       it 'renders 403, forbidden error' do
-        subject
+        get_show
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
@@ -55,7 +53,7 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
       end
 
       it 'renders forbidden error' do
-        subject
+        get_show
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
@@ -87,7 +85,7 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
       let(:current_user) { create(:user, :auditor) }
 
       it 'allows access' do
-        subject
+        get_show
 
         expect(response).to have_gitlab_http_status(:success)
       end
@@ -95,13 +93,13 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
   end
 
   describe 'GET show.json' do
-    subject { get :show, format: :json, params: params }
+    subject(:get_show_json) { get :show, format: :json, params: params }
 
     let(:params) { { group_id: group } }
-    let(:analytics_mock) { instance_double('ProductivityAnalytics') }
+    let(:analytics_mock) { instance_double(ProductivityAnalytics) }
+    let(:merge_requests) { double }
 
     before do
-      merge_requests = double
       allow_next_instance_of(ProductivityAnalyticsFinder) do |instance|
         allow(instance).to receive(:execute).and_return(merge_requests)
       end
@@ -117,7 +115,7 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
       end
 
       it 'renders forbidden error' do
-        subject
+        get_show_json
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
@@ -131,7 +129,7 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
       end
 
       it 'returns 422, unprocessable_entity' do
-        subject
+        get_show_json
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(response).to match_response_schema('analytics/cycle_analytics/validation_error', dir: 'ee')
@@ -140,7 +138,7 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
 
     context 'without group_id specified' do
       it 'renders 403, forbidden' do
-        subject
+        get_show_json
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
@@ -150,7 +148,7 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
       let(:params) { { group_id: 'SOMETHING_THAT_DOES_NOT_EXIST' } }
 
       it 'renders 404, not_found' do
-        subject
+        get_show_json
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -160,7 +158,7 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
       let(:params) { { group_id: group, project_id: 'SOMETHING_THAT_DOES_NOT_EXIST' } }
 
       it 'renders 404, not_found' do
-        subject
+        get_show_json
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -173,10 +171,26 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
         group.add_owner(current_user)
       end
 
+      it 'passes the defaulted dates to the finder when none are given', :freeze_time do
+        expect_next_instance_of(
+          ProductivityAnalyticsFinder,
+          current_user,
+          hash_including(
+            merged_after: Analytics::ProductivityAnalyticsRequestParams::DEFAULT_DATE_RANGE.ago.utc.beginning_of_day,
+            merged_before: Time.zone.today.end_of_day
+          )
+        ) do |finder|
+          allow(finder).to receive(:execute).and_return(merge_requests)
+        end
+        allow(analytics_mock).to receive(:merge_requests_extended).and_return(MergeRequest.none)
+
+        get_show_json
+      end
+
       context 'for list of MRs' do
         let_it_be(:merge_request) { create(:merge_request, :merged) }
 
-        let(:serializer_mock) { instance_double('BaseSerializer') }
+        let(:serializer_mock) { instance_double(BaseSerializer) }
 
         before do
           allow(BaseSerializer).to receive(:new).with(current_user: current_user).and_return(serializer_mock)
@@ -187,13 +201,13 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
         end
 
         it 'serializes whatever analytics returns with ProductivityAnalyticsMergeRequestEntity' do
-          subject
+          get_show_json
 
           expect(response.body).to eq '["mr_representation"]'
         end
 
         it 'sets pagination headers' do
-          subject
+          get_show_json
 
           expect(response.headers['X-Per-Page']).to eq '20'
           expect(response.headers['X-Page']).to eq '1'
@@ -210,7 +224,7 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
           let(:params) { { group_id: group, project_id: project.full_path } }
 
           it 'succeeds' do
-            subject
+            get_show_json
 
             expect(response).to have_gitlab_http_status(:ok)
           end
@@ -222,10 +236,27 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
 
         it 'renders whatever analytics returns for scatterplot' do
           allow(analytics_mock).to receive(:scatterplot_data).with(type: 'commits_count').and_return('scatterplot_data')
+          allow(analytics_mock).to receive(:scatterplot_truncated?).and_return(false)
 
-          subject
+          get_show_json
 
           expect(response.body).to eq 'scatterplot_data'
+        end
+
+        it 'does not set the truncated header when the results are complete' do
+          allow(analytics_mock).to receive_messages(scatterplot_data: { 1 => {} }, scatterplot_truncated?: false)
+
+          get_show_json
+
+          expect(response.headers['X-Truncated']).to be_nil
+        end
+
+        it 'sets the truncated header when the results were cut off' do
+          allow(analytics_mock).to receive_messages(scatterplot_data: { 1 => {} }, scatterplot_truncated?: true)
+
+          get_show_json
+
+          expect(response.headers['X-Truncated']).to eq 'true'
         end
       end
 
@@ -235,7 +266,7 @@ RSpec.describe Groups::Analytics::ProductivityAnalyticsController, feature_categ
         it 'renders whatever analytics returns for histogram' do
           allow(analytics_mock).to receive(:histogram_data).with(type: 'commits_count').and_return('histogram_data')
 
-          subject
+          get_show_json
 
           expect(response.body).to eq 'histogram_data'
         end

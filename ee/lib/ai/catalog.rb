@@ -6,21 +6,35 @@ module Ai
     private_constant :CACHE_EXPIRATION
 
     class << self
-      def available?(user)
+      def available_for_user?(user)
+        return false unless user
+
         feature_available? &&
           duo_agent_platform_available_for_user?(user) &&
-          user.allowed_to_use_through_namespace?(:ai_catalog)
+          ::Ai::UserAuthorizer.for(user).allowed_to_use_through_namespace?(:ai_catalog)
+      end
+
+      def available_for_project?(project)
+        return false unless project
+
+        project.duo_features_enabled && ::Gitlab::Llm::StageCheck.available?(project, :ai_catalog)
+      end
+
+      def provisioning_available?(project)
+        return false unless project
+
+        project.duo_features_enabled || !project.project_setting&.duo_features_enabled_locked?
       end
 
       def mcp_servers_available?(user)
         ::Feature.enabled?(:ai_catalog_mcp_servers, user) &&
-          available?(user) &&
+          available_for_user?(user) &&
           user_can_access_experimental_and_beta_features?(user)
       end
 
       def show_gitlab_mcp_server_tools?(user)
         return false unless user.present?
-        return user.any_group_with_mcp_server_enabled? if saas?
+        return ::Ai::UserAuthorizer.for(user).any_group_with_mcp_server_enabled? if saas?
 
         ::Gitlab::CurrentSettings.mcp_server_enabled?
       end
@@ -29,7 +43,8 @@ module Ai
         # SaaS, check if the user belongs to any (root) namespace with `experiment_features_enabled`
         if saas?
           return user.present? &&
-              Namespace.id_in(user.gitlab_com_root_group_ids).namespace_settings_with_ai_features_enabled.exists?
+              Namespace.id_in(::Ai::UserAuthorizer.for(user).gitlab_com_root_group_ids)
+                .namespace_settings_with_ai_features_enabled.exists?
         end
 
         # Self-managed/Dedicated, check the instance level setting
@@ -39,8 +54,6 @@ module Ai
       def feature_available?
         saas? || ::Gitlab::CurrentSettings.duo_features_enabled?
       end
-
-      private
 
       def duo_agent_platform_available_for_user?(user)
         return false unless user
@@ -62,6 +75,8 @@ module Ai
         end
       end
 
+      private
+
       def cached_duo_agent_platform_available?(user)
         # Skip cache in development for instant feedback
         return duo_agent_platform_enabled_for_user?(user) unless Rails.env.production?
@@ -73,12 +88,12 @@ module Ai
       end
 
       def duo_agent_platform_enabled_for_user?(user)
-        if Namespace.id_in(user.gitlab_com_root_group_ids)
+        if Namespace.id_in(::Ai::UserAuthorizer.for(user).gitlab_com_root_group_ids)
             .with_ai_supported_plan(:ai_catalog).any?(&:duo_agent_platform_enabled)
           return true
         end
 
-        user.duo_agent_platform_enabled_via_credits?
+        ::Ai::UserAuthorizer.for(user).duo_agent_platform_enabled_via_credits?
       end
 
       def saas?

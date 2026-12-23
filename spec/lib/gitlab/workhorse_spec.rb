@@ -12,10 +12,21 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
 
   let(:repository) { project.repository }
 
+  shared_context 'with the project routed through gitway' do
+    let(:gitway_address) { 'tcp://gitway.example.com:8075' }
+
+    before do
+      stub_storage_settings(
+        'default' => { 'gitaly_address' => 'tcp://gitaly.example.com:8075', 'gitway_address' => gitway_address }
+      )
+      stub_feature_flags(route_gitaly_through_gitway: false, route_gitaly_through_gitway_for_project: project)
+    end
+  end
+
   def decode_workhorse_header(array)
     key, value = array
     command, encoded_params = value.split(":")
-    params = Gitlab::Json.parse(Base64.urlsafe_decode64(encoded_params))
+    params = Gitlab::Json::SafeParser.parse(Base64.urlsafe_decode64(encoded_params))
 
     [key, command, params]
   end
@@ -31,11 +42,27 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
     let(:path) { 'some/path' }
     let(:include_lfs_blobs) { true }
     let(:exclude_paths) { [] }
-    let(:metadata) { repository.archive_metadata(ref, storage_path, format, append_sha: nil, path: path) }
+    let(:metadata) do
+      repository.archive_metadata(ref, storage_path, format, append_sha: nil, path: path,
+        include_lfs_blobs: include_lfs_blobs, exclude_paths: exclude_paths)
+    end
+
+    let(:default_archive_path) do
+      repository.archive_metadata(ref, storage_path, format, append_sha: nil, path: path)['ArchivePath']
+    end
+
     let(:cache_disabled) { false }
 
     subject do
-      described_class.send_git_archive(repository, ref: ref, format: format, append_sha: nil, path: path, include_lfs_blobs: include_lfs_blobs, exclude_paths: exclude_paths)
+      described_class.send_git_archive(
+        repository,
+        ref: ref,
+        format: format,
+        append_sha: nil,
+        path: path,
+        include_lfs_blobs: include_lfs_blobs,
+        exclude_paths: exclude_paths
+      )
     end
 
     before do
@@ -74,6 +101,13 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
       }.deep_stringify_keys)
     end
 
+    it 'leaves the default archive path unchanged' do
+      _, _, params = decode_workhorse_header(subject)
+
+      expect(params['ArchivePath']).to eq(default_archive_path)
+      expect(File.dirname(params['ArchivePath'])).to end_with('/@v2')
+    end
+
     context 'when Workhorse archive cleaner is disabled' do
       before do
         stub_env('WORKHORSE_ARCHIVE_CACHE_CLEANER_DISABLED', '1')
@@ -92,7 +126,15 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
       it 'sets the GetArchiveRequest header correctly' do
         _, _, params = decode_workhorse_header(subject)
 
-        expect(params).to include({ 'GetArchiveRequest' => expected_archive_request(repository, metadata, path, include_lfs_blobs, exclude_paths) })
+        expect(params).to include({
+          'GetArchiveRequest' => expected_archive_request(repository, metadata, path, include_lfs_blobs, exclude_paths)
+        })
+      end
+
+      it 'caches under a different path than the default archive of the same commit' do
+        _, _, params = decode_workhorse_header(subject)
+
+        expect(params['ArchivePath']).not_to eq(default_archive_path)
       end
     end
 
@@ -125,7 +167,15 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
       it 'sets the GetArchiveRequest header correctly' do
         _, _, params = decode_workhorse_header(subject)
 
-        expect(params).to include({ 'GetArchiveRequest' => expected_archive_request(repository, metadata, path, include_lfs_blobs, exclude_paths) })
+        expect(params).to include({
+          'GetArchiveRequest' => expected_archive_request(repository, metadata, path, include_lfs_blobs, exclude_paths)
+        })
+      end
+
+      it 'caches under a different path than the default archive of the same commit' do
+        _, _, params = decode_workhorse_header(subject)
+
+        expect(params['ArchivePath']).not_to eq(default_archive_path)
       end
     end
 
@@ -245,8 +295,19 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
 
   describe '.send_git_diff' do
     let(:diff_refs) { double(base_sha: "base", head_sha: "head") }
+    let(:client_name) { nil }
 
-    subject { described_class.send_git_diff(repository, diff_refs) }
+    subject { described_class.send_git_diff(repository, diff_refs, client_name: client_name) }
+
+    context 'with a client name' do
+      let(:client_name) { 'orbit-indexer' }
+
+      it 'includes the client name in call metadata' do
+        _, _, params = decode_workhorse_header(subject)
+
+        expect(params.dig('GitalyServer', 'call_metadata', 'client_name')).to eq(client_name)
+      end
+    end
 
     it 'sets the header correctly' do
       key, command, params = decode_workhorse_header(subject)
@@ -452,6 +513,8 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
         GL_REPOSITORY: "project-#{project.id}",
         ShowAllRefs: false,
         NeedAudit: false,
+        PendingRepositoryCreation: false,
+        PendingRepositoryDefaultBranch: '',
         ProjectID: project.id,
         RootNamespaceID: project.root_namespace.id
       }
@@ -467,6 +530,15 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
     subject { described_class.git_http_ok(repository, Gitlab::GlRepository::PROJECT, user, action) }
 
     it { expect(subject).to include(params) }
+
+    context 'when the repository creation is pending' do
+      subject do
+        described_class.git_http_ok(repository, Gitlab::GlRepository::PROJECT, user, action,
+          pending_repository_default_branch: 'trunk')
+      end
+
+      it { is_expected.to include(PendingRepositoryCreation: true, PendingRepositoryDefaultBranch: 'trunk') }
+    end
 
     context 'when the repo_type is a wiki' do
       let(:params) do
@@ -490,7 +562,7 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
     it 'includes a Repository param' do
       repo_param = {
         storage_name: 'default',
-        relative_path: project.disk_path + '.git',
+        relative_path: "#{project.disk_path}.git",
         gl_repository: "project-#{project.id}"
       }
 
@@ -502,14 +574,39 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
 
       it { expect(subject).to include(gitaly_params) }
 
+      context 'when the project is routed through gitway' do
+        include_context 'with the project routed through gitway'
+
+        it 'hands Workhorse the gitway_address' do
+          expect(subject.dig(:GitalyServer, :address)).to eq(gitway_address)
+        end
+      end
+
       context 'show_all_refs enabled' do
-        subject { described_class.git_http_ok(repository, Gitlab::GlRepository::PROJECT, user, action, show_all_refs: true) }
+        subject do
+          described_class.git_http_ok(
+            repository,
+            Gitlab::GlRepository::PROJECT,
+            user,
+            action,
+            show_all_refs: true
+          )
+        end
 
         it { is_expected.to include(ShowAllRefs: true) }
       end
 
       context 'need_audit enabled' do
-        subject { described_class.git_http_ok(repository, Gitlab::GlRepository::PROJECT, user, action, show_all_refs: true, need_audit: true) }
+        subject do
+          described_class.git_http_ok(
+            repository,
+            Gitlab::GlRepository::PROJECT,
+            user,
+            action,
+            show_all_refs: true,
+            need_audit: true
+          )
+        end
 
         it { is_expected.to include(NeedAudit: true) }
       end
@@ -522,24 +619,30 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
         it 'sets the flag to true for that project' do
           response = described_class.git_http_ok(repository, Gitlab::GlRepository::PROJECT, user, action)
 
-          expect(response.dig(:GitalyServer, :call_metadata)).to include('gitaly-feature-enforce-requests-limits' => 'true',
-            'gitaly-feature-mep-mep' => 'true')
+          expect(response.dig(:GitalyServer, :call_metadata)).to include(
+            'gitaly-feature-enforce-requests-limits' => 'true',
+            'gitaly-feature-mep-mep' => 'true'
+          )
         end
 
         it 'sets the flag to false for other projects' do
           other_project = create(:project, :public, :repository)
           response = described_class.git_http_ok(other_project.repository, Gitlab::GlRepository::PROJECT, user, action)
 
-          expect(response.dig(:GitalyServer, :call_metadata)).to include('gitaly-feature-enforce-requests-limits' => 'true',
-            'gitaly-feature-mep-mep' => 'false')
+          expect(response.dig(:GitalyServer, :call_metadata)).to include(
+            'gitaly-feature-enforce-requests-limits' => 'true',
+            'gitaly-feature-mep-mep' => 'false'
+          )
         end
 
         it 'sets the flag to false when there is no project' do
           snippet = create(:personal_snippet, :repository)
           response = described_class.git_http_ok(snippet.repository, Gitlab::GlRepository::SNIPPET, user, action)
 
-          expect(response.dig(:GitalyServer, :call_metadata)).to include('gitaly-feature-enforce-requests-limits' => 'true',
-            'gitaly-feature-mep-mep' => 'false')
+          expect(response.dig(:GitalyServer, :call_metadata)).to include(
+            'gitaly-feature-enforce-requests-limits' => 'true',
+            'gitaly-feature-mep-mep' => 'false'
+          )
         end
       end
     end
@@ -556,7 +659,15 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
       it { expect(subject).to include(gitaly_params) }
 
       context 'show_all_refs enabled' do
-        subject { described_class.git_http_ok(repository, Gitlab::GlRepository::PROJECT, user, action, show_all_refs: true) }
+        subject do
+          described_class.git_http_ok(
+            repository,
+            Gitlab::GlRepository::PROJECT,
+            user,
+            action,
+            show_all_refs: true
+          )
+        end
 
         it { is_expected.to include(ShowAllRefs: true) }
       end
@@ -570,7 +681,7 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
 
     context 'when receive_max_input_size has been updated' do
       it 'returns custom git config' do
-        allow(Gitlab::CurrentSettings).to receive(:receive_max_input_size) { 1 }
+        allow(Gitlab::CurrentSettings).to receive(:receive_max_input_size).and_return(1)
 
         expect(subject[:GitConfigOptions]).to be_present
       end
@@ -578,7 +689,7 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
 
     context 'when receive_max_input_size is empty' do
       it 'returns an empty git config' do
-        allow(Gitlab::CurrentSettings).to receive(:receive_max_input_size) { nil }
+        allow(Gitlab::CurrentSettings).to receive(:receive_max_input_size).and_return(nil)
 
         expect(subject[:GitConfigOptions]).to be_empty
       end
@@ -598,6 +709,48 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
       it 'does not include RemoteIP params' do
         result = described_class.git_http_ok(repository, Gitlab::GlRepository::PROJECT, user, action)
         expect(result[:GitalyServer][:call_metadata]).not_to have_key('remote_ip')
+      end
+    end
+
+    context 'when authenticated with a CI job token' do
+      let(:authentication_context) do
+        { authentication_method: :ci_job_token, authentication_method_id: 42 }
+      end
+
+      subject do
+        described_class.git_http_ok(
+          repository, Gitlab::GlRepository::PROJECT, user, action,
+          authentication_context: authentication_context
+        )
+      end
+
+      it 'still forwards the build ID' do
+        expect(subject[:GlBuildID]).to eq('42')
+      end
+
+      it 'attributes the call to CI so Gitaly can tell it apart from a human clone' do
+        expect(subject.dig(:GitalyServer, :call_metadata, 'client_name'))
+          .to eq(described_class::CI_JOB_CLIENT_NAME)
+      end
+
+      context 'when the ci_job_token_gitaly_client_name flag is disabled' do
+        before do
+          stub_feature_flags(ci_job_token_gitaly_client_name: false)
+        end
+
+        it 'leaves attribution to the per-connection default' do
+          expect(subject.dig(:GitalyServer, :call_metadata)).not_to have_key('client_name')
+        end
+
+        it 'still forwards the build ID' do
+          expect(subject[:GlBuildID]).to eq('42')
+        end
+      end
+    end
+
+    context 'when not authenticated with a CI job token' do
+      it 'does not set a client_name, so Gitaly still sees gitlab-workhorse' do
+        expect(subject.dig(:GitalyServer, :call_metadata)).not_to have_key('client_name')
       end
     end
 
@@ -678,7 +831,7 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
       it 'set and notify' do
         expect(Gitlab::Redis::Workhorse).to receive(:with).and_call_original
         expect_any_instance_of(::Redis).to receive(:publish)
-          .with(described_class::NOTIFICATION_PREFIX + 'test-key', "test-value")
+          .with("#{described_class::NOTIFICATION_PREFIX}test-key", "test-value")
 
         subject
       end
@@ -804,8 +957,26 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
 
       it 'sets everything correctly' do
         key, command, params = decode_workhorse_header(
-          described_class.send_url(url, body: body, headers: headers, response_headers: response_headers, method: method)
+          described_class.send_url(
+            url,
+            body: body,
+            headers: headers,
+            response_headers: response_headers,
+            method: method
+          )
         )
+
+        expect(key).to eq("Gitlab-Workhorse-Send-Data")
+        expect(command).to eq("send-url")
+        expect(params).to eq(expected_params)
+      end
+    end
+
+    context 'when upstream_range is set' do
+      let(:expected_params) { super().merge('UpstreamRange' => 'bytes=10-14') }
+
+      it 'sets the header correctly' do
+        key, command, params = decode_workhorse_header(described_class.send_url(url, upstream_range: 'bytes=10-14'))
 
         expect(key).to eq("Gitlab-Workhorse-Send-Data")
         expect(command).to eq("send-url")
@@ -831,7 +1002,10 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
       let(:expected_params) { super().merge('ErrorResponseStatus' => 503, 'TimeoutResponseStatus' => 400) }
 
       it 'sets the header correctly' do
-        key, command, params = decode_workhorse_header(described_class.send_url(url, response_statuses: response_statuses))
+        key, command, params = decode_workhorse_header(described_class.send_url(
+          url,
+          response_statuses: response_statuses
+        ))
 
         expect(key).to eq("Gitlab-Workhorse-Send-Data")
         expect(command).to eq("send-url")
@@ -855,7 +1029,10 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
       let(:allowed_endpoints) { [URI('http://172.16.123.1:9000')] }
 
       it 'sets the header correctly' do
-        key, command, params = decode_workhorse_header(described_class.send_url(url, allowed_endpoints: allowed_endpoints))
+        key, command, params = decode_workhorse_header(described_class.send_url(
+          url,
+          allowed_endpoints: allowed_endpoints
+        ))
 
         expect(key).to eq('Gitlab-Workhorse-Send-Data')
         expect(command).to eq('send-url')
@@ -894,71 +1071,6 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
         expect(params).to eq(expected_params)
       end
     end
-
-    context 'when `transform_config` is set' do
-      let(:expected_params) do
-        super().merge('TransformConfig' => {
-          'Format' => 'json',
-          'Key' => 'tarball',
-          'From' => 'https://registry.npmjs.org/',
-          'To' => "https://#{Gitlab.config.gitlab.host}/api/v4/projects/7/packages/npm/"
-        })
-      end
-
-      it 'sets the header correctly' do
-        key, command, params = decode_workhorse_header(described_class.send_url(
-          url,
-          transform_config: {
-            key: 'tarball',
-            from: 'https://registry.npmjs.org/',
-            to: "https://#{Gitlab.config.gitlab.host}/api/v4/projects/7/packages/npm/"
-          }
-        ))
-
-        expect(key).to eq('Gitlab-Workhorse-Send-Data')
-        expect(command).to eq('send-url')
-        expect(params).to eq(expected_params)
-      end
-
-      it 'raises ArgumentError when a required transform_config key is missing' do
-        expect do
-          described_class.send_url(url, transform_config: { key: 'tarball', from: 'https://registry.npmjs.org/' })
-        end.to raise_error(ArgumentError, 'transform_config requires :key, :from, and :to')
-      end
-
-      # Workhorse routes any unrecognised format to the JSON transform, so an
-      # unvalidated typo would rewrite an HTML index as JSON instead of failing.
-      context 'with an unsupported transform_config format' do
-        where(:format) { [:xml, 'html', nil, :HTML] }
-
-        with_them do
-          it 'raises ArgumentError rather than silently falling back to JSON' do
-            expect do
-              described_class.send_url(url, transform_config: {
-                format: format, key: 'href', from: 'https://', to: 'https://gitlab.example.com/'
-              })
-            end.to raise_error(ArgumentError, 'transform_config :format must be one of json, html')
-          end
-        end
-      end
-
-      context 'with an explicit html format' do
-        it 'serializes the format' do
-          _, _, params = decode_workhorse_header(described_class.send_url(
-            url,
-            transform_config: {
-              format: :html,
-              key: 'href',
-              from: 'https://files.pythonhosted.org/',
-              to: "https://#{Gitlab.config.gitlab.host}/api/v4/projects/7/packages/pypi/forward/requests/"
-            }
-          ))
-
-          expect(params.dig('TransformConfig', 'Format')).to eq('html')
-          expect(params.dig('TransformConfig', 'Key')).to eq('href')
-        end
-      end
-    end
   end
 
   describe '.send_scaled_image' do
@@ -988,7 +1100,15 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
     let(:upload_url) { nil }
     let(:upload_headers) { {} }
     let(:authorized_upload_response) { {} }
-    let(:upload_config) { { method: upload_method, headers: upload_headers, url: upload_url, authorized_upload_response: authorized_upload_response }.compact_blank! }
+    let(:upload_config) do
+      {
+        method: upload_method,
+        headers: upload_headers,
+        url: upload_url,
+        authorized_upload_response: authorized_upload_response
+      }.compact_blank!
+    end
+
     let(:ssrf_filter) { false }
     let(:allow_localhost) { true }
     let(:allowed_endpoints) { [] }
@@ -997,7 +1117,13 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
 
     subject do
       described_class.send_dependency(
-        headers, url, upload_config:, ssrf_filter:, allow_localhost:, allowed_endpoints:, restrict_forwarded_response_headers:
+        headers,
+        url,
+        upload_config:,
+        ssrf_filter:,
+        allow_localhost:,
+        allowed_endpoints:,
+        restrict_forwarded_response_headers:
       )
     end
 
@@ -1120,6 +1246,14 @@ RSpec.describe Gitlab::Workhorse, feature_category: :gitaly do
     end
 
     subject(:result) { described_class.send(:gitaly_server_hash, repository) }
+
+    context 'when the project is routed through gitway' do
+      include_context 'with the project routed through gitway'
+
+      it 'hands Workhorse the gitway_address' do
+        expect(result[:address]).to eq(gitway_address)
+      end
+    end
 
     context 'when retry_policy is present' do
       before do

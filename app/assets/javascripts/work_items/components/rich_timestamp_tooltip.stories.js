@@ -2,7 +2,7 @@ import RichTimestampTooltip from './rich_timestamp_tooltip.vue';
 
 export default {
   component: RichTimestampTooltip,
-  title: 'work_items/rich_timestamp_tooltip',
+  title: 'work_items/components/rich_timestamp_tooltip',
 };
 
 const Template = (args, { argTypes }) => ({

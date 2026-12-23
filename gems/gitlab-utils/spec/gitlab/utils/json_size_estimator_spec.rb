@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Utils::JsonSizeEstimator, feature_category: :observability do
+RSpec.describe Gitlab::Utils::JsonSizeEstimator, feature_category: :scalability do
   RSpec::Matchers.define :match_json_bytesize_of do |expected|
     match do |actual|
       actual == expected.to_json.bytesize
@@ -19,7 +19,7 @@ RSpec.describe Gitlab::Utils::JsonSizeEstimator, feature_category: :observabilit
     [1, "str", 3.14, ["str", { a: -1 }]],
     {},
     { a: {} },
-    { a: { b: { c: [1, 2, 3], e: Time.now, f: nil } } },
+    { a: { b: { c: [1, 2, 3], e: Time.now.utc, f: nil } } },
     { 100 => 500 },
     { '狸' => '狸' },
     nil

@@ -44,6 +44,9 @@ module Import
             @response_headers ||= Gitlab::HTTP::Response::Headers.new(chunk.http_response.to_hash)
             @last_chunk_context = chunk
 
+            # Check the status before the content type: error responses usually have a JSON or HTML body
+            validate_response_code!
+
             unless @remote_content_validated
               validate_content_type
 
@@ -53,8 +56,6 @@ module Import
             bytes_downloaded += chunk.size
 
             validate_size!(bytes_downloaded)
-
-            raise(ServiceError, "File download error #{chunk.code}") unless chunk.code == 200
 
             file.write(chunk)
           end
@@ -92,6 +93,17 @@ module Import
           url: context.configuration.url,
           token: context.configuration.access_token
         )
+      end
+
+      def validate_response_code!
+        return if response_code == 200
+
+        # The message is stored in BulkImports::Failure, and PostgreSQL text columns reject NUL bytes
+        body = last_chunk_context.delete("\u0000")
+        message = "File download error #{response_code}"
+        message += ": #{body}" if body.present?
+
+        log_and_raise_error(message)
       end
 
       def validate_content_type

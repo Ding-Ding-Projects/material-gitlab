@@ -8,11 +8,6 @@ RSpec.describe ProductAnalyticsHelpers, feature_category: :product_analytics do
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be_with_refind(:project) { create(:project, group: group) }
   let_it_be(:user) { create(:user) }
-  let_it_be(:add_on) { create(:gitlab_subscription_add_on, :product_analytics) }
-
-  before do
-    stub_feature_flags(product_analytics_billing_override: false)
-  end
 
   describe '#product_analytics_enabled?' do
     subject { project.product_analytics_enabled? }
@@ -36,42 +31,6 @@ RSpec.describe ProductAnalyticsHelpers, feature_category: :product_analytics do
       end
 
       it { is_expected.to eq(outcome) }
-    end
-  end
-
-  describe '#product_analytics_stored_events_limit' do
-    subject { group.product_analytics_stored_events_limit }
-
-    context 'when the product_analytics_billing flag is disabled' do
-      before do
-        stub_feature_flags(product_analytics_billing: false)
-      end
-
-      it { is_expected.to be_nil }
-    end
-
-    context 'when the product_analytics_billing flag is enabled' do
-      before do
-        stub_feature_flags(product_analytics_billing: group, product_analytics_features: true)
-      end
-
-      it { is_expected.to be_zero }
-
-      context 'when 1 product_analytics add-on has been purchased' do
-        before do
-          create(:gitlab_subscription_add_on_purchase, :product_analytics, namespace: group, add_on: add_on)
-        end
-
-        it { is_expected.to eq(1_000_000) }
-      end
-    end
-
-    context 'when 5 product_analytics add-on has been purchased' do
-      before do
-        create(:gitlab_subscription_add_on_purchase, :product_analytics, namespace: group, add_on: add_on, quantity: 5)
-      end
-
-      it { is_expected.to eq(5_000_000) }
     end
   end
 
@@ -209,71 +168,6 @@ RSpec.describe ProductAnalyticsHelpers, feature_category: :product_analytics do
             expect(project.product_analytics_dashboard(slug, user)).to be_nil
           end
         end
-      end
-    end
-  end
-
-  describe '#connected_to_cluster?' do
-    subject { project.connected_to_cluster? }
-
-    before do
-      stub_feature_flags(product_analytics_billing: project.root_ancestor)
-      stub_application_setting(product_analytics_data_collector_host: 'https://gl-product-analytics.com:4567')
-    end
-
-    context 'when the product_analytics_billing flag is disabled' do
-      before do
-        stub_feature_flags(product_analytics_billing: false)
-      end
-
-      it { is_expected.to be_truthy }
-    end
-
-    context 'when the product_analytics_billing flag is enabled' do
-      context 'when the product_analytics_billing_override flag is disabled' do
-        before do
-          stub_feature_flags(product_analytics_billing_override: false)
-        end
-
-        it { is_expected.to be_falsey }
-      end
-
-      context 'when product_analytics add on is not purchased' do
-        it { is_expected.to be_falsey }
-
-        context 'when user brings their own cluster' do
-          before do
-            stub_application_setting(product_analytics_data_collector_host: 'https://my-data-collector.customer-xyz.com')
-          end
-
-          it { is_expected.to be_truthy }
-        end
-      end
-
-      context 'when product_analytics add on has been purchased' do
-        before do
-          create(:gitlab_subscription_add_on_purchase, :product_analytics, namespace: group, add_on: add_on)
-        end
-
-        it { is_expected.to be_truthy }
-      end
-    end
-  end
-
-  describe '#is_instance_configured_with_self_managed_analytics_provider' do
-    subject { project.has_self_managed_collector?(collector_host) }
-
-    describe 'with different collector host values' do
-      where(:collector_host, :expected_result) do
-        'self-managed.example.com'            | true
-        'gl-product-analytics.com'            | false
-        'subdomain.gl-product-analytics.com'  | false
-        nil                                   | false
-        ''                                    | false
-      end
-
-      with_them do
-        it { is_expected.to eq(expected_result) }
       end
     end
   end

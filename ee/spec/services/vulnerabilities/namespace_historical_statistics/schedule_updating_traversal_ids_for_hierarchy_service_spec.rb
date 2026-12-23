@@ -27,13 +27,13 @@ RSpec.describe Vulnerabilities::NamespaceHistoricalStatistics::ScheduleUpdatingT
       create(:vulnerability_namespace_historical_statistic, namespace: parent_group)
       create(:vulnerability_namespace_historical_statistic, namespace: child_group_2)
 
-      allow(worker_class).to receive(:perform_bulk)
+      allow(worker_class).to receive(:bulk_perform_async)
     end
 
     it 'schedules updating the traversal_ids only for relevant groups' do
       schedule_update
 
-      expect(worker_class).to have_received(:perform_bulk).with([[parent_group.id], [child_group_2.id]])
+      expect(worker_class).to have_received(:bulk_perform_async).with([[parent_group.id], [child_group_2.id]])
     end
 
     describe 'iterating over child groups in batches' do
@@ -44,8 +44,8 @@ RSpec.describe Vulnerabilities::NamespaceHistoricalStatistics::ScheduleUpdatingT
       it 'schedules the worker twice' do
         schedule_update
 
-        expect(worker_class).to have_received(:perform_bulk).with([[parent_group.id]])
-        expect(worker_class).to have_received(:perform_bulk).with([[child_group_2.id]])
+        expect(worker_class).to have_received(:bulk_perform_async).with([[parent_group.id]])
+        expect(worker_class).to have_received(:bulk_perform_async).with([[child_group_2.id]])
       end
     end
   end

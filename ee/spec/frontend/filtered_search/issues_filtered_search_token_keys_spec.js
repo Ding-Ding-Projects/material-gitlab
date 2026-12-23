@@ -47,56 +47,91 @@ describe('Issues Filtered Search Token Keys (EE)', () => {
   });
 
   describe('searchByKey', () => {
-    it('should return weight tokenKey when found by weight key', () => {
-      const tokenKeys = IssuableFilteredSearchTokenKeys.get();
-      const match = tokenKeys.find((tk) => tk.key === weightTokenKey.key);
-      const result = IssuableFilteredSearchTokenKeys.searchByKey(weightTokenKey.key);
+    describe('when found by weight key', () => {
+      let result;
 
-      expect(result).toEqual(match);
+      beforeEach(() => {
+        result = IssuableFilteredSearchTokenKeys.searchByKey(weightTokenKey.key);
+      });
+
+      it('should return weight tokenKey', () => {
+        const tokenKeys = IssuableFilteredSearchTokenKeys.get();
+        const match = tokenKeys.find((tk) => tk.key === weightTokenKey.key);
+
+        expect(result).toEqual(match);
+      });
     });
   });
 
   describe('searchBySymbol', () => {
-    it('should return weight tokenKey when found by weight symbol', () => {
-      const tokenKeys = IssuableFilteredSearchTokenKeys.get();
-      const match = tokenKeys.find((tk) => tk.symbol === weightTokenKey.symbol);
-      const result = IssuableFilteredSearchTokenKeys.searchBySymbol(weightTokenKey.symbol);
+    describe('when found by weight symbol', () => {
+      let result;
 
-      expect(result).toEqual(match);
+      beforeEach(() => {
+        result = IssuableFilteredSearchTokenKeys.searchBySymbol(weightTokenKey.symbol);
+      });
+
+      it('should return weight tokenKey', () => {
+        const tokenKeys = IssuableFilteredSearchTokenKeys.get();
+        const match = tokenKeys.find((tk) => tk.symbol === weightTokenKey.symbol);
+
+        expect(result).toEqual(match);
+      });
     });
   });
 
   describe('searchByKeyParam', () => {
-    it('should return weight tokenKey when found by weight key param', () => {
-      const tokenKeys = IssuableFilteredSearchTokenKeys.get();
-      const match = tokenKeys.find((tk) => tk.key === weightTokenKey.key);
-      const result = IssuableFilteredSearchTokenKeys.searchByKeyParam(weightTokenKey.key);
+    describe('when found by weight key param', () => {
+      let result;
 
-      expect(result).toEqual(match);
+      beforeEach(() => {
+        result = IssuableFilteredSearchTokenKeys.searchByKeyParam(weightTokenKey.key);
+      });
+
+      it('should return weight tokenKey', () => {
+        const tokenKeys = IssuableFilteredSearchTokenKeys.get();
+        const match = tokenKeys.find((tk) => tk.key === weightTokenKey.key);
+
+        expect(result).toEqual(match);
+      });
     });
   });
 
   describe('searchByConditionUrl', () => {
-    it('should return weight condition when found by weight url', () => {
-      const conditions = IssuableFilteredSearchTokenKeys.getConditions();
-      const weightConditions = conditions.filter((c) => c.tokenKey === 'weight');
-      const result = IssuableFilteredSearchTokenKeys.searchByConditionUrl(weightConditions[0].url);
+    describe('when found by weight url', () => {
+      let weightConditions;
+      let result;
 
-      expect(result).toBe(weightConditions[0]);
+      beforeEach(() => {
+        const conditions = IssuableFilteredSearchTokenKeys.getConditions();
+        weightConditions = conditions.filter((c) => c.tokenKey === 'weight');
+        result = IssuableFilteredSearchTokenKeys.searchByConditionUrl(weightConditions[0].url);
+      });
+
+      it('should return weight condition', () => {
+        expect(result).toBe(weightConditions[0]);
+      });
     });
   });
 
   describe('searchByConditionKeyValue', () => {
-    it('should return weight condition when found by weight tokenKey and value', () => {
-      const conditions = IssuableFilteredSearchTokenKeys.getConditions();
-      const weightConditions = conditions.filter((c) => c.tokenKey === 'weight');
-      const result = IssuableFilteredSearchTokenKeys.searchByConditionKeyValue(
-        weightConditions[0].tokenKey,
-        weightConditions[0].operator,
-        weightConditions[0].value,
-      );
+    describe('when found by weight tokenKey and value', () => {
+      let weightConditions;
+      let result;
 
-      expect(result).toEqual(weightConditions[0]);
+      beforeEach(() => {
+        const conditions = IssuableFilteredSearchTokenKeys.getConditions();
+        weightConditions = conditions.filter((c) => c.tokenKey === 'weight');
+        result = IssuableFilteredSearchTokenKeys.searchByConditionKeyValue(
+          weightConditions[0].tokenKey,
+          weightConditions[0].operator,
+          weightConditions[0].value,
+        );
+      });
+
+      it('should return weight condition', () => {
+        expect(result).toEqual(weightConditions[0]);
+      });
     });
   });
 });

@@ -17,31 +17,11 @@ import {
   GROUP_STATUS_NOT_ENABLED,
   GROUP_STATUS_PENDING,
   GROUP_STATUSES_LABELS,
+  SCANNER_STATUS_ICONS,
+  SCANNER_STATUS_ICON_CLASSES,
 } from 'ee/security_configuration/constants';
 
 const COMBINABLE_PROFILE_STATUSES = [GROUP_STATUS_ENABLED, GROUP_STATUS_PENDING];
-
-const STATUS_ICONS = {
-  [SCAN_PROFILE_SCANNER_HEALTH_PENDING]: 'status-waiting',
-  [SCAN_PROFILE_SCANNER_HEALTH_UNCONFIGURED]: 'clear',
-  [GROUP_STATUS_NOT_ENABLED]: 'clear',
-  [SCAN_PROFILE_SCANNER_HEALTH_ACTIVE]: 'status-success',
-  [GROUP_STATUS_ENABLED]: 'status-success',
-  [SCAN_PROFILE_SCANNER_HEALTH_WARNING]: 'status_warning',
-  [SCAN_PROFILE_SCANNER_HEALTH_FAILED]: 'status-failed',
-  [SCAN_PROFILE_SCANNER_HEALTH_STALE]: 'status-scheduled',
-};
-
-const STATUS_ICON_CLASSES = {
-  [SCAN_PROFILE_SCANNER_HEALTH_PENDING]: 'gl-text-subtle',
-  [SCAN_PROFILE_SCANNER_HEALTH_UNCONFIGURED]: 'gl-text-subtle',
-  [GROUP_STATUS_NOT_ENABLED]: 'gl-text-subtle',
-  [SCAN_PROFILE_SCANNER_HEALTH_ACTIVE]: 'gl-text-success',
-  [GROUP_STATUS_ENABLED]: 'gl-text-success',
-  [SCAN_PROFILE_SCANNER_HEALTH_WARNING]: 'gl-text-warning',
-  [SCAN_PROFILE_SCANNER_HEALTH_FAILED]: 'gl-text-danger',
-  [SCAN_PROFILE_SCANNER_HEALTH_STALE]: 'gl-text-subtle',
-};
 
 export default {
   name: 'ScannerStatusIcon',
@@ -52,6 +32,11 @@ export default {
       required: true,
     },
     profileStatus: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    detail: {
       type: String,
       required: false,
       default: '',
@@ -69,10 +54,10 @@ export default {
   },
   computed: {
     iconName() {
-      return STATUS_ICONS[this.status?.toLowerCase()] || 'status_failed';
+      return SCANNER_STATUS_ICONS[this.status?.toLowerCase()] || 'status_failed';
     },
     iconClass() {
-      return STATUS_ICON_CLASSES[this.status?.toLowerCase()] || 'gl-text-subtle';
+      return SCANNER_STATUS_ICON_CLASSES[this.status?.toLowerCase()] || 'gl-text-subtle';
     },
     scannerStatus() {
       if (!this.status) return '';
@@ -94,6 +79,7 @@ export default {
       return GROUP_STATUSES_LABELS[this.status] ?? humanize(this.status);
     },
     scannerStatusDetail() {
+      if (this.detail) return this.detail;
       switch (this.status) {
         case SCAN_PROFILE_SCANNER_HEALTH_PENDING:
           return SCAN_PROFILE_I18N.awaitingFirstPipeline;
@@ -103,6 +89,9 @@ export default {
         case SCAN_PROFILE_SCANNER_HEALTH_ACTIVE:
         case GROUP_STATUS_ENABLED:
           if (!this.consecutiveSuccessCount) return '';
+          if (this.consecutiveSuccessCount === 1) {
+            return s__('SecurityProfiles|Last scan successful');
+          }
           return n__(
             'SecurityProfiles|Last %d scan successful',
             'SecurityProfiles|Last %d scans successful',
@@ -111,6 +100,9 @@ export default {
         case SCAN_PROFILE_SCANNER_HEALTH_WARNING:
         case SCAN_PROFILE_SCANNER_HEALTH_FAILED:
           if (!this.consecutiveFailureCount) return '';
+          if (this.consecutiveFailureCount === 1) {
+            return s__('SecurityProfiles|Last scan failed');
+          }
           return n__(
             'SecurityProfiles|Last %d scan failed',
             'SecurityProfiles|Last %d scans failed',
@@ -139,13 +131,14 @@ export default {
         },
       ]"
     />
-    <div class="gl-flex gl-flex-col">
+    <div class="gl-flex gl-flex-col gl-gap-1">
       <span class="gl-font-weight-bold" data-testid="scanner-status">
         {{ scannerStatus }}
       </span>
-      <span class="gl-mt-1 gl-text-sm gl-text-subtle" data-testid="scanner-status-details">
+      <span class="gl-text-sm gl-text-subtle" data-testid="scanner-status-details">
         {{ scannerStatusDetail }}
       </span>
+      <slot />
     </div>
   </div>
 </template>

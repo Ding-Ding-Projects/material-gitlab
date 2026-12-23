@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Querying user chat access', :clean_gitlab_redis_cache, feature_category: :duo_chat do
+RSpec.describe 'Querying user chat access', :clean_gitlab_redis_cache, feature_category: :chat_engine do
   include GraphqlHelpers
 
   let(:fields) do

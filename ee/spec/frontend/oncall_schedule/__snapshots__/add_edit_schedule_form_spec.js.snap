@@ -3,11 +3,11 @@
 exports[`AddEditScheduleForm renders form layout 1`] = `
 <gl-form-stub>
   <gl-form-group-stub
-    invalid-feedback="Can't be empty"
+    invalidfeedback="Can't be empty"
     label="Name"
-    label-for="schedule-name"
-    label-size="sm"
     labeldescription=""
+    labelfor="schedule-name"
+    labelsize="sm"
     optionaltext="(optional)"
     required=""
     state="true"
@@ -21,9 +21,9 @@ exports[`AddEditScheduleForm renders form layout 1`] = `
   </gl-form-group-stub>
   <gl-form-group-stub
     label="Description (optional)"
-    label-for="schedule-description"
-    label-size="sm"
     labeldescription=""
+    labelfor="schedule-description"
+    labelsize="sm"
     optionaltext="(optional)"
   >
     <gl-form-input-stub
@@ -35,11 +35,11 @@ exports[`AddEditScheduleForm renders form layout 1`] = `
   <gl-form-group-stub
     data-testid="schedule-timezone-container"
     description="Sets the default timezone for the schedule, for all participants"
-    invalid-feedback="Can't be empty"
+    invalidfeedback="Can't be empty"
     label="Timezone"
-    label-for="schedule-timezone"
-    label-size="sm"
     labeldescription=""
+    labelfor="schedule-timezone"
+    labelsize="sm"
     optionaltext="(optional)"
     required=""
     state="true"

@@ -4,18 +4,8 @@ export const mockDataWithPool = {
   data: {
     subscriptionUsage: {
       enabled: true,
-
-      lastEventTransactionAt: '2025-02-02T18:45:32Z',
-
-      subscriptionPortalUsageDashboardUrl: '/subscriptions/A-S042/usage',
-      purchaseCreditsPath: '/purchase-credits-path',
-
       startDate: '2025-08-01',
       endDate: '2025-08-31',
-
-      paidTierTrial: {
-        isActive: false,
-      },
 
       usersUsage: {
         users: {
@@ -84,6 +74,30 @@ export const mockDataWithPool = {
                   title: 'Issue to Merge Request Flow',
                 },
                 {
+                  id: 'orbit_code_intelligence',
+                  title: 'Orbit - Code Intelligence',
+                },
+                {
+                  id: 'orbit_core',
+                  title: 'Orbit - Core',
+                },
+                {
+                  id: 'orbit_dws',
+                  title: 'Orbit - Duo Agent Platform',
+                },
+                {
+                  id: 'orbit_frontend',
+                  title: 'Orbit - Frontend',
+                },
+                {
+                  id: 'orbit_mcp',
+                  title: 'Orbit - MCP',
+                },
+                {
+                  id: 'orbit_rest',
+                  title: 'Orbit - REST',
+                },
+                {
                   id: 'other_ai_usage',
                   title: 'Other AI Usage',
                 },
@@ -110,13 +124,8 @@ export const mockDataWithPool = {
               ],
 
               usage: {
-                creditsUsed: 1000,
-                totalCredits: 1000,
                 totalCreditsUsed: 9999,
-                monthlyCommitmentCreditsUsed: 500,
-                monthlyWaiverCreditsUsed: 212,
-                overageCreditsUsed: 100,
-                paidTierTrialCreditsUsed: 0,
+                nonBillableCreditsUsed: 501,
               },
             },
           ],
@@ -139,140 +148,151 @@ export const mockDataEvents = {
                   {
                     timestamp: '2025-01-21T16:42:38Z',
                     flowType: 'Software Development Flow',
-                    eventType: 'Software Development Flow',
                     location: {
                       __typename: 'Project',
                       id: '1',
                       name: 'frontend-app',
-                      webUrl: 'http://localhost:3000/frontend-app',
+                      webPath: '/frontend-app',
                     },
                     creditsUsed: 44000,
                     sessionLink: 'http://localhost:3000/frontend-app/-/automate/agent-sessions/101',
+                    billable: true,
+                    skipReason: null,
                   },
                   {
                     timestamp: '2025-01-21T16:41:15Z',
                     flowType: 'Convert to GitLab CI/CD Flow',
-                    eventType: 'Convert to GitLab CI/CD Flow',
                     location: {
                       __typename: 'Group',
                       id: '2',
                       name: 'group-app',
-                      webUrl: 'http://localhost:3000/group-app',
+                      webPath: '/group-app',
                     },
                     creditsUsed: 6.24,
                     sessionLink: null,
+                    billable: false,
+                    skipReason: 'promo',
                   },
                   {
                     timestamp: '2025-01-21T16:40:22Z',
                     flowType: 'Agentic Chat',
-                    eventType: 'Agentic Chat',
                     location: {
                       __typename: 'Project',
                       id: '1',
                       name: 'frontend-app',
-                      webUrl: 'http://localhost:3000/frontend-app',
+                      webPath: '/frontend-app',
                     },
                     creditsUsed: 0,
                     sessionLink: null,
+                    billable: true,
+                    skipReason: null,
                   },
                   {
                     timestamp: '2025-01-21T16:39:45Z',
                     flowType: 'Code Review Flow',
-                    eventType: 'Code Review Flow',
                     location: {
                       __typename: 'Group',
                       id: '2',
                       name: 'group-app',
-                      webUrl: 'http://localhost:3000/group-app',
+                      webPath: '/group-app',
                     },
                     creditsUsed: null,
                     sessionLink: null,
+                    billable: true,
+                    skipReason: null,
                   },
                   {
                     timestamp: '2025-01-21T16:38:12Z',
                     flowType: 'Fix Pipeline Flow',
-                    eventType: 'Fix Pipeline Flow',
                     location: {
                       __typename: 'Project',
                       id: '1',
                       name: 'frontend-app',
-                      webUrl: 'http://localhost:3000/frontend-app',
+                      webPath: '/frontend-app',
                     },
                     creditsUsed: 82.33333,
                     sessionLink: null,
+                    billable: true,
+                    skipReason: null,
                   },
                   {
                     timestamp: '2025-01-21T16:37:33Z',
                     flowType: 'SAST Vulnerability Resolution Flow',
-                    eventType: 'SAST Vulnerability Resolution Flow',
                     location: null,
                     creditsUsed: 55,
                     sessionLink: null,
+                    billable: true,
+                    skipReason: null,
                   },
                   {
                     timestamp: '2025-01-21T16:36:58Z',
                     flowType: 'SAST FP Detection Flow',
-                    eventType: 'SAST FP Detection Flow',
                     location: {
                       __typename: 'Project',
                       id: '1',
                       name: 'frontend-app',
-                      webUrl: 'http://localhost:3000/frontend-app',
+                      webPath: '/frontend-app',
                     },
                     creditsUsed: 26,
                     sessionLink: null,
+                    billable: true,
+                    skipReason: null,
                   },
                   {
                     timestamp: '2025-01-21T16:35:41Z',
                     flowType: 'AI Catalog based Agent or Flow',
-                    eventType: 'AI Catalog based Agent or Flow',
                     location: {
                       __typename: 'Group',
                       id: '2',
                       name: 'group-app',
-                      webUrl: 'http://localhost:3000/group-app',
+                      webPath: '/group-app',
                     },
                     creditsUsed: 74,
                     sessionLink: null,
+                    billable: true,
+                    skipReason: null,
                   },
                   {
                     timestamp: '2025-01-21T16:34:27Z',
                     flowType: 'Developer Flow',
-                    eventType: 'Developer Flow',
                     location: {
                       __typename: 'Project',
                       id: '1',
                       name: 'frontend-app',
-                      webUrl: 'http://localhost:3000/frontend-app',
+                      webPath: '/frontend-app',
                     },
                     creditsUsed: 51,
                     sessionLink: null,
+                    billable: true,
+                    skipReason: null,
                   },
                   {
                     timestamp: '2025-01-21T16:33:05Z',
                     flowType: 'Other AI Usage',
-                    eventType: 'Other AI Usage',
                     location: {
                       __typename: 'Project',
                       id: '1',
                       name: 'frontend-app',
-                      webUrl: 'http://localhost:3000/frontend-app',
+                      webPath: '/frontend-app',
                     },
                     creditsUsed: 70,
                     sessionLink: null,
+                    billable: true,
+                    skipReason: null,
                   },
                   {
                     timestamp: '2025-01-21T16:31:52Z',
                     flowType: 'Other AI Usage',
-                    eventType: 'Other AI Usage',
                     location: {
                       __typename: 'Project',
                       id: '1',
                       name: 'frontend-app',
-                      webUrl: 'http://localhost:3000/frontend-app',
+                      webPath: '/frontend-app',
                     },
                     creditsUsed: 15,
                     sessionLink: null,
+                    billable: true,
+                    skipReason: null,
                   },
                 ],
                 pageInfo: {
@@ -291,40 +311,10 @@ export const mockDataEvents = {
   },
 };
 
-export const mockDataWithoutPool = merge({}, mockDataWithPool, {
-  data: {
-    subscriptionUsage: {
-      monthlyCommitment: {
-        creditsUsed: 0,
-        totalCredits: 0,
-      },
-
-      usersUsage: {
-        users: {
-          nodes: [
-            {
-              ...mockDataWithPool.data.subscriptionUsage.usersUsage.users.nodes[0],
-              usage: {
-                ...mockDataWithPool.data.subscriptionUsage.usersUsage.users.nodes[0].usage,
-                monthlyCommitmentCreditsUsed: 0,
-              },
-            },
-          ],
-        },
-      },
-    },
-  },
-});
-
 export const mockEmptyData = {
   data: {
     subscriptionUsage: {
       ...mockDataWithPool.data.subscriptionUsage,
-
-      monthlyCommitment: {
-        creditsUsed: 0,
-        totalCredits: 1000,
-      },
 
       usersUsage: {
         users: {
@@ -334,13 +324,7 @@ export const mockEmptyData = {
               ...mockDataWithPool.data.subscriptionUsage.usersUsage.users.nodes[0],
 
               usage: {
-                creditsUsed: 0,
-                totalCredits: 0,
                 totalCreditsUsed: 0,
-                monthlyCommitmentCreditsUsed: 0,
-                monthlyWaiverCreditsUsed: 0,
-                overageCreditsUsed: 0,
-                paidTierTrialCreditsUsed: 0,
               },
             },
           ],
@@ -376,25 +360,6 @@ export const mockEmptyDataEvents = {
   },
 };
 
-export const mockDataWithPaidTierTrialCredits = merge({}, mockDataWithPool, {
-  data: {
-    subscriptionUsage: {
-      usersUsage: {
-        users: {
-          nodes: [
-            {
-              usage: {
-                paidTierTrialCreditsUsed: 250,
-                totalCreditsUsed: 8888,
-              },
-            },
-          ],
-        },
-      },
-    },
-  },
-});
-
 export const mockNullData = merge({}, mockEmptyData, {
   data: {
     subscriptionUsage: {
@@ -407,12 +372,7 @@ export const mockNullData = merge({}, mockEmptyData, {
               name: 'Alice Johnson',
               avatarUrl: 'https://www.gravatar.com/avatar/1?s=80&d=identicon',
               usage: {
-                totalCredits: 24,
                 totalCreditsUsed: null,
-                creditsUsed: null,
-                monthlyCommitmentCreditsUsed: null,
-                overageCreditsUsed: null,
-                paidTierTrialCreditsUsed: null,
                 __typename: 'GitlabSubscriptionUsageUserUsage',
               },
               __typename: 'GitlabSubscriptionUsageUser',

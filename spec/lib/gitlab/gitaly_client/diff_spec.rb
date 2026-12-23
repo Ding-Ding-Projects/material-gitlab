@@ -7,8 +7,8 @@ RSpec.describe Gitlab::GitalyClient::Diff do
     {
       to_path: ".gitmodules",
       from_path: ".gitmodules",
-      old_mode: 0100644,
-      new_mode: 0100644,
+      old_mode: 0o100644,
+      new_mode: 0o100644,
       from_id: '357406f3075a57708d0163752905cc1576fceacc',
       to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
       patch: 'a' * 100,
@@ -18,7 +18,7 @@ RSpec.describe Gitlab::GitalyClient::Diff do
     }
   end
 
-  subject { described_class.new(diff_fields) }
+  subject(:diff) { described_class.new(diff_fields) }
 
   it { is_expected.to respond_to(:from_path) }
   it { is_expected.to respond_to(:to_path) }
@@ -32,7 +32,7 @@ RSpec.describe Gitlab::GitalyClient::Diff do
   it { is_expected.to respond_to(:binary) }
 
   describe '#==' do
-    it { expect(subject).to eq(described_class.new(diff_fields)) }
-    it { expect(subject).not_to eq(described_class.new(diff_fields.merge(patch: 'a'))) }
+    it { expect(diff).to eq(described_class.new(diff_fields)) }
+    it { expect(diff).not_to eq(described_class.new(diff_fields.merge(patch: 'a'))) }
   end
 end

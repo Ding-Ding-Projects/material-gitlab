@@ -27,13 +27,13 @@ RSpec.describe 'Projects > Settings > Repository settings using custom role', :j
     it_behaves_like 'setting project protected branches'
 
     it 'does not show sections not allowed by the custom role', :aggregate_failures do
-      expect(page).not_to have_content('Branch defaults')
-      expect(page).not_to have_content('Push rules')
-      expect(page).not_to have_content('Mirroring repositories')
-      expect(page).not_to have_content('Protected tags')
-      expect(page).not_to have_content('Deploy tokens')
-      expect(page).not_to have_content('Deploy keys')
-      expect(page).not_to have_content('Repository maintenance')
+      expect(page).to have_no_text('Branch defaults')
+      expect(page).to have_no_text('Push rules')
+      expect(page).to have_no_text('Mirroring repositories')
+      expect(page).to have_no_text('Protected tags')
+      expect(page).to have_no_text('Deploy tokens')
+      expect(page).to have_no_text('Deploy keys')
+      expect(page).to have_no_text('Repository maintenance')
     end
   end
 end

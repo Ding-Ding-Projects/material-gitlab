@@ -35,77 +35,96 @@ describe('SearchItem', () => {
   });
 
   describe('item rendering', () => {
-    it('should render avatar when avatar_url is provided', () => {
-      const item = {
-        text: 'Test Item',
-        avatar_url: 'https://example.com/avatar.png',
-        entity_id: '123',
-        entity_name: 'Test Entity',
-      };
+    describe('when avatar_url is provided', () => {
+      let item;
+      beforeEach(() => {
+        item = {
+          text: 'Test Item',
+          avatar_url: 'https://example.com/avatar.png',
+          entity_id: 123,
+          entity_name: 'Test Entity',
+        };
+        createComponent(item);
+      });
 
-      createComponent(item);
-
-      expect(findAvatar().props('src')).toBe(item.avatar_url);
-      expect(findAvatar().props('entityId')).toBe(item.entity_id);
-      expect(findAvatar().props('entityName')).toBe(item.entity_name);
-      expect(findAvatar().props('size')).toBe(16);
-      expect(findAvatar().attributes('aria-hidden')).toBe('true');
+      it('should render avatar', () => {
+        expect(findAvatar().props('src')).toBe(item.avatar_url);
+        expect(findAvatar().props('entityId')).toBe(item.entity_id);
+        expect(findAvatar().props('entityName')).toBe(item.entity_name);
+        expect(findAvatar().props('size')).toBe(16);
+        expect(findAvatar().attributes('aria-hidden')).toBe('true');
+      });
     });
 
-    it('should not render avatar when avatar_url is undefined', () => {
-      const item = {
-        text: 'Test Item',
-      };
+    describe('when avatar_url is undefined', () => {
+      beforeEach(() => {
+        const item = {
+          text: 'Test Item',
+        };
+        createComponent(item);
+      });
 
-      createComponent(item);
-
-      expect(findAvatar().exists()).toBe(false);
+      it('should not render avatar', () => {
+        expect(findAvatar().exists()).toBe(false);
+      });
     });
 
-    it('should render icon when present', () => {
-      const item = {
-        icon: 'search-results',
-        text: 'Test Item',
-      };
+    describe('when icon is present', () => {
+      let item;
+      beforeEach(() => {
+        item = {
+          icon: 'search-results',
+          text: 'Test Item',
+        };
+        createComponent(item);
+      });
 
-      createComponent(item);
-
-      expect(findIcon().props('name')).toBe(item.icon);
+      it('should render icon', () => {
+        expect(findIcon().props('name')).toBe(item.icon);
+      });
     });
 
-    it('should not render icon when not present', () => {
-      const item = {
-        text: 'Test Item',
-      };
+    describe('when icon is not present', () => {
+      beforeEach(() => {
+        const item = {
+          text: 'Test Item',
+        };
+        createComponent(item);
+      });
 
-      createComponent(item);
-
-      expect(findIcon().exists()).toBe(false);
-    });
-    it('should render namespace when present', () => {
-      const item = {
-        text: 'Test Item',
-        namespace: 'test-namespace',
-      };
-
-      createComponent(item);
-
-      expect(findNamespaceBullet().exists()).toBe(true);
-
-      const namespaceHighlight = wrapper.findComponentByTestId('namespace');
-      expect(namespaceHighlight.props('text')).toBe('test-namespace');
-      expect(namespaceHighlight.props('match')).toBe('root');
+      it('should not render icon', () => {
+        expect(findIcon().exists()).toBe(false);
+      });
     });
 
-    it('should not render namespace when not present', () => {
-      const item = {
-        text: 'Test Item',
-      };
+    describe('when namespace is present', () => {
+      beforeEach(() => {
+        createComponent({
+          text: 'Test Item',
+          namespace: 'test-namespace',
+        });
+      });
 
-      createComponent(item);
+      it('should render namespace', () => {
+        expect(findNamespaceBullet().exists()).toBe(true);
 
-      expect(findNamespaceBullet().exists()).toBe(false);
-      expect(findNamespace().exists()).toBe(false);
+        const namespaceHighlight = wrapper.findComponentByTestId('namespace');
+        expect(namespaceHighlight.props('text')).toBe('test-namespace');
+        expect(namespaceHighlight.props('match')).toBe('root');
+      });
+    });
+
+    describe('when namespace is not present', () => {
+      beforeEach(() => {
+        createComponent({
+          text: 'Test Item',
+        });
+      });
+
+      it('should not render namespace', () => {
+        expect(findNamespaceBullet().exists()).toBe(false);
+        expect(findNamespace().exists()).toBe(false);
+      });
     });
 
     it('renders HighlightedText with item text and searchQuery as match', () => {

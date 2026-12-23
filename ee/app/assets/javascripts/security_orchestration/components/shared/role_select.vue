@@ -1,8 +1,8 @@
 <script>
 import { GlCollapsibleListbox, GlIcon, GlTooltipDirective } from '@gitlab/ui';
+import { convertToTitleCase } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
 import { getSelectedOptionsText } from '~/lib/utils/listbox_helpers';
-import { convertToTitleCase } from '~/lib/utils/text_utility';
 import { isRoleApprover } from 'ee/security_orchestration/components/policy_editor/scan_result/lib';
 import groupCustomRoles from 'ee/security_orchestration/graphql/queries/group_custom_roles.query.graphql';
 import projectCustomRoles from 'ee/security_orchestration/graphql/queries/project_custom_roles.query.graphql';
@@ -10,14 +10,7 @@ import { isGroup } from 'ee/security_orchestration/components/utils';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 
 export default {
-  i18n: {
-    standardRoleText: s__('SecurityOrchestration|Standard roles'),
-    customRoleText: s__('SecurityOrchestration|Custom roles'),
-    dropdownSubheader: s__('SecurityOrchestration|Choose specific role'),
-    customRoleDisclaimer: s__(
-      'SecurityOrchestration|Only custom roles with the permission to approve merge requests are shown',
-    ),
-  },
+  name: 'RoleSelect',
   components: {
     GlCollapsibleListbox,
     GlIcon,
@@ -77,10 +70,10 @@ export default {
       return this.$apollo.loading || this.selected.every(this.isRoleValid);
     },
     items() {
-      const roles = [{ text: this.$options.i18n.standardRoleText, options: this.roles }];
+      const roles = [{ text: s__('SecurityOrchestration|Standard roles'), options: this.roles }];
 
       if (this.hasCustomRoles) {
-        roles.push({ text: this.$options.i18n.customRoleText, options: this.customRoles });
+        roles.push({ text: s__('SecurityOrchestration|Custom roles'), options: this.customRoles });
       }
 
       return roles;
@@ -95,7 +88,7 @@ export default {
       return getSelectedOptionsText({
         options: allRoles,
         selected: validExistingApprovers,
-        placeholder: this.$options.i18n.dropdownSubheader,
+        placeholder: s__('SecurityOrchestration|Choose specific role'),
         maxOptionsShown: 2,
       });
     },
@@ -141,7 +134,11 @@ export default {
       v-gl-tooltip
       name="information-o"
       class="gl-ml-3 gl-mt-3 gl-text-blue-500"
-      :title="$options.i18n.customRoleDisclaimer"
+      :title="
+        s__(
+          'SecurityOrchestration|Only custom roles with the permission to approve merge requests are shown',
+        )
+      "
     />
   </div>
 </template>

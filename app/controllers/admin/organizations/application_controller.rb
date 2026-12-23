@@ -5,6 +5,8 @@ module Admin
     class ApplicationController < Admin::ApplicationController
       extend Gitlab::Utils::Override
 
+      layout 'admin/organization'
+
       skip_before_action :authenticate_admin!, unless: :can_access_instance_admin_area?
       skip_before_action :enforce_step_up_authentication, unless: :can_access_instance_admin_area?
 
@@ -12,13 +14,29 @@ module Admin
 
       private
 
+      # @note On self-managed the only organization holds every user, so its
+      #   cohorts duplicate the instance admin area. Overridden in EE for SaaS.
+      override :cohorts_tab_available?
+      def cohorts_tab_available?
+        false
+      end
+
       override :authorization_subject
       def authorization_subject
         ::Current.organization
       end
 
       def authorize_access_organization_admin_area!
-        access_denied! unless current_user&.can?(:access_organization_admin_area, authorization_subject)
+        if org_admin_area_enabled? &&
+            Ability.allowed?(current_user, :access_organization_admin_area, authorization_subject)
+          return
+        end
+
+        access_denied!
+      end
+
+      def org_admin_area_enabled?
+        ::Organizations::Release.enabled?(:org_admin_area, authorization_subject)
       end
 
       def can_access_instance_admin_area?
@@ -27,15 +45,16 @@ module Admin
 
       override :set_current_organization
       def set_current_organization
-        return if ::Current.organization_assigned
-
-        # Admin area must only set current organization from path
-        organization = Gitlab::Current::Organization.new(
+        # Admin area must only set current organization from path - no user:,
+        # unlike CurrentOrganization#set_current_organization.
+        ::Current.organization_resolver ||= Gitlab::Current::Organization.new(
           params: organization_params,
           rack_env: request.env
-        ).organization
+        )
 
-        ::Current.organization = organization
+        ::Current.organization = ::Current.organization_resolver.organization unless ::Current.organization_assigned
+
+        set_data_context
       end
     end
   end

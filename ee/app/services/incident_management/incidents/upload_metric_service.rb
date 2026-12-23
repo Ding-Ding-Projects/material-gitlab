@@ -14,7 +14,9 @@ module IncidentManagement
       end
 
       def execute
-        return ServiceResponse.error(message: "Not allowed!") unless issuable.metric_images_available? && can_upload_metrics?
+        unless issuable.metric_images_available? && can_upload_metrics?
+          return ServiceResponse.error(message: "Not allowed!")
+        end
 
         upload_metric
 
@@ -37,7 +39,7 @@ module IncidentManagement
       end
 
       def can_upload_metrics?
-        current_user&.can?(:upload_issuable_metric_image, issuable)
+        Ability.allowed?(current_user, :upload_issuable_metric_image, issuable)
       end
     end
   end

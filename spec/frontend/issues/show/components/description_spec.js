@@ -14,7 +14,7 @@ import workItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.q
 import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.graphql';
 import TaskList from '~/task_list';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
-import { taskListSortableOptions } from '~/issues/show/utils';
+import { listSortableOptions } from '~/issues/show/utils';
 import {
   createWorkItemMutationErrorResponse,
   createWorkItemMutationResponse,
@@ -55,6 +55,7 @@ describe('Description component', () => {
     provide,
     issueDetailsQueryHandler = jest.fn().mockResolvedValue(issueDetailsResponse),
     createWorkItemMutationHandler,
+    stubs,
   } = {}) {
     const mockApollo = createMockApollo([
       [workItemTypesQuery, workItemTypesQueryHandler],
@@ -84,6 +85,7 @@ describe('Description component', () => {
       mocks: {
         $toast,
       },
+      stubs,
     });
   }
 
@@ -132,15 +134,19 @@ describe('Description component', () => {
     expect(findGfmContent().classes()).not.toContain('issue-realtime-pre-pulse');
   });
 
-  it('applies syntax highlighting and math when description changed', async () => {
-    createComponent();
+  describe('when description changed', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    await wrapper.setProps({
-      descriptionHtml: 'changed',
+      await wrapper.setProps({
+        descriptionHtml: 'changed',
+      });
     });
 
-    expect(findGfmContent().exists()).toBe(true);
-    expect(renderGFM).toHaveBeenCalled();
+    it('applies syntax highlighting and math', () => {
+      expect(findGfmContent().exists()).toBe(true);
+      expect(renderGFM).toHaveBeenCalled();
+    });
   });
 
   it('sets data-update-url', () => {
@@ -153,31 +159,39 @@ describe('Description component', () => {
       TaskList.mockClear();
     });
 
-    it('re-inits the TaskList when description changed', async () => {
-      createComponent({
-        props: {
-          issuableType: 'issuableType',
-        },
-      });
-      await wrapper.setProps({
-        descriptionHtml: 'changed',
+    describe('when description changed', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            issuableType: 'issuableType',
+          },
+        });
+        await wrapper.setProps({
+          descriptionHtml: 'changed',
+        });
       });
 
-      expect(TaskList).toHaveBeenCalled();
+      it('re-inits the TaskList', () => {
+        expect(TaskList).toHaveBeenCalled();
+      });
     });
 
-    it('does not re-init the TaskList when canUpdate is false', () => {
-      createComponent({
-        props: {
-          issuableType: 'issuableType',
-          canUpdate: false,
-        },
-      });
-      wrapper.setProps({
-        descriptionHtml: 'changed',
+    describe('when canUpdate is false', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            issuableType: 'issuableType',
+            canUpdate: false,
+          },
+        });
+        wrapper.setProps({
+          descriptionHtml: 'changed',
+        });
       });
 
-      expect(TaskList).not.toHaveBeenCalled();
+      it('does not re-init the TaskList', () => {
+        expect(TaskList).not.toHaveBeenCalled();
+      });
     });
 
     it('calls with issuableType dataType', async () => {
@@ -240,10 +254,69 @@ describe('Description component', () => {
       });
     });
 
-    it('passes the shared task list drag callbacks to Sortable', () => {
+    it('passes the shared list drag callbacks to Sortable', () => {
       const options = Sortable.create.mock.calls[0][1];
 
-      expect(options).toMatchObject(taskListSortableOptions);
+      expect(options).toMatchObject(listSortableOptions);
+    });
+
+    it('creates Sortable with revertOnEscape enabled', () => {
+      const options = Sortable.create.mock.calls[0][1];
+
+      expect(options).toMatchObject({ revertOnEscape: true });
+    });
+
+    describe('when the component is destroyed', () => {
+      let destroySpy;
+
+      beforeEach(() => {
+        const sortableInstance = Sortable.create.mock.results[0].value;
+        destroySpy = jest.spyOn(sortableInstance, 'destroy');
+
+        wrapper.destroy();
+      });
+
+      it('destroys the sortable instance', () => {
+        expect(destroySpy).toHaveBeenCalled();
+      });
+    });
+
+    it('destroys the previous sortable instance before re-rendering the list', async () => {
+      const firstSortableInstance = Sortable.create.mock.results[0].value;
+      const destroySpy = jest.spyOn(firstSortableInstance, 'destroy');
+
+      wrapper.setProps({ descriptionHtml: '<p>Updated description</p>' });
+      await waitForPromises();
+
+      expect(destroySpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('with lists inside a table', () => {
+    beforeEach(async () => {
+      createComponent({
+        props: {
+          descriptionHtml: `
+            <table>
+              <tbody>
+                <tr>
+                  <td><ul><li>cell item 1</li><li>cell item 2</li></ul></td>
+                  <td><ol><li>cell step 1</li><li>cell step 2</li></ol></td>
+                </tr>
+              </tbody>
+            </table>
+            <ol><li>step 1</li><li>step 2</li></ol>
+          `,
+        },
+      });
+      await nextTick();
+    });
+
+    it('excludes them while keeping ordinary lists sortable', () => {
+      const sortableLists = Sortable.create.mock.calls.map(([list]) => list);
+
+      expect(sortableLists).toHaveLength(1);
+      expect(sortableLists[0].closest('table')).toBeNull();
     });
   });
 
@@ -323,7 +396,6 @@ describe('Description component', () => {
               title: 'item 2',
               workItemTypeId: workItemTypeIdForTask,
             },
-            useWorkItemFeatures: false,
           });
         });
 
@@ -353,6 +425,89 @@ describe('Description component', () => {
             captureError: true,
           });
         });
+      });
+    });
+
+    describe('menu rendering', () => {
+      const descriptionHtmlWithTaskList = `
+        <ul class="task-list" data-sourcepos="1:1-3:14" dir="auto">
+          <li class="task-list-item" data-sourcepos="1:1-1:12"><input type="checkbox" class="task-list-item-checkbox" disabled> enabled</li>
+          <li class="inapplicable task-list-item" data-sourcepos="2:1-2:12"><input type="checkbox" class="task-list-item-checkbox" data-inapplicable="true" disabled> disabled</li>
+        </ul>
+        <table>
+          <tbody>
+            <tr>
+              <td><ul class="task-list"><li class="task-list-item" data-sourcepos="5:1-5:12"><input type="checkbox" class="task-list-item-checkbox" disabled> in table</li></ul></td>
+            </tr>
+          </tbody>
+        </table>
+      `;
+
+      beforeEach(async () => {
+        createComponent({
+          props: { descriptionHtml: descriptionHtmlWithTaskList },
+          stubs: { TaskListItemActions: false },
+        });
+        await waitForPromises();
+      });
+
+      it('attaches the menu to enabled and disabled items, but not to items in tables', () => {
+        const items = findGfmContent().findAll('li.task-list-item');
+        const hasMenu = (item) => item.find('.task-list-item-actions-wrapper').exists();
+
+        expect(findGfmContent().findAll('.task-list-item-actions-wrapper')).toHaveLength(2);
+        expect(hasMenu(items.at(0))).toBe(true);
+        expect(hasMenu(items.at(1))).toBe(true);
+        expect(hasMenu(items.at(2))).toBe(false);
+      });
+
+      it('offers convert, disable and delete on enabled items', () => {
+        const item = findGfmContent().findAll('li.task-list-item').at(0);
+
+        expect(item.find('[data-testid="convert"]').exists()).toBe(true);
+        expect(item.find('[data-testid="disable"]').exists()).toBe(true);
+        expect(item.find('[data-testid="enable"]').exists()).toBe(false);
+        expect(item.find('[data-testid="delete"]').exists()).toBe(true);
+      });
+
+      it('offers only enable and delete on disabled items', () => {
+        const item = findGfmContent().findAll('li.task-list-item').at(1);
+
+        expect(item.find('[data-testid="convert"]').exists()).toBe(false);
+        expect(item.find('[data-testid="disable"]').exists()).toBe(false);
+        expect(item.find('[data-testid="enable"]').exists()).toBe(true);
+        expect(item.find('[data-testid="delete"]').exists()).toBe(true);
+      });
+    });
+
+    describe.each`
+      action       | event                       | descriptionText   | newDescriptionText
+      ${'disable'} | ${'disable-task-list-item'} | ${'- [ ] item 1'} | ${'- [~] item 1'}
+      ${'enable'}  | ${'enable-task-list-item'}  | ${'- [~] item 1'} | ${'- [ ] item 1'}
+    `('$action the task list item', ({ event, descriptionText, newDescriptionText }) => {
+      it('emits an event to update the description', () => {
+        createComponent({ props: { descriptionText } });
+
+        eventHub.$emit(event, { id: '1', sourcepos: '1:1-1:12' });
+
+        expect(wrapper.emitted('save-description')).toEqual([[newDescriptionText]]);
+      });
+
+      it('ignores events for a different issuable', () => {
+        createComponent({ props: { descriptionText } });
+
+        eventHub.$emit(event, { id: '2', sourcepos: '1:1-1:12' });
+
+        expect(wrapper.emitted('save-description')).toBeUndefined();
+      });
+
+      it('stops listening after the component is destroyed', () => {
+        createComponent({ props: { descriptionText } });
+        wrapper.destroy();
+
+        eventHub.$emit(event, { id: '1', sourcepos: '1:1-1:12' });
+
+        expect(wrapper.emitted('save-description')).toBeUndefined();
       });
     });
 

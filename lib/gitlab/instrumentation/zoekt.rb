@@ -3,6 +3,8 @@
 module Gitlab
   module Instrumentation
     class Zoekt
+      extend RequestStoreCounters
+
       ZOEKT_REQUEST_COUNT = :zoekt_request_count
       ZOEKT_CALL_DURATION = :zoekt_call_duration
       ZOEKT_GRAPHQL_DURATION = :zoekt_graphql_duration
@@ -10,12 +12,11 @@ module Gitlab
 
       class << self
         def get_request_count
-          ::Gitlab::SafeRequestStore[ZOEKT_REQUEST_COUNT] || 0
+          counter_value(ZOEKT_REQUEST_COUNT)
         end
 
         def increment_request_count
-          ::Gitlab::SafeRequestStore[ZOEKT_REQUEST_COUNT] ||= 0
-          ::Gitlab::SafeRequestStore[ZOEKT_REQUEST_COUNT] += 1
+          increment_counter(ZOEKT_REQUEST_COUNT)
         end
 
         def detail_store
@@ -23,22 +24,20 @@ module Gitlab
         end
 
         def zoekt_call_duration
-          ::Gitlab::SafeRequestStore[ZOEKT_CALL_DURATION] || 0
+          counter_value(ZOEKT_CALL_DURATION)
         end
 
         def query_time
-          query_time = zoekt_call_duration + (::Gitlab::SafeRequestStore[ZOEKT_GRAPHQL_DURATION] || 0)
+          query_time = zoekt_call_duration + counter_value(ZOEKT_GRAPHQL_DURATION)
           query_time.round(::Gitlab::InstrumentationHelper::DURATION_PRECISION)
         end
 
         def add_duration(duration)
-          ::Gitlab::SafeRequestStore[ZOEKT_CALL_DURATION] ||= 0
-          ::Gitlab::SafeRequestStore[ZOEKT_CALL_DURATION] += duration
+          increment_counter(ZOEKT_CALL_DURATION, duration)
         end
 
         def add_graphql_duration(duration)
-          ::Gitlab::SafeRequestStore[ZOEKT_GRAPHQL_DURATION] ||= 0
-          ::Gitlab::SafeRequestStore[ZOEKT_GRAPHQL_DURATION] += duration
+          increment_counter(ZOEKT_GRAPHQL_DURATION, duration)
         end
 
         def add_call_details(duration:, method:, path:, params: nil, body: nil)

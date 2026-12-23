@@ -58,7 +58,8 @@ module Gitlab
       end
 
       def queries_by_location(data, type)
-        return [] unless queries = data.dig('data', type, 'details')
+        queries = data.dig('data', type, 'details')
+        return [] unless queries
 
         queries.group_by do |query|
           parse_backtrace(query['backtrace'])
@@ -66,8 +67,11 @@ module Gitlab
       end
 
       def parse_backtrace(backtrace)
-        return unless backtrace_row = find_caller(backtrace)
-        return unless match = /(?<filename>.*):(?<filenum>\d+):in `(?<method>.*)'/.match(backtrace_row)
+        backtrace_row = find_caller(backtrace)
+        return unless backtrace_row
+
+        match = /(?<filename>.*):(?<filenum>\d+):in `(?<method>.*)'/.match(backtrace_row)
+        return unless match
 
         {
           filename: match[:filename],

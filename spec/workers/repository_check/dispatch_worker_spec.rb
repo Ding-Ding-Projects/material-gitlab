@@ -3,28 +3,28 @@
 require 'spec_helper'
 
 RSpec.describe RepositoryCheck::DispatchWorker, feature_category: :source_code_management do
-  subject { described_class.new }
+  subject(:worker) { described_class.new }
 
   it 'does nothing when repository checks are disabled' do
     stub_application_setting(repository_checks_enabled: false)
 
     expect(RepositoryCheck::BatchWorker).not_to receive(:perform_async)
 
-    subject.perform
+    worker.perform
   end
 
   it 'does nothing if the exclusive lease is taken' do
-    allow(subject).to receive(:try_obtain_lease).and_return(false)
+    allow(worker).to receive(:try_obtain_lease).and_return(false)
 
     expect(RepositoryCheck::BatchWorker).not_to receive(:perform_async)
 
-    subject.perform
+    worker.perform
   end
 
   it 'dispatches work to RepositoryCheck::BatchWorker' do
     expect(RepositoryCheck::BatchWorker).to receive(:perform_async).at_least(:once)
 
-    subject.perform
+    worker.perform
   end
 
   context 'with unhealthy shard' do
@@ -40,14 +40,14 @@ RSpec.describe RepositoryCheck::DispatchWorker, feature_category: :source_code_m
     it 'only triggers RepositoryCheck::BatchWorker for healthy shards' do
       expect(RepositoryCheck::BatchWorker).to receive(:perform_async).with('default')
 
-      subject.perform
+      worker.perform
     end
 
     it 'logs unhealthy shards' do
       log_data = { message: "Excluding unhealthy shards", failed_checks: [{ labels: { shard: unhealthy_shard_name }, message: '14:Connect Failed', status: 'failed' }], class: described_class.name }
       expect(Gitlab::AppLogger).to receive(:error).with(a_hash_including(log_data))
 
-      subject.perform
+      worker.perform
     end
   end
 end

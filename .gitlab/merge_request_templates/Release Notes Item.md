@@ -90,7 +90,7 @@ When this MR is merged, you can view it on the release [preview page](https://do
 <details>
 <summary>Expand for Details </summary>
 
-After [the technical writer from the corresponding group](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments) is **added as a reviewer to this merge request**, they perform their review.
+After [the technical writer from the corresponding group](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments) is **added as a reviewer to this merge request**, they perform their review.
 
 > [!warning]
 > Mark a section as complete after you perform all individual checks!

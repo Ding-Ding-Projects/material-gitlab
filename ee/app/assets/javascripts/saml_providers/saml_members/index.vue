@@ -1,9 +1,9 @@
 <script>
 import { GlSkeletonLoader, GlTable, GlAvatar } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
+import { mapState, mapActions } from 'pinia';
 import { __, s__ } from '~/locale';
 import TablePagination from '~/vue_shared/components/pagination/table_pagination.vue';
+import { useSamlMembers } from './store';
 
 export default {
   name: 'SamlMembersIndex',
@@ -14,7 +14,7 @@ export default {
     TablePagination,
   },
   computed: {
-    ...mapState(['isInitialLoadInProgress', 'members', 'pageInfo']),
+    ...mapState(useSamlMembers, ['isInitialLoadInProgress', 'members', 'pageInfo']),
   },
   fields: [
     {
@@ -34,7 +34,7 @@ export default {
     this.fetchPage();
   },
   methods: {
-    ...mapActions(['fetchPage']),
+    ...mapActions(useSamlMembers, ['fetchPage']),
     change(nextPage) {
       this.fetchPage(nextPage);
     },

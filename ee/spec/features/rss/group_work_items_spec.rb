@@ -64,8 +64,8 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
 
           visit group_work_items_path(group, :atom, feed_token: user.feed_token, param_name => custom_field_params)
 
-          expect(body).to have_selector('entry title', count: 1)
-          expect(body).to have_selector('entry title', exact_text: 'work item <with> option 2')
+          expect(body).to have_css('entry title', count: 1)
+          expect(body).to have_css('entry title', exact_text: 'work item <with> option 2')
         end
       end
     end

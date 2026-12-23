@@ -71,4 +71,17 @@ RSpec.describe 'Query current user groups', feature_category: :groups_and_projec
       end
     end
   end
+
+  context 'when authenticated with an OAuth token carrying only the ai_workflows scope' do
+    let_it_be(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+    let(:query) { graphql_query_for(:current_user, {}, 'id groups { nodes { id } }') }
+
+    it 'returns the user without their groups', :aggregate_failures do
+      post_graphql(query, token: { oauth_access_token: oauth_token })
+
+      expect(graphql_data_at(:current_user, :id)).to eq(user.to_global_id.to_s)
+      expect(graphql_data_at(:current_user, :groups)).to be_nil
+    end
+  end
 end

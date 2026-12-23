@@ -5,8 +5,8 @@ import WorkItemPopoverMetadata from 'ee/work_items/components/shared/work_item_r
 import { workItemTaskEE } from '../../mock_data';
 
 describe('WorkItemPopoverMetadataEE', () => {
-  const mockWeight = workItemTaskEE.widgets.find((widget) => widget.type === 'WEIGHT');
-  const mockIteration = workItemTaskEE.widgets.find((widget) => widget.type === 'ITERATION');
+  const mockWeight = workItemTaskEE.features.weight;
+  const mockIteration = workItemTaskEE.features.iteration;
 
   let wrapper;
 

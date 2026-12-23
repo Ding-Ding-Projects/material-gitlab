@@ -9,6 +9,7 @@ import { ALL_ID as ALL_SCANNERS_ID } from '../constants';
 export const DEFAULT_VENDORS = ['', 'GitLab'];
 
 export default {
+  name: 'ScannerToken',
   components: {
     GlFilteredSearchToken,
     SearchSuggestion,
@@ -95,7 +96,6 @@ export default {
     },
   },
   i18n: {
-    label: s__('SecurityReports|Scanner'),
     allItemsText: s__('SecurityReports|All scanners'),
   },
   ALL_SCANNERS_ID,

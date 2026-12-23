@@ -23,7 +23,7 @@ module BulkImports
         private
 
         def authorized?
-          context.current_user.can?(:admin_iteration, context.group)
+          Ability.allowed?(context.current_user, :create_iteration, context.group)
         end
       end
     end

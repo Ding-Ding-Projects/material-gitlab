@@ -16,7 +16,12 @@ export default {
     FeatureSettings,
     PageHeading,
   },
-  inject: ['canManageInstanceModelSelection', 'canManageSelfHostedModels', 'isDedicatedInstance'],
+  inject: [
+    'canUpdateModelSelection',
+    'canReadSelfHostedModels',
+    'canCreateSelfHostedModels',
+    'isDedicatedInstance',
+  ],
   props: {
     tabId: {
       type: String,
@@ -41,29 +46,28 @@ export default {
         {
           id: INSTANCE_MODEL_SELECTION_TABS.SELF_HOSTED_MODELS,
           title: s__('AdminSelfHostedModels|Self-hosted models'),
-          show: this.canManageSelfHostedModels,
+          show: this.canReadSelfHostedModels,
         },
       ];
     },
     canManageGitLabManagedModelsOnly() {
-      return !this.canManageSelfHostedModels;
+      return !this.canReadSelfHostedModels;
     },
     canManageGitLabManagedAndSelfHostedModels() {
       return (
-        this.canManageSelfHostedModels &&
-        (this.canManageInstanceModelSelection || this.isDedicatedInstance)
+        this.canReadSelfHostedModels && (this.canUpdateModelSelection || this.isDedicatedInstance)
       );
     },
     description() {
       if (this.canManageGitLabManagedModelsOnly) {
         return s__(
-          'AdminSelfHostedModels|Configure and assign GitLab managed models to AI-native features.',
+          'AdminSelfHostedModels|Configure and assign GitLab-managed models to AI-native features.',
         );
       }
 
       if (this.canManageGitLabManagedAndSelfHostedModels) {
         return s__(
-          'AdminSelfHostedModels|Configure and assign self-hosted models or GitLab managed models to AI-native features.',
+          'AdminSelfHostedModels|Configure and assign self-hosted models or GitLab-managed models to AI-native features.',
         );
       }
 
@@ -116,7 +120,7 @@ export default {
       <template #description>{{ description }}</template>
       <template #actions>
         <gl-button
-          v-if="canManageSelfHostedModels"
+          v-if="canCreateSelfHostedModels"
           variant="confirm"
           :to="{ name: $options.INSTANCE_MODEL_SELECTION_ROUTE_NAMES.NEW }"
         >
@@ -139,7 +143,7 @@ export default {
         </div>
       </gl-tabs>
     </div>
-    <div v-if="canManageSelfHostedModels && isSelfHostedModelsTab">
+    <div v-if="canReadSelfHostedModels && isSelfHostedModelsTab">
       <self-hosted-models-table />
     </div>
     <div v-else>

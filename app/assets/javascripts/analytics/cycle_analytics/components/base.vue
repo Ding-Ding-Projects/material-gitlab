@@ -4,7 +4,11 @@ import { GlLoadingIcon } from '@gitlab/ui';
 import { mapActions, mapState, mapGetters } from 'vuex';
 import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mixin';
 import ValueStreamMetrics from '~/analytics/shared/components/value_stream_metrics.vue';
-import { VSA_METRICS_GROUPS, FLOW_METRICS_QUERY_TYPE } from '~/analytics/shared/constants';
+import {
+  VSA_METRICS_GROUPS,
+  FLOW_METRICS_QUERY_TYPE,
+  DATE_RANGE_MIN_DATE,
+} from '~/analytics/shared/constants';
 import {
   toYmd,
   generateValueStreamsDashboardLink,
@@ -132,18 +136,14 @@ export default {
     },
   },
   dayRangeOptions: [7, 30, 90],
-  i18n: {
-    dropdownText: __('Last %{days} days'),
-    pageTitle: __('Value Stream Analytics'),
-    recentActivity: __('Recent Project Activity'),
-  },
   VSA_METRICS_GROUPS,
   FLOW_METRICS_QUERY_TYPE,
+  minDate: DATE_RANGE_MIN_DATE,
 };
 </script>
 <template>
   <div>
-    <page-heading :heading="$options.i18n.pageTitle" />
+    <page-heading :heading="__('Value Stream Analytics')" />
     <value-stream-filters
       :namespace-path="filterBarNamespacePath"
       :has-project-filter="false"
@@ -151,6 +151,7 @@ export default {
       :end-date="createdBefore"
       :group-path="groupPath"
       :predefined-date-range="predefinedDateRange"
+      :min-date="$options.minDate"
       @set-date-range="onSetDateRange"
       @set-predefined-date-range="setPredefinedDateRange"
     />

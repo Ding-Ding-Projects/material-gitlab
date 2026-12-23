@@ -7,7 +7,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
     include_context 'Issues or WorkItems Finder context', :issue
     include_context '{Issues|WorkItems}Finder#execute context', :issue
 
-    context 'scope: all' do
+    context 'with scope: all' do
       let(:scope) { 'all' }
 
       describe 'filter by scoped label wildcard' do
@@ -85,7 +85,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'combined with a regular label filter' do
+        context 'when combined with a regular label filter' do
           let(:params) { base_params.merge(label_name: [project_label.name, 'workflow::frontend::*']) }
 
           it 'returns issues that have labels that match the wildcard and the regular label' do
@@ -110,7 +110,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'using NOT' do
+        context 'when using NOT' do
           let(:params) { base_params.merge(not: { label_name: 'devops::*' }) }
 
           it 'returns issues that do not have labels that match the wildcard' do
@@ -124,7 +124,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
         let_it_be(:issue_with_weight_1) { create(:issue, project: project3, weight: 1) }
         let_it_be(:issue_with_weight_42) { create(:issue, project: project3, weight: 42) }
 
-        context 'filter issues with no weight' do
+        context 'when filtering issues with no weight' do
           let(:params) { { weight: Issue::WEIGHT_NONE } }
 
           it 'returns all issues' do
@@ -132,7 +132,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues with any weight' do
+        context 'when filtering issues with any weight' do
           let(:params) { { weight: Issue::WEIGHT_ANY } }
 
           it 'returns all issues' do
@@ -140,7 +140,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues with a specific weight' do
+        context 'when filtering issues with a specific weight' do
           let(:params) { { weight: 42 } }
 
           it 'returns all issues' do
@@ -148,7 +148,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues by negated weight' do
+        context 'when filtering issues by negated weight' do
           let(:params) { { not: { weight: 1 } } }
 
           it 'filters out issues with the specified weight' do
@@ -157,7 +157,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
         end
       end
 
-      context 'filtering by assignee IDs' do
+      context 'when filtering by assignee IDs' do
         let_it_be(:user3) { create(:user) }
 
         let(:params) { { assignee_ids: [user2.id, user3.id] } }
@@ -173,12 +173,12 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
         end
       end
 
-      context 'filter by username' do
+      context 'when filtering by username' do
         let_it_be(:user3) { create(:user) }
 
         let(:issuables) { items }
 
-        before do
+        before_all do
           project2.add_developer(user3)
           item2.assignees = [user, user2]
           item3.assignees = [user2, user3]
@@ -195,10 +195,10 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
         end
       end
 
-      context 'filtering by closed_by_id' do
+      context 'when filtering by closed_by_id' do
         let_it_be(:user3) { create(:user) }
 
-        let!(:closed_issue) do
+        let_it_be(:closed_issue) do
           create(:issue, author: user2, assignees: [user2], project: project2, state: 'closed', closed_by_id: user3.id)
         end
 
@@ -209,7 +209,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
         end
       end
 
-      context 'filter by epic' do
+      context 'when filtering by epic' do
         let_it_be(:epic_1) { create(:epic, group: group) }
         let_it_be(:epic_2) { create(:epic, group: group) }
         let_it_be(:sub_epic) { create(:epic, group: group, parent: epic_1) }
@@ -218,7 +218,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
         let_it_be(:issue_2) { create(:issue, project: project1, epic: epic_2) }
         let_it_be(:issue_subepic) { create(:issue, project: project1, epic: sub_epic) }
 
-        context 'filter issues with no epic' do
+        context 'when filtering issues with no epic' do
           let(:params) { { epic_id: ::IssuableFinder::Params::FILTER_NONE } }
 
           it 'returns filtered issues' do
@@ -226,7 +226,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues by epic' do
+        context 'when filtering issues by epic' do
           let(:params) { { epic_id: epic_1.id } }
 
           context 'when include_subepics param is not included' do
@@ -246,7 +246,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues with any epic' do
+        context 'when filtering issues with any epic' do
           let(:params) { { epic_id: ::IssuableFinder::Params::FILTER_ANY } }
 
           it 'returns filtered issues' do
@@ -254,7 +254,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues not in the epic' do
+        context 'when filtering issues not in the epic' do
           let(:params) { { not: { epic_id: epic_1.id } } }
 
           it 'returns issues not assigned to the epic' do
@@ -263,7 +263,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
         end
       end
 
-      context 'filter by iteration' do
+      context 'when filtering by iteration' do
         let_it_be(:cadence) { create(:iterations_cadence, group: group) }
         let_it_be(:iteration_1) do
           create(:iteration, :with_title, iterations_cadence: cadence, start_date: 2.days.from_now,
@@ -277,7 +277,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
         let_it_be(:iteration_1_issue) { create(:issue, project: project1, iteration: iteration_1) }
         let_it_be(:iteration_2_issue) { create(:issue, project: project1, iteration: iteration_2) }
 
-        context 'filter issues with no iteration' do
+        context 'when filtering issues with no iteration' do
           let(:params) { { iteration_id: ::IssuableFinder::Params::FILTER_NONE } }
 
           it 'returns all issues without iterations' do
@@ -285,7 +285,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues with any iteration' do
+        context 'when filtering issues with any iteration' do
           let(:params) { { iteration_id: ::IssuableFinder::Params::FILTER_ANY } }
 
           it 'returns filtered issues' do
@@ -293,7 +293,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues by current iteration' do
+        context 'when filtering issues by current iteration' do
           let(:current_iteration) { nil }
           let(:params) { { group_id: group, iteration_id: ::Iteration::Predefined::Current.title } }
           let!(:current_iteration_issue) { create(:issue, project: project1, iteration: current_iteration) }
@@ -313,7 +313,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
               expect(items).to contain_exactly(current_iteration_issue)
             end
 
-            context 'filter by negated current iteration' do
+            context 'when filtering by negated current iteration' do
               let(:params) { { group_id: group, not: { iteration_id: ::Iteration::Predefined::Current.title } } }
 
               it 'returns filtered issues' do
@@ -323,7 +323,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues by iteration' do
+        context 'when filtering issues by iteration' do
           let(:params) { { iteration_id: iteration_1.id } }
 
           it 'returns all issues with the iteration' do
@@ -331,7 +331,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues by multiple iterations' do
+        context 'when filtering issues by multiple iterations' do
           let(:params) { { iteration_id: [iteration_1.id, iteration_2.id] } }
 
           it 'returns all issues with the iteration' do
@@ -339,7 +339,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issue by iteration title' do
+        context 'when filtering issues by iteration title' do
           let(:params) { { iteration_title: iteration_1.title } }
 
           it 'returns all issues with the iteration title' do
@@ -347,7 +347,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issue by negated iteration title' do
+        context 'when filtering issues by negated iteration title' do
           let(:params) { { not: { iteration_title: iteration_1.title } } }
 
           it 'returns all issues that do not match the iteration title' do
@@ -372,7 +372,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
         let_it_be(:issue5) { create(:issue, project: project1, health_status: :at_risk) }
         let_it_be(:issue6) { create(:issue, project: project1, health_status: :on_track) }
 
-        context 'filter issues by health status' do
+        context 'when filtering issues by health status' do
           let(:params) { { health_status: :needs_attention } }
 
           it 'returns filtered issues' do
@@ -388,7 +388,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues with no health status' do
+        context 'when filtering issues with no health status' do
           let(:params) { { health_status: ::IssuableFinder::Params::FILTER_NONE } }
 
           it 'returns filtered issues' do
@@ -396,7 +396,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues with any health status' do
+        context 'when filtering issues with any health status' do
           let(:params) { { health_status: ::IssuableFinder::Params::FILTER_ANY } }
 
           it 'returns filtered issues' do
@@ -404,7 +404,7 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
           end
         end
 
-        context 'filter issues without a sepcific health status' do
+        context 'when filtering issues without a specific health status' do
           let(:params) { { not: { health_status_filter: :needs_attention } } }
 
           it 'returns filtered issues' do
@@ -416,23 +416,20 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
   end
 
   describe 'confidentiality access check' do
-    let_it_be(:guest) { create(:user) }
-
     let_it_be(:authorized_user) { create(:user) }
     let_it_be(:banned_user) { create(:user, :banned) }
     let_it_be(:project, freeze: false) { create(:project, namespace: authorized_user.namespace) }
     let_it_be(:public_issue) { create(:issue, project: project) }
     let_it_be(:confidential_issue) { create(:issue, project: project, confidential: true) }
     let_it_be(:hidden_issue) { create(:issue, project: project, author: banned_user) }
+    let_it_be(:auditor_user) { create(:user, :auditor) }
+
+    subject(:issues) { described_class.new(auditor_user, params).execute }
 
     context 'when no project filter is given' do
       let(:params) { {} }
 
       context 'for an auditor' do
-        let(:auditor_user) { create(:user, :auditor) }
-
-        subject(:issues) { described_class.new(auditor_user, params).execute }
-
         it 'returns all issues' do
           expect(issues).to include(public_issue, confidential_issue, hidden_issue)
         end
@@ -443,10 +440,6 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
       let(:params) { { project_id: project.id } }
 
       context 'for an auditor' do
-        let(:auditor_user) { create(:user, :auditor) }
-
-        subject(:issues) { described_class.new(auditor_user, params).execute }
-
         it 'returns all issues' do
           expect(issues).to include(public_issue, confidential_issue, hidden_issue)
         end
@@ -529,14 +522,14 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
       end
     end
 
-    context 'filtering on a multi-select field' do
+    context 'when filtering on a multi-select field' do
       let(:params) do
         { project_id: project.id,
           custom_field: [{ custom_field_id: multi_select_field.id,
                            selected_option_ids: [multi_select_option_1.id, multi_select_option_2.id] }] }
       end
 
-      before do
+      before_all do
         create(:work_item_select_field_value, work_item_id: issues[0].id, custom_field: multi_select_field,
           custom_field_select_option: multi_select_option_1)
         create(:work_item_select_field_value, work_item_id: issues[1].id, custom_field: multi_select_field,
@@ -987,8 +980,8 @@ RSpec.describe IssuesFinder, feature_category: :team_planning do
     let_it_be(:issue) { create(:issue, author: current_user, project: project) }
     let_it_be(:project_epic) { create(:issue, :epic, author: current_user, project: project) }
 
-    let_it_be(:task_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:task) }
-    let_it_be(:epic_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:epic) }
+    let_it_be(:task_type) { build(:work_item_system_defined_type, :task) }
+    let_it_be(:epic_type) { build(:work_item_system_defined_type, :epic) }
 
     let(:params) { {} }
 

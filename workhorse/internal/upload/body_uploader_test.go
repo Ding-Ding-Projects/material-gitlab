@@ -16,8 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
+	"gitlab.com/gitlab-org/gitlab/workhorse/internal/config"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/testhelper"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/upload/destination"
+	"gitlab.com/gitlab-org/gitlab/workhorse/internal/upload/destination/objectstore/test"
 )
 
 const (
@@ -137,6 +139,131 @@ func TestRequestBodyUploadFailedErrorMessage(t *testing.T) {
 			responseBody, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
 			require.NotEmpty(t, responseBody, "Error response should have a body")
+		})
+	}
+}
+
+func TestRequestBodyMaximumSizeResponse(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	proxy := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		assert.Fail(t, "request should not be proxied when upload fails")
+	})
+
+	apiResponse := &api.Response{
+		MaximumSizeResponse: &api.MaximumSizeResponse{
+			StatusCode:  http.StatusBadRequest,
+			ContentType: "application/json",
+			Body:        `{"message":"400 Bad request - File is too large"}`,
+		},
+	}
+
+	resp := testUploadWithAPIResponse(ctx, &rails{}, &sizeErrorPreparer{}, proxy, strings.NewReader(fileContent), apiResponse)
+	defer resp.Body.Close()
+
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+
+	responseBody, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.JSONEq(t, apiResponse.MaximumSizeResponse.Body, string(responseBody))
+}
+
+func TestRequestBodyUnknownLengthPresignedPut(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	tests := []struct {
+		name           string
+		provider       string
+		maximumSize    int64
+		maxSpoolSize   int64
+		expectedStatus int
+		expectedPuts   int
+	}{
+		{name: "uploads a body of unknown length", maximumSize: int64(fileLen), expectedStatus: http.StatusOK, expectedPuts: 1},
+		{name: "rejects a body over the maximum size", maximumSize: int64(fileLen - 1), expectedStatus: http.StatusRequestEntityTooLarge},
+		{name: "does not spool a body of unknown length without a size limit", expectedStatus: http.StatusInternalServerError},
+		{name: "rejects a body over the spool limit", maximumSize: int64(fileLen), maxSpoolSize: int64(fileLen - 1), expectedStatus: http.StatusLengthRequired},
+		{name: "streams a body over the spool limit to Google", provider: "Google", maximumSize: int64(fileLen), maxSpoolSize: int64(fileLen - 1), expectedStatus: http.StatusOK, expectedPuts: 1},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.maxSpoolSize > 0 {
+				defer func(size int64) { maxSpoolSize = size }(maxSpoolSize)
+				maxSpoolSize = tc.maxSpoolSize
+			}
+
+			osStub, stubServer := test.StartObjectStore()
+			stubServer.Close()
+
+			// S3 rejects presigned PUTs without Content-Length, Google Cloud Storage accepts them
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.ContentLength < 0 && tc.provider != "Google" {
+					w.WriteHeader(http.StatusLengthRequired)
+					return
+				}
+				osStub.ServeHTTP(w, r)
+			}))
+			defer ts.Close()
+
+			apiResponse := &api.Response{
+				MaximumSize: tc.maximumSize,
+				RemoteObject: api.RemoteObject{
+					ID:            "test-file",
+					StoreURL:      ts.URL + test.ObjectPath,
+					ObjectStorage: &api.ObjectStorageParams{Provider: tc.provider},
+				},
+			}
+
+			proxy := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				assert.NoError(t, r.ParseForm())
+				assert.Equal(t, strconv.Itoa(fileLen), r.PostFormValue("file.size"))
+			})
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			body := io.MultiReader(strings.NewReader(fileContent))
+			resp := testUploadWithAPIResponse(ctx, &rails{}, &DefaultPreparer{}, proxy, body, apiResponse)
+			defer resp.Body.Close()
+
+			require.Equal(t, tc.expectedStatus, resp.StatusCode)
+			require.Equal(t, tc.expectedPuts, osStub.PutsCnt())
+			if tc.expectedPuts > 0 {
+				require.Equal(t, fileContent, string(osStub.GetObject(test.ObjectPath)))
+			}
+		})
+	}
+}
+
+func TestUploadSourceDoesNotSpool(t *testing.T) {
+	goCloud := destination.ObjectStorageConfig{GoCloudConfig: config.GoCloudConfig{URL: "azblob://bucket"}}
+
+	tests := []struct {
+		name          string
+		opts          destination.UploadOpts
+		contentLength int64
+	}{
+		{name: "body of known length", contentLength: int64(fileLen)},
+		{name: "local temp file", opts: destination.UploadOpts{LocalTempPath: t.TempDir()}, contentLength: -1},
+		{name: "workhorse client", opts: destination.UploadOpts{UseWorkhorseClient: true, RemoteTempObjectID: "test-object", ObjectStorageConfig: goCloud}, contentLength: -1},
+		{name: "multipart", opts: destination.UploadOpts{PartSize: int64(fileLen)}, contentLength: -1},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPut, "/", io.MultiReader(strings.NewReader(fileContent)))
+			r.ContentLength = tc.contentLength
+			tc.opts.MaximumSize = int64(fileLen)
+
+			src, size, err := uploadSource(r, &tc.opts)
+			require.NoError(t, err)
+			require.Equal(t, r.Body, src)
+			require.Equal(t, tc.contentLength, size)
 		})
 	}
 }

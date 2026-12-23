@@ -8,12 +8,12 @@ RSpec.describe GpgKeysFinder, feature_category: :source_code_management do
   let_it_be(:gpg_key_1) { create(:gpg_key) }
   let_it_be(:gpg_key_2) { create(:another_gpg_key) }
 
-  subject { described_class.new(**params).execute }
+  subject(:keys) { described_class.new(**params).execute }
 
   describe '#execute' do
     context 'with no parameters' do
       it 'returns all GPG keys' do
-        expect(subject).to contain_exactly(gpg_key_1, gpg_key_2)
+        expect(keys).to contain_exactly(gpg_key_1, gpg_key_2)
       end
     end
 
@@ -23,7 +23,7 @@ RSpec.describe GpgKeysFinder, feature_category: :source_code_management do
       end
 
       it 'returns gpg keys belonging to those users' do
-        expect(subject).to contain_exactly(gpg_key_1)
+        expect(keys).to contain_exactly(gpg_key_1)
       end
     end
   end

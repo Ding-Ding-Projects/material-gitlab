@@ -6,8 +6,9 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   using RSpec::Parameterized::TableSyntax
   include AdminModeHelper
 
-  let_it_be(:group) { create(:group) }
-  let_it_be_with_reload(:project) { create(:project) }
+  let(:group) { build_stubbed(:group) }
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
   let_it_be(:base_url) { "#{Gitlab.config.gitlab.url}/api/v4/" }
 
   describe '#package_registry_instance_url' do
@@ -56,7 +57,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
   describe '#pypi_registry_url' do
     let_it_be(:base_url_with_token) { base_url.sub('://', '://gitlab-ci-token:<your_personal_token>@') }
-    let_it_be(:public_project) { create(:project, :public) }
+    let(:public_project) { build_stubbed(:project, :public) }
 
     it 'returns the pypi registry url with token when project is private' do
       url = helper.pypi_registry_url(project)
@@ -91,8 +92,6 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   end
 
   describe '#track_package_event' do
-    let_it_be(:project) { create(:project) }
-
     let(:action) { 'push_package' }
     let(:scope) { :terraform_module }
     let(:category) { described_class.name }
@@ -127,8 +126,10 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   end
 
   describe '#show_cleanup_policy_link' do
-    let_it_be(:user) { create(:user) }
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the helper queries `project.container_repositories`
+    let_it_be_with_reload(:project) { create(:project) }
     let_it_be_with_reload(:container_repository) { create(:container_repository) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
     subject { helper.show_cleanup_policy_link(project.reload) }
 
@@ -154,7 +155,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       with_them do
         before do
-          project.add_owner(user)
+          allow(project).to receive(:max_member_access_for_user).with(user).and_return(Gitlab::Access::OWNER)
           allow(helper).to receive(:current_user).and_return(user)
           stub_config(registry: { enabled: config_registry })
           allow(project).to receive(:feature_available?).with(:container_registry, user).and_return(project_registry)
@@ -171,7 +172,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
     context 'when user does not have permission' do
       before do
-        project.add_developer(user)
+        allow(project).to receive(:max_member_access_for_user).with(user).and_return(Gitlab::Access::DEVELOPER)
         allow(helper).to receive(:current_user).and_return(user)
         stub_config(registry: { enabled: true })
         allow(project).to receive(:feature_available?).with(:container_registry, user).and_return(true)
@@ -180,12 +181,12 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
         container_repository.update!(project_id: project.id)
       end
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'when container expiration policy is disabled' do
       before do
-        project.add_owner(user)
+        allow(project).to receive(:max_member_access_for_user).with(user).and_return(Gitlab::Access::OWNER)
         allow(helper).to receive(:current_user).and_return(user)
         stub_config(registry: { enabled: true })
         allow(project).to receive(:feature_available?).with(:container_registry, user).and_return(true)
@@ -194,14 +195,11 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
         project.container_expiration_policy.update!(enabled: false)
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
   describe '#show_container_registry_settings' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:user) { create(:user) }
-
     before do
       allow(helper).to receive(:current_user) { user }
     end
@@ -254,9 +252,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   end
 
   describe '#show_group_package_registry_settings' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:user) { create(:user) }
-    let_it_be(:admin) { create(:admin) }
+    let(:admin) { build_stubbed(:admin) }
 
     before do
       allow(helper).to receive(:current_user) { user }
@@ -279,7 +275,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       context "with owner" do
         before do
-          group.add_owner(user)
+          stub_member_access_level(group, owner: user)
         end
 
         it { is_expected.to be(true) }
@@ -288,7 +284,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
       %i[maintainer developer reporter guest].each do |role|
         context "with #{role}" do
           before do
-            group.public_send("add_#{role}", user)
+            stub_member_access_level(group, role => user)
           end
 
           it { is_expected.to be(false) }
@@ -312,7 +308,8 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
       %i[owner maintainer developer reporter guest].each do |role|
         context "with #{role}" do
           before do
-            group.public_send("add_#{role}", user)
+            allow(group).to receive(:max_member_access_for_user)
+              .with(user).and_return(Gitlab::Access.sym_options_with_owner.fetch(role))
           end
 
           it { is_expected.to be(false) }
@@ -322,9 +319,6 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   end
 
   describe '#group_packages_template_data' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:user) { create(:user) }
-
     before do
       allow(helper).to receive(:current_user) { user }
       stub_config(packages: { enabled: true })
@@ -346,7 +340,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
     context 'when user has permission' do
       before do
-        group.add_owner(user)
+        stub_member_access_level(group, owner: user)
       end
 
       it 'returns the correct data' do
@@ -368,8 +362,6 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   end
 
   describe '#project_packages_template_data' do
-    let_it_be(:user) { create(:user) }
-
     subject { helper.project_packages_template_data(project) }
 
     before do
@@ -395,7 +387,8 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
     end
 
     it 'returns the correct data when the project is part of a group' do
-      project.update!(group: group)
+      project.namespace = group
+      project.group = group
 
       is_expected.to include(
         group_list_url: group_packages_path(group)
@@ -404,7 +397,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
     context 'when user has permission' do
       before do
-        project.add_owner(user)
+        stub_member_access_level(project, owner: user)
       end
 
       it 'returns the correct data' do
@@ -422,6 +415,24 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
           settings_path: ''
         )
       end
+    end
+  end
+
+  describe '#cleanup_settings_data' do
+    subject { helper.cleanup_settings_data(project) }
+
+    where(:historic_entries_enabled, :expected_value) do
+      true  | 'true'
+      false | 'false'
+    end
+
+    with_them do
+      before do
+        allow(helper).to receive(:current_user).and_return(user)
+        stub_application_setting(container_expiration_policies_enable_historic_entries: historic_entries_enabled)
+      end
+
+      it { is_expected.to include(enable_historic_entries: expected_value) }
     end
   end
 
@@ -456,9 +467,6 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   end
 
   describe '#can_delete_packages?' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:user) { create(:user) }
-
     before do
       allow(helper).to receive(:current_user) { user }
     end
@@ -472,7 +480,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       context 'when user has permission' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :destroy_package, project).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :delete_package, project).and_return(true)
         end
 
         it { is_expected.to be(true) }
@@ -480,7 +488,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       context 'when user does not have permission' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :destroy_package, project).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :delete_package, project).and_return(false)
         end
 
         it { is_expected.to be(false) }
@@ -494,7 +502,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       context 'when user has permission' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :destroy_package, project).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :delete_package, project).and_return(true)
         end
 
         it { is_expected.to be(false) }
@@ -502,7 +510,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       context 'when user does not have permission' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :destroy_package, project).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :delete_package, project).and_return(false)
         end
 
         it { is_expected.to be(false) }
@@ -511,9 +519,6 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   end
 
   describe '#can_delete_group_packages?' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:user) { create(:user) }
-
     before do
       allow(helper).to receive(:current_user) { user }
     end
@@ -527,7 +532,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       context 'when user has permission' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :destroy_package, group).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :delete_package, group).and_return(true)
         end
 
         it { is_expected.to be(true) }
@@ -535,7 +540,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       context 'when user does not have permission' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :destroy_package, group).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :delete_package, group).and_return(false)
         end
 
         it { is_expected.to be(false) }
@@ -549,7 +554,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       context 'when user has permission' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :destroy_package, group).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :delete_package, group).and_return(true)
         end
 
         it { is_expected.to be(false) }
@@ -557,7 +562,7 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
 
       context 'when user does not have permission' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :destroy_package, group).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :delete_package, group).and_return(false)
         end
 
         it { is_expected.to be(false) }
@@ -566,12 +571,16 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   end
 
   describe '#terraform_module_presenter' do
-    let_it_be(:package) { create(:terraform_module_package) }
+    let(:package) { build_stubbed(:terraform_module_package) }
 
     subject(:presenter) { helper.terraform_module_presenter(package) }
 
+    before do
+      allow(helper).to receive(:current_user).and_return(user)
+    end
+
     it 'uses terraform module presenter' do
-      expect_next_instance_of(::Packages::TerraformModule::PackagePresenter) do |presenter|
+      expect_next_instance_of(::Packages::TerraformModule::PackagePresenter, package, user) do |presenter|
         expect(presenter).to receive(:to_json)
       end
 
@@ -580,8 +589,6 @@ RSpec.describe PackagesHelper, feature_category: :package_registry do
   end
 
   describe '#packages_and_registries_group_settings_template_data' do
-    let_it_be(:user) { create(:user) }
-
     before do
       helper.instance_variable_set(:@group, group)
       allow(helper).to receive(:current_user).and_return(user)

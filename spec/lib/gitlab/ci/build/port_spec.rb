@@ -3,15 +3,15 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Ci::Build::Port do
-  subject { described_class.new(port) }
+  subject(:build_port) { described_class.new(port) }
 
   context 'when port is defined as an integer' do
     let(:port) { 80 }
 
     it 'populates the object' do
-      expect(subject.number).to eq 80
-      expect(subject.protocol).to eq described_class::DEFAULT_PORT_PROTOCOL
-      expect(subject.name).to eq described_class::DEFAULT_PORT_NAME
+      expect(build_port.number).to eq 80
+      expect(build_port.protocol).to eq described_class::DEFAULT_PORT_PROTOCOL
+      expect(build_port.name).to eq described_class::DEFAULT_PORT_NAME
     end
   end
 
@@ -19,9 +19,9 @@ RSpec.describe Gitlab::Ci::Build::Port do
     let(:port) { { number: 80, protocol: 'https', name: 'port_name' } }
 
     it 'populates the object' do
-      expect(subject.number).to eq 80
-      expect(subject.protocol).to eq 'https'
-      expect(subject.name).to eq 'port_name'
+      expect(build_port.number).to eq 80
+      expect(build_port.protocol).to eq 'https'
+      expect(build_port.name).to eq 'port_name'
     end
   end
 end

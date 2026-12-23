@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe BlobViewer::ComposerJson do
+RSpec.describe BlobViewer::ComposerJson, feature_category: :source_code_management do
   include FakeBlobHelpers
 
   let(:project) { build_stubbed(:project) }
@@ -17,13 +17,13 @@ RSpec.describe BlobViewer::ComposerJson do
 
   let(:blob) { fake_blob(path: 'composer.json', data: data) }
 
-  subject { described_class.new(blob) }
+  subject(:viewer) { described_class.new(blob) }
 
   describe '#package_name' do
     it 'returns the package name' do
-      expect(subject).to receive(:prepare!)
+      expect(viewer).to receive(:prepare!)
 
-      expect(subject.package_name).to eq('laravel/laravel')
+      expect(viewer.package_name).to eq('laravel/laravel')
     end
   end
 end

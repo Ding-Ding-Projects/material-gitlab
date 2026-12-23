@@ -123,6 +123,16 @@ FactoryBot.define do
             "unit_primitives" => []
           },
           {
+            "feature_setting" => "duo_developer",
+            "default_model" => "claude_sonnet_4_20250514",
+            "selectable_models" => %w[
+              claude_sonnet_3_7_20250219
+              claude_sonnet_4_20250514
+            ],
+            "beta_models" => [],
+            "unit_primitives" => []
+          },
+          {
             "feature_setting" => "sast_vulnerability_fp_detection",
             "default_model" => "claude_sonnet_3_7",
             "selectable_models" => %w[claude_sonnet_3_7 claude-3-5-sonnet-20240620],

@@ -14,8 +14,17 @@ module Search
 
           FIELDS_WITH_MIGRATIONS = {
             'is_default' => :add_is_default_to_vulnerability_reads,
-            'latest_flag' => :add_latest_flag_field_to_vulnerability_reads,
-            'organization_id' => :add_organization_id_to_vulnerability_reads
+            'organization_id' => :add_organization_id_to_vulnerability_reads,
+            'remediated_at' => :add_remediated_at_to_vulnerability_reads,
+            'due_date' => :add_due_date_to_vulnerability_reads,
+            'ascp_security_context' => :add_ascp_security_context_to_vulnerability_reads,
+            'merge_request_statuses' => :add_merge_request_statuses_to_vulnerability_reads,
+            'ascp_security_context.authentication_model' =>
+              :add_ascp_security_context_attributes_to_vulnerability_reads,
+            'ascp_security_context.authorization_model' =>
+              :add_ascp_security_context_attributes_to_vulnerability_reads,
+            'ascp_security_context.data_sensitivity' =>
+              :add_ascp_security_context_attributes_to_vulnerability_reads
           }.freeze
 
           # Maps schema versions to their corresponding migration names.
@@ -23,8 +32,13 @@ module Search
           # The schema_version method dynamically selects the highest version whose migration
           # has completed.
           SCHEMA_VERSIONS = {
+            26_09 => FIELDS_WITH_MIGRATIONS['ascp_security_context.authentication_model'],
+            26_08 => FIELDS_WITH_MIGRATIONS['merge_request_statuses'],
+            26_07 => FIELDS_WITH_MIGRATIONS['ascp_security_context'],
+            26_06 => FIELDS_WITH_MIGRATIONS['due_date'],
+            26_05 => FIELDS_WITH_MIGRATIONS['remediated_at'],
             26_04 => FIELDS_WITH_MIGRATIONS['organization_id'],
-            26_03 => FIELDS_WITH_MIGRATIONS['latest_flag'],
+            26_03 => nil,
             26_02 => FIELDS_WITH_MIGRATIONS['is_default'],
             26_01 => nil
           }.freeze
@@ -64,6 +78,9 @@ module Search
             policy_auto_dismissed
             is_default
             latest_flag
+            due_date
+            ascp_security_context
+            merge_request_statuses
           ].freeze
 
           class << self
@@ -185,6 +202,12 @@ module Search
             })
 
             set_field(fields, 'organization_id') { database_record.project.namespace.organization_id }
+            set_field(fields, 'remediated_at') { earliest_remediation_timestamp(fields) }
+          end
+
+          # undetected_since is `[]`, not nil, when the record skipped preloading
+          def earliest_remediation_timestamp(fields)
+            fields.values_at('resolved_at', 'undetected_since').grep(Time).min
           end
 
           def fetch_record_attribute(record, attribute)

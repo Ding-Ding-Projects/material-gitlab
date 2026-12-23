@@ -69,6 +69,100 @@ Field types should be defined in the `documentation` hash:
   expose :project, documentation: { type: 'API::Entities::BasicProject'}
 ```
 
+The documented type must match the serialized value.
+For example, a `double precision` column documented as `Integer` serializes as `13.0`,
+which strict clients reject.
+Cast the value, or change the documented type.
+
+To cast several fields the same way, use `format_with` in a `with_options` block,
+not a separate block for each field:
+
+```ruby
+  with_options(format_with: ->(value) { value&.to_i }, expose_nil: true) do
+    expose :start_value, documentation: { type: 'Integer', example: 0 }
+    expose :current_value, documentation: { type: 'Integer', example: 13 }
+  end
+```
+
+You can share serialization options like `format_with` and `expose_nil` in `with_options`,
+but not `documentation:`.
+Set `documentation:`, including `type`, on each `expose`,
+because the `API/EntityFieldType` cop checks every field.
+
+#### Field descriptions
+
+Add a `desc` key to the `documentation` hash when the field name alone does not explain the value.
+The generated OpenAPI definition uses it as the field's description.
+
+```ruby
+  expose :blocking_count, documentation: {
+    type: 'Integer', example: 2, desc: 'Number of work items this work item blocks.'
+  }
+```
+
+Readers of the API reference see only the generated text, not the code, its comments, or the GraphQL schema.
+Write each description from the code that sets the value, not from the field name.
+That code can be the entity block, a model method, a presenter, a policy, or a service.
+When you write a description:
+
+- Describe what the field does, not what it is called.
+  For example, instead of `Whether the work item is confidential.`, write
+  `Confidential work items are visible only to the author, assignees, and members with the Planner, Reporter,
+  Security Manager, Developer, Maintainer, or Owner role.`
+- List every condition that makes the field `null`, including the token.
+  REST has no equivalent of GraphQL scope directives, so if the entity checks the scopes or permissions
+  of the token, say so.
+  For example: `Null when the token does not have the api scope.`
+- Write `Empty if`, not `Null if`, when the value is never `null`.
+  The `expose_nil: true` option does not mean the field can be `null`, so check what the block returns.
+- Describe only what the field tracks.
+  Find every writer of the attribute before you say what changes it.
+  For example, if only description edits set `last_edited_at`, it tracks edits to the description,
+  not to the whole resource.
+- Describe the filter the code applies.
+  A count might not use the same permission check as the matching list endpoint, so the two can differ.
+  State the rule the code uses.
+- Move caveats from code comments into the description, especially when two fields look contradictory,
+  such as `true` next to a count of `0`.
+- Name the items in a fixed list instead of describing the list.
+  For example, write `False for work item types other than issue, incident, ticket, and test case.`,
+  not `False for types that cannot be moved.`
+  Include the items that EE adds to the list.
+- State exactly where an action can go.
+  For example, write `to another project, or to another group for group work items`,
+  not `to another project or group`,
+  if a project work item cannot move to a group.
+- Spell out formulas, and how missing values count in aggregates.
+  For example, say whether children without a value count as `0` in an average,
+  and whether the field is `0` or `null` when nothing has been calculated.
+- Include one-time conditions, such as an action that is no longer available after it is done once.
+- Write "the current user", not "you" or "the user".
+  "The user" is ambiguous next to fields that name another user, such as an author or assignee.
+- Give a field the same description in every entity that exposes it, such as list and detail variants.
+- Describe the fields of nested entities too.
+  Every entity that an endpoint renders, directly or nested, appears in the API reference.
+
+These rules apply to every description, including endpoint `desc` and `detail`, and parameter `desc`:
+
+- Format field names, parameter names, and values as [inline code](documentation/styleguide/text_and_formatting.md#inline-code),
+  such as `` `roll_up` `` or `` `to_do` ``.
+  Otherwise they show as plain text in the API reference.
+- Start each sentence with a capitalized word, not a field name or value.
+  For example, write ``Open categories are `triage`, `to_do`, and `in_progress`.``,
+  not `triage, to_do, and in_progress are open categories.`
+- Use the present tense.
+  For example, write `Whether merging an open merge request closes the work item.`, not `will close`.
+- Describe the product as it is today.
+  Leave out words that suggest the behavior might change later.
+- Use the same terms as the field names.
+  For example, if a field is named `completed_count`, write "completed", not "checked".
+- Use the terms from the user documentation and the UI, not internal class or model names.
+  For example, write "default statuses", not "system-defined statuses".
+  Before you use a term, check that the user documentation does not use it for something else.
+- Leave out implementation details that callers cannot use, such as the library an icon comes from.
+- Do not write "at least the Planner role".
+  The Planner role is outside the role hierarchy, so list the roles instead.
+
 ### High-impact entities and feature-bounded entities
 
 Some foundational entities like `UserBasic`, `ProjectIdentity`, and `Commit`
@@ -78,7 +172,7 @@ that uses it, directly or transitively. For example, adding a single `expose`
 call to `UserBasic` would affect 212 endpoints, and to `CustomAttribute` 238.
 
 To prevent uncontrolled growth of API response payloads, a set of
-**high-impact entities** is protected by the
+high-impact entities is protected by the
 [`API/EntityExposureGrowth`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/rubocop/cop/api/entity_exposure_growth.rb)
 RuboCop cop. The cop maintains an allowlist of permitted fields per entity in
 [`api_entity_exposure_baseline.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/rubocop/cop/api/config/api_entity_exposure_baseline.yml).
@@ -96,11 +190,51 @@ triggers an offense.
   and embedding (`expose :author, using: UserBasic`). A single field added to
   `UserBasic` cascades to `User`, `UserPublic`, and every entity that embeds it.
 
-#### Recommended pattern
+#### Recommended solutions
 
-Instead of adding fields to a high-impact entity, create a
-**feature-bounded entity**: a new, purpose-built entity class that
-is used only by the endpoints that need the new field.
+Try these solutions, in order:
+
+1. Consider moving the new field to a new endpoint, with a new entity,
+   rather than appending to an existing one.
+1. Make the field opt-in: serialize it only when explicitly requested, for
+   example through a query parameter, so most consumers pay no cost.
+1. If neither solution fits, create a **feature-bounded entity**: a new,
+   purpose-built entity class that is used only by the endpoints that need
+   the new field.
+
+##### Opt-in field example
+
+Guard the `expose` call with an `if:` option, and only enable it when the
+caller asks for the field through a query parameter:
+
+```ruby
+module API
+  module Entities
+    class UserBasic < UserSafe
+      expose :state
+      expose :avatar_url
+      expose :web_url
+      expose :notification_email, if: ->(_, options) { options[:with_emails] }
+    end
+  end
+end
+```
+
+```ruby
+# In your API endpoint file
+params do
+  optional :with_emails, type: Boolean, default: false,
+    desc: 'Include email-related fields in the response'
+end
+get ':id/users' do
+  present users, with: Entities::UserBasic, with_emails: params[:with_emails]
+end
+```
+
+Callers that do not pass `with_emails=true` get the same payload as before,
+so the field costs nothing for the majority of consumers.
+
+##### Feature-bounded entity example
 
 The simplest approach is to create a new entity that inherits from the
 foundational one and adds the fields you need:
@@ -130,7 +264,7 @@ module API
 end
 ```
 
-Name the entity after **what it represents** in its domain context (for example,
+Name the entity after what it represents in its domain context (for example,
 `Ci::JobOwner`), not after the fields it contains (for example,
 `UserWithNotificationEmail`). A name like `UserWithNotificationEmail` invites
 reuse across unrelated domains, which re-creates the cascade problem. A
@@ -172,6 +306,14 @@ in a follow-up with the same milestone as the original merge request.
 
 See the [Documentation Style Guide RESTful API page](documentation/restful_api_styleguide.md) for details on documenting API resources in Markdown as well as in OpenAPI definition files.
 
+Endpoints marked `hidden true` are left out of the OpenAPI definition.
+An entity that a hidden endpoint returns is still published if an endpoint that is not hidden also renders it,
+directly or nested in another entity.
+Its descriptions go live in the API reference when your merge request merges.
+To check, run `bin/rake gitlab:openapi:v3:generate`.
+If `openapi_v3.yaml` changes, the entity is published.
+For more information, see [Marking endpoints as hidden](#marking-endpoints-as-hidden).
+
 ## Methods and parameters description
 
 Every method must be described using the [Grape DSL](https://github.com/ruby-grape/grape#describing-methods)
@@ -191,11 +333,12 @@ A good example is as follows:
 desc 'Get all broadcast messages' do
   detail 'This feature was introduced in GitLab 8.12.'
   success Entities::System::BroadcastMessage
+  is_array true
   tags ['broadcast_messages']
 end
 params do
   optional :page,     type: Integer, desc: 'Current page number'
-  optional :per_page, type: Integer, desc: 'Number of messages per page'
+  optional :per_page, type: Integer, values: 1..100, desc: 'Number of messages per page'
 end
 get do
   messages = System::BroadcastMessage.all
@@ -203,6 +346,29 @@ get do
   present paginate(messages), with: Entities::System::BroadcastMessage
 end
 ```
+
+### Check descriptions against the code
+
+The generated OpenAPI definition shows parameter types, `values`, nested `requires`,
+and the `mutually_exclusive`, `exactly_one_of`, `at_least_one_of`, and `all_or_none_of` validators.
+Do not repeat these in descriptions.
+
+Read the code path for each of these, and describe the behavior where it is not obvious:
+
+- Parent types: If the endpoint accepts projects, groups, or namespaces, check that each parameter
+  behaves the same for each. If a parameter is ignored or behaves differently for one, say so.
+- Unsupported input: State whether the endpoint ignores input it cannot use, or returns `400 Bad Request`.
+- Permissions: State who can perform the action, including exceptions for specific resource types.
+- Limits: For strings, use `limit:`, which the OpenAPI definition shows as `maxLength`.
+- Failure responses: Check that each `failure` message matches when the endpoint returns that code.
+  For more information, see [defining endpoint failures](#defining-endpoint-failures).
+- Numeric ranges: Use `values:`, such as `values: 1..100`, which the OpenAPI definition shows as
+  `minimum` and `maximum`.
+  Do not describe a limit that the endpoint does not enforce.
+- Sibling endpoints: When endpoints share a parameter, such as create and update, use the same description in each.
+- Removed behavior: Do not describe a parameter or response that an accepted decision removes.
+
+To review the text of a hidden endpoint, remove `hidden true` locally, run `bin/rake gitlab:openapi:v3:generate`, and revert both changes.
 
 ### Defining endpoint desc
 
@@ -269,11 +435,12 @@ When using the hash form, the following options are available:
 | Option | Type | Required | Description |
 | --- | --- | --- | --- |
 | `code` | Integer | No | The HTTP status code. Although it is not required always specify the intended response code. |
-| `model` | `Entities::*` | Required for JSON responses | The `Grape::Entity` class returned in response body. Without a `model`, no response schema or examples are emitted in the OpenAPI spec. Omit only for responses with no body, such as `204 No Content` or redirects. |
+| `model` | `Entities::*` | Required for JSON responses, unless you use `schema` | The `Grape::Entity` class returned in response body. Without a `model` or a `schema`, no response schema or examples are emitted in the OpenAPI spec. Omit only for responses with no body, such as `204 No Content` or redirects. |
+| `schema` | String | No | The name of a JSON schema file, without the `.json` extension, for responses that Rails does not build from an entity. For example, `orbit/query_response` reads `lib/api/schemas/orbit/query_response.json`. Ignored when `model` is set. |
 | `message` | String | No | A short description of the response. |
-| `is_array` | Boolean | No | Set to `true` if the response is an array of the model. Only needed in the hash form. Wrapping the entity class in an array (`success [Entities::MyEntity]`) is equivalent. |
-| `example` | Hash | No | A single inline example of the response body. Mutually exclusive with `examples`. Requires `model`. |
-| `examples` | Hash | No | Named examples of the response body. Mutually exclusive with `example`. Requires `model`. |
+| `is_array` | Boolean | No | Set to `true` if the response is an array of the model. In the direct form, use a separate `is_array true` instead. |
+| `example` | Hash | No | A single inline example of the response body. Mutually exclusive with `examples`. Requires `model` or `schema`. |
+| `examples` | Hash | No | Named examples of the response body. Mutually exclusive with `example`. Requires `model` or `schema`. |
 
 Format the `success` value based on what the endpoint returns:
 
@@ -287,15 +454,48 @@ Format the `success` value based on what the endpoint returns:
   success code: 200, model: Entities::System::BroadcastMessage
   ```
 
-- If the endpoint responds with a collection, either wrap the entity class in an array or use `is_array: true` in the hash form. Both are equivalent:
+  Declare the entity that the endpoint passes to `present ..., with:`.
+  The `API/PresentedEntityMatchesSuccess` RuboCop cop flags endpoints that present another entity.
+  If the endpoint presents another entity depending on the caller, list each entity it can present:
+  `success [{ code: 200, model: Entities::UserBasic }, { code: 200, model: Entities::UserWithAdmin }]`.
+
+  Do not return raw data, such as a hash, an array, or a service `payload`.
+  The `API/RawResponseBody` RuboCop cop flags `present` calls without `with:`,
+  and routes that end with raw data when `success` declares no `model:` or `schema:`.
+  Either present an entity with `present ..., with: Entity` and declare it with `success model: Entity`,
+  or declare a `schema:` as described below.
+
+- If the endpoint responds with a collection, add `is_array true` to the direct form, or use `is_array: true` in the hash form.
+  Do not wrap the entity class in an array: `success [Entities::System::BroadcastMessage]` lists alternative responses, not a collection,
+  so the OpenAPI specification documents a single object.
+  The `API/PaginatedEndpointIsArray` RuboCop cop flags endpoints that paginate without `is_array`.
+  If the endpoint returns an object that holds the paginated list, disable the cop inline and give the reason.
 
   ```ruby
   # Direct form
-  success [Entities::System::BroadcastMessage]
+  success Entities::System::BroadcastMessage
+  is_array true
 
   # Hash form — use when you also need to specify other options
   success code: 200, model: Entities::System::BroadcastMessage, is_array: true
   ```
+
+- If no Grape entity builds the response, use `schema:` to name a schema file in `lib/api/schemas`.
+  For example, Rails writes the Orbit query response from data that the Orbit service returns.
+  The file must be an OpenAPI 3.0 Schema Object.
+
+  ```ruby
+  success code: 200, schema: 'orbit/query_response'
+  ```
+
+  Test the response against the file with the `match_api_schema_file` matcher,
+  so the documentation stays correct when the response changes:
+
+  ```ruby
+  expect(response.body).to match_api_schema_file('orbit/query_response')
+  ```
+
+  If another service, such as Workhorse, writes the response, test the output of that service against the same file.
 
 - If the endpoint does not respond with an object, include a status code and message:
 
@@ -303,7 +503,18 @@ Format the `success` value based on what the endpoint returns:
   success code: 204, message: 'Record was deleted'
   ```
 
-- If the endpoint returns multiple possible success codes, pass an array:
+  Endpoints that call `destroy_conditionally!` or `no_content!` respond with `204 No Content` and no body,
+  wherever the call is: `no_content!` stops the endpoint, and the `204` status that `destroy_conditionally!`
+  sets stays even if the endpoint presents an entity later.
+  Declare the `204` response.
+  If other branches respond differently, add the `204` response to a success array.
+  The `API/NoContentSuccessResponse` RuboCop cop flags these endpoints when they declare an entity or another code.
+  It also flags endpoints that set `body false`, or that call a helper listed in the cop's `NO_CONTENT_HELPERS`,
+  such as `delete_label`. Add a new helper that answers `204` to that list.
+  The cop does not detect a status set after `destroy_conditionally!` or one of those helpers, such as with `accepted!`.
+  In that case, disable the cop for the endpoint and give the reason.
+
+- If the endpoint returns multiple possible success responses, pass an array:
 
   ```ruby
   success [
@@ -313,12 +524,12 @@ Format the `success` value based on what the endpoint returns:
   ```
 
 - If no `example:` or `examples:` is provided, and a `model:` is defined, an example is
-generated automatically — either from `documentation: { example: ... }` values on the
+generated automatically - either from `documentation: { example: ... }` values on the
 entity fields, or from field types if no field-level examples are defined.
 - If the endpoint responds with an object and you want to illustrate a complete response
   body or provide multiple possible response body examples, use `example:` for a single
   inline value or `examples:` for multiple named scenarios.
-  Both require `model:` and are mutually exclusive:
+  Both require `model:` or `schema:` and are mutually exclusive:
 
   ```ruby
   # Single example
@@ -378,11 +589,19 @@ failure [
 
 The `API/DescriptionFailureResponse` RuboCop cop enforces this rule.
 
+Make each `message` describe when the endpoint returns that code.
+Check the code path instead of assuming:
+
+- `authorize!` returns `403 Forbidden` when a permission check fails.
+- `not_found!`, and helpers like `find_project!`, return `404 Not Found`.
+  Some endpoints return `404` on purpose, so the response does not reveal that a resource exists.
+  For example, experiment-stage endpoints return `404` while their feature flag is disabled.
+
 ### Marking endpoints as deprecated
 
 When deprecating an endpoint, add the following to the `desc` block:
 
-- Add a `deprecated true` [option](https://github.com/ruby-grape/grape-swagger?tab=readme-ov-file#deprecating-routes).
+- Add the `deprecated true` option.
   This sets the standard OpenAPI `deprecated: true` flag on the operation.
 - Add a note on the deprecation timing and any migration guidance to the `detail` option.
 
@@ -440,12 +659,87 @@ programmatically discoverable.
 For more information about development stages, see
 [development stages and support](../policy/development_stages_support.md).
 
+### Marking endpoints as hidden
+
+To leave an endpoint out of the OpenAPI definition, add `hidden true` to its `desc` block.
+Then record the reason with one of these route settings:
+
+- `route_setting :lifecycle, :experiment` or `route_setting :lifecycle, :beta`: The endpoint is not
+  generally available yet.
+  For more information, see [Marking endpoint lifecycle](#marking-endpoint-lifecycle).
+- `route_setting :openapi_hidden_reason, :internal`: Only other systems call the endpoint, not API users.
+  For example, Workhorse calls the upload authorization endpoints.
+- `route_setting :openapi_hidden_reason, :other_protocol`: The endpoint uses a protocol that OpenAPI
+  cannot describe, such as the JSON-RPC protocol of an MCP server.
+
+Put the route setting next to each hidden endpoint.
+Grape clears the route settings of a namespace after each endpoint directly in it.
+A setting at the top of a namespace reaches the first endpoint in it,
+and the endpoints in nested namespaces before that endpoint.
+The `API/HiddenEndpointReason` RuboCop cop enforces these rules.
+
+```ruby
+desc 'Authorize a file upload' do
+  tags %w[files]
+  hidden true
+end
+route_setting :openapi_hidden_reason, :internal
+post ':id/repository/files/:file_path/authorize' do
+end
+```
+
+If every endpoint in an API class must be left out, add the class to `excluded_api_classes`
+in `config/initializers/gitlab_grape_openapi.rb` instead.
+Add the class under the comment for its reason:
+
+- Mounting class: The class mounts other API classes, so its routes include the routes of
+  those classes.
+- Internal: Only other systems call the class, not API users.
+  Add a comment that names the caller.
+- Test only: Only test runs use the class.
+
+`spec/lib/api/every_api_endpoint_documented_spec.rb` fails when a route is left out of the
+OpenAPI definition without one of these reasons.
+
+### Marking endpoint tier
+
+When an EE endpoint requires a paid subscription tier, use `route_setting :tier` to
+indicate the minimum tier. Valid values are `:premium` and `:ultimate`.
+The `API/RouteSettingTier` RuboCop cop enforces these values.
+
+Endpoints that are available on every tier, including CE endpoints, do not declare a tier.
+
+Do not put tier information in the `desc` summary or `detail` strings.
+The `API/TierInDescription` RuboCop cop enforces this rule.
+
+```ruby
+# bad -- Specifies the tier in the summary and "detail"
+desc 'Get all epics (Premium and above)' do
+  detail 'This is an EE-only endpoint. Requires a Premium subscription.'
+  tags %w[epics]
+end
+
+# good -- Specifies "premium" as route_setting
+route_setting :tier, :premium
+desc 'Get all epics' do
+  detail 'Gets all epics of the requested group and its subgroups.'
+  tags %w[epics]
+end
+```
+
+The `route_setting :tier` value is included in the generated OpenAPI specification
+as the `x-gitlab-tier` vendor extension.
+
+Every EE endpoint must declare a tier, which `ee/spec/lib/api/every_ee_api_endpoint_tier_spec.rb` checks.
+Endpoints that are available on every tier, or that still need a tier decision, are listed with a
+reason in `ee/spec/support/api/routes_without_tier.yml`.
+
 ### Choosing a tag
 
 Every endpoint must have at least one value defined in `tags` per `desc` block.
 The tags should describe the type of objects being acted upon in the API call, in their plural form.
 
-**In most cases, the filename of the API is sufficient** but can also be too granular.
+In most cases, the filename of the API is sufficient but can also be too granular.
 
 #### Good tag names
 
@@ -459,6 +753,41 @@ The tags should describe the type of objects being acted upon in the API call, i
 - `epic_management` (coupled to a product category, not an entity)
 
 If the correct name for a tag is not clear, speak to technical writers for guidance.
+
+#### Tag descriptions
+
+Describe each tag in `tooling/docs/api/tags/<tag>.md`, where `<tag>` is the tag name.
+The file sets the display name in its front matter, and the body introduces the resource.
+`bin/rake gitlab:openapi:v3:generate` merges the description into the OpenAPI definition.
+`bundle exec rake gitlab:openapi:v3:validate_tag_docs` checks the files, and runs in the Lefthook pre-push hook.
+
+A tag description is published even when every endpoint with that tag is marked `hidden true`.
+
+Use `##` for headings in the body, such as `## History`.
+
+If a feature flag controls the endpoints, add a flag note as described in
+[add a flag note](documentation/feature_flags.md#add-a-flag-note), with these differences:
+
+- Use `> [!note]` instead of `> [!flag]`.
+  The API reference does not render `[!flag]`, and shows it as plain text.
+- Say what callers get while the flag is disabled, such as `404 Not Found`.
+
+In the history, name the endpoints in each entry, and add an entry for each feature flag change:
+
+- Endpoints introduced with a feature flag.
+- Endpoints moved to a different feature flag.
+- Feature flag enabled by default, or enabled on GitLab.com.
+- Feature flag removed, with a link to the merge request that removed it.
+
+```markdown
+## History
+
+- Endpoints to list and get widgets introduced in GitLab 18.10
+  [with a feature flag](../../../../doc/administration/feature_flags/_index.md) named `widget_rest_api`.
+  Disabled by default.
+- Endpoints to list and get widgets no longer behind a feature flag in GitLab 19.2.
+  Feature flag `widget_rest_api` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/<id>).
+```
 
 ### Constrain string parameters
 
@@ -505,6 +834,59 @@ endpoint's class body autoloads the entire API surface. When a previously
 mounted endpoint reads back a constant from the endpoint that is still loading,
 this raises a `NameError`.
 
+## Passing options to Grape methods
+
+The `present`, `declared`, and route methods (`get`, `post`, `put`, `patch`, `delete`) take their options as keyword arguments.
+If you pass the options as a Hash variable, Grape ignores it silently.
+There is no error, but the entity isn't applied, or route settings like `feature_category` and `urgency` are lost.
+Splat the Hash instead:
+
+```ruby
+# bad
+present user, options
+get ':id', route_options do
+
+# good
+present user, **options
+get ':id', **route_options do
+present user, with: Entities::User
+```
+
+### Reusing helpers
+
+Don't call `.helpers` with no arguments on an API class to reuse its helpers.
+In Grape 3.x, this call raises `NoMethodError` and stops the application from booting.
+Put shared helpers in a named module under `lib/api/helpers/` and include it:
+
+```ruby
+# bad
+helpers ::API::Foo.helpers
+
+# good
+helpers ::API::Helpers::FooHelpers
+```
+
+### Route formats
+
+A route-level `format:` only picks the response formatter.
+It does not limit which URL extension matches.
+For example, `/index.xls` is served as JSON.
+On wildcard routes, a dot in the captured value is split off as the extension, so `my.pkg` becomes `my` with format `pkg`.
+
+Add a matching `requirements: { format: ... }` next to `format:`.
+Use the shared constants `::API::JSON_FORMAT_SUFFIX_REQUIREMENT`, `::API::XML_FORMAT_SUFFIX_REQUIREMENT`, and `::API::TXT_FORMAT_SUFFIX_REQUIREMENT` from `lib/api.rb`.
+If you write the regex yourself, keep it unanchored (`/json/`, not `/\Ajson\z/`). Anchors break the match.
+
+```ruby
+# bad
+get 'index', format: :json do
+
+# good
+get 'index', format: :json, requirements: ::API::JSON_FORMAT_SUFFIX_REQUIREMENT do
+```
+
+The `spec/lib/api/every_api_endpoint_spec.rb` spec fails for new routes that miss this.
+
 ## Breaking changes
 
 We must not make breaking changes to our REST API v4, even in major GitLab releases. See [what is a breaking change](#what-is-a-breaking-change) and [what is not a breaking change](#what-is-not-a-breaking-change).
@@ -513,6 +895,45 @@ Our REST API maintains its own versioning independent of GitLab versioning.
 The current REST API version is `4`. Because [we commit to follow semantic versioning for our REST API](../api/rest/_index.md), we cannot make breaking changes to it. A major version change for our REST API (most likely, `5`) is currently not planned, or scheduled.
 
 The exception is API features that are [marked as experimental or beta](#experimental-beta-and-generally-available-features). These features can be removed or changed at any time.
+
+### Breaking change check
+
+In merge requests that change `doc/api/openapi/openapi_v3.yaml`, the `openapi-breaking-changes`
+job compares the spec with the one on the target branch. It uses `oasdiff` with the policy in
+`doc/api/openapi/oasdiff.yaml`.
+`doc/api/openapi/oasdiff_severity_levels.txt` sets the level of each check.
+The job fails when it finds a breaking change.
+
+The job does not report:
+
+- Changes to descriptions.
+- Changes to operations marked as experiment or beta.
+- Changes to endpoints under `/api/v4/internal/`.
+
+A new `gitlab-grape-openapi` version can rewrite the spec without changing the API. The job reports
+the findings of a version bump as generator changes and passes, but only when the merge request
+changes no files other than `Gemfile`, `Gemfile.next`, `Gemfile.lock`, `Gemfile.next.lock`, and
+`doc/api/openapi/openapi_v3.yaml`. Otherwise, the findings are breaking changes. Bump the gem in
+its own merge request.
+
+All other findings are breaking changes, including type, enum, and `required` changes that come
+with documentation changes. If the findings only correct the spec and the API still behaves the
+same, you can skip the check:
+
+1. Add the `pipeline:skip-openapi-breaking-changes` label to the merge request.
+1. In the merge request description, add a `## Why this MR skips the openapi-breaking-changes CI job`
+   section that explains why the API still behaves the same. CI reads only the first 2700
+   characters of the description, so put the section near the top.
+1. Start a new pipeline. A retried job does not see label or description changes.
+
+The job then passes and prints the reason in its log. With the label but no reason, the job fails.
+
+Avoid these changes, because the check cannot tell them apart from a breaking change:
+
+- Leaving an endpoint out of the OpenAPI specification while the API still serves it.
+  Hide an endpoint only for one of the reasons in [Marking endpoints as hidden](#marking-endpoints-as-hidden).
+- Marking a generally available endpoint as experiment or beta.
+  The lifecycle is for endpoints that are not generally available yet.
 
 ### What to do instead of a breaking change
 
@@ -575,8 +996,10 @@ Some examples of breaking changes are:
 - Adding new redirects (not all clients follow redirects).
 - Changing the content type of any response.
 - Changing the type of fields in the response. In a JSON response, this would be a change of any `Number`, `String`, `Boolean`, `Array`, or `Object` type to another type.
-- Adding a new **required** argument.
+- Adding a new required argument.
 - Changing authentication, authorization, or other header requirements.
+  This covers changes to what an endpoint requires, not changes that broaden what it accepts.
+  For the latter, see [what is not a breaking change](#what-is-not-a-breaking-change).
 - Changing [any status code](../api/rest/troubleshooting.md#status-codes) other than `500`.
 
 ## What is not a breaking change
@@ -584,6 +1007,8 @@ Some examples of breaking changes are:
 Some examples of non-breaking changes:
 
 - Any additive change, such as adding endpoints, non-required arguments, fields, or enum values.
+- Adding support for an additional authentication method to an existing endpoint, such as [CI/CD job token](../ci/jobs/ci_job_token.md) authentication, including any resulting status code changes.
+  Requests that do not present the new credential type must be unaffected.
 - Changes to error messages.
 - Changes from a `500` status code to [any supported status code](../api/rest/troubleshooting.md#status-codes) (this is a bugfix).
 - Changes to the order of fields returned in a response.
@@ -605,7 +1030,7 @@ While in the [experiment status](../policy/development_stages_support.md#experim
   - Any added arguments must be ignored.
   - Any added fields must not be exposed.
 - The [API documentation](../api/api_resources.md) must [document the experimental status](documentation/experiment_beta.md) and the feature flag [must be documented](documentation/feature_flags.md).
-- The [OpenAPI documentation](../api/openapi/_index.md) must not describe the changes (for example, using [the `hidden` option](https://github.com/ruby-grape/grape-swagger#hiding-an-endpoint-)).
+- The [OpenAPI documentation](../api/openapi/_index.md) must not describe the changes (for example, by marking the endpoint [`hidden true`](#documentation)).
 
 While in the [beta status](../policy/development_stages_support.md#beta):
 
@@ -706,6 +1131,90 @@ pass `params` to be `{ user_ids: [] }`.
 There is [an open issue in the Grape tracker](https://github.com/ruby-grape/grape/issues/2068)
 to make this easier.
 
+## Paginating list endpoints
+
+A `GET` endpoint that returns a list must paginate, so its response time does not grow with the data.
+Declare the pagination parameters and pass the list to `paginate`:
+
+```ruby
+desc 'List things' do
+  success Entities::Thing
+  is_array true
+end
+params do
+  use :pagination
+end
+get 'things' do
+  present paginate(things), with: Entities::Thing
+end
+```
+
+Work items endpoints use `:work_items_cursor_pagination_params` instead.
+If you declare `per_page` yourself, give it a range, for example `values: 1..100`.
+Cursor-based keyset pagination does not cap `per_page` on its own.
+
+The `API/ListEndpointPagination` cop flags a `GET` endpoint with `is_array true` whose parameters,
+or those of an enclosing namespace, use no pagination set and declare no `per_page` with a range.
+The cop checks only parameter sets defined in the same file. If the endpoint uses a set from another
+file that includes `:pagination`, disable the cop and name that set, for example
+`-- paginates through :list_params in API::MilestoneResponses`.
+
+If the list has a known bound, disable the cop inline and name the bound:
+
+```ruby
+get 'things' do # rubocop:disable API/ListEndpointPagination -- capped at MAX_THINGS (5)
+```
+
+```ruby
+get 'things' do # rubocop:disable API/ListEndpointPagination -- fixed list from code
+```
+
+Adding pagination to an existing endpoint can be a [breaking change](#breaking-changes):
+clients that do not request further pages receive only the first page.
+
+## Registering helpers, filters, and middleware before routes
+
+From Grape 4.0, a `helpers`, `before`, `after`, `before_validation`, `after_validation`,
+`use`, or `rescue_from` registration applies only to the routes declared after it.
+A registration placed below a route or `mount` in the same class or namespace block
+does not apply to that route. Nothing fails at boot, so a `before { authenticate! }`
+filter placed below a route skips the access check without any error.
+
+Place every registration above the first route of its scope:
+
+```ruby
+resource :things do
+  before { authenticate! }
+
+  helpers do
+    def thing
+      Thing.find(params[:id])
+    end
+  end
+
+  get ':id' do
+    present thing
+  end
+end
+```
+
+The `API/RegistrationAfterRoute` cop flags a registration that follows a route or `mount`
+in the same class, `namespace`-like block, or `included` or `prepended` block. Routes inside a
+nested namespace do not count, because Grape still applies a later registration in the parent
+to them. The cop does not flag `use :pagination`
+(a parameter set), or `prepend_mod` and `prepend_mod_with`.
+
+The cop checks one file at a time. It cannot see routes that `include SomeConcern` adds,
+or helpers registered in the `included` block of a concern that is included after the routes.
+The cop also does not look for routes inside loops (`each`) or conditionals (`if`),
+so a registration placed after such a block is not flagged.
+
+`prepend_mod_with` runs after all CE routes exist, so `helpers` in an EE `prepended` block
+register at the top level of the CE class. They reach CE routes inside a nested namespace,
+but not CE routes declared directly in the class body. Moving `helpers` above the EE routes
+does not change that. Helper overrides that such CE routes call need another mechanism,
+for example a CE helper that calls an overridable module method.
+
 ## Workhorse-assisted uploads
 
 All REST API endpoints that accept file content must use Workhorse-assisted uploads.
@@ -717,6 +1226,12 @@ See the [Workhorse uploads documentation](uploads/_index.md#workhorse-assisted-u
 For non-200 HTTP responses, use the provided helpers in `lib/api/helpers.rb` to ensure correct behavior (like `not_found!` or `no_content!`). These `throw` inside Grape and abort the execution of your endpoint.
 
 For `DELETE` requests, you should also generally use the `destroy_conditionally!` helper which by default returns a `204 No Content` response on success, or a `412 Precondition Failed` response if the given `If-Unmodified-Since` header is out of range. This helper calls `#destroy` on the passed resource, but you can also implement a custom deletion method by passing a block.
+
+Grape sends the value of the last expression of an endpoint as the response body.
+Do not end an endpoint with `status`: `status :accepted` returns `202`, so the client receives `202` as the body.
+End with `present`, or with a helper like `accepted!` or `no_content!`.
+`body false` also sets the status to `204 No Content`.
+The `API/ImplicitResponseBody` RuboCop cop flags endpoints whose response body comes from a trailing `status` call, other than `204` or `304`.
 
 ## Choosing HTTP verbs
 
@@ -818,10 +1333,21 @@ in two parameters: the `params` hash and the `param` name to validate.
 The body of the method does the hard work of validating the parameter value
 and returns appropriate error messages to the caller method.
 
-Lastly, we register the validator using the line below:
+Grape registers a validator automatically when its class loads.
+It derives a short name from the class name. For example, `FilePath` becomes `file_path`.
+To make sure the class is loaded in every environment, add it to the list in `config/initializers/grape_validators.rb`.
+
+Grape shares validator instances across requests and freezes them, including their options.
+Read options from `@options` and never modify them.
+Don't memoize values into instance variables.
+Doing either raises a `FrozenError` at request time.
 
 ```ruby
-Grape::Validations.register_validator(<validator name as symbol>, ::API::Helpers::CustomValidators::<YourCustomValidatorClassName>)
+# bad
+@options[:allowlist] << '/extra'
+
+# good
+allowlist = @options[:allowlist].dup << '/extra'
 ```
 
 Once you add the validator, make sure you add the `rspec`s for it into
@@ -860,29 +1386,66 @@ which introduced the scope.
 
 When an API endpoint returns collections, always add a test to verify
 that the API endpoint does not have an N+1 problem, now and in the future.
-We can do this using [`ActiveRecord::QueryRecorder`](database/query_recorder.md).
-
-Example:
+Use the `a REST list endpoint without N+1 queries` shared example. The shared example
+adds a record, sends the request once to warm up, counts the queries and Gitaly calls
+of a second request, and adds another record.
+The example fails if the next request runs more queries, makes more Gitaly calls,
+or returns a list that did not grow:
 
 ```ruby
-def make_api_request
-  get api('/foo', personal_access_token: pat)
-end
-
-it 'avoids N+1 queries', :request_store do
-  # Firstly, record how many PostgreSQL queries the endpoint will make
-  # when it returns a single record
-  create_record
-
-  control = ActiveRecord::QueryRecorder.new { make_api_request }
-
-  # Now create a second record and ensure that the API does not execute
-  # any more queries than before
-  create_record
-
-  expect { make_api_request }.not_to exceed_query_limit(control)
+it_behaves_like 'a REST list endpoint without N+1 queries' do
+  let(:api_request) { -> { get api("/projects/#{project.id}/labels", user) } }
+  let(:add_record) { -> { create(:label, project: project) } }
 end
 ```
+
+Give each new record its own associations, such as a different author or project,
+so a missing preload adds queries. To count cached queries too, pass
+`skip_cached: false`. To allow a fixed number of extra queries, pass `threshold:`.
+
+When you add a field to an entity, set it on the records the N+1 test adds,
+so the test fails if the field loads data for each row.
+Danger reminds you of this when a merge request adds an `expose` for a new field
+to a file in an `entities` folder under `lib/` or `ee/lib/`.
+
+`api(path, user)` creates a personal access token on every call. For an endpoint that
+lists tokens, pass a token you create once instead, with
+`api(path, personal_access_token: token)`. Otherwise the list grows on every request.
+
+If the shared example does not fit, count queries yourself with
+[`ActiveRecord::QueryRecorder`](database/query_recorder.md).
+
+Every spec in `spec/requests/` and `ee/spec/requests/` also watches each `/api/` request
+that returns a paginated list of two or more items.
+When the same query, with different values, runs once for each item, the finding is written to
+`rspec/rest_list_repeated_queries/`, which CI keeps as a job artifact.
+With `REST_LIST_REPEATED_QUERIES=fail`, the spec also fails, unless the endpoint and the table the query reads
+are listed in `spec/support/rest_list_repeated_queries_allowlist.yml`.
+Fix the N+1 instead of adding to the list, and remove an entry when you fix its N+1.
+To turn the check off, set `REST_LIST_REPEATED_QUERIES=off`.
+
+The `rest-list-repeated-queries-allowlist-check` job compares these reports with the allow list
+in the scheduled `master` pipeline.
+Some per-row queries depend on what earlier requests cached, so a single run can miss them.
+An entry is reported as no longer needed only after no run has seen it for seven days.
+When it finds a change it has not posted yet, the job posts to `#alerts-api-platform`
+the entries to add to the list and the entries to remove.
+Make those changes in the list, or commit `rest_list_repeated_queries_allowlist.yml`
+from the artifacts of the latest scheduled run of that job.
+
+The same job also compares the routes the shared example tested with every paginated list route
+in `doc/api/openapi/openapi_v3.yaml`.
+Routes with no shared example test are listed in `spec/support/rest_list_n_plus_one_untested_routes.yml`.
+When a new list route has no test, or a listed route gets one, the job posts it to the same Slack channel once a day.
+After you add the shared example for a listed route, remove the route from the list.
+
+The `RSpec/ApiListQueryCount` cop flags a REST API request spec that checks
+pagination headers but never counts queries. A spec checks pagination headers when it uses
+`include_pagination_headers`, `include_limited_pagination_headers`, or an `ApiHelpers`
+method that checks them, like `expect_paginated_array_response`.
+When the check is inside a route block, such as `describe 'GET /path'` or
+`context 'GET /path'`, the query count must be in a block with the same description,
+so each list endpoint has its own test.
 
 ## Testing
 
@@ -896,5 +1459,5 @@ Also see [verifying N+1 performance](#verifying-with-tests) in tests.
 
 ## Include a changelog entry
 
-All client-facing changes **must** include a [changelog entry](changelog.md).
+All client-facing changes must include a [changelog entry](changelog.md).
 This does not include internal APIs.

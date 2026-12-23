@@ -154,10 +154,12 @@ describe('dateFilterObjToQuery', () => {
 });
 
 describe('formattedTimeFromDate', () => {
-  it('should return an empty string when given an invalid date', () => {
-    expect(formattedTimeFromDate(null)).toBe('');
-    expect(formattedTimeFromDate(undefined)).toBe('');
-    expect(formattedTimeFromDate('invalid')).toBe('');
+  describe('when given an invalid date', () => {
+    it('should return an empty string', () => {
+      expect(formattedTimeFromDate(null)).toBe('');
+      expect(formattedTimeFromDate(undefined)).toBe('');
+      expect(formattedTimeFromDate('invalid')).toBe('');
+    });
   });
 
   it('should return the time in the format "HH:mm:ss"', () => {
@@ -244,35 +246,72 @@ describe('isTracingDateRangeOutOfBounds', () => {
 });
 
 describe('validatedDateRangeQuery', () => {
-  it('returns the default time range when dateRangeValue is not "custom"', () => {
-    const result = validatedDateRangeQuery('1h', '', '');
-    expect(result).toEqual({ value: '1h' });
-  });
+  describe('when dateRangeValue is not "custom"', () => {
+    let result;
 
-  it('returns the default time range when dateRangeStart or dateRangeEnd is invalid', () => {
-    const result = validatedDateRangeQuery('custom', 'invalid', '2023-05-01T00:00:00.000Z');
-    expect(result).toEqual({ value: '1h' });
-  });
+    beforeEach(() => {
+      result = validatedDateRangeQuery('1h', '', '');
+    });
 
-  it('returns the custom date range when dateRangeValue is "custom" and dateRangeStart and dateRangeEnd are valid', () => {
-    const startDate = '2023-04-01T00:00:00.000Z';
-    const endDate = '2023-05-01T00:00:00.000Z';
-    const result = validatedDateRangeQuery('custom', startDate, endDate);
-    expect(result).toEqual({
-      value: 'custom',
-      startDate: new Date(startDate),
-      endDate: new Date(endDate),
+    it('returns the default time range', () => {
+      expect(result).toEqual({ value: '1h' });
     });
   });
 
-  it('returns the default date range when dateRangeValue is custom but dateRangeStart or dateRangeEnd are invalid', () => {
-    const result = validatedDateRangeQuery('custom', 'foo', 'bar');
-    expect(result).toEqual({ value: '1h' });
+  describe('when dateRangeStart or dateRangeEnd is invalid', () => {
+    let result;
+
+    beforeEach(() => {
+      result = validatedDateRangeQuery('custom', 'invalid', '2023-05-01T00:00:00.000Z');
+    });
+
+    it('returns the default time range', () => {
+      expect(result).toEqual({ value: '1h' });
+    });
   });
 
-  it('returns the default time range when dateRangeValue is undefined', () => {
-    const result = validatedDateRangeQuery(undefined, '', '');
-    expect(result).toEqual({ value: '1h' });
+  describe('when dateRangeValue is "custom" and dateRangeStart and dateRangeEnd are valid', () => {
+    let startDate;
+    let endDate;
+    let result;
+
+    beforeEach(() => {
+      startDate = '2023-04-01T00:00:00.000Z';
+      endDate = '2023-05-01T00:00:00.000Z';
+      result = validatedDateRangeQuery('custom', startDate, endDate);
+    });
+
+    it('returns the custom date range', () => {
+      expect(result).toEqual({
+        value: 'custom',
+        startDate: new Date(startDate),
+        endDate: new Date(endDate),
+      });
+    });
+  });
+
+  describe('when dateRangeValue is custom but dateRangeStart or dateRangeEnd are invalid', () => {
+    let result;
+
+    beforeEach(() => {
+      result = validatedDateRangeQuery('custom', 'foo', 'bar');
+    });
+
+    it('returns the default date range', () => {
+      expect(result).toEqual({ value: '1h' });
+    });
+  });
+
+  describe('when dateRangeValue is undefined', () => {
+    let result;
+
+    beforeEach(() => {
+      result = validatedDateRangeQuery(undefined, '', '');
+    });
+
+    it('returns the default time range', () => {
+      expect(result).toEqual({ value: '1h' });
+    });
   });
 });
 

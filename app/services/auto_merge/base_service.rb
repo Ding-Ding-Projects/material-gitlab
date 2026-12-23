@@ -6,12 +6,17 @@ module AutoMerge
     include MergeRequests::AssignsMergeParams
 
     def execute(merge_request)
+      newly_enabled = false
+
       ApplicationRecord.transaction do
         register_auto_merge_parameters!(merge_request)
+        # Read before the block: its system note touches the merge request, which resets saved_changes.
+        # Only the first enable notifies, so a hand-off to the merge train strategy doesn't notify twice.
+        newly_enabled = merge_request.saved_change_to_auto_merge_enabled?
         yield if block_given?
       end
 
-      notify(merge_request)
+      notify(merge_request) if newly_enabled
       execute_merge_request_hooks(merge_request)
       AutoMergeProcessWorker.perform_async({ 'merge_request_id' => merge_request.id })
 
@@ -45,7 +50,7 @@ module AutoMerge
       response
     end
 
-    def abort(merge_request, reason, &block)
+    def abort(merge_request, _reason, &block)
       clear_auto_merge(merge_request, error_message: "Can't abort the automatic merge", &block)
     end
 
@@ -70,8 +75,11 @@ module AutoMerge
         )
 
         unless mergeability_checks.success?
-          next AutoMerge::AvailabilityCheck.error(unavailable_reason: :mergeability_checks_failed,
-            unsuccessful_check: mergeability_checks.payload[:unsuccessful_check])
+          next AutoMerge::AvailabilityCheck.error(
+            unavailable_reason: :mergeability_checks_failed,
+            unsuccessful_check: mergeability_checks.payload[:unsuccessful_check],
+            unsuccessful_check_explanation: mergeability_checks.payload[:unsuccessful_check_explanation]
+          )
         end
 
         block_given? ? yield : AvailabilityCheck.success
@@ -84,8 +92,9 @@ module AutoMerge
       )
     end
 
-    # Overridden in child classes
-    def notify(merge_request); end
+    def notify(merge_request)
+      notification_service.async.merge_when_pipeline_succeeds(merge_request, current_user)
+    end
 
     # Fires outside the transaction so the DB state is committed before
     # external consumers receive the event.

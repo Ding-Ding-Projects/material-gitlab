@@ -7,7 +7,21 @@ query getCatalogConsumerItems($projectId: ProjectID!, $itemTypes: [AiCatalogItem
       item {
         id
         name
+        itemType
         foundationalFlowReference
+        ... on AiCatalogFlow {
+          acceptsTriggerGoal
+          schedulable
+        }
+        ... on AiCatalogThirdPartyFlow {
+          acceptsTriggerGoal
+        }
+      }
+      parentItemConsumer {
+        id
+        serviceAccount {
+          id
+        }
       }
     }
   }

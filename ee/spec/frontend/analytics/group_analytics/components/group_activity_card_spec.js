@@ -8,10 +8,10 @@ import Api from 'ee/api';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 
 const TEST_GROUP_ID = 'gitlab-org';
-const TEST_GROUP_NAME = 'Gitlab Org';
 const TEST_MERGE_REQUESTS_METRIC_LINK = `/groups/${TEST_GROUP_ID}/-/analytics/productivity_analytics`;
 const TEST_ISSUES_METRIC_LINK = `/groups/${TEST_GROUP_ID}/-/issues_analytics`;
 const TEST_NEW_MEMBERS_METRIC_LINK = `/groups/${TEST_GROUP_ID}/-/group_members?sort=last_joined`;
@@ -21,6 +21,9 @@ const TEST_ISSUES_COUNT = { data: { issues_count: 20 } };
 const TEST_LARGE_ISSUES_COUNT = { data: { issues_count: 999 } };
 const TEST_NEW_MEMBERS_COUNT = { data: { new_members_count: 30 } };
 const TEST_LARGE_NEW_MEMBERS_COUNT = { data: { new_members_count: 998 } };
+const TEST_TOO_LARGE_MERGE_REQUESTS_COUNT = {
+  data: { merge_requests_count: null, too_large: true },
+};
 
 const mockActivityRequests = ({ issuesCount, mergeRequestsCount, newMembersCount }) => {
   jest
@@ -45,11 +48,13 @@ describe('GroupActivity component', () => {
           groupBillingsPath: `/groups/${TEST_GROUP_ID}/-/billings`,
           groupSubscriptionPlanName: 'Ultimate',
           groupFullPath: TEST_GROUP_ID,
-          groupName: TEST_GROUP_NAME,
           mergeRequestsMetricLink: TEST_MERGE_REQUESTS_METRIC_LINK,
           issuesMetricLink: TEST_ISSUES_METRIC_LINK,
           newMembersMetricLink: TEST_NEW_MEMBERS_METRIC_LINK,
           ...provide,
+        },
+        directives: {
+          GlTooltip: createMockDirective('gl-tooltip'),
         },
       }),
     );
@@ -173,6 +178,37 @@ describe('GroupActivity component', () => {
 
       expect(singleStat.props('value')).toBe(`${value}`);
       expect(singleStat.props('title')).toBe(title);
+    });
+  });
+
+  describe('when a count is too large', () => {
+    beforeEach(() => {
+      mockActivityRequests({
+        issuesCount: TEST_ISSUES_COUNT,
+        mergeRequestsCount: TEST_TOO_LARGE_MERGE_REQUESTS_COUNT,
+        newMembersCount: TEST_NEW_MEMBERS_COUNT,
+      });
+
+      createComponent();
+      return waitForPromises();
+    });
+
+    it('renders a dash and explains it in a tooltip on the link', () => {
+      const singleStat = findAllSingleStats().at(2);
+      const anchor = findAllActivityMetricAnchors().at(0);
+
+      expect(singleStat.props('value')).toBe('—');
+      expect(getBinding(anchor.element, 'gl-tooltip').value).toBe(
+        'This count took too long to calculate',
+      );
+    });
+
+    it('renders the other counts unchanged', () => {
+      const issuesStat = findAllSingleStats().at(3);
+      const anchor = findAllActivityMetricAnchors().at(1);
+
+      expect(issuesStat.props('value')).toBe('20');
+      expect(getBinding(anchor.element, 'gl-tooltip').value).toBeNull();
     });
   });
 

@@ -20,7 +20,7 @@ RSpec.describe 'Admin updates Built-in project templates settings', feature_cate
 
     it 'renders the built-in project templates section' do
       within_testid('built-in-project-templates-settings') do
-        expect(page).to have_content 'Built-in project templates'
+        expect(page).to have_text 'Built-in project templates'
       end
     end
 
@@ -30,7 +30,7 @@ RSpec.describe 'Admin updates Built-in project templates settings', feature_cate
         click_button 'Save changes'
       end
 
-      expect(page).to have_content 'Application settings saved successfully'
+      expect(page).to have_text 'Application settings saved successfully'
       expect(current_settings.built_in_project_templates_enabled).to be(false)
     end
 
@@ -43,7 +43,7 @@ RSpec.describe 'Admin updates Built-in project templates settings', feature_cate
         click_button 'Save changes'
       end
 
-      expect(page).to have_content 'Application settings saved successfully'
+      expect(page).to have_text 'Application settings saved successfully'
       expect(current_settings.built_in_project_templates_enabled).to be(true)
     end
 
@@ -54,7 +54,7 @@ RSpec.describe 'Admin updates Built-in project templates settings', feature_cate
         click_button 'Save changes'
       end
 
-      expect(page).to have_content 'Application settings saved successfully'
+      expect(page).to have_text 'Application settings saved successfully'
 
       visit templates_admin_application_settings_path
 

@@ -54,12 +54,42 @@ RSpec.describe QA::Tools::Ci::FfChanges do
     end
   end
 
+  describe "#only_additions_or_deletions?" do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:new_flag) { { path: "config/feature_flags/development/new_flag.yml", new_file: true } }
+    let(:deleted_flag) { { path: "config/feature_flags/development/old_flag.yml", deleted_file: true } }
+    let(:changed_flag) { { path: "config/feature_flags/development/changed_flag.yml" } }
+    let(:other_file) { { path: "app/models/project.rb" } }
+
+    where(:changes, :expected) do
+      %i[new_flag]                    | true
+      %i[deleted_flag]                | true
+      %i[new_flag deleted_flag]       | true
+      %i[new_flag other_file]         | true
+      %i[changed_flag]                | false
+      %i[new_flag changed_flag]       | false
+      %i[deleted_flag changed_flag]   | false
+      %i[other_file]                  | false
+    end
+
+    with_them do
+      let(:mr_diff) { changes.map { |change| public_send(change) } }
+
+      it { expect(ff_changes.only_additions_or_deletions?).to be(expected) }
+    end
+  end
+
   context "without merge request pipeline" do
     let(:mr_diff) { [] }
 
     context "with empty mr diff" do
       it "doesn't return any ff options" do
         expect(ff_changes.fetch).to be_nil
+      end
+
+      it "does not report only additions or deletions" do
+        expect(ff_changes.only_additions_or_deletions?).to be(false)
       end
     end
   end

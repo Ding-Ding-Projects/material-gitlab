@@ -9,8 +9,9 @@ RSpec.describe Namespaces::RootStatisticsWorker, '#perform', feature_category: :
 
   context 'with a namespace' do
     it 'executes refresher service' do
-      expect_any_instance_of(Namespaces::StatisticsRefresherService)
-        .to receive(:execute).and_call_original
+      expect_next_instance_of(Namespaces::StatisticsRefresherService) do |service|
+        expect(service).to receive(:execute).and_call_original
+      end
 
       worker.perform(group.id)
     end
@@ -23,9 +24,11 @@ RSpec.describe Namespaces::RootStatisticsWorker, '#perform', feature_category: :
 
     context 'when something goes wrong when updating' do
       before do
-        allow_any_instance_of(Namespaces::StatisticsRefresherService)
-          .to receive(:execute)
-          .and_raise(Namespaces::StatisticsRefresherService::RefresherError, 'error')
+        allow_next_instance_of(Namespaces::StatisticsRefresherService) do |service|
+          allow(service)
+            .to receive(:execute)
+            .and_raise(Namespaces::StatisticsRefresherService::RefresherError, 'error')
+        end
       end
 
       it 'does not delete the aggregation schedule' do
@@ -35,13 +38,6 @@ RSpec.describe Namespaces::RootStatisticsWorker, '#perform', feature_category: :
       end
 
       it 'logs the error' do
-        # A Namespace::RootStatisticsWorker is scheduled when
-        # a Namespace::AggregationSchedule is created, so having
-        # create(:group, :with_aggregation_schedule), will execute
-        # another worker
-        allow_any_instance_of(Namespace::AggregationSchedule)
-          .to receive(:schedule_root_storage_statistics).and_return(nil)
-
         expect(Gitlab::ErrorTracking).to receive(:track_exception).once
 
         worker.perform(group.id)
@@ -55,8 +51,7 @@ RSpec.describe Namespaces::RootStatisticsWorker, '#perform', feature_category: :
     end
 
     it 'does not execute the refresher service' do
-      expect_any_instance_of(Namespaces::StatisticsRefresherService)
-        .not_to receive(:execute)
+      expect(Namespaces::StatisticsRefresherService).not_to receive(:new)
 
       worker.perform(group.id)
     end
@@ -68,8 +63,7 @@ RSpec.describe Namespaces::RootStatisticsWorker, '#perform', feature_category: :
     end
 
     it 'does not execute the refresher service' do
-      expect_any_instance_of(Namespaces::StatisticsRefresherService)
-        .not_to receive(:execute)
+      expect(Namespaces::StatisticsRefresherService).not_to receive(:new)
 
       worker.perform(group.id)
     end

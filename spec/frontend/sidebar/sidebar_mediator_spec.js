@@ -1,6 +1,6 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import * as urlUtility from '~/lib/utils/url_utility';
 import SidebarService from '~/sidebar/services/sidebar_service';
 import SidebarMediator from '~/sidebar/sidebar_mediator';
@@ -85,6 +85,18 @@ describe('Sidebar mediator', () => {
         expect(mediator.store.reviewers).toEqual(mockUpdateResponseData.reviewers);
       });
     });
+  });
+
+  it('passes the requested level to the service', async () => {
+    const serviceSpy = jest
+      .spyOn(mediator.service, 'requestReview')
+      .mockResolvedValue({ data: { mergeRequestReviewerRereview: { errors: [] } } });
+    const callback = jest.fn();
+
+    await mediator.requestReview({ userId: 1, level: 'STANDARD', callback });
+
+    expect(serviceSpy).toHaveBeenCalledWith(1, 'STANDARD');
+    expect(callback).toHaveBeenCalledWith(1, true);
   });
 
   it('fetches the data', async () => {

@@ -6,6 +6,19 @@ RSpec.describe Members::Groups::CreatorService, feature_category: :groups_and_pr
   let_it_be(:user) { create(:user) }
 
   describe '.add_member' do
+    context 'when the owner cannot create group members' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:owner) { create(:user, owner_of: group) }
+
+      it 'does not add the member' do
+        stub_ability(owner, group, create_group_member: false)
+
+        expect do
+          described_class.add_member(group, user, :developer, current_user: owner)
+        end.not_to change { group.members.count }
+      end
+    end
+
     context 'when the current user has permission via a group link' do
       let_it_be(:current_user) { create(:user) }
       let_it_be(:group) { create(:group) }
@@ -303,7 +316,7 @@ RSpec.describe Members::Groups::CreatorService, feature_category: :groups_and_pr
 
       context 'when custom roles are not enabled' do
         it 'does not save the `member_role`' do
-          expect(member.member_role).to eq(nil)
+          expect(member.member_role).to be_nil
         end
       end
     end
@@ -320,8 +333,10 @@ RSpec.describe Members::Groups::CreatorService, feature_category: :groups_and_pr
         let_it_be(:user) { create(:user, :service_account) }
 
         before do
-          allow(group_owner).to receive(:can?).and_return(false)
-          allow(group_owner).to receive(:can?).with(:admin_service_account_member, anything).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(group_owner, any_args).and_return(false)
+          allow(Ability).to receive(:allowed?)
+            .with(group_owner, :admin_service_account_member, anything).and_return(true)
         end
 
         it 'checks the appropriate permission' do
@@ -360,8 +375,10 @@ RSpec.describe Members::Groups::CreatorService, feature_category: :groups_and_pr
             end
 
             before do
-              allow(group_owner).to receive(:can?).and_return(false)
-              allow(group_owner).to receive(:can?).with(:admin_service_account_member, anything).and_return(true)
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(group_owner, any_args).and_return(false)
+              allow(Ability).to receive(:allowed?)
+                .with(group_owner, :admin_service_account_member, anything).and_return(true)
             end
 
             it 'allows adding the service account' do
@@ -378,8 +395,10 @@ RSpec.describe Members::Groups::CreatorService, feature_category: :groups_and_pr
             end
 
             before do
-              allow(group_owner).to receive(:can?).and_return(false)
-              allow(group_owner).to receive(:can?).with(:admin_service_account_member, anything).and_return(true)
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(group_owner, any_args).and_return(false)
+              allow(Ability).to receive(:allowed?)
+                .with(group_owner, :admin_service_account_member, anything).and_return(true)
             end
 
             it 'allows adding the service account to a subgroup' do
@@ -397,8 +416,10 @@ RSpec.describe Members::Groups::CreatorService, feature_category: :groups_and_pr
             end
 
             before do
-              allow(group_owner).to receive(:can?).and_return(false)
-              allow(group_owner).to receive(:can?).with(:admin_service_account_member, anything).and_return(true)
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(group_owner, any_args).and_return(false)
+              allow(Ability).to receive(:allowed?)
+                .with(group_owner, :admin_service_account_member, anything).and_return(true)
             end
 
             it 'prevents adding the service account' do
@@ -415,8 +436,10 @@ RSpec.describe Members::Groups::CreatorService, feature_category: :groups_and_pr
             end
 
             before do
-              allow(group_owner).to receive(:can?).and_return(false)
-              allow(group_owner).to receive(:can?).with(:admin_service_account_member, anything).and_return(true)
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(group_owner, any_args).and_return(false)
+              allow(Ability).to receive(:allowed?)
+                .with(group_owner, :admin_service_account_member, anything).and_return(true)
             end
 
             it 'prevents adding the service account to parent group' do
@@ -433,8 +456,10 @@ RSpec.describe Members::Groups::CreatorService, feature_category: :groups_and_pr
             end
 
             before do
-              allow(group_owner).to receive(:can?).and_return(false)
-              allow(group_owner).to receive(:can?).with(:admin_service_account_member, anything).and_return(true)
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(group_owner, any_args).and_return(false)
+              allow(Ability).to receive(:allowed?)
+                .with(group_owner, :admin_service_account_member, anything).and_return(true)
             end
 
             it 'allows adding the service account' do
@@ -453,8 +478,10 @@ RSpec.describe Members::Groups::CreatorService, feature_category: :groups_and_pr
 
           before do
             stub_saas_features(service_accounts_invite_restrictions: false)
-            allow(group_owner).to receive(:can?).and_return(false)
-            allow(group_owner).to receive(:can?).with(:admin_service_account_member, anything).and_return(true)
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(group_owner, any_args).and_return(false)
+            allow(Ability).to receive(:allowed?)
+              .with(group_owner, :admin_service_account_member, anything).and_return(true)
           end
 
           it 'allows adding the service account from outside hierarchy' do

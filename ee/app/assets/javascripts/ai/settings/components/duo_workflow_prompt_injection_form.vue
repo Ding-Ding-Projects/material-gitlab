@@ -42,7 +42,7 @@ export default {
 };
 </script>
 <template>
-  <div class="gl-flex gl-flex-col gl-gap-4">
+  <div>
     <gl-form-group
       v-if="showProtection"
       :label="s__('DuoWorkflowSettings|Prompt injection protection')"

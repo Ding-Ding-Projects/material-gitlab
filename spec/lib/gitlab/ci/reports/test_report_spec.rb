@@ -8,12 +8,12 @@ RSpec.describe Gitlab::Ci::Reports::TestReport do
   let(:test_reports) { described_class.new }
 
   describe '#get_suite' do
-    subject { test_reports.get_suite(suite_name) }
+    subject(:get_suite) { test_reports.get_suite(suite_name) }
 
     context 'when suite name is rspec' do
       let(:suite_name) { 'rspec' }
 
-      it { expect(subject.name).to eq('rspec') }
+      it { expect(get_suite.name).to eq('rspec') }
 
       it 'initializes a new test suite and returns it' do
         expect(Gitlab::Ci::Reports::TestSuite).to receive(:new).and_call_original
@@ -23,7 +23,7 @@ RSpec.describe Gitlab::Ci::Reports::TestReport do
 
       context 'when suite name is already allocated' do
         before do
-          subject
+          get_suite
         end
 
         it 'does not initialize a new test suite' do
@@ -112,7 +112,7 @@ RSpec.describe Gitlab::Ci::Reports::TestReport do
   describe '#with_attachment' do
     let(:test_case) { build(:report_test_case, :failed) }
 
-    subject { test_reports.with_attachment! }
+    subject(:with_attachment) { test_reports.with_attachment! }
 
     context 'when test suites do not contain an attachment' do
       before do
@@ -121,7 +121,7 @@ RSpec.describe Gitlab::Ci::Reports::TestReport do
       end
 
       it 'returns empty test suites' do
-        expect(subject.test_suites).to be_empty
+        expect(with_attachment.test_suites).to be_empty
       end
     end
 
@@ -135,14 +135,14 @@ RSpec.describe Gitlab::Ci::Reports::TestReport do
       end
 
       it 'returns test suites with attachment' do
-        expect(subject.test_suites.count).to eq(1)
-        expect(subject.test_suites['junit'].test_cases['failed']).to be_present
+        expect(with_attachment.test_suites.count).to eq(1)
+        expect(with_attachment.test_suites['junit'].test_cases['failed']).to be_present
       end
     end
   end
 
   describe '#suite_errors' do
-    subject { test_reports.suite_errors }
+    subject(:suite_errors) { test_reports.suite_errors }
 
     context 'when a suite has normal spec errors or failures' do
       before do

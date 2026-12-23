@@ -98,12 +98,16 @@ describe('PackagesApp', () => {
     });
   });
 
-  it('renders an empty state component when no an invalid package is passed as a prop', () => {
-    createComponent({
-      packageEntity: {},
+  describe('when an invalid package is passed as a prop', () => {
+    beforeEach(() => {
+      createComponent({
+        packageEntity: {},
+      });
     });
 
-    expect(emptyState().exists()).toBe(true);
+    it('renders an empty state component', () => {
+      expect(emptyState().exists()).toBe(true);
+    });
   });
 
   it('package history has the right props', () => {
@@ -130,17 +134,23 @@ describe('PackagesApp', () => {
       deleteButton().trigger('click');
     });
 
-    it('shows the delete confirmation modal when delete is clicked', () => {
-      expect(findDeleteModal().exists()).toBe(true);
+    describe('when delete is clicked', () => {
+      it('shows the delete confirmation modal', () => {
+        expect(findDeleteModal().exists()).toBe(true);
+      });
     });
   });
 
   describe('deleting package files', () => {
-    it('shows the delete confirmation modal when delete is clicked', () => {
-      createComponent();
-      findPackageFiles().vm.$emit('delete-file', mavenFiles[0]);
+    describe('when delete is clicked', () => {
+      beforeEach(() => {
+        createComponent();
+        findPackageFiles().vm.$emit('delete-file', mavenFiles[0]);
+      });
 
-      expect(findDeleteFileModal().exists()).toBe(true);
+      it('shows the delete confirmation modal', () => {
+        expect(findDeleteFileModal().exists()).toBe(true);
+      });
     });
   });
 
@@ -201,37 +211,48 @@ describe('PackagesApp', () => {
       expect(packagesVersionRows().at(0).props('packageLink')).toBe('4');
     });
 
-    it('displays the no versions message when there are none', () => {
-      createComponent();
+    describe('when there are none', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(noVersionsMessage().exists()).toBe(true);
+      it('displays the no versions message', () => {
+        expect(noVersionsMessage().exists()).toBe(true);
+      });
     });
 
-    it('shows an alert when loading versions fails', async () => {
-      Api.projectPackage.mockRejectedValue();
-      createComponent();
-
-      versionsTab().vm.$emit('click');
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: FETCH_PACKAGE_VERSIONS_ERROR,
-        variant: VARIANT_WARNING,
+    describe('when loading versions fails', () => {
+      beforeEach(async () => {
+        Api.projectPackage.mockRejectedValue();
+        createComponent();
+        versionsTab().vm.$emit('click');
+        await waitForPromises();
       });
-      expect(packagesLoader().exists()).toBe(false);
+
+      it('shows an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: FETCH_PACKAGE_VERSIONS_ERROR,
+          variant: VARIANT_WARNING,
+        });
+        expect(packagesLoader().exists()).toBe(false);
+      });
     });
   });
 
   describe('readme', () => {
-    it('does not show tab when readme data does not exist', () => {
-      createComponent({
-        packageEntity: terraformModule,
+    describe('when readme data does not exist', () => {
+      let tabsContainingReadme;
+
+      beforeEach(() => {
+        createComponent({
+          packageEntity: terraformModule,
+        });
+        tabsContainingReadme = findAllTabs().filter((tab) => tab.attributes('title') === 'Readme');
       });
 
-      const tabsContainingReadme = findAllTabs().filter(
-        (tab) => tab.attributes('title') === 'Readme',
-      );
-      expect(tabsContainingReadme).toHaveLength(0);
+      it('does not show tab', () => {
+        expect(tabsContainingReadme).toHaveLength(0);
+      });
     });
 
     describe('when readme data exists', () => {

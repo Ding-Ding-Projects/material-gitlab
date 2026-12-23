@@ -15,7 +15,7 @@ module Gitlab
       involved_users
 
       # Sort most active users from hash like: {user1: 2, user2: 6}
-      @users.sort_by { |user, count| -count }.map(&:first)
+      @users.sort_by { |_user, count| -count }.map(&:first)
     end
 
     private
@@ -24,9 +24,7 @@ module Gitlab
       @repo = @merge_request.target_project.repository
 
       @repo.commits(@merge_request.target_branch, path: list_of_involved_files, limit: COMMITS_TO_CONSIDER).each do |commit|
-        if commit.author && commit.author != @skip_user
-          @users[commit.author] += 1
-        end
+        @users[commit.author] += 1 if commit.author && commit.author != @skip_user
       end
     end
 

@@ -30,7 +30,7 @@ module Ci
         minutes_exceeded = @root_namespace.ci_minutes_usage.minutes_used_up?
         all_namespace_ids = @root_namespace.self_and_descendant_ids.ids
 
-        all_namespace_ids.in_groups_of(BATCH_SIZE, minutes_exceeded) do |namespace_ids|
+        all_namespace_ids.each_slice(BATCH_SIZE) do |namespace_ids|
           ::Ci::PendingBuild.where(namespace: namespace_ids).update_all(minutes_exceeded: minutes_exceeded)
         end
       end

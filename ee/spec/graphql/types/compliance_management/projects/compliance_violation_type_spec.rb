@@ -4,7 +4,8 @@ require 'spec_helper'
 
 RSpec.describe GitlabSchema.types['ProjectComplianceViolation'], feature_category: :compliance_management do
   let(:fields) do
-    %i[id created_at project compliance_control status audit_event notes discussions commenters issues web_url name]
+    %i[id created_at project compliance_control status audit_event ai_audit_event_id ai_audit_event
+      ai_governance_session notes discussions commenters issues web_url name]
   end
 
   specify { expect(described_class.graphql_name).to eq('ProjectComplianceViolation') }

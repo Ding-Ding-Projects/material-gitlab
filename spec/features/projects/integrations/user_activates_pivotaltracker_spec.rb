@@ -15,6 +15,6 @@ RSpec.describe 'User activates PivotalTracker', feature_category: :team_planning
 
     click_test_then_save_integration(expect_test_to_fail: false)
 
-    expect(page).to have_content('Pivotal Tracker settings saved and active.')
+    expect(page).to have_text('Pivotal Tracker settings saved and active.')
   end
 end

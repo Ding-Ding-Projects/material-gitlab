@@ -8,7 +8,7 @@ module Ai
         include Ai::ActiveContext::Concerns::CodeEligibility
         prepend ::Geo::SkipSecondary
 
-        feature_category :global_search
+        feature_category :semantic_code_search
         deduplicate :until_executed
         data_consistency :sticky
         urgency :low
@@ -25,17 +25,18 @@ module Ai
           return false if existing_repository && !existing_repository.deleted?
           return false unless project_eligible_for_indexing?(project, force_cache_reload: true)
 
-          if existing_repository
-            existing_repository.update(state: :pending, delete_reason: nil)
-            repository = existing_repository
-          else
-            repository = create_repository_record(project)
-          end
+          repository = create_or_update_repository(existing_repository, project)
 
           RepositoryIndexWorker.perform_async(repository.id)
         end
 
         private
+
+        def create_or_update_repository(existing_repository, project)
+          return create_repository_record(project) unless existing_repository
+
+          update_repository_record(existing_repository, project)
+        end
 
         def create_repository_record(project)
           Ai::ActiveContext::Code::Repository.create(
@@ -44,6 +45,19 @@ module Ai
             connection_id: active_connection.id,
             state: :pending
           )
+        end
+
+        def update_repository_record(repository, project)
+          # ProcessInvalidEnabledNamespaceEventWorker destroys the enabled namespace but keeps the repository record,
+          # so its enabled_namespace_id can be nil or stale. Ensure it links to the existing enabled_namespace record,
+          # otherwise MarkRepositoryAsPendingDeletionEventWorker marks the re-indexed repository for deletion again.
+          repository.update(
+            state: :pending,
+            delete_reason: nil,
+            last_commit: nil,
+            enabled_namespace_id: enabled_namespace_for_project(project).id
+          )
+          repository
         end
       end
     end

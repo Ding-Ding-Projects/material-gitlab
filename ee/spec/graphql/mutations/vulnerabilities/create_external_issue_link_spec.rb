@@ -11,7 +11,9 @@ RSpec.describe Mutations::Vulnerabilities::CreateExternalIssueLink, feature_cate
     let_it_be(:current_user) { create(:user) }
 
     context 'for JIRA external tracker and CREATED issue link' do
-      subject { mutation.resolve(id: GitlabSchema.id_from_object(vulnerability), link_type: 'created', external_tracker: 'jira') }
+      subject(:resolve_mutation) do
+        mutation.resolve(id: GitlabSchema.id_from_object(vulnerability), link_type: 'created', external_tracker: 'jira')
+      end
 
       context 'when the project can have external issue links' do
         before do
@@ -20,7 +22,7 @@ RSpec.describe Mutations::Vulnerabilities::CreateExternalIssueLink, feature_cate
 
         context 'when user does not have access to the project' do
           it 'raises an error' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
           end
         end
 
@@ -36,11 +38,11 @@ RSpec.describe Mutations::Vulnerabilities::CreateExternalIssueLink, feature_cate
             let(:result) { double(success?: false, payload: {}, errors: ['Error when creating issue in Jira']) }
 
             it 'returns empty external issue link' do
-              expect(subject[:external_issue_link]).to be_nil
+              expect(resolve_mutation[:external_issue_link]).to be_nil
             end
 
             it 'returns error collection' do
-              expect(subject[:errors]).to eq(['Error when creating issue in Jira'])
+              expect(resolve_mutation[:errors]).to eq(['Error when creating issue in Jira'])
             end
           end
 
@@ -50,11 +52,11 @@ RSpec.describe Mutations::Vulnerabilities::CreateExternalIssueLink, feature_cate
             let(:result) { double(success?: true, payload: { record: external_issue_link }, errors: []) }
 
             it 'returns empty external issue link' do
-              expect(subject[:external_issue_link]).to eq(external_issue_link)
+              expect(resolve_mutation[:external_issue_link]).to eq(external_issue_link)
             end
 
             it 'returns empty error collection' do
-              expect(subject[:errors]).to be_empty
+              expect(resolve_mutation[:errors]).to be_empty
             end
           end
         end

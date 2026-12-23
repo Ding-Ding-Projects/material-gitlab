@@ -46,6 +46,15 @@ RSpec.describe Authz::Role, feature_category: :permissions do
       expect(described_class.get_from_access_level(0)).to be_nil
     end
 
+    it 'maps every member access level to the role file named after it' do
+      expected = Gitlab::Access.sym_options_with_owner.merge(minimal_access: Gitlab::Access::MINIMAL_ACCESS).invert
+
+      expect(described_class::ROLE_NAMES_BY_ACCESS_LEVEL).to eq(expected)
+      expected.each_value do |role_name|
+        expect(File).to exist(Rails.root.join("config/authz/roles/#{role_name}.yml"))
+      end
+    end
+
     it 'returns the role for a valid access level' do
       role = described_class.get_from_access_level(20)
 

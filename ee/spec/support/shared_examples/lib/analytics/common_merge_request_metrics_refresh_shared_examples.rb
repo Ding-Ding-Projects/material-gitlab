@@ -26,6 +26,13 @@ RSpec.shared_examples 'common merge request metric refresh for' do |metric_name|
       end.not_to change { merge_request.metrics[metric_name] }
     end
 
+    it 'does not upsert or recompute metrics' do
+      expect(MergeRequest::Metrics).not_to receive(:record!)
+      expect(Analytics::MergeRequestMetricsCalculator).not_to receive(:new)
+
+      subject.execute
+    end
+
     it "updates #{metric_name} if forced" do
       expect do
         subject.execute(force: true)

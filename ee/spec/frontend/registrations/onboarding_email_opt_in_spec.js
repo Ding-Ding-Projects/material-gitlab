@@ -6,13 +6,17 @@ describe('initOnboardingEmailOptIn', () => {
     resetHTMLFixture();
   });
 
-  it('does nothing when the visible checkbox is not rendered', () => {
-    setHTMLFixture('<form class="js-omniauth-form" action="/users/auth/google_oauth2"></form>');
+  describe('when the visible checkbox is not rendered', () => {
+    beforeEach(() => {
+      setHTMLFixture('<form class="js-omniauth-form" action="/users/auth/google_oauth2"></form>');
+    });
 
-    expect(() => initOnboardingEmailOptIn()).not.toThrow();
+    it('does nothing', () => {
+      expect(() => initOnboardingEmailOptIn()).not.toThrow();
+    });
   });
 
-  it('updates omniauth form actions when the visible checkbox changes', () => {
+  it('updates omniauth form actions on checkbox change', () => {
     setHTMLFixture(`
       <input id="new_user_onboarding_status_email_opt_in" type="checkbox" />
       <form class="js-omniauth-form" action="/users/auth/google_oauth2"></form>

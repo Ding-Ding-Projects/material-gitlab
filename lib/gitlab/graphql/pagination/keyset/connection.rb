@@ -156,6 +156,8 @@ module Gitlab
 
             decoded_cursor = ordering_from_encoded_json(encoded_cursor)
             order.apply_cursor_conditions(sliced, decoded_cursor)
+          rescue Gitlab::Pagination::Keyset::InvalidCursorError => e
+            raise Gitlab::Graphql::Errors::ArgumentError, e.message
           end
 
           def limit_value
@@ -174,16 +176,17 @@ module Gitlab
 
           def ordered_items
             strong_memoize(:ordered_items) do
-              unless items.primary_key.present?
-                raise ArgumentError, 'Relation must have a primary key'
-              end
+              raise ArgumentError, 'Relation must have a primary key' unless items.primary_key.present?
 
               items
             end
           end
 
           def ordering_from_encoded_json(cursor)
-            Gitlab::Json.safe_parse(decode(cursor))
+            ordering = Gitlab::Json.safe_parse(decode(cursor))
+            raise JSON::ParserError unless ordering.is_a?(Hash)
+
+            ordering
           rescue JSON::ParserError
             raise Gitlab::Graphql::Errors::ArgumentError, "Please provide a valid cursor"
           end

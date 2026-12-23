@@ -18,7 +18,9 @@ module Security
         name = params[:name]
         operation = params[:operation]
 
-        return error("Name should be same as the policy name", :bad_request) if name && operation != :replace && policy[:name] != name
+        if name && operation != :replace && policy[:name] != name
+          return error("Name should be same as the policy name", :bad_request)
+        end
 
         policy_hash = policy_configuration.policy_hash.dup || {}
 
@@ -28,7 +30,9 @@ module Security
         when :remove then remove_from_policy_hash(policy_hash, policy, type)
         end
 
-        return error('Invalid policy YAML', :bad_request, pass_back: { details: policy_configuration_validation_errors(policy_hash) }) unless policy_configuration_valid?(policy_hash)
+        unless policy_configuration_valid?(policy_hash)
+          return error('Invalid policy YAML', :bad_request, pass_back: { details: policy_configuration_validation_errors(policy_hash) })
+        end
 
         success(policy_hash: policy_hash)
       rescue Error => e
@@ -47,7 +51,9 @@ module Security
       end
 
       def replace_in_policy_hash(policy_hash, name, policy, type)
-        raise Error, "Policy already exists with same name" if name && name != policy[:name] && policy_exists?(policy_hash, policy[:name], type)
+        if name && name != policy[:name] && policy_exists?(policy_hash, policy[:name], type)
+          raise Error, "Policy already exists with same name"
+        end
 
         existing_policy_index, existing_type = check_if_policy_exists!(policy_hash, name || policy[:name], type)
 

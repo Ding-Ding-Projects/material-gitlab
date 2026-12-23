@@ -15,9 +15,9 @@ RSpec.describe Terraform::StatesFinder do
     it { is_expected.to contain_exactly(state_1, state_2) }
 
     context 'user does not have permission' do
-      let(:user) { create(:user) }
+      let_it_be(:user) { create(:user) }
 
-      before do
+      before_all do
         project.add_guest(user)
       end
 

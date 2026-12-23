@@ -154,7 +154,7 @@ RSpec.describe Clusters::Kubernetes::CreateOrUpdateServiceAccountService, featur
       end
 
       it 'creates a namespace object' do
-        kubernetes_namespace = double(Gitlab::Kubernetes::Namespace)
+        kubernetes_namespace = instance_double(Gitlab::Kubernetes::Namespace)
         expect(Gitlab::Kubernetes::Namespace).to(
           receive(:new).with(namespace, kubeclient, labels: namespace_labels).and_return(kubernetes_namespace)
         )

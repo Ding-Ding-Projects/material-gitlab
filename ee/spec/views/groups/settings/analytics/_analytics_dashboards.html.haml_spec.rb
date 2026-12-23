@@ -25,7 +25,7 @@ RSpec.describe 'groups/settings/analytics/_analytics_dashboards.html.haml', feat
   it 'renders the vue project select app' do
     render
 
-    expect(rendered).to have_selector('.js-vue-project-select')
-    expect(rendered).to have_selector("[data-group-id='#{group.id}']")
+    expect(rendered).to have_css('.js-vue-project-select')
+    expect(rendered).to have_css("[data-group-id='#{group.id}']")
   end
 end

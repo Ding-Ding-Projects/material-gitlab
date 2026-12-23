@@ -10,7 +10,6 @@ module Ai
       CompositeIdentityEnforcedError = Class.new(StandardError)
       MissingPrerequisiteError = Class.new(StandardError)
 
-      REVIEW_FINDING_KEYWORDS = ["We detected", "We recommend", "Severity:"].freeze
       EVENT_ID = "Quick Action"
 
       def initialize(user:, command:, source:, note: nil, discussion_id: nil, input: nil)
@@ -42,6 +41,11 @@ module Ai
       end
 
       private
+
+      def ai_settings
+        Ai::Setting.for_organization(source.project.organization)
+      end
+      strong_memoize_attr :ai_settings
 
       def make_ai_gateway_request
         client = Gitlab::Llm::QAi::Client.new(user)
@@ -138,11 +142,15 @@ module Ai
 
         # Check if this is a ResourceNotFoundException error
         base_message = if resource_not_found_error?(error_string)
-                         s_('AmazonQ|Your Amazon Q connection is missing or has been deleted. ' \
-                           "You'll need to reconnect to use this feature. " \
-                           'Please see [Set up GitLab Duo with Amazon Q]' \
-                           '(https://docs.gitlab.com/user/duo_amazon_q/setup/#setup) ' \
-                           'for how to reconnect your Amazon Q developer plugin.')
+                         format(
+                           s_('AmazonQ|Your Amazon Q connection is missing or has been deleted. ' \
+                             "You'll need to reconnect to use this feature. " \
+                             'Please see [Set up GitLab Duo with Amazon Q](%{setup_url}) ' \
+                             'for how to reconnect your Amazon Q developer plugin.'),
+                           setup_url: Rails.application.routes.url_helpers.help_page_url(
+                             'user/duo_amazon_q/setup.md', anchor: 'set-up-gitlab-duo-with-amazon-q'
+                           )
+                         )
                        else
                          s_("AmazonQ|Sorry, I'm not able to complete the request at this moment. " \
                            'Please try again later.')
@@ -190,19 +198,6 @@ module Ai
 
       def add_service_account_to_project
         ::Ai::ServiceAccountMemberAddService.new(source.project, amazon_q_service_account).execute
-      end
-
-      def search_comments_by_service_account(keywords = nil)
-        filtered_notes = service_account_notes
-
-        return filtered_notes if keywords.blank?
-
-        keywords = Array(keywords).map(&:downcase)
-
-        filtered_notes.select do |note|
-          note_content = note.note.to_s.downcase
-          keywords.any? { |keyword| note_content.include?(keyword) }
-        end
       end
 
       def handle_note_error(error_message)

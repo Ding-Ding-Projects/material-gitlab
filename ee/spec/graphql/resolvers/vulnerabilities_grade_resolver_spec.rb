@@ -76,10 +76,10 @@ RSpec.describe Resolvers::VulnerabilitiesGradeResolver, feature_category: :vulne
       end
 
       context "when user has permission to access vulnerabilities" do
-        before do
-          project.add_developer(current_user)
-          group.add_developer(current_user)
-          project_with_grade_d.add_developer(current_user)
+        before_all do
+          project.add_developer(user)
+          group.add_developer(user)
+          project_with_grade_d.add_developer(user)
         end
 
         describe "#resolve" do

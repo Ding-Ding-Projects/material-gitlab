@@ -8,10 +8,10 @@ RSpec.describe 'getting an issue list at root level', feature_category: :team_pl
   let_it_be(:current_user) { create(:user) }
   let_it_be(:group1) { create(:group, developers: current_user) }
   let_it_be(:group2) { create(:group, developers: current_user) }
-  let_it_be(:project_a) { create(:project, :repository, :public, group: group1) }
-  let_it_be(:project_b) { create(:project, :repository, :private, group: group1) }
-  let_it_be(:project_c) { create(:project, :repository, :public, group: group2) }
-  let_it_be(:project_d) { create(:project, :repository, :private, group: group2) }
+  let_it_be(:project_a) { create(:project, :public, group: group1) }
+  let_it_be(:project_b) { create(:project, :private, group: group1) }
+  let_it_be(:project_c) { create(:project, :public, group: group2) }
+  let_it_be(:project_d) { create(:project, :private, group: group2) }
   let_it_be(:public_project) { project_a }
   let_it_be(:issue_a) { create(:issue, project: project_a) }
   let_it_be(:issue_b) { create(:issue, project: project_b, weight: 1) }
@@ -32,30 +32,21 @@ RSpec.describe 'getting an issue list at root level', feature_category: :team_pl
     QUERY
   end
 
-  context 'with quarantine', quarantine: {
-    issue: [
-      'https://gitlab.com/gitlab-org/gitlab/-/issues/517908',
-      'https://gitlab.com/gitlab-org/gitlab/-/issues/450283',
-      'https://gitlab.com/gitlab-org/gitlab/-/issues/448509',
-      'https://gitlab.com/gitlab-org/gitlab/-/issues/448396'
-    ]
-  } do
-    # All new specs should be added to the shared example if the change also
-    # affects the `issues` query at the project level of the API.
-    # Shared example also used in ee/spec/requests/api/graphql/project/issues_spec.rb
-    it_behaves_like 'graphql issue list request spec EE' do
-      let(:issue_nodes_path) { %w[issues nodes] }
+  # All new specs should be added to the shared example if the change also
+  # affects the `issues` query at the project level of the API.
+  # Shared example also used in ee/spec/requests/api/graphql/project/issues_spec.rb
+  it_behaves_like 'graphql issue list request spec EE' do
+    let(:issue_nodes_path) { %w[issues nodes] }
 
-      # sorting
-      let(:data_path) { [:issues] }
+    # sorting
+    let(:data_path) { [:issues] }
 
-      def pagination_query(params)
-        graphql_query_for(
-          :issues,
-          base_params.merge(**issue_filter_params).merge(**params.to_h),
-          "#{page_info} nodes { id }"
-        )
-      end
+    def pagination_query(params)
+      graphql_query_for(
+        :issues,
+        base_params.merge(**issue_filter_params).merge(**params.to_h),
+        "#{page_info} nodes { id }"
+      )
     end
   end
 

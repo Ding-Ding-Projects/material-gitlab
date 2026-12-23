@@ -3,7 +3,10 @@
 RSpec.shared_examples 'process auto merge from event worker' do
   let_it_be(:user, freeze: false) { create(:user) }
   let_it_be(:project, freeze: false) { create(:project) }
-  let_it_be(:merge_request, freeze: false) { create(:merge_request, source_project: project, merge_user: user) }
+  let_it_be(:merge_request, freeze: false) do
+    create(:merge_request, :skip_diff_creation, source_project: project, merge_user: user)
+  end
+
   let(:merge_request_id) { merge_request.id }
 
   let(:data) { { current_user_id: user.id, merge_request_id: merge_request_id, approved_at: Time.current.iso8601 } }

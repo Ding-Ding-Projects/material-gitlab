@@ -10,6 +10,12 @@ module Ai
 
       RESERVED_HUMAN_AUTHOR_KEYS = %w[human_author_id human_author_name human_author_username].freeze
 
+      # Set only by GitLab, from the command of a shell tool call that the GitLab CLI synced.
+      DESTRUCTIVE_COMMAND_KEY = 'destructive_command'
+      # The GitLab CLI sends tool arguments up to this size, so only another client sends a longer
+      # command. It bounds the time spent classifying one.
+      MAX_CLASSIFIED_COMMAND_BYTES = 8.kilobytes
+
       INGESTED_COUNTER = Gitlab::Metrics.counter(
         :gitlab_ai_audit_events_ingested_total,
         'AI audit events accepted for storage (counted pre-persistence; compare to stored/buffered to detect loss)'
@@ -20,10 +26,18 @@ module Ai
         'AI audit events dropped before persistence'
       )
 
-      def initialize(workflow:, events:, current_user:)
+      # @param allowed_event_names [Array<String>] the event names to ingest; others are dropped and
+      #   reported as unknown
+      def initialize(
+        workflow:, events:, current_user:, governance_session_id: nil, ip_address: nil,
+        allowed_event_names: ::AuditEvents::AiAuditEvent::ALLOWED_EVENT_NAMES
+      )
         @workflow = workflow
+        @governance_session_id = governance_session_id
         @events = Array(events)
         @current_user = current_user
+        @ip_address = ip_address
+        @allowed_event_names = allowed_event_names
       end
 
       def execute
@@ -37,9 +51,14 @@ module Ai
         audit_events = build_audit_events
 
         if audit_events.any?
-          ::Ai::DuoWorkflows::ProcessAuditEventsWorker.perform_async(
-            audit_events.map(&:attributes)
-          )
+          # Storage is off by default, and then the worker has nothing to do, so the
+          # batch is not enqueued to wait in Redis.
+          if stored_or_streamed?
+            ::Ai::DuoWorkflows::ProcessAuditEventsWorker.perform_async(
+              audit_events.map(&:attributes)
+            )
+          end
+
           track_ingest_batch(audit_events)
         end
 
@@ -49,20 +68,31 @@ module Ai
         ServiceResponse.success(payload: payload)
       end
 
+      # @note Counts only the events execute keeps, so a caller can charge a rate limit for them alone.
+      def ingestible_count
+        @events.count { |event| !reject_event?(event) && allowed_event_name?(event) }
+      end
+      strong_memoize_attr :ingestible_count
+
       private
+
+      def allowed_event_name?(event)
+        @allowed_event_names.include?(event[:type])
+      end
 
       def unknown_event_names
         @unknown_event_names ||= begin
           payload_event_names = @events.filter_map { |event| event[:type].presence }.uniq
-          (payload_event_names - ::AuditEvents::AiAuditEvent::ALLOWED_EVENT_NAMES).sort
+          (payload_event_names - @allowed_event_names).sort
         end
       end
 
       def build_audit_events
-        # Events are relayed by the executor from a GCP NAT address, so the payload's ip_address
-        # is never the user's. Attribute to the user's last sign-in IP instead - the closest
-        # durable user IP available at ingest - matching AuditEvents::BuildService's fallback.
-        user_ip = @current_user.current_sign_in_ip
+        # Relayed events, such as Duo Agent Platform's from a GCP NAT address, carry neither the
+        # user's IP in the payload nor in the request, so their caller passes no ip_address. They
+        # are attributed to the user's last sign-in IP instead - the closest durable user IP
+        # available at ingest - matching AuditEvents::BuildService's fallback.
+        user_ip = @ip_address || @current_user.current_sign_in_ip
 
         @events.filter_map do |event|
           if reject_event?(event)
@@ -70,7 +100,7 @@ module Ai
             next
           end
 
-          unless ::AuditEvents::AiAuditEvent::ALLOWED_EVENT_NAMES.include?(event[:type])
+          unless allowed_event_name?(event)
             DROPPED_COUNTER.increment(reason: :unknown_event)
             next
           end
@@ -81,9 +111,10 @@ module Ai
             created_at: event[:time],
             author_id: author.id,
             project_id: @workflow.project_id,
-            namespace_id: @workflow.namespace_id,
+            namespace_id: (@workflow.namespace_id unless @workflow.project_id),
+            workflow_id: workflow_id,
             ip_address: user_ip,
-            workflow_id: @workflow.id,
+            ai_governance_session_id: @governance_session_id,
             details: event_details(event, user_ip)
           )
 
@@ -93,14 +124,71 @@ module Ai
         end
       end
 
+      def stored_or_streamed?
+        container = @workflow.project_id ? @workflow.project : @workflow.namespace
+        source = ::AuditEvents::AiAuditEvents::Settings.event_source(governance_session_id: @governance_session_id) do
+          @workflow.source
+        end
+
+        ::AuditEvents::AiAuditEvents::Settings.stored_or_streamed?(container, source: source)
+      end
+      strong_memoize_attr :stored_or_streamed?
+
+      def workflow_id
+        # We want to avoid passing in a workflow for external sessions as
+        # it will overlap downstream with duo_workflows_workflows.
+        @governance_session_id.present? ? nil : @workflow.id
+      end
+
       # The reserved keys are stripped from the relayed payload so they can only
       # ever carry the server-side resolved human, never caller-supplied values.
+      # A metadata-retention session keeps no prompt, response, tool or error text:
+      # reduced here, so storage, GraphQL, the artifact export and streaming all carry metadata only.
       def event_details(event, user_ip)
-        (event[:data] || {}).stringify_keys
+        data = (event[:data] || {}).stringify_keys
+        details = data.except(DESTRUCTIVE_COMMAND_KEY)
+        details = details.slice(*kept_audit_fields) if kept_audit_fields
+
+        details
           .except(*RESERVED_HUMAN_AUTHOR_KEYS)
           .merge('ip_address' => user_ip&.to_s)
           .merge(human_author_details)
+          .merge(command_classification(event[:type], data))
       end
+
+      # @note The GitLab CLI records every shell call under the agent's one shell tool, so only the
+      #   command says whether the call deletes something. It is classified before a group that keeps
+      #   external agent events to metadata drops the command, and only the result is kept. A call
+      #   without the result, such as one with an over-long command, never raises a violation.
+      def command_classification(event_name, data)
+        return {} unless event_name == 'ai_tool_invoked' && classify_commands?
+        return {} unless ::Ai::Governance::ExternalAgentTools.action_type_of(@workflow.agent_type,
+          data['tool_name']) == :destroy
+
+        arguments = data['tool_args']
+        command = arguments.stringify_keys['command'] if arguments.is_a?(Hash)
+        return {} unless command.is_a?(String) && command.bytesize <= MAX_CLASSIFIED_COMMAND_BYTES
+
+        classify(command)
+      end
+
+      # @note A classifier bug leaves one call unclassified instead of failing the whole batch,
+      #   which the GitLab CLI would send again on every sync.
+      def classify(command)
+        { DESTRUCTIVE_COMMAND_KEY => ::Ai::Governance::DestructiveCommand.destructive?(command) }
+      rescue StandardError => e
+        ::Gitlab::ErrorTracking.track_exception(e, ai_governance_session_id: @governance_session_id)
+        {}
+      end
+
+      # @note Only violation detection uses the classification, so it is skipped while detection is off,
+      #   for a session outside a project, or when the batch is neither stored nor streamed.
+      def classify_commands?
+        return false unless @governance_session_id.present? && @workflow.claude_code_glab? && @workflow.project
+
+        ::Feature.enabled?(:ai_compliance_violation_detection, @workflow.project.root_ancestor) && stored_or_streamed?
+      end
+      strong_memoize_attr :classify_commands?
 
       # Key names must match the human_author_* details convention that
       # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240418 introduces
@@ -115,6 +203,23 @@ module Ai
         }
       end
       strong_memoize_attr :human_author_details
+
+      # External agent sessions are not flows, so only their top-level group can keep them to metadata.
+      def kept_audit_fields
+        if @governance_session_id.blank?
+          ::Ai::DuoWorkflows::ContentRetention::KEPT_AUDIT_FIELDS if @workflow.metadata_content_retention?
+        elsif !external_agent_content_enabled?
+          ::Ai::DuoWorkflows::ContentRetention::KEPT_EXTERNAL_AGENT_AUDIT_FIELDS
+        end
+      end
+      strong_memoize_attr :kept_audit_fields
+
+      def external_agent_content_enabled?
+        container = @workflow.project || @workflow.namespace
+        return true if container.nil?
+
+        container.root_ancestor.external_agent_audit_event_content_enabled
+      end
 
       def composite_identity?
         author != @current_user

@@ -8,6 +8,8 @@ module Types
         graphql_name 'ContributionAnalyticsContribution'
         description 'Represents the contributions of a user.'
 
+        authorize_granular_token parent_authorizes: :read_contribution_analytics
+
         field :issues_closed, GraphQL::Types::Int, null: true,
           description: 'Number of issues closed by the user.'
         field :issues_created, GraphQL::Types::Int, null: true,

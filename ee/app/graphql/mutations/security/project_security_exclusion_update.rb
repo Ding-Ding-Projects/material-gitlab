@@ -5,7 +5,10 @@ module Mutations
     class ProjectSecurityExclusionUpdate < BaseMutation
       graphql_name 'ProjectSecurityExclusionUpdate'
 
-      authorize :manage_project_security_exclusions
+      authorize :update_security_exclusion
+
+      authorize_granular_token permissions: :update_security_exclusion,
+        boundary_argument: :id, boundary: :project, boundary_type: :project
 
       argument :id, ::Types::GlobalIDType[::Security::ProjectSecurityExclusion],
         required: true,

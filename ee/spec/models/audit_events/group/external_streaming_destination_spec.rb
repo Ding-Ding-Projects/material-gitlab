@@ -41,25 +41,29 @@ RSpec.describe AuditEvents::Group::ExternalStreamingDestination, feature_categor
       expect(gcp_destination).to be_valid
     end
 
-    describe '#no_more_than_5_namespace_filters?' do
-      it 'can have 5 namespace filters' do
-        5.times do
-          create(:audit_events_streaming_group_namespace_filters, external_streaming_destination: destination,
-            namespace: create(:group, parent: destination.group))
-        end
-
-        expect(destination).to be_valid
+    context 'when the destination already has more namespace filters than the limit' do
+      let_it_be(:over_limit_destination, refind: true) do
+        create(:audit_events_group_external_streaming_destination, group: group)
       end
 
-      it 'cannot have more than 5 namespace filters' do
-        6.times do
-          create(:audit_events_streaming_group_namespace_filters, external_streaming_destination: destination,
-            namespace: create(:group, parent: destination.group))
+      before_all do
+        5.times do
+          create(:audit_events_streaming_group_namespace_filters,
+            external_streaming_destination: over_limit_destination,
+            namespace: create(:group, parent: group))
         end
 
-        expect(destination).not_to be_valid
-        expect(destination.errors.full_messages)
-          .to contain_exactly(_('Namespace filters are limited to 5 per destination'))
+        # Simulates a row persisted before the limit was enforced at filter create.
+        build(:audit_events_streaming_group_namespace_filters,
+          external_streaming_destination: over_limit_destination,
+          namespace: create(:group, parent: group)).save!(validate: false)
+      end
+
+      it 'stays saveable so the destination is not bricked' do
+        over_limit_destination.name = 'Renamed destination'
+
+        expect(over_limit_destination).to be_valid
+        expect(over_limit_destination.save).to be true
       end
     end
 
@@ -73,7 +77,7 @@ RSpec.describe AuditEvents::Group::ExternalStreamingDestination, feature_categor
     end
 
     context 'for uniqueness of config url for http destinations' do
-      let_it_be(:destination1) { create(:audit_events_group_external_streaming_destination) }
+      let_it_be(:destination1) { create(:audit_events_group_external_streaming_destination, group: group) }
 
       it 'returns error if destination with same url exists' do
         destination2 = build(:audit_events_group_external_streaming_destination, group: destination1.group,
@@ -107,13 +111,17 @@ RSpec.describe AuditEvents::Group::ExternalStreamingDestination, feature_categor
   describe 'denylist event type filtering' do
     let_it_be(:group) { create(:group) }
     let_it_be(:destination) { create(:audit_events_group_external_streaming_destination, group: group) }
-    let_it_be(:audit_event) { create(:audit_events_group_audit_event, group_id: group.id) }
+    let_it_be(:audit_event) { create(:audit_events_group_audit_event, target_group: group) }
 
     before_all do
       create(:audit_events_group_event_type_filters,
         external_streaming_destination: destination,
         audit_event_type: 'event_type_filters_deleted',
         kind: :deny)
+
+      create(:audit_events_group_event_type_filters,
+        external_streaming_destination: destination,
+        audit_event_type: 'event_type_filters_created')
     end
 
     it 'blocks the denylisted event' do
@@ -121,20 +129,7 @@ RSpec.describe AuditEvents::Group::ExternalStreamingDestination, feature_categor
     end
 
     it 'still streams events that are not denylisted' do
-      create(:audit_events_group_event_type_filters,
-        external_streaming_destination: destination,
-        audit_event_type: 'event_type_filters_created')
-
       expect(destination.allowed_to_stream?('event_type_filters_created', audit_event)).to be true
-    end
-
-    it 'short-circuits before checking whether the event is in the allowlist' do
-      create(:audit_events_group_event_type_filters,
-        external_streaming_destination: destination,
-        audit_event_type: 'event_type_filters_created')
-
-      # Even with an allowlist present, a denylist hit takes priority.
-      expect(destination.allowed_to_stream?('event_type_filters_deleted', audit_event)).to be false
     end
   end
 

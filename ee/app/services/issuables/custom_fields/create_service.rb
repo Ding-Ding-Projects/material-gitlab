@@ -10,7 +10,7 @@ module Issuables
       )
 
       def execute
-        return NotAuthorizedError unless can?(current_user, :admin_custom_field, group)
+        return NotAuthorizedError unless Ability.allowed?(current_user, :create_custom_field, group)
 
         custom_field = Issuables::CustomField.new(
           namespace: group,

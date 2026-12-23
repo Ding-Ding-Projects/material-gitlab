@@ -7,7 +7,8 @@ module Types
 
       description 'Root group level virtual registries settings'
 
-      authorize :admin_virtual_registry
+      authorize :read_virtual_registry_setting
+      authorize_granular_token permissions: :read_virtual_registry_setting, boundary: :group, boundary_type: :group
 
       field :enabled,
         GraphQL::Types::Boolean,

@@ -8,44 +8,45 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
   let_it_be(:environment) { create(:environment, name: 'prod', project: project) }
   let_it_be_with_refind(:deployment) { create(:deployment, environment: environment) }
 
-  subject { described_class.represent(deployment) }
+  subject(:entity) { described_class.represent(deployment) }
 
   describe '#to_json' do
     context 'when the deployment does not belong to any Jira issue' do
       before do
-        allow(subject).to receive(:issue_keys).and_return([])
-        allow(subject).to receive(:commits_since_last_deploy).and_return([])
-        allow(subject).to receive(:service_ids_from_integration_configuration).and_return([])
-        allow(subject).to receive(:generate_deployment_commands).and_return(nil)
+        allow(entity).to receive_messages(
+          issue_keys: [],
+          commits_since_last_deploy: [],
+          service_ids_from_integration_configuration: [],
+          generate_deployment_commands: nil
+        )
       end
 
       it 'can encode the object' do
-        expect(subject.to_json).to be_valid_json
+        expect(entity.to_json).to be_valid_json
       end
 
       it 'is invalid, since it has no issue keys' do
-        expect(subject.to_json).not_to match_schema(Atlassian::Schemata.deployment_info)
+        expect(entity.to_json).not_to match_schema(Atlassian::Schemata.deployment_info)
       end
     end
 
     context 'when the deployment belongs to Jira issue' do
       before do
-        allow(subject).to receive(:issue_keys).and_return(['JIRA-1'])
-        allow(subject).to receive(:service_ids_from_integration_configuration).and_return([])
+        allow(entity).to receive_messages(issue_keys: ['JIRA-1'], service_ids_from_integration_configuration: [])
       end
 
       it 'is valid according to the deployment info schema' do
-        expect(subject.to_json).to be_valid_json.and match_schema(Atlassian::Schemata.deployment_info)
+        expect(entity.to_json).to be_valid_json.and match_schema(Atlassian::Schemata.deployment_info)
       end
     end
 
     context 'when the project has GitLab for Jira Cloud app, and service keys configured' do
       let_it_be_with_reload(:integration) { create(:jira_cloud_app_integration, project: project) }
 
-      let(:associations) { Gitlab::Json.parse(subject.to_json)['associations'] }
+      let(:associations) { Gitlab::Json.parse(entity.to_json)['associations'] }
 
       it 'is valid according to the deployment info schema' do
-        expect(subject.to_json).to be_valid_json.and match_schema(Atlassian::Schemata.deployment_info)
+        expect(entity.to_json).to be_valid_json.and match_schema(Atlassian::Schemata.deployment_info)
       end
 
       it 'includes service IDs in the association' do
@@ -121,10 +122,10 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
           jira_cloud_app_deployment_gating_environments: "production", project: project)
       end
 
-      let(:commands) { Gitlab::Json.parse(subject.to_json)['commands'] }
+      let(:commands) { Gitlab::Json.parse(entity.to_json)['commands'] }
 
       it 'is valid according to the deployment info schema' do
-        expect(subject.to_json).to be_valid_json.and match_schema(Atlassian::Schemata.deployment_info)
+        expect(entity.to_json).to be_valid_json.and match_schema(Atlassian::Schemata.deployment_info)
       end
 
       it 'includes initiate_deployment_gating in the commands' do
@@ -190,19 +191,21 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
 
     context 'when the deployment belongs to Jira issue and Service IDs' do
       before do
-        allow(subject).to receive(:issue_keys).and_return(['JIRA-1'])
-        allow(subject).to receive(:service_ids_from_integration_configuration).and_return([
-          { associationType: 'serviceIdOrKeys', values: [
-            'b:YXJpOmNsb3VkOmdyYXBoOjpzZXJ2aWNlLzIwM2asdkMWE0LTE0MmEtNDE0Yy1hYjY4LTA1
+        allow(entity).to receive_messages(
+          issue_keys: ['JIRA-1'],
+          service_ids_from_integration_configuration: [
+            { associationType: 'serviceIdOrKeys', values: [
+              'b:YXJpOmNsb3VkOmdyYXBoOjpzZXJ2aWNlLzIwM2asdkMWE0LTE0MmEtNDE0Yy1hYjY4LTA1
           OGMzMDBkODAxMS8yMDdlZDkwZS1lNWMxLTExZWUtODFiNS0xMjhiNDsfa4MTk0MjQ=',
-            'b:YXJpOmNsb3VkOmdyYXBoOjpzZXJ2aWNlLzIwM2asdkMWE0LTEgasdtNDE0Yy1hYjY4LTA1
+              'b:YXJpOmNsb3VkOmdyYXBoOjpzZXJ2aWNlLzIwM2asdkMWE0LTEgasdtNDE0Yy1hYjY4LTA1
           OGMzMDBkODAxMS8yMDdlZDkwZS1lNWMxLTExZWUtODFiNS0xMjhiNDsfa4MTk0MjQ='
-          ] }
-        ])
+            ] }
+          ]
+        )
       end
 
       it 'is valid according to the deployment info schema' do
-        expect(subject.to_json).to be_valid_json.and match_schema(Atlassian::Schemata.deployment_info)
+        expect(entity.to_json).to be_valid_json.and match_schema(Atlassian::Schemata.deployment_info)
       end
     end
   end
@@ -210,11 +213,11 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
   context 'when deployment is an external deployment' do
     before do
       deployment.update!(deployable: nil)
-      allow(subject).to receive(:service_ids_from_integration_configuration).and_return([])
+      allow(entity).to receive(:service_ids_from_integration_configuration).and_return([])
     end
 
     it 'does not raise errors when serializing' do
-      expect { subject.to_json }.not_to raise_error
+      expect { entity.to_json }.not_to raise_error
     end
   end
 
@@ -227,10 +230,10 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
 
     with_them do
       before do
-        subject.environment.update!(tier: tier)
+        entity.environment.update!(tier: tier)
       end
 
-      let(:exposed_type) { subject.send(:environment_entity).send(:type) }
+      let(:exposed_type) { entity.send(:environment_entity).send(:type) }
 
       it 'has the same type as the environment tier' do
         expect(exposed_type).to eq(env_type)
@@ -255,13 +258,13 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
     let(:expected_issue_keys) { ['add a', 'add d', 'added'] }
 
     it 'extracts issue keys from the commits' do
-      expect(subject.issue_keys).to contain_exactly(*expected_issue_keys)
+      expect(entity.issue_keys).to match_array(expected_issue_keys)
     end
 
     it 'limits the number of commits scanned' do
       stub_const("#{described_class}::COMMITS_LIMIT", 20)
 
-      expect(subject.issue_keys).to contain_exactly('add a')
+      expect(entity.issue_keys).to contain_exactly('add a')
     end
 
     context 'when deploy happened at an older commit' do
@@ -271,7 +274,7 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
       end
 
       it 'extracts only issue keys from that commit or older' do
-        expect(subject.issue_keys).to contain_exactly('add d', 'added')
+        expect(entity.issue_keys).to contain_exactly('add d', 'added')
       end
     end
 
@@ -287,13 +290,11 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
       end
 
       before do
-        subject.deployable.update!(pipeline: pipeline)
+        entity.deployable.update!(pipeline: pipeline)
       end
 
       it 'includes issue keys extracted from the merge request' do
-        expect(subject.issue_keys).to contain_exactly(
-          *(expected_issue_keys + %w[addxa addya addza])
-        )
+        expect(entity.issue_keys).to match_array(expected_issue_keys + %w[addxa addya addza])
       end
     end
 
@@ -306,13 +307,13 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
 
       shared_examples 'extracts only issue keys from commits made since that deployment' do
         specify do
-          expect(subject.issue_keys).to contain_exactly('add a', 'add d')
+          expect(entity.issue_keys).to contain_exactly('add a', 'add d')
         end
       end
 
       shared_examples 'ignores that deployment' do
         specify do
-          expect(subject.issue_keys).to contain_exactly(*expected_issue_keys)
+          expect(entity.issue_keys).to match_array(expected_issue_keys)
         end
       end
 
@@ -332,7 +333,7 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
         end
 
         it 'extracts issue keys from commits made since the last deploy regardless of ref' do
-          expect(subject.issue_keys).to contain_exactly('add a', 'add d')
+          expect(entity.issue_keys).to contain_exactly('add a', 'add d')
         end
       end
 
@@ -360,7 +361,7 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
         end
 
         it 'extracts only issue keys from commits made since that deployment' do
-          expect(subject.issue_keys).to contain_exactly('add a')
+          expect(entity.issue_keys).to contain_exactly('add a')
         end
       end
     end
@@ -375,10 +376,12 @@ RSpec.describe Atlassian::JiraConnect::Serializers::DeploymentEntity, feature_ca
     let(:merge_request) { instance_double(DeploymentMergeRequest, merge_request_id: 42) }
 
     before do
-      allow(entity).to receive(:issue_keys).and_return(['JIRA-1'])
-      allow(entity).to receive(:commits_since_last_deploy).and_return([commit])
       allow(deployment).to receive(:deployment_merge_requests).and_return([merge_request])
-      allow(entity).to receive(:service_ids_from_integration_configuration).and_return([])
+      allow(entity).to receive_messages(
+        issue_keys: ['JIRA-1'],
+        commits_since_last_deploy: [commit],
+        service_ids_from_integration_configuration: []
+      )
       allow(project).to receive(:id).and_return(1)
     end
 

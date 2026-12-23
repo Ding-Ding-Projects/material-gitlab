@@ -5,11 +5,18 @@ module Types
   # rubocop: disable Graphql/AuthorizeTypes
   class ProtectedEnvironmentType < BaseObject
     graphql_name 'ProtectedEnvironment'
+    feature_category :continuous_delivery
     description 'Protected Environments of the environment.'
+
+    authorize_granular_token permissions: :read_protected_environment,
+      boundaries: [
+        { boundary: :project, boundary_type: :project },
+        { boundary: :group, boundary_type: :group }
+      ]
 
     field :name, GraphQL::Types::String,
       description: "Name of the environment if it's a project-level protected environment. " \
-                   "Tier of the environment if it's a group-level protected environment."
+        "Tier of the environment if it's a group-level protected environment."
 
     field :project, ::Types::ProjectType,
       description: "Project details. Present if it's project-level protected environment."

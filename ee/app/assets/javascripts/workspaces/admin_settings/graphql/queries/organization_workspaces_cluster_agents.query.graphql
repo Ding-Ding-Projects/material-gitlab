@@ -1,3 +1,4 @@
+# @feature_category: workspaces
 query organizationWorkspacesClusterAgents(
   $organizationId: OrganizationsOrganizationID!
   $before: String

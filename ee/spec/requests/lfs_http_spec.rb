@@ -139,9 +139,8 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
         expect(download_href).to include("/gitlab-lfs/objects/#{sample_oid}")
       end
 
-      it 'validates geo_node_id against actual secondary nodes', :aggregate_failures, quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/5336' do
-        # Create a node with the specific ID that the route expects
-        valid_secondary_node = create(:geo_node, :secondary, id: 2)
+      it 'validates geo_node_id against actual secondary nodes', :aggregate_failures do
+        valid_secondary_node = create(:geo_node, :secondary)
         another_secondary_node = create(:geo_node, :secondary)
 
         # Mock the basic Geo calls but use real secondary nodes
@@ -149,8 +148,7 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
         allow(::Gitlab::Geo).to receive(:secondary_nodes).and_return([valid_secondary_node, another_secondary_node])
         allow(::Gitlab::Geo::Logger).to receive(:warn)
 
-        # Use the existing helper that works
-        post_lfs_json batch_redirect_url(project),
+        post_lfs_json batch_redirect_url(project, geo_node_id: valid_secondary_node.id),
           {
             operation: 'download',
             objects: [{ oid: sample_oid, size: sample_size }]
@@ -161,8 +159,30 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
         expect(::Gitlab::Geo::Logger).not_to have_received(:warn)
 
         download_href = json_response['objects'][0]['actions']['download']['href']
-        expect(download_href).to include('from_secondary')
-        expect(download_href).to include('2')
+        expect(download_href).to include("/-/from_secondary/#{valid_secondary_node.id}/")
+      end
+
+      context 'when a security policy bot job authenticates with its job token' do
+        let(:project) { create(:project, :repository, :private) }
+        let(:security_policy_bot) { create(:user, user_type: :security_policy_bot) }
+        let(:pipeline) { create(:ci_pipeline, project: project) }
+        let(:build) { create(:ci_build, :running, pipeline: pipeline, user: security_policy_bot) }
+
+        before do
+          project.add_guest(security_policy_bot)
+        end
+
+        it 'downloads the object with the header returned by the batch response', :aggregate_failures do
+          post_lfs_json batch_url(project), download_body(oid: sample_oid, size: sample_size),
+            { 'Authorization' => authorize_ci_project }
+
+          expect(response).to have_gitlab_http_status(:ok)
+
+          download_header = json_response['objects'][0]['actions']['download']['header']
+          get objects_url(project, sample_oid), params: {}, headers: download_header
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
       end
     end
 
@@ -523,9 +543,9 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
     end
   end
 
-  def batch_redirect_url(project)
+  def batch_redirect_url(project, geo_node_id: 2)
     uri = URI.parse(project.http_url_to_repo)
-    File.join(uri.origin, '-/from_secondary/2', uri.path, "info/lfs/objects/batch")
+    File.join(uri.origin, "-/from_secondary/#{geo_node_id}", uri.path, "info/lfs/objects/batch")
   end
 
   def enable_lfs

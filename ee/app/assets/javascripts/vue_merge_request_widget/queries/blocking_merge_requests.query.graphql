@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 query getBlockingMergeRequests($projectPath: ID!, $iid: String!) {
   project(fullPath: $projectPath) {
     id
@@ -21,7 +22,7 @@ query getBlockingMergeRequests($projectPath: ID!, $iid: String!) {
               id
               name
               username
-              webUrl
+              webPath
               avatarUrl
             }
           }
@@ -37,7 +38,7 @@ query getBlockingMergeRequests($projectPath: ID!, $iid: String!) {
           }
           createdAt
           mergedAt
-          webUrl
+          webPath
           state
           title
         }

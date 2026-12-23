@@ -1,4 +1,4 @@
-import { parseErrorMessage } from '~/lib/utils/error_message';
+import { parseErrorMessage, convertPayloadErrors } from '~/lib/utils/error_message';
 
 const defaultErrorMessage = 'Default error message';
 const errorMessage = 'Returned error message';
@@ -45,4 +45,53 @@ describe('parseErrorMessage', () => {
       expect(parseErrorMessage(error, defaultMessage)).toEqual(expectedResult);
     },
   );
+});
+
+describe('convertPayloadErrors', () => {
+  describe('when the payload has errors', () => {
+    it('returns the error as the message for a single error', () => {
+      const { message } = convertPayloadErrors([errorMessage], {
+        defaultMessage: defaultErrorMessage,
+      });
+
+      expect(message).toBe(errorMessage);
+    });
+
+    it('joins multiple errors into the message', () => {
+      const { message } = convertPayloadErrors(['First error.', 'Second error.'], {
+        defaultMessage: defaultErrorMessage,
+      });
+
+      expect(message).toBe('First error. Second error.');
+    });
+
+    it('returns an Error with the joined message so Sentry gets a stack trace', () => {
+      const { error } = convertPayloadErrors(['First error.', 'Second error.']);
+
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toBe('First error. Second error.');
+    });
+
+    it('skips empty errors', () => {
+      const { message } = convertPayloadErrors(['', 'First error.', null, 'Second error.']);
+
+      expect(message).toBe('First error. Second error.');
+    });
+  });
+
+  describe.each([[[]], [undefined], [null], [['']]])('when errors is %p', (errors) => {
+    it('falls back to the default message', () => {
+      const { message, error } = convertPayloadErrors(errors, {
+        defaultMessage: defaultErrorMessage,
+      });
+
+      expect(message).toBe(defaultErrorMessage);
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toBe(defaultErrorMessage);
+    });
+
+    it('returns an empty message without a default message', () => {
+      expect(convertPayloadErrors(errors).message).toBe('');
+    });
+  });
 });

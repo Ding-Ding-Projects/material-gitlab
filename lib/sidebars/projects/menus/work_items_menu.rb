@@ -4,8 +4,6 @@ module Sidebars
   module Projects
     module Menus
       class WorkItemsMenu < ::Sidebars::Menu
-        include Gitlab::Utils::StrongMemoize
-
         override :configure_menu_items
         def configure_menu_items
           return false unless show_issues_menu_items?
@@ -32,7 +30,7 @@ module Sidebars
 
         override :sprite_icon
         def sprite_icon
-          'issues'
+          'work-item-issue'
         end
 
         override :active_routes
@@ -107,7 +105,7 @@ module Sidebars
             active_routes: { controller: :boards },
             container_html_options: { class: 'shortcuts-issue-boards' },
             item_id: :boards,
-            description: _('Visualize and manage work with kanban-style boards'),
+            description: _('Manage work on kanban-style boards'),
             library_icon: 'work-item-issue-board'
           )
         end
@@ -121,7 +119,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::MonitorMenu,
             active_routes: { path: 'issues#service_desk' },
             item_id: :service_desk,
-            description: _('Collect customer feedback and support requests via email'),
+            description: _('Handle customer support requests by email'),
             library_icon: 'service-desk'
           )
         end
@@ -133,7 +131,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::PlanMenu,
             active_routes: { controller: :milestones },
             item_id: :milestones,
-            description: _('Plan releases and group work into time-based phases'),
+            description: _('Plan releases in time-based phases'),
             library_icon: 'milestone'
           )
         end

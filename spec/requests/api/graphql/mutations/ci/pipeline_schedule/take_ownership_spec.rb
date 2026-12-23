@@ -39,4 +39,22 @@ RSpec.describe 'PipelineScheduleTakeOwnership', feature_category: :continuous_in
     expect(response).to have_gitlab_http_status(:success)
     expect(graphql_errors).to be_nil
   end
+
+  context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+    :freeze_time do
+    before do
+      stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+    end
+
+    it 'surfaces the throttle in the mutation errors', :aggregate_failures do
+      post_graphql_mutation(mutation, current_user: user)
+      expect(graphql_mutation_response(:pipeline_schedule_take_ownership)['errors']).to be_empty
+
+      post_graphql_mutation(mutation, current_user: user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(graphql_mutation_response(:pipeline_schedule_take_ownership)['errors'])
+        .to contain_exactly(_('This endpoint has been requested too many times. Try again later.'))
+    end
+  end
 end

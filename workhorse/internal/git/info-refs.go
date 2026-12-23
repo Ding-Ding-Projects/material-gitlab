@@ -38,6 +38,14 @@ func handleGetInfoRefs(rw http.ResponseWriter, r *http.Request, a *api.Response)
 	responseWriter.Header().Set("Content-Type", fmt.Sprintf("application/x-%s-advertisement", rpc))
 	responseWriter.Header().Set("Cache-Control", "no-cache")
 
+	// The repository does not exist in Gitaly yet; the receive-pack POST creates it.
+	if a.PendingRepositoryCreation && rpc == "git-receive-pack" {
+		if err := writePendingReceivePackAdvertisement(responseWriter); err != nil {
+			fail.Request(responseWriter, r, fmt.Errorf("handleGetInfoRefs: %v", err))
+		}
+		return
+	}
+
 	gitProtocol := r.Header.Get("Git-Protocol")
 
 	offers := []string{"gzip", "identity"}
@@ -50,6 +58,9 @@ func handleGetInfoRefs(rw http.ResponseWriter, r *http.Request, a *api.Response)
 	}
 
 	if err := handleGetInfoRefsWithGitaly(ctx, responseWriter, a, rpc, gitProtocol, encoding); err != nil {
+		// http.Error keeps Content-Encoding, so a gzip header set before the Gitaly read would label the plain-text error.
+		responseWriter.Header().Del("Content-Encoding")
+
 		status := grpcstatus.Convert(err)
 		err = fmt.Errorf("handleGetInfoRefs: %v", err)
 

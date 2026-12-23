@@ -145,6 +145,30 @@ RSpec.describe Groups::MarkForDeletionService, feature_category: :groups_and_pro
     end
   end
 
+  context 'when group deletion is in progress' do
+    before do
+      group.start_deletion!(transition_user: user)
+    end
+
+    it 'returns error without marking the group for deletion' do
+      expect(result).to be_error
+      expect(result.message).to eq('Group deletion is already in progress')
+      expect(group.reload).not_to be_self_deletion_scheduled
+    end
+
+    context 'when the group is also scheduled for deletion' do
+      before do
+        stub_feature_flags(replace_group_deletion_schedule: false)
+        create(:group_deletion_schedule, group: group)
+      end
+
+      it 'returns the deletion in progress error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Group deletion is already in progress')
+      end
+    end
+  end
+
   context 'when group ancestor is already marked for deletion', :freeze_time do
     let(:deletion_date) { 3.days.ago }
     let(:group_ancestor) do
@@ -188,6 +212,21 @@ RSpec.describe Groups::MarkForDeletionService, feature_category: :groups_and_pro
     it 'returns error' do
       expect(result).to be_error
       expect(result.message).to eq('You are not authorized to perform this action')
+    end
+  end
+end
+
+# Needs real concurrent connections, so it uses the :delete strategy and no let_it_be.
+RSpec.describe Groups::MarkForDeletionService, 'state propagation lock', :delete, feature_category: :groups_and_projects do
+  let!(:user) { create(:user) }
+  let!(:group) { create(:group, owners: [user]) }
+
+  it_behaves_like 'takes the state propagation lock just before commit' do
+    let(:hierarchy_namespace) { group }
+    let(:locked_namespace) { group }
+    let(:transition) do
+      service = described_class.new(group, user)
+      -> { service.execute.success? }
     end
   end
 end

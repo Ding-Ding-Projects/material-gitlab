@@ -7,21 +7,23 @@ module API
 
       params :label_create_params do
         requires :name, type: String, desc: 'The name of the label to be created'
-        requires :color, type: String, desc: "The color of the label given in 6-digit hex notation with leading '#' sign (e.g. #FFAABB) or one of the allowed CSS color names"
-        optional :description, type: String, desc: 'The description of label to be created'
-        optional :archived, type: Boolean, desc: 'Whether the label is archived'
+        requires :color, type: String, desc: 'Color of the label in 6-digit hex notation with a leading `#` sign, for example `#FFAABB`, or one of the [CSS color names](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value#Color_keywords).'
+        optional :description, type: String, desc: 'Description of the label.'
+        optional :archived, type: Boolean, desc: 'Whether the label is archived. Default is `false`.'
       end
 
       params :label_update_params do
         optional :new_name, type: String, desc: 'The new name of the label'
-        optional :color, type: String, desc: "The new color of the label given in 6-digit hex notation with leading '#' sign (e.g. #FFAABB) or one of the allowed CSS color names"
-        optional :description, type: String, desc: 'The new description of label'
+        optional :color, type: String, desc: 'New color of the label, given in 6-digit hex notation with a leading `#` sign (for example, `#FFAABB`), or one of the [CSS color names](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value#Color_keywords).'
+        optional :description, type: String, desc: 'New description of label.'
         optional :archived, type: Boolean, desc: 'Whether the label is archived'
       end
 
       params :project_label_update_params do
         use :label_update_params
-        optional :priority, type: Integer, desc: 'The priority of the label', allow_blank: true
+        optional :priority, type: Integer,
+          desc: 'The priority of the label. Must be `0` or greater, or `null` to remove the priority.',
+          allow_blank: true
         at_least_one_of :new_name, :color, :description, :priority, :archived
       end
 
@@ -55,7 +57,7 @@ module API
       end
 
       def create_label(parent, entity)
-        authorize! :admin_label, parent
+        authorize! :create_label, parent
 
         label = available_labels_for(parent).find_by_title(params[:name])
         conflict!('Label already exists') if label
@@ -66,9 +68,7 @@ module API
         label = ::Labels::CreateService.new(current_user, label_params).execute(create_service_params(parent))
 
         if label.persisted?
-          if parent.is_a?(Project)
-            label.prioritize!(parent, priority) if priority
-          end
+          label.prioritize!(parent, priority) if parent.is_a?(Project) && priority
 
           present label, with: entity, current_user: current_user, parent: parent
         else
@@ -77,7 +77,7 @@ module API
       end
 
       def update_label(parent, entity)
-        authorize! :admin_label, parent
+        authorize! :update_label, parent
 
         label = find_label(parent, params_id_or_title, include_ancestor_groups: false)
         update_priority = params.key?(:priority)
@@ -90,7 +90,7 @@ module API
         update_params = declared_params(include_missing: false)
 
         if update_params.present?
-          authorize! :admin_label, label
+          authorize! :update_label, label
 
           label = ::Labels::UpdateService.new(current_user, update_params).execute(label)
           render_validation_error!(label) unless label.valid?
@@ -110,7 +110,7 @@ module API
       def delete_label(parent)
         label = find_label(parent, params_id_or_title, include_ancestor_groups: false)
 
-        authorize! :admin_label, label
+        authorize! :delete_label, label
 
         destroy_conditionally!(label) do |label_to_destroy|
           ::Labels::DestroyService.new(current_user, label_to_destroy).execute
@@ -120,11 +120,9 @@ module API
       end
 
       def promote_label(parent)
-        unless parent.group
-          render_api_error!('Failed to promote project label to group label', 400)
-        end
+        render_api_error!('Failed to promote project label to group label', 400) unless parent.group
 
-        authorize! :admin_label, parent.group
+        authorize! :promote_label, parent.group
 
         label = find_label(parent, params[:name], include_ancestor_groups: false)
 
@@ -143,6 +141,32 @@ module API
 
       def params_id_or_title
         @params_id_or_title ||= params[:label_id] || params[:name]
+      end
+
+      # Project label routes also resolve group labels, so authorize the granular token
+      # against the label's owner like the GraphQL label mutations do. This runs before
+      # parameter validation, so a missing or malformed identifier must not raise here.
+      def label_owner_boundary
+        label = label_for_authorization
+        label.is_a?(GroupLabel) ? label.group : user_project
+      end
+
+      # Priority is stored per project, so a priority-only update stays a project concern.
+      def label_update_boundary
+        label_fields_updated? ? label_owner_boundary : user_project
+      end
+
+      def label_for_authorization
+        id_or_title = params[:label_id] || params[:name]
+        return unless id_or_title
+
+        labels = available_labels_for(user_project, include_ancestor_groups: false)
+        labels.find_by_id(id_or_title) || labels.find_by_title(id_or_title)
+      end
+
+      def label_fields_updated?
+        label_fields = route.params.keys.map(&:to_s) - %w[id label_id name priority]
+        params.keys.map(&:to_s).intersect?(label_fields)
       end
 
       def create_service_params(parent)

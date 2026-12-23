@@ -22,8 +22,12 @@ module Packages
       packages_class.for_projects(projects.select(:id)).installable
     end
 
-    def packages_visible_to_user_including_public_registries(user, within_group:)
-      projects = projects_visible_to_user_including_public_registries(user, within_group: within_group)
+    def packages_visible_to_user_including_public_registries(user, within_group:, with_package_registry_enabled: false)
+      projects = projects_visible_to_user_including_public_registries(
+        user,
+        within_group: within_group,
+        with_package_registry_enabled: with_package_registry_enabled
+      )
 
       packages_class.for_projects(projects.select(:id)).installable
     end
@@ -35,13 +39,15 @@ module Packages
       projects_visible_to_reporters(user, within_group: within_group)
     end
 
-    def projects_visible_to_user_including_public_registries(user, within_group:)
+    def projects_visible_to_user_including_public_registries(user, within_group:, with_package_registry_enabled: false)
       return ::Project.none unless within_group
 
       return ::Project.none unless Ability.allowed?(user, :read_package_within_public_registries,
         within_group.packages_policy_subject)
 
-      projects_visible_to_reporters(user, within_group: within_group, within_public_package_registry: true)
+      projects = projects_visible_to_reporters(user, within_group: within_group, within_public_package_registry: true)
+      projects = projects.with_package_registry_enabled if with_package_registry_enabled
+      projects
     end
 
     def projects_visible_to_reporters(user, within_group:, within_public_package_registry: false)

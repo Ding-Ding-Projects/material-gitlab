@@ -11,7 +11,10 @@ RSpec.describe EventsFinder do
   let_it_be(:project2) { create(:project, :private, creator_id: user.id, namespace: user.namespace) }
 
   let_it_be(:closed_issue) { create(:closed_issue, project: project1, author: user) }
-  let_it_be(:opened_merge_request) { create(:merge_request, source_project: project2, author: user) }
+  let_it_be(:opened_merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project2, author: user)
+  end
+
   let_it_be(:closed_issue_event) do
     create(:event, :closed, project: project1, author: user, target: closed_issue, created_at: Date.new(2016, 12, 30))
   end
@@ -30,7 +33,10 @@ RSpec.describe EventsFinder do
       created_at: Date.new(2017, 2, 2))
   end
 
-  let_it_be(:opened_merge_request3) { create(:merge_request, source_project: project1, author: other_user) }
+  let_it_be(:opened_merge_request3) do
+    create(:merge_request, :skip_diff_creation, source_project: project1, author: other_user)
+  end
+
   let_it_be(:other_developer_event) do
     create(:event, :created, project: project1, author: other_user, target: opened_merge_request3)
   end

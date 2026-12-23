@@ -46,11 +46,7 @@ module Gitlab
       private
 
       def cache_key
-        CACHE_KEY % {
-          project: project.id,
-          type: cache_key_type,
-          iid: cache_key_iid
-        }
+        format(CACHE_KEY, project: project.id, type: cache_key_type, iid: cache_key_iid)
       end
 
       # Returns the identifier to use for cache keys.
@@ -88,15 +84,7 @@ module Gitlab
       end
 
       def timeout
-        if import_settings.enabled?(:single_endpoint_notes_import)
-          Gitlab::Cache::Import::Caching::LONGER_TIMEOUT
-        else
-          Gitlab::Cache::Import::Caching::TIMEOUT
-        end
-      end
-
-      def import_settings
-        ::Gitlab::GithubImport::Settings.new(project)
+        Gitlab::Cache::Import::Caching::LONGER_TIMEOUT
       end
     end
   end

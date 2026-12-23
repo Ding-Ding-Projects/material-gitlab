@@ -3,7 +3,7 @@ category: default
 action: click_navigation
 extra_properties:
 identifiers:
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - requirements_management
 milestone: "13.7"

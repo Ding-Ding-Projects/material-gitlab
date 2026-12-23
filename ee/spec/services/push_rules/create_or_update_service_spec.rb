@@ -10,6 +10,50 @@ RSpec.describe PushRules::CreateOrUpdateService, feature_category: :source_code_
 
   subject(:service) { described_class.new(container: container, current_user: user, params: params) }
 
+  # Requires `current_push_rule` to return the persisted push rule for the container.
+  shared_examples 'filtering push rule params' do
+    context 'with allowed and unsupported fields' do
+      let(:params) { { unsupported_field: 1, max_file_size: 20 } }
+
+      it 'ignores unsupported fields and keeps allowed fields', :aggregate_failures do
+        response = service.execute
+
+        expect(response).to be_success
+        expect(current_push_rule.max_file_size).to eq(20)
+      end
+    end
+
+    context 'with conditional field when license allows it' do
+      let(:params) { { max_file_size: 20, reject_unsigned_commits: true } }
+
+      before do
+        stub_licensed_features(reject_unsigned_commits: true)
+      end
+
+      it 'applies the conditional field', :aggregate_failures do
+        response = service.execute
+
+        expect(response).to be_success
+        expect(current_push_rule).to have_attributes(max_file_size: 20, reject_unsigned_commits: true)
+      end
+    end
+
+    context 'with conditional field when license does not allow it' do
+      let(:params) { { max_file_size: 20, reject_unsigned_commits: true } }
+
+      before do
+        stub_licensed_features(reject_unsigned_commits: false)
+      end
+
+      it 'ignores the conditional field and keeps allowed fields', :aggregate_failures do
+        response = service.execute
+
+        expect(response).to be_success
+        expect(current_push_rule).to have_attributes(max_file_size: 20, reject_unsigned_commits: be_falsey)
+      end
+    end
+  end
+
   context 'when container is an organization' do
     let_it_be(:container) { create(:organization) }
 
@@ -17,16 +61,59 @@ RSpec.describe PushRules::CreateOrUpdateService, feature_category: :source_code_
       let_it_be(:push_rule) { create(:organization_push_rule, organization_id: container.id) }
 
       it 'updates existing organization push rule' do
-        expect { subject.execute }
+        expect { service.execute }
           .to not_change { OrganizationPushRule.count }
           .and change { push_rule.reload.max_file_size }.to(28)
       end
 
       it 'returns OrganizationPushRule in a successful service response', :aggregate_failures do
-        response = subject.execute
+        response = service.execute
 
         expect(response).to be_success
         expect(response.payload).to match(push_rule: OrganizationPushRuleFinder.new(container).execute)
+      end
+
+      it 'audits the changes against the instance', :aggregate_failures do
+        expect { service.execute }.to change { AuditEventReader.count }.by(1)
+
+        event = AuditEventReader.last
+
+        expect(event).to have_attributes(
+          event_name: 'organization_push_rules_max_file_size_updated',
+          entity_type: 'Gitlab::Audit::InstanceScope',
+          author_id: user.id,
+          target_type: 'OrganizationPushRule',
+          target_id: push_rule.id,
+          target_details: container.name
+        )
+        expect(event.details).to include(change: 'maximum file size (MiB)', from: 0, to: 28)
+      end
+
+      context 'when the params do not change the push rule' do
+        let(:params) { { max_file_size: 0 } }
+
+        it 'does not audit the changes' do
+          expect { service.execute }.not_to change { AuditEventReader.count }
+        end
+      end
+
+      context 'with a failed update' do
+        let(:params) { { max_file_size: -28 } }
+
+        it 'responds with an error service response that keeps the errors', :aggregate_failures do
+          response = service.execute
+
+          expect(response).to be_error
+          expect(response.message).to eq('Max file size must be greater than or equal to 0')
+          expect(response.payload[:push_rule]).to eq(push_rule)
+          expect(response.payload[:push_rule].errors.full_messages)
+            .to contain_exactly('Max file size must be greater than or equal to 0')
+          expect(push_rule.reload.max_file_size).to eq(0)
+        end
+
+        it 'does not audit the changes' do
+          expect { service.execute }.not_to change { AuditEventReader.count }
+        end
       end
     end
 
@@ -43,59 +130,52 @@ RSpec.describe PushRules::CreateOrUpdateService, feature_category: :source_code_
         expect(response).to be_success
         expect(response.payload).to match(push_rule: OrganizationPushRuleFinder.new(container).execute)
       end
+
+      it 'audits the changes from the defaults', :aggregate_failures do
+        expect { service.execute }.to change { AuditEventReader.count }.by(1)
+
+        event = AuditEventReader.last
+
+        expect(event.event_name).to eq('organization_push_rules_max_file_size_updated')
+        expect(event.target_id).to eq(OrganizationPushRuleFinder.new(container).execute.id)
+        expect(event.details).to include(from: 0, to: 28)
+      end
+
+      context 'with a failed update' do
+        let(:params) { { max_file_size: -28 } }
+
+        it 'responds with an error service response that keeps the errors', :aggregate_failures do
+          response = nil
+
+          expect { response = service.execute }.not_to change { OrganizationPushRule.count }
+
+          expect(response).to be_error
+          expect(response.message).to eq('Max file size must be greater than or equal to 0')
+          expect(response.payload[:push_rule]).to be_new_record
+          expect(response.payload[:push_rule].errors.full_messages)
+            .to contain_exactly('Max file size must be greater than or equal to 0')
+        end
+
+        it 'does not audit the changes' do
+          expect { service.execute }.not_to change { AuditEventReader.count }
+        end
+      end
     end
 
     context 'with filtering for organization containers' do
-      let_it_be(:push_rule) { create(:push_rule_sample, organization: container) }
+      let_it_be(:push_rule) { create(:organization_push_rule, organization: container) }
 
-      before do
-        allow(service).to receive(:push_rule).and_return(push_rule)
-      end
+      let(:current_push_rule) { OrganizationPushRuleFinder.new(container).execute }
 
-      context 'with allowed and unsupported fields' do
-        let(:params) { { unsupported_field: 1, max_file_size: 20 } }
-
-        it 'filters out unsupported fields and keeps allowed fields' do
-          expect(push_rule).to receive(:update).with({ max_file_size: 20 })
-
-          service.execute
-        end
-      end
-
-      context 'with conditional field when available' do
-        let(:params) { { max_file_size: 20, reject_unsigned_commits: true } }
-
-        it 'includes conditional field when license allows it' do
-          allow(push_rule).to receive(:available?).and_return(false)
-          allow(push_rule).to receive(:available?).with(:reject_unsigned_commits).and_return(true)
-
-          expect(push_rule).to receive(:update).with({ max_file_size: 20, reject_unsigned_commits: true })
-
-          service.execute
-        end
-      end
-
-      context 'with conditional field when not available' do
-        let(:params) { { max_file_size: 20, reject_unsigned_commits: true } }
-
-        before do
-          stub_licensed_features(reject_unsigned_commits: false)
-        end
-
-        it 'excludes conditional field when license does not allow it' do
-          expect(push_rule).to receive(:update).with({ max_file_size: 20 })
-
-          service.execute
-        end
-      end
+      it_behaves_like 'filtering push rule params'
     end
   end
 
   context 'when container is a group' do
-    let(:container) { create(:group) }
+    let_it_be_with_reload(:container) { create(:group) }
 
     context 'with existing group push rule' do
-      let(:group_push_rule) { create(:group_push_rule, group: container) }
+      let_it_be(:group_push_rule) { create(:group_push_rule, group: container) }
 
       it 'updates existing group push rule' do
         expect { service.execute }
@@ -109,10 +189,34 @@ RSpec.describe PushRules::CreateOrUpdateService, feature_category: :source_code_
         expect(response).to be_success
         expect(response.payload).to match(push_rule: container.group_push_rule)
       end
+
+      it 'audits the changes' do
+        expect { service.execute }.to change { AuditEventReader.count }.by(1)
+      end
+
+      context 'with a failed update' do
+        let(:params) { { max_file_size: -28 } }
+
+        it 'responds with an error service response', :aggregate_failures do
+          response = service.execute
+
+          expect(response).to be_error
+          expect(response.message).to eq('Max file size must be greater than or equal to 0')
+          expect(response.payload).to match(push_rule: group_push_rule)
+        end
+
+        it 'does not audit the changes' do
+          expect { service.execute }.not_to change { AuditEventReader.count }
+        end
+      end
+
+      it_behaves_like 'filtering push rule params' do
+        let(:current_push_rule) { group_push_rule.reload }
+      end
     end
 
     context 'without existing group push rule' do
-      let(:group_push_rule) { nil }
+      let(:current_push_rule) { GroupPushRule.find_by(group: container) }
 
       it 'creates a new group push rule', :aggregate_failures do
         expect { service.execute }.to change { GroupPushRule.count }.by(1)
@@ -127,6 +231,10 @@ RSpec.describe PushRules::CreateOrUpdateService, feature_category: :source_code_
         expect(response.payload).to match(push_rule: container.group_push_rule)
       end
 
+      it 'audits the changes' do
+        expect { service.execute }.to change { AuditEventReader.count }.by(1)
+      end
+
       context 'with a failed update' do
         let(:params) { { max_file_size: -28 } }
 
@@ -138,6 +246,8 @@ RSpec.describe PushRules::CreateOrUpdateService, feature_category: :source_code_
           expect(response.payload).to match(push_rule: container.group_push_rule)
         end
       end
+
+      it_behaves_like 'filtering push rule params'
     end
   end
 
@@ -155,14 +265,6 @@ RSpec.describe PushRules::CreateOrUpdateService, feature_category: :source_code_
 
       expect(response).to be_success
       expect(response.payload).to match(push_rule: push_rule)
-    end
-
-    context 'when container is a group' do
-      let_it_be(:container) { create(:group) }
-
-      it 'audits the changes' do
-        expect { service.execute }.to change { AuditEventReader.count }.by(1)
-      end
     end
 
     context 'with a failed update' do

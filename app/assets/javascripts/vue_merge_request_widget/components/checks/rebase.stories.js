@@ -40,16 +40,12 @@ const Template = ({
                 userPermissions: {
                   pushToSourceBranch,
                 },
-                pipelines: {
-                  nodes: [
-                    {
-                      id: '1',
-                      project: {
-                        id: '2',
-                        fullPath: 'gitlab/gitlab',
-                      },
-                    },
-                  ],
+                headPipeline: {
+                  id: '1',
+                  project: {
+                    id: '2',
+                    fullPath: 'gitlab/gitlab',
+                  },
                 },
               },
             },
@@ -80,6 +76,6 @@ Default.args = {
 };
 
 export default {
-  title: 'vue_merge_request_widget/merge_checks/rebase',
+  title: 'vue_merge_request_widget/components/checks/rebase',
   component: Rebase,
 };

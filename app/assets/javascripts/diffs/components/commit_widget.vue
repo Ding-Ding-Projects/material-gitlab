@@ -16,6 +16,10 @@ export default {
       required: false,
       default: true,
     },
+    projectPath: {
+      type: String,
+      required: true,
+    },
   },
 };
 </script>
@@ -24,7 +28,12 @@ export default {
   <div class="info-well !gl-mx-0 gl-max-w-full">
     <div class="well-segment">
       <ul class="gl-m-0 gl-list-none gl-p-0">
-        <commit-item :commit="commit" :collapsible="collapsible" />
+        <commit-item
+          :commit="commit"
+          :collapsible="collapsible"
+          :project-path="projectPath"
+          show-attribution
+        />
       </ul>
     </div>
   </div>

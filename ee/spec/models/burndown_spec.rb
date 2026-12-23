@@ -14,10 +14,10 @@ RSpec.describe Burndown, feature_category: :team_planning do
       travel_to(due_date)
     end
 
-    subject { described_class.new(milestone.issues_visible_to_user(user), milestone.start_date, milestone.due_date).as_json }
+    subject(:burndown_events) { described_class.new(milestone.issues_visible_to_user(user), milestone.start_date, milestone.due_date).as_json }
 
     it 'generates an array of issues with date, issue weight and action' do
-      expect(subject).to match_array(
+      expect(burndown_events).to match_array(
         [
           { created_at: Date.new(2017, 2, 28).beginning_of_day, weight: 2, action: 'created' },
           { created_at: Date.new(2017, 2, 28).beginning_of_day, weight: 2, action: 'closed' },
@@ -34,13 +34,13 @@ RSpec.describe Burndown, feature_category: :team_planning do
     context 'when issues belong to a public project' do
       let_it_be(:non_member) { create(:user) }
 
-      subject do
+      subject(:burndown_events) do
         project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
         described_class.new(milestone.issues_visible_to_user(non_member), milestone.start_date, milestone.due_date).as_json.each { |event| event[:created_at] = event[:created_at].to_date }
       end
 
       it 'does not include confidential issues for users who are not project members' do
-        expect(subject).to match_array(
+        expect(burndown_events).to match_array(
           [
             { created_at: Date.new(2017, 2, 28).beginning_of_day, weight: 2, action: 'created' },
             { created_at: Date.new(2017, 2, 28).beginning_of_day, weight: 2, action: 'closed' },
@@ -56,19 +56,19 @@ RSpec.describe Burndown, feature_category: :team_planning do
     it "returns empty array if milestone start date is nil" do
       milestone.update!(start_date: nil)
 
-      expect(subject).to eq([])
+      expect(burndown_events).to eq([])
     end
 
     it "returns empty array if milestone due date is nil" do
       milestone.update!(due_date: nil)
 
-      expect(subject).to eq([])
+      expect(burndown_events).to eq([])
     end
 
     it "counts until today if milestone due date > Date.today" do
       travel_to(milestone.due_date - 1.day)
 
-      expect(subject.max_by { |event| event[:created_at] }[:created_at].to_date).to eq(Date.today)
+      expect(burndown_events.max_by { |event| event[:created_at] }[:created_at].to_date).to eq(Date.today)
     end
 
     it "ignores follow-up events with the same action" do
@@ -76,8 +76,8 @@ RSpec.describe Burndown, feature_category: :team_planning do
       event1 = create(:closed_issue_event, target: milestone.issues.first, created_at: milestone.start_date + 2.minutes)
       event2 = create(:closed_issue_event, target: milestone.issues.first, created_at: milestone.start_date + 3.minutes)
 
-      expect(closed_at_time(subject, event1.created_at).size).to eq(1)
-      expect(closed_at_time(subject, event2.created_at).size).to eq(0)
+      expect(closed_at_time(burndown_events, event1.created_at).size).to eq(1)
+      expect(closed_at_time(burndown_events, event2.created_at).size).to eq(0)
     end
 
     context "when all closed issues do not have closed events" do
@@ -86,7 +86,7 @@ RSpec.describe Burndown, feature_category: :team_planning do
       end
 
       it "considers closed_at as milestone start date" do
-        expect(subject).to match_array(
+        expect(burndown_events).to match_array(
           [
             { created_at: Date.new(2017, 2, 28).beginning_of_day, weight: 2, action: 'created' },
             { created_at: Date.new(2017, 3, 1).beginning_of_day,  weight: 2, action: 'created' },
@@ -169,7 +169,7 @@ RSpec.describe Burndown, feature_category: :team_planning do
     let(:project) { create(:project) }
     let(:milestone) { create(:milestone, project: project, start_date: start_date, due_date: due_date) }
 
-    subject { described_class.new(milestone.issues_visible_to_user(user), milestone.start_date, milestone.due_date).as_json }
+    subject(:burndown_events) { described_class.new(milestone.issues_visible_to_user(user), milestone.start_date, milestone.due_date).as_json }
 
     before do
       project.add_developer(user)
@@ -179,11 +179,13 @@ RSpec.describe Burndown, feature_category: :team_planning do
       travel_to(milestone.due_date) do
         create(:issue, milestone: milestone, weight: 2, project: project, author: user)
 
-        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { subject }
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { burndown_events }
 
         create_list(:issue, 3, milestone: milestone, weight: 2, project: project, author: user)
 
-        expect { subject }.not_to exceed_all_query_limit(control)
+        expect do
+          described_class.new(milestone.issues_visible_to_user(user), milestone.start_date, milestone.due_date).as_json
+        end.not_to exceed_all_query_limit(control)
       end
     end
   end

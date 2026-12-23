@@ -7,7 +7,7 @@ title: SQL views
 
 ## Overview
 
-At GitLab, we use SQL views as an abstraction layer over PostgreSQL's system catalogs (`pg_*` tables). This makes it easier to query the system catalogs from Rails.
+At GitLab, we use SQL views as an abstraction layer over PostgreSQL system catalogs (`pg_*` tables). This makes it easier to query the system catalogs from Rails.
 
 ## Example
 
@@ -27,7 +27,7 @@ module Gitlab
 end
 ```
 
-This allows us to manage database maintenance tasks through Ruby code:
+This means we can manage database maintenance tasks through Ruby code:
 
 ```ruby
 Gitlab::Database::PostgresSequence.by_table_name('web_hook_logs')
@@ -44,15 +44,15 @@ Gitlab::Database::PostgresSequence.by_table_name('web_hook_logs')
 
 Using these views provides several advantages:
 
-1. **ActiveRecord Integration**: Complex PostgreSQL metadata queries are wrapped in familiar ActiveRecord models
-1. **Maintenance Automation**: Enables automated database maintenance tasks through Ruby code
-1. **Monitoring**: Simplifies database health monitoring and metrics collection
-1. **Consistency**: Provides a standardized interface for database operations
+1. **ActiveRecord integration**: Complex PostgreSQL metadata queries are wrapped in familiar ActiveRecord models.
+1. **Maintenance automation**: Enables automated database maintenance tasks through Ruby code.
+1. **Monitoring**: Simplifies database health monitoring and metrics collection.
+1. **Consistency**: Provides a standardized interface for database operations.
 
 ## Drawbacks
 
 1. **Performance overhead**: Views can introduce additional query overhead due to materialization and computation on access.
-1. **Debugging complexity**: Debugging can become more challenging because you need to trace through both the Ruby/Rails layer and the PostgreSQL.
+1. **Debugging complexity**: Debugging can become more challenging because you need to trace through both the Ruby/Rails layer and the PostgreSQL layer.
 1. **Migration challenges**: Views need to be managed carefully during schema migrations. If underlying tables change, you need to ensure views are updated accordingly. Rails migrations don't handle views as seamlessly as they handle regular tables.
 1. **Maintenance overhead**: Views add another layer of programming languages to maintain in your database schema.
 1. **Testing complexity**: Testing code that relies on views often requires more testing setup.
@@ -76,7 +76,7 @@ RSpec.describe Gitlab::Database::PostgresSequence do
 end
 ```
 
-## Further Reading
+## Further reading
 
 - [PostgreSQL System Catalogs](https://www.postgresql.org/docs/16/catalogs.html)
 - [PostgreSQL Views](https://www.postgresql.org/docs/16/sql-createview.html)

@@ -6,12 +6,6 @@ import { __, n__ } from '~/locale';
 import getGroupProjects from '../graphql/queries/get_group_projects.query.graphql';
 
 export default {
-  i18n: {
-    selectAllLabel: __('Select all'),
-    clearAllLabel: __('Clear all'),
-    projectDropdownHeader: __('Projects'),
-    projectDropdownAllProjects: __('All projects'),
-  },
   name: 'SelectProjectsDropdown',
   components: {
     GlCollapsibleListbox,
@@ -144,14 +138,14 @@ export default {
     searchable
     is-check-centered
     :placement="placement"
-    :header-text="$options.i18n.projectDropdownHeader"
+    :header-text="__('Projects')"
     :items="listBoxItems"
     :infinite-scroll="projectsPageInfo.hasNextPage"
     :infinite-scroll-loading="loading"
     :loading="loading"
     :selected="selectedProjectsIds"
-    :show-select-all-button-label="$options.i18n.selectAllLabel"
-    :reset-button-label="$options.i18n.clearAllLabel"
+    :show-select-all-button-label="__('Select all')"
+    :reset-button-label="__('Clear all')"
     :toggle-text="dropdownPlaceholder"
     @bottom-reached="loadMoreProjects"
     @reset="resetAllProjects"

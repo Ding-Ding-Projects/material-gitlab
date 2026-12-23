@@ -4,6 +4,7 @@ import Vue from 'vue';
 import Vuex from 'vuex';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { TEST_HOST } from 'helpers/test_constants';
+import { stubComponent } from 'helpers/stub_component';
 import GeoSitesFilters from 'ee/geo_sites/components/geo_sites_filters.vue';
 import { HEALTH_STATUS_UI, STATUS_FILTER_QUERY_PARAM } from 'ee/geo_sites/constants';
 import * as urlUtils from '~/lib/utils/url_utility';
@@ -44,7 +45,9 @@ describe('GeoSitesFilters', () => {
         ...defaultProps,
         ...props,
       },
-      stubs: { GlTab },
+      stubs: {
+        GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
+      },
     });
   };
 
@@ -180,10 +183,12 @@ describe('GeoSitesFilters', () => {
         store.state.searchFilter = MOCK_SEARCH;
       });
 
-      it('calls urlUtils.updateHistory when updated', () => {
-        expect(urlUtils.updateHistory).toHaveBeenCalledWith({
-          replace: true,
-          url: `${TEST_HOST}/?search=test+search`,
+      describe('when updated', () => {
+        it('calls urlUtils.updateHistory', () => {
+          expect(urlUtils.updateHistory).toHaveBeenCalledWith({
+            replace: true,
+            url: `${TEST_HOST}/?search=test+search`,
+          });
         });
       });
     });

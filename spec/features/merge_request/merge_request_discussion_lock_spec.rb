@@ -20,9 +20,9 @@ RSpec.describe 'Merge Request Discussion Lock', :js, feature_category: :code_rev
     end
 
     it 'the user can lock the merge_request' do
-      find('#new-actions-header-dropdown button').click
+      find('#new-actions-header-dropdown').click_button
 
-      expect(page).to have_content('Lock discussion')
+      expect(page).to have_text('Lock discussion')
     end
   end
 
@@ -33,9 +33,9 @@ RSpec.describe 'Merge Request Discussion Lock', :js, feature_category: :code_rev
     end
 
     it 'the user can unlock the merge_request' do
-      find('#new-actions-header-dropdown button').click
+      find('#new-actions-header-dropdown').click_button
 
-      expect(page).to have_content('Unlock discussion')
+      expect(page).to have_text('Unlock discussion')
     end
   end
 end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IncidentManagement::BasePendingEscalation do
+RSpec.describe IncidentManagement::BasePendingEscalation, feature_category: :incident_management do
   let(:klass) do
     Class.new(ApplicationRecord) do
       include IncidentManagement::BasePendingEscalation

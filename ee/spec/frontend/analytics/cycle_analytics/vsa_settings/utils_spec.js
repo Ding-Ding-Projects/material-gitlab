@@ -16,13 +16,15 @@ import {
 import { labelStartEvent, labelEndEvent } from 'ee_jest/analytics/cycle_analytics/mock_data';
 
 describe('cleanStageName', () => {
-  it.each`
+  describe.each`
     value       | result
     ${'Issue'}  | ${'issue'}
     ${' Code '} | ${'code'}
     ${'PlAn '}  | ${'plan'}
-  `('returns `$result` when given `$value`', ({ result, value }) => {
-    expect(cleanStageName(value)).toBe(result);
+  `('when given `$value`', ({ result, value }) => {
+    it(`returns \`${result}\``, () => {
+      expect(cleanStageName(value)).toBe(result);
+    });
   });
 });
 
@@ -58,7 +60,7 @@ describe('validateStage', () => {
   });
 
   describe('event fields', () => {
-    it(`returns correct error message when no start event set`, () => {
+    it(`returns correct error message with no start event set`, () => {
       const result = validateStage({ currentStage: defaultFields });
 
       expectFieldError({
@@ -75,30 +77,42 @@ describe('validateStage', () => {
       expectFieldError({ result, error: 'End event is required', field: 'endEventIdentifier' });
     });
 
-    it('returns the correct error message when start event label is required', () => {
-      const result = validateStage({
-        currentStage: {
-          name: 'cool stage',
-          startEventIdentifier: labelStartEvent.identifier,
-          endEventIdentifier: 'end-event',
-        },
-        labelEvents: [labelStartEvent.identifier],
+    describe('when start event label is required', () => {
+      let result;
+
+      beforeEach(() => {
+        result = validateStage({
+          currentStage: {
+            name: 'cool stage',
+            startEventIdentifier: labelStartEvent.identifier,
+            endEventIdentifier: 'end-event',
+          },
+          labelEvents: [labelStartEvent.identifier],
+        });
       });
 
-      expectFieldError({ result, error: 'Label is required', field: 'startEventLabelId' });
+      it('returns the correct error message', () => {
+        expectFieldError({ result, error: 'Label is required', field: 'startEventLabelId' });
+      });
     });
 
-    it('returns the correct error message when end event label is required', () => {
-      const result = validateStage({
-        currentStage: {
-          ...defaultFields,
-          startEventIdentifier: labelStartEvent.identifier,
-          endEventIdentifier: labelEndEvent.identifier,
-        },
-        labelEvents: [labelEndEvent.identifier],
+    describe('when end event label is required', () => {
+      let result;
+
+      beforeEach(() => {
+        result = validateStage({
+          currentStage: {
+            ...defaultFields,
+            startEventIdentifier: labelStartEvent.identifier,
+            endEventIdentifier: labelEndEvent.identifier,
+          },
+          labelEvents: [labelEndEvent.identifier],
+        });
       });
 
-      expectFieldError({ result, error: 'Label is required', field: 'endEventLabelId' });
+      it('returns the correct error message', () => {
+        expectFieldError({ result, error: 'Label is required', field: 'endEventLabelId' });
+      });
     });
   });
 });

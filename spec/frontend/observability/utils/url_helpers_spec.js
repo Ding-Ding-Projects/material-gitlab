@@ -17,8 +17,10 @@ describe('URL Helper Utilities', () => {
       expect(buildIframeUrl(path, baseUrl)).toBe(expected);
     });
 
-    it('returns null when baseUrl is empty', () => {
-      expect(buildIframeUrl('/dashboards', '')).toBeNull();
+    describe('when baseUrl is empty', () => {
+      it('returns null', () => {
+        expect(buildIframeUrl('/dashboards', '')).toBeNull();
+      });
     });
 
     describe('with extraParams', () => {
@@ -45,10 +47,12 @@ describe('URL Helper Utilities', () => {
         expect(url.searchParams.getAll('tab')).toHaveLength(1);
       });
 
-      it('returns the base URL unchanged when extraParams is null', () => {
-        expect(buildIframeUrl('/dashboards', 'https://example.com', null)).toBe(
-          'https://example.com/dashboards',
-        );
+      describe('when extraParams is null', () => {
+        it('returns the base URL unchanged', () => {
+          expect(buildIframeUrl('/dashboards', 'https://example.com', null)).toBe(
+            'https://example.com/dashboards',
+          );
+        });
       });
     });
   });

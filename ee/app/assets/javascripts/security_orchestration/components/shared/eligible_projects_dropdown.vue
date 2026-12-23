@@ -6,6 +6,7 @@ import BaseItemsDropdown from './base_items_dropdown.vue';
 import ProjectsCountMessage from './projects_count_message.vue';
 import {
   PROJECT_DROPDOWN_I18N,
+  hydrateInBatches,
   createDebouncedSearch,
   normalizeSearchTerm,
   projectsToListboxItems,
@@ -13,6 +14,7 @@ import {
   getDropdownVariant,
   getProjectsText,
   filterExistingSelectedIds,
+  withUnresolvedSelections,
   SHARED_DROPDOWN_PROPS,
 } from './project_dropdown_utils';
 
@@ -127,22 +129,23 @@ export default {
   created() {
     this.debouncedSearch = createDebouncedSearch(this.setSearchTerm);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
     async fetchProjectsByIds() {
-      try {
-        const { data } = await this.$apollo.query({
-          query: getSppEligibleProjects,
-          variables: {
-            ...this.pathVariable,
-            ids: this.selectedButNotLoadedProjectIds,
-          },
-        });
-        const newProjects = get(data, `${ELIGIBLE_PROJECTS_PATH}.nodes`, []);
-        this.projects = uniqBy([...this.projects, ...newProjects], 'id');
-      } catch {
+      // The `ids` argument is capped at MAX_HYDRATION_IDS server side, and exceeding it fails the
+      // whole query, which would leave every selection unhydrated.
+      const { projects, failed } = await hydrateInBatches(
+        this.selectedButNotLoadedProjectIds,
+        (ids) =>
+          this.$apollo
+            .query({ query: getSppEligibleProjects, variables: { ...this.pathVariable, ids } })
+            .then(({ data }) => get(data, `${ELIGIBLE_PROJECTS_PATH}.nodes`, [])),
+      );
+      this.projects = uniqBy([...this.projects, ...projects], 'id');
+
+      if (failed) {
         this.$emit('projects-query-error');
       }
     },
@@ -174,10 +177,22 @@ export default {
       this.searchTerm = normalizeSearchTerm(searchTerm);
     },
     selectItems(selected) {
-      const ids = this.multiple ? selected : [selected];
-      const selectedItems = this.projects.filter(({ id }) => ids.includes(id));
-      const payload = this.multiple ? selectedItems : selectedItems[0];
-      this.$emit('select', payload);
+      if (!this.multiple) {
+        this.$emit(
+          'select',
+          this.projects.find(({ id }) => id === selected),
+        );
+        return;
+      }
+
+      const selectedItems = this.projects.filter(({ id }) => selected.includes(id));
+      this.$emit(
+        'select',
+        withUnresolvedSelections(selectedItems, this.selectedButNotLoadedProjectIds, this.projects),
+      );
+    },
+    clearAll() {
+      this.$emit('select', this.multiple ? [] : undefined);
     },
   },
 };
@@ -199,7 +214,7 @@ export default {
     :item-type-name="__('projects')"
     @bottom-reached="fetchMoreItems"
     @search="debouncedSearch"
-    @reset="selectItems([])"
+    @reset="clearAll"
     @select="selectItems"
     @select-all="selectItems"
   >

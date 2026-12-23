@@ -8,6 +8,8 @@ module Gitlab
           def perform!
             pipeline.stages.flat_map(&:statuses).each do |job|
               next unless job.is_a?(::Ci::Processable) && job.has_environment_keyword?
+              # A failure here would overwrite failure_reason and hide the rules error.
+              next if job.rules_parse_failure?
 
               ensure_environment(job)
             end

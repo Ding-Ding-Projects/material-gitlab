@@ -1,11 +1,12 @@
 import Vue from 'vue';
-import { GlToast } from '@gitlab/ui';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { apolloProvider } from '~/graphql_shared/issuable_client';
-import { convertObjectPropsToCamelCase, parseBoolean } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { registerNavShortcutLinks } from '~/lib/utils/navigation_utility';
 import { CONTEXT_NAMESPACE_GROUPS } from './constants';
+import { sidebarMenuState } from './state';
 import createStore from './components/global_search/store';
 import {
   bindSuperSidebarCollapsedEvents,
@@ -13,10 +14,10 @@ import {
 } from './super_sidebar_collapsed_state_manager';
 import SuperSidebar from './components/super_sidebar.vue';
 import SuperTopbar from './components/super_topbar.vue';
+import SettingsSideNav from './components/settings_side_nav.vue';
 
 export { initPageBreadcrumbs } from './super_sidebar_breadcrumbs';
 
-Vue.use(GlToast);
 Vue.use(VueApollo);
 
 const getTrialStatusWidgetData = (sidebarData) => {
@@ -54,6 +55,8 @@ export const getSuperSidebarData = () => {
 
   const { sidebar, commandPalette, isSaas } = el.dataset;
   const sidebarData = JSON.parse(sidebar);
+  sidebarMenuState.items = sidebarData.current_menu_items || [];
+  sidebarData.current_menu_items = sidebarMenuState.items;
   const searchData = convertObjectPropsToCamelCase(sidebarData.search);
   const { searchContext } = searchData;
   const currentPath = sidebarData?.current_context?.item?.fullPath;
@@ -96,12 +99,33 @@ export const initSuperSidebar = ({ el, currentPath, isSaas, sidebarData }) => {
       currentPath,
       ...getTrialStatusWidgetData(sidebarData),
       resourceId: sidebarData.current_context?.item?.id,
-      aiSearchAvailable: parseBoolean(sidebarData.ai_search_available),
+      explorePagesAvailable: parseBoolean(sidebarData.explore_pages_available),
       isSaas: parseBoolean(isSaas),
     },
     component: SuperSidebar,
     props: {
       sidebarData,
+    },
+  });
+};
+
+export const initSettingsSideNav = ({ sidebarData } = {}) => {
+  const el = document.getElementById('js-settings-side-nav');
+  if (!el) return false;
+
+  const { menuId } = el.dataset;
+  const item = sidebarData?.current_menu_items?.find(({ id }) => id === menuId);
+  if (!item) return false;
+
+  return initVueApp({
+    el,
+    name: 'SettingsSideNavRoot',
+    component: SettingsSideNav,
+    provide: {
+      panelType: sidebarData.panel_type,
+    },
+    props: {
+      item,
     },
   });
 };

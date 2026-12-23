@@ -21,7 +21,7 @@ export default {
     UpstreamsList,
   },
   mixins: [upstreamsFetchMixin, glAbilitiesMixin()],
-  inject: ['fullPath', 'i18n', 'maxRegistriesCount'],
+  inject: ['i18n', 'maxRegistriesCount'],
   data() {
     return {
       registriesCount: null,

@@ -39,7 +39,7 @@ RSpec.describe SecretsManagement::GroupUserJwt, feature_category: :secrets_manag
         nbf: now,
         exp: now + described_class::DEFAULT_TTL.to_i,
         jti: 'test-uuid',
-        aud: 'http://127.0.0.1:9800',
+        aud: SecretsManagement::OpenbaoTestSetup::SERVER_ADDRESS_WITH_HTTP,
         sub: "user:#{user.username}",
         secrets_manager_scope: 'user',
         correlation_id: 'test-correlation-id'
@@ -69,8 +69,8 @@ RSpec.describe SecretsManagement::GroupUserJwt, feature_category: :secrets_manag
           expect(payload[:role_id]).to eq(Gitlab::Access::OWNER.to_s)
         end
 
-        it 'includes groups claim with the group' do
-          expect(payload[:groups]).to eq([group.id.to_s])
+        it 'does not include a groups claim' do
+          expect(payload).not_to have_key(:groups)
         end
 
         it 'does not include project claims' do
@@ -91,10 +91,6 @@ RSpec.describe SecretsManagement::GroupUserJwt, feature_category: :secrets_manag
             user_login: other_user.username,
             user_email: other_user.email
           )
-        end
-
-        it 'includes empty groups claim' do
-          expect(payload[:groups]).to eq([])
         end
 
         it 'includes role_id as no access' do
@@ -138,10 +134,6 @@ RSpec.describe SecretsManagement::GroupUserJwt, feature_category: :secrets_manag
           group_id: subgroup.id.to_s,
           group_path: subgroup.full_path
         )
-      end
-
-      it 'includes all relevant groups in hierarchy user is member of' do
-        expect(payload[:groups]).to match_array([subgroup.id.to_s, parent_group.id.to_s])
       end
 
       it 'includes the highest access level in the hierarchy' do
@@ -201,11 +193,8 @@ RSpec.describe SecretsManagement::GroupUserJwt, feature_category: :secrets_manag
           .to eq(Gitlab::Access::NO_ACCESS)
       end
 
-      it 'resolves role_id through the share to Owner, consistent with the groups claim', :aggregate_failures do
-        # role_id and the groups claim are computed via separate code paths;
-        # both must resolve the share so the JWT stays internally consistent.
+      it 'resolves role_id through the share to Owner' do
         expect(payload[:role_id]).to eq(Gitlab::Access::OWNER.to_s)
-        expect(payload[:groups]).to include(target_subgroup.id.to_s)
       end
     end
 
@@ -214,10 +203,9 @@ RSpec.describe SecretsManagement::GroupUserJwt, feature_category: :secrets_manag
 
       let(:current_user) { admin_user }
 
-      it 'resolves role_id to NO_ACCESS, not implicitly granting Owner to admins', :aggregate_failures do
+      it 'resolves role_id to NO_ACCESS, not implicitly granting Owner to admins' do
         # only_concrete_membership: true must prevent the admin bypass path
         expect(payload[:role_id]).to eq(Gitlab::Access::NO_ACCESS.to_s)
-        expect(payload[:groups]).to eq([])
       end
     end
 
@@ -268,7 +256,7 @@ RSpec.describe SecretsManagement::GroupUserJwt, feature_category: :secrets_manag
         'user_id' => user.id.to_s,
         'secrets_manager_scope' => 'user'
       )
-      expect(claims['groups']).to include(group.id.to_s)
+      expect(claims).not_to have_key('groups')
       expect(claims).not_to have_key('project_id')
     end
 

@@ -17,9 +17,10 @@ module Gitlab
     class Keep
       attr_reader :filter_identifiers
 
-      def initialize(logger: nil, filter_identifiers: nil)
+      def initialize(logger: nil, filter_identifiers: nil, target_branch: 'master')
         @logger = logger || Logger.new(nil)
         @filter_identifiers = filter_identifiers
+        @target_branch = target_branch
       end
 
       # This method is used to filter for each change at more granular level. For example:
@@ -76,15 +77,32 @@ module Gitlab
       # @param [Boolean] push_when_conflict Global flag to allow pushing when MR has conflicts (default: true)
       # @return [Boolean] Whether to push code
       def should_push_code?(change, push_when_approved, push_when_conflict: true)
+        return false unless change.update_required?(:code)
         return true if change.has_conflicts && push_when_conflict
         return false if change.already_approved? && !push_when_approved
 
-        change.update_required?(:code)
+        true
       end
+
+      # By default a change is skipped when a closed MR already exists for its branch, so a human closing
+      # the MR is respected. Keeps that regenerate the same branch on every run can override this to
+      # recreate the MR regardless.
+      #
+      # @return [Boolean] Whether to recreate the MR even if a closed one exists
+      def recreate_when_closed?
+        false
+      end
+
+      # Runs after the MR is created or updated, for work that needs the MR to exist, such as reading its approval
+      # rules. Errors are logged and don't stop the run.
+      #
+      # @param change [Change] the change the MR was created or updated for
+      # @param merge_request [Hash] the MR from the merge requests API
+      def after_merge_request(change, merge_request); end
 
       private
 
-      attr_reader :logger
+      attr_reader :logger, :target_branch
     end
   end
 end

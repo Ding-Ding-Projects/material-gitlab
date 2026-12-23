@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.shared_examples 'authorize read pipeline' do
-  context 'public project with private builds' do
+  context 'with public project with private builds' do
     let_it_be(:project) { create(:project, :public, :builds_private) }
 
     let(:comparison_status) { {} }
@@ -149,12 +149,12 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       it_behaves_like 'update invalid issuable', MergeRequest
     end
 
-    context 'overriding approvers per MR' do
+    context 'when overriding approvers per MR' do
       before do
         project.update!(approvals_before_merge: 1)
       end
 
-      context 'enabled' do
+      context 'when enabled' do
         before do
           project.update!(disable_overriding_approvers_per_merge_request: false)
         end
@@ -188,7 +188,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         end
       end
 
-      context 'disabled' do
+      context 'when disabled' do
         let_it_be(:new_approver) { create(:user, developer_of: project) }
 
         before do
@@ -222,7 +222,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         project.update!(approvals_before_merge: 2)
       end
 
-      context 'approvals_before_merge not set for the existing MR' do
+      context 'when approvals_before_merge is not set for the existing MR' do
         context 'when it is less than the one in the target project' do
           before do
             update_merge_request(approvals_before_merge: 1)
@@ -269,7 +269,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         end
       end
 
-      context 'approvals_before_merge set for the existing MR' do
+      context 'when approvals_before_merge is set for the existing MR' do
         before do
           merge_request.update_attribute(:approvals_before_merge, 4)
         end
@@ -345,7 +345,9 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       let(:project) { fork_project(upstream, nil, repository: true) }
 
       context 'when the MR target upstream' do
-        let(:merge_request) { create(:merge_request, title: 'This is targeting upstream', source_project: project, target_project: upstream) }
+        let(:merge_request) do
+          create(:merge_request, title: 'This is targeting upstream', source_project: project, target_project: upstream)
+        end
 
         before do
           upstream.add_developer(user)
@@ -356,7 +358,9 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       end
 
       context 'when the MR target the fork' do
-        let(:merge_request) { create(:merge_request, title: 'This is targeting the fork', source_project: project, target_project: project) }
+        let(:merge_request) do
+          create(:merge_request, title: 'This is targeting the fork', source_project: project, target_project: project)
+        end
 
         it_behaves_like 'approvals_before_merge param'
       end
@@ -393,7 +397,8 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           let_it_be(:project) { create(:project, :repository, approvals_before_merge: 0) }
 
           before do
-            create(:ci_empty_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
+            create(:ci_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch,
+              head_pipeline_of: merge_request)
           end
 
           it_behaves_like 'merge MR when checks pass'
@@ -403,7 +408,8 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           let_it_be(:project) { create(:project, :repository, approvals_before_merge: 1) }
 
           before do
-            create(:ci_pipeline, :success, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
+            create(:ci_pipeline, :success, project: project, sha: merge_request.diff_head_sha,
+              ref: merge_request.source_branch, head_pipeline_of: merge_request)
           end
 
           it_behaves_like 'merge MR when checks pass'
@@ -413,7 +419,8 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           let_it_be(:project) { create(:project, :repository, approvals_before_merge: 1) }
 
           before do
-            create(:ci_empty_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
+            create(:ci_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch,
+              head_pipeline_of: merge_request)
           end
 
           it_behaves_like 'merge MR when checks pass'
@@ -422,10 +429,13 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         context 'when pipeline has succeeded and approvals are given' do
           let_it_be(:project) { create(:project, :repository, approvals_before_merge: 1) }
           let_it_be(:approver) { create(:user) }
-          let(:merge_request) { create(:merge_request_with_diffs, source_project: project, author: author, approval_users: [approver]) }
+          let(:merge_request) do
+            create(:merge_request_with_diffs, source_project: project, author: author, approval_users: [approver])
+          end
 
           before do
-            create(:ci_pipeline, :success, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
+            create(:ci_pipeline, :success, project: project, sha: merge_request.diff_head_sha,
+              ref: merge_request.source_branch, head_pipeline_of: merge_request)
           end
 
           it 'returns :failed' do
@@ -472,7 +482,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       expect(RebaseWorker).to receive(:perform_async).with(merge_request.id, user.id, false)
     end
 
-    context 'approvals pending' do
+    context 'when approvals are pending' do
       let(:project) { create(:project, :repository, approvals_before_merge: 1) }
 
       it 'returns 200' do
@@ -482,6 +492,26 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
         expect(response).to have_gitlab_http_status(:ok)
       end
+    end
+  end
+
+  describe 'GET #discussions', feature_category: :dap_code_review do
+    # The discussions schema doesn't list diff note fields, so a plain discussion note carries the finding.
+    let!(:finding_note) do
+      create(:discussion_note_on_merge_request, noteable: merge_request, project: project)
+    end
+
+    before do
+      create(:duo_code_review_finding, note: finding_note, severity: :major, category: 'logic-error', depth: :standard)
+    end
+
+    it 'exposes the finding classification on its note' do
+      get :discussions, params: { namespace_id: project.namespace, project_id: project, id: merge_request.iid }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response).to match_response_schema('entities/discussions')
+      expect(json_response.first['notes'].first['duo_code_review_finding'])
+        .to eq('severity' => 'major', 'category' => 'logic-error', 'depth' => 'standard')
     end
   end
 
@@ -496,31 +526,36 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       }
     end
 
-    subject { get :edit, params: params }
+    subject(:get_edit) { get :edit, params: params }
 
-    context 'default templates' do
+    context 'for default templates' do
       let(:selected_field) { 'data-default="Default"' }
       let(:files) { { '.gitlab/merge_request_templates/Default.md' => '' } }
       let(:project) { create(:project, :custom_repo, files: files) }
 
       context 'when a merge request description has content' do
-        let(:merge_request) { create(:merge_request_with_diffs, source_project: project, author: author, description: 'An existing description') }
+        let(:merge_request) do
+          create(:merge_request_with_diffs, source_project: project, author: author,
+            description: 'An existing description')
+        end
 
         it 'does not select a default template' do
-          subject
+          get_edit
 
           expect(response.body).not_to include(selected_field)
         end
       end
 
       context 'when a merge request description is blank' do
-        let(:merge_request) { create(:merge_request_with_diffs, source_project: project, author: author, description: '') }
+        let(:merge_request) do
+          create(:merge_request_with_diffs, source_project: project, author: author, description: '')
+        end
 
         context 'when a default template does not exist in the repository' do
           let(:project) { create(:project) }
 
           it 'does not select a default template' do
-            subject
+            get_edit
 
             expect(response.body).not_to include(selected_field)
           end
@@ -528,7 +563,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
         context 'when a default template exists in the repository' do
           it 'does not select a default template' do
-            subject
+            get_edit
 
             expect(response.body).not_to include(selected_field)
           end
@@ -538,9 +573,14 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
   end
 
   describe 'GET #license_scanning_reports', feature_category: :software_composition_analysis do
-    let(:comparison_status) { { status: :parsed, data: { new_licenses: [], existing_licenses: [], removed_licenses: [] } } }
+    let(:comparison_status) do
+      { status: :parsed, data: { new_licenses: [], existing_licenses: [], removed_licenses: [] } }
+    end
+
     let(:expected_response) { { "new_licenses" => [], "existing_licenses" => [], "removed_licenses" => [] } }
-    let_it_be_with_reload(:merge_request) { create(:ee_merge_request, :with_cyclonedx_reports, source_project: project, author: author) }
+    let_it_be_with_reload(:merge_request) do
+      create(:ee_merge_request, :with_cyclonedx_reports, source_project: project, author: author)
+    end
 
     let(:params) do
       {
@@ -559,8 +599,6 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         allow(merge_request).to receive(:compare_reports)
                                   .with(::Ci::CompareLicenseScanningReportsService, viewer)
                                   .and_return(comparison_status)
-
-        allow(merge_request).to receive(:has_denied_policies?).and_return(false)
       end
     end
 
@@ -569,11 +607,19 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
   end
 
   describe 'GET #license_scanning_reports_collapsed', feature_category: :software_composition_analysis do
-    let(:comparison_status) { { status: :parsed, data: { new_licenses: 0, existing_licenses: 0, removed_licenses: 0 } } }
-    let(:comparison_status_extended) { { status: :parsed, data: { new_licenses: [], existing_licenses: [], removed_licenses: [] } } }
+    let(:comparison_status) do
+      { status: :parsed, data: { new_licenses: 0, existing_licenses: 0, removed_licenses: 0 } }
+    end
+
+    let(:comparison_status_extended) do
+      { status: :parsed, data: { new_licenses: [], existing_licenses: [], removed_licenses: [] } }
+    end
+
     let(:expected_response) { { "new_licenses" => 0, "existing_licenses" => 0, "removed_licenses" => 0 } }
 
-    let_it_be_with_reload(:merge_request) { create(:ee_merge_request, :with_cyclonedx_reports, source_project: project, author: author) }
+    let_it_be_with_reload(:merge_request) do
+      create(:ee_merge_request, :with_cyclonedx_reports, source_project: project, author: author)
+    end
 
     let(:params) do
       {
@@ -597,8 +643,6 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
                                     { additional_params: { license_check: false } }
                                   )
                                   .and_return(comparison_status)
-
-        allow(merge_request).to receive(:has_denied_policies?).and_return(false)
       end
     end
 
@@ -606,8 +650,10 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     it_behaves_like 'authorize read pipeline'
   end
 
-  describe 'GET #metrics_reports', feature_category: :observability do
-    let_it_be_with_reload(:merge_request) { create(:ee_merge_request, :with_metrics_reports, source_project: project, author: author) }
+  describe 'GET #metrics_reports', feature_category: :code_testing do
+    let_it_be_with_reload(:merge_request) do
+      create(:ee_merge_request, :with_metrics_reports, source_project: project, author: author)
+    end
 
     let(:params) do
       {
@@ -622,7 +668,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     before do
       allow_next_found_instance_of(::MergeRequest) do |instance|
         allow(instance).to receive(:compare_reports)
-              .with(::Ci::CompareMetricsReportsService).and_return(comparison_status)
+              .with(::Ci::CompareMetricsReportsService, viewer).and_return(comparison_status)
       end
     end
 

@@ -8,6 +8,8 @@ module ProtectedEnvironments
       belongs_to :user
       belongs_to :group
 
+      delegate :project, :group, to: :protected_environment, prefix: true, allow_nil: true
+
       validate :validate_group_id
     end
 

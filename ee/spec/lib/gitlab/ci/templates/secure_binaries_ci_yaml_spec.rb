@@ -72,6 +72,61 @@ RSpec.describe 'Secure-Binaries.gitlab-ci.yml' do
       end
     end
 
+    context 'for gitlab-secret-scanning', feature_category: :secret_detection do
+      it 'includes gitlab-secret-scanning in secure binary analyzers' do
+        expect(secure_binaries_analyzers).to include('gitlab-secret-scanning')
+      end
+
+      it 'filters the secure binary analyzers by gitlab-secret-scanning' do
+        rules_conditional = extract_rules_conditional(secure_binaries['gitlab-secret-scanning'])
+        filter_expr = "$SECURE_BINARIES_ANALYZERS =~ /\\bgitlab-secret-scanning\\b/"
+        expect(rules_conditional).to include(filter_expr)
+      end
+    end
+
+    context 'when compared to the analyzer job templates' do
+      using RSpec::Parameterized::TableSyntax
+
+      # Where a .latest Jobs template requests a newer tag, the mirror follows the stable one,
+      # so this table reads only the stable templates.
+      where(:analyzer, :template_name, :version_path) do
+        # rubocop:disable Layout/LineLength -- TableSyntax
+        'gitlab-advanced-sast'     | 'Jobs/SAST'                       | %w[gitlab-advanced-sast variables SAST_ANALYZER_IMAGE_TAG]
+        'gitlab-advanced-sast-cpp' | 'Jobs/SAST'                       | %w[gitlab-advanced-sast-cpp variables SAST_ANALYZER_IMAGE_TAG]
+        'gitlab-advanced-sast-ext' | 'Jobs/SAST'                       | %w[gitlab-advanced-sast-ext variables SAST_ANALYZER_IMAGE_TAG]
+        'spotbugs'                 | 'Jobs/SAST'                       | %w[spotbugs-sast variables SAST_ANALYZER_IMAGE_TAG]
+        'sobelow'                  | 'Jobs/SAST'                       | %w[sobelow-sast variables SAST_ANALYZER_IMAGE_TAG]
+        'pmd-apex'                 | 'Jobs/SAST'                       | %w[pmd-apex-sast variables SAST_ANALYZER_IMAGE_TAG]
+        'kubesec'                  | 'Jobs/SAST'                       | %w[kubesec-sast variables SAST_ANALYZER_IMAGE_TAG]
+        'semgrep'                  | 'Jobs/SAST'                       | %w[semgrep-sast variables SAST_ANALYZER_IMAGE_TAG]
+        'kics'                     | 'Jobs/SAST-IaC'                   | %w[kics-iac-sast variables SAST_ANALYZER_IMAGE_TAG]
+        'secrets'                  | 'Jobs/Secret-Detection'           | %w[variables SECRETS_ANALYZER_VERSION]
+        'gitlab-secret-scanning'   | 'Jobs/Secret-Detection'           | %w[variables GSS_ANALYZER_VERSION]
+        'gemnasium'                | 'Jobs/Dependency-Scanning'        | %w[variables DS_MAJOR_VERSION]
+        'gemnasium-maven'          | 'Jobs/Dependency-Scanning'        | %w[variables DS_MAJOR_VERSION]
+        'gemnasium-python'         | 'Jobs/Dependency-Scanning'        | %w[variables DS_MAJOR_VERSION]
+        'dependency-scanning'      | 'Jobs/Dependency-Scanning.v2'     | %w[spec inputs analyzer_image_version default]
+        'dast'                     | 'Security/DAST'                   | %w[variables DAST_VERSION]
+        'dast'                     | 'Security/DAST-On-Demand-Scan'    | %w[variables DAST_VERSION]
+        'dast-runner-validation'   | 'Security/DAST-Runner-Validation' | %w[variables DAST_RUNNER_VALIDATION_VERSION]
+        # rubocop:enable Layout/LineLength
+      end
+
+      with_them do
+        let(:consumer) do
+          YAML.safe_load(
+            Gitlab::Template::GitlabCiYmlTemplate.find(template_name).content,
+            permitted_classes: Gitlab::Ci::Config::Yaml::Loader::AVAILABLE_TAGS
+          )
+        end
+
+        it 'includes the same image version as the job template' do
+          version = secure_binaries[analyzer]["variables"]["SECURE_BINARIES_ANALYZER_VERSION"]
+          expect(version).to eq(consumer.dig(*version_path).to_s)
+        end
+      end
+    end
+
     context 'when compared to API-Security template' do
       let(:api_security_template) { Gitlab::Template::GitlabCiYmlTemplate.find('API-Security') }
       let(:api_security) { YAML.safe_load(api_security_template.content) }

@@ -52,5 +52,12 @@ describe('InsufficientPermissionsPopover', () => {
         'Only a project maintainer or owner can apply or disable profiles.',
       );
     });
+
+    it('renders a custom description', () => {
+      createComponent({ description: 'Custom description.' });
+
+      expect(wrapper.text()).toContain('Custom description.');
+      expect(wrapper.text()).not.toContain('project maintainer or owner');
+    });
   });
 });

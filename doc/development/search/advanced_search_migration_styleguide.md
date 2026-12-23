@@ -185,7 +185,7 @@ Use the following table to decide which helper to use when backfilling a field:
 | **Mechanism** | Search for documents missing the field, build references, track them through the bookkeeping pipeline for re-indexing. | Search for projects with documents missing the field, issue async `update_by_query` tasks with a Painless script. Uses dual-mode strategy: safe mode for large projects (one at a time), speed mode for small projects (can batch multiple together). |
 | **Best for** | Indices backed by an ActiveRecord model (`DOCUMENT_TYPE`) where the indexer populates the field on re-index. | Project-scoped indices (commits, blobs, wikis) where the field value is derived from the project/namespace and the index is populated by the Go-based indexer. |
 | **Batch limit** | 10,000 documents per search (Elasticsearch default). | Configurable `batch_size` per task (safe mode) and `speed_mode_batch_size` for batched updates (speed mode). Both tunable at runtime via migration state. |
-| **Concurrency** | Sequential. | Concurrent — up to `max_concurrent_tasks` (default: 50) projects processed simultaneously. Tunable at runtime via migration state. |
+| **Concurrency** | Sequential. | Concurrent - up to `max_concurrent_tasks` (default: 50) projects processed simultaneously. Tunable at runtime via migration state. |
 | **Optimization** | None - always sequential. | Automatically optimizes based on project size: careful processing for large projects (≥10k docs), batched processing for small projects. |
 
 ### Migration helpers
@@ -201,7 +201,7 @@ Requirements:
 - The mapping for the field should already be added
 - The field must always have a value. If the field can be null, use `Search::Elastic::MigrationReindexBasedOnSchemaVersion`
 - For single fields, define `field_name` method and `DOCUMENT_TYPE` constant
-- For multiple fields, define`field_names` method and `DOCUMENT_TYPE` constant
+- For multiple fields, define `field_names` method and `DOCUMENT_TYPE` constant
 
 > [!note]
 > This helper has a batch size limit of 10,000 items per query, which is Elasticsearch's default search
@@ -549,7 +549,8 @@ end
 
 Reindexes all documents in the database to the elastic search index respecting the `limited_indexing` setting.
 
-Requires the `DOCUMENT_TYPE` constant and `respect_limited_indexing?` method.
+Requires the `DOCUMENT_TYPE` constant and the `respect_limited_indexing?` and `item_to_preload` methods.
+`item_to_preload` returns the associations to preload for each batch, or `[]` for none.
 
 ```ruby
 class MigrationName < Elastic::Migration
@@ -565,12 +566,48 @@ class MigrationName < Elastic::Migration
   def respect_limited_indexing?
     true
   end
+
+  def item_to_preload
+    { project: :namespace }
+  end
 end
 ```
+
+You can override these optional methods:
+
+- `referenceable_documents(documents)`: returns the documents that can be serialized into a reference.
+  Use it to skip records that would raise in `track!`, such as a record whose project was deleted.
+- `preload_for_serialization(documents)`: loads data that `es_parent` needs and that `item_to_preload` can't preload
+  because it isn't an association.
+  It runs right before `track!`, and only when the batch has documents left to track.
+  For example, `Group#es_parent` reads `root_ancestor`, so group migrations run `GroupRootAncestorPreloader`:
+
+  ```ruby
+  extend ::Gitlab::Utils::Override
+
+  override :preload_for_serialization
+  def preload_for_serialization(groups)
+    ::Namespaces::Preloaders::GroupRootAncestorPreloader.new(groups).execute
+  end
+  ```
 
 You can test this migration with the `'migration reindexes all data'` shared examples.
 If the factory name differs from `DOCUMENT_TYPE`, override `factory_to_create_objects`
 with the correct factory name.
+
+The shared examples check for N+1 queries by running the migration on 1 record, then on 3.
+By default, they create the records with `create_list(factory_name, count)`.
+If an N+1 query happens only for some records, such as groups 3 or more levels deep,
+override `create_objects_for_query_count` to create those records:
+
+```ruby
+include_examples 'migration reindexes all data' do
+  let(:objects) { create_list(:group, 3) }
+  let(:create_objects_for_query_count) do
+    ->(count) { Array.new(count) { create(:group, parent: create(:group, parent: create(:group))) } }
+  end
+end
+```
 
 ```ruby
 include_examples 'migration reindexes all data' do
@@ -648,10 +685,6 @@ end
 Migrations must implement the `batch_update_script(projects)` method to enable batch processing in speed mode:
 
 ```ruby
-# Returns a Painless script that works across multiple projects
-# Receives an array of Project objects in this batch
-# @param projects [Array<Project>] Projects being batched together
-# @return [Hash] Script with :source and :params keys
 def batch_update_script(projects)
   # Build a lookup map from project data
   # IMPORTANT: Convert project IDs to strings to match keyword fields in Elasticsearch
@@ -665,13 +698,14 @@ end
 
 ##### Optional overrides
 
+Override `project_id_field` to change the Elasticsearch field that stores the project ID. The default is `'rid'`.
+Override `project_relation` to change eager loading. The default is `Project.with_namespace`.
+
 ```ruby
-# Override to change the Elasticsearch field storing project ID (default: 'rid')
 def project_id_field
   'rid'
 end
 
-# Override to customize eager loading (default: Project.with_namespace)
 def project_relation
   Project.includes(:namespace, :route)
 end
@@ -788,8 +822,8 @@ You can test this migration with the
 `'migration backfills a field using project-scoped update_by_query'` shared examples.
 The consuming spec must define two methods inside the `it_behaves_like` block:
 
-- `index_documents_for_projects(projects)` — indexes documents for the given projects.
-- `remove_field_from_indexed_documents(project_ids)` — removes the target field
+- `index_documents_for_projects(projects)` - indexes documents for the given projects.
+- `remove_field_from_indexed_documents(project_ids)` - removes the target field
   from indexed documents (project IDs are strings because `rid` is a keyword field).
 
 ```ruby
@@ -863,7 +897,7 @@ end
 - `throttle_delay` - Sets the wait time in between batch runs. This time should be set high enough to allow each migration batch
   enough time to finish. Additionally, the time should be less than 5 minutes because that is how often the
   [`Elastic::MigrationWorker`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/workers/elastic/migration_worker.rb)
-  cron worker runs. The default value is 3 minutes.
+  cron worker runs. The default value is 3 minutes. The minimum value is 2 seconds. Passing a lower value raises an `ArgumentError`.
 - `pause_indexing!` - Pause indexing while the migration runs. This setting records the indexing setting before
   the migration runs and set it back to that value when the migration is completed.
 - `space_requirements!` - Verify that enough free space is available in the cluster when the migration runs. This setting
@@ -894,7 +928,7 @@ end
 ### Reverting a migration
 
 If a migration fails or is halted on GitLab.com, we prefer to revert the change that introduced the migration. This
-prevents self-managed customers from receiving a broken migration and reduces the need for backports.
+prevents GitLab Self-Managed customers from receiving a broken migration and reduces the need for backports.
 
 ### Multi-version compatibility
 
@@ -914,7 +948,7 @@ code is reverted after the migration has started or after it is finished.
 
 For this reason we generally defer destructive actions (for example, deletions after
 some data is moved) to a later merge request after the migrations have
-completed successfully. To be safe, for self-managed customers we should also
+completed successfully. To be safe, for GitLab Self-Managed customers we should also
 defer it to another release if there is risk of important data loss.
 
 ## Calculating migration runtime
@@ -1063,7 +1097,7 @@ The MR assignee must:
 
 1. Ensure the dictionary file has the correct `marked_obsolete_by_url` and `marked_obsolete_in_milestone`.
 1. Verify that no references to the migration or spec files exist in the `.rubocop_todo/` directory.
-1. Remove any logic-handling backwards compatibility for this migration by
+1. Remove any logic handling backwards compatibility for this migration by
    looking for `Elastic::DataMigrationService.migration_has_finished?(:migration_name_in_lowercase)`.
 1. Push any required changes to the merge request.
 
@@ -1086,7 +1120,7 @@ The MR assignee must:
 
 ## ChatOps commands for monitoring migrations
 
-You can check migration status from Slack (or any ChatOps‑enabled channel) at any time:
+You can check migration status from Slack (or any ChatOps-enabled channel) at any time:
 
 ```plaintext
 /chatops gitlab run search_migrations --help

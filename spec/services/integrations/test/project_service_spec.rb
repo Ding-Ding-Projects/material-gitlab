@@ -14,14 +14,14 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
     let(:sample_data) { { data: 'sample' } }
     let(:success_result) { { success: true, result: {} } }
 
-    subject { described_class.new(integration, user, event).execute }
+    subject(:execute) { described_class.new(integration, user, event).execute }
 
     context 'without event specified' do
       it 'tests the integration with default data' do
         allow(Gitlab::DataBuilder::Push).to receive(:build_sample).and_return(sample_data)
 
         expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-        expect(subject).to eq(success_result)
+        expect(execute).to eq(success_result)
       end
 
       context 'with Integrations::PipelinesEmail' do
@@ -37,7 +37,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
         let(:event) { 'push' }
 
         it 'returns error message' do
-          expect(subject).to include({ status: :error, message: 'Testing not available for this event' })
+          expect(execute).to include({ status: :error, message: 'Testing not available for this event' })
         end
       end
 
@@ -55,7 +55,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow_next(MilestonesFinder).to receive(:execute).and_return([milestone])
 
           expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-          expect(subject).to eq(success_result)
+          expect(execute).to eq(success_result)
         end
       end
 
@@ -66,7 +66,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow(Gitlab::DataBuilder::Push).to receive(:build_sample).and_return(sample_data)
 
           expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-          expect(subject).to eq(success_result)
+          expect(execute).to eq(success_result)
         end
       end
 
@@ -77,7 +77,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow(Gitlab::DataBuilder::Push).to receive(:build_sample).and_return(sample_data)
 
           expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-          expect(subject).to eq(success_result)
+          expect(execute).to eq(success_result)
         end
       end
 
@@ -86,7 +86,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
 
         it 'returns error message if not enough data' do
           expect(integration).not_to receive(:test)
-          expect(subject).to include({ status: :error, message: 'Ensure the project has notes.' })
+          expect(execute).to include({ status: :error, message: 'Ensure the project has notes.' })
         end
 
         it 'executes integration' do
@@ -96,7 +96,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow_next(NotesFinder).to receive(:execute).and_return(Note.all)
 
           expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-          expect(subject).to eq(success_result)
+          expect(execute).to eq(success_result)
         end
       end
 
@@ -105,7 +105,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
 
         it 'returns error message if not enough data' do
           expect(integration).not_to receive(:test)
-          expect(subject).to include({ status: :error, message: 'Ensure the project has issues.' })
+          expect(execute).to include({ status: :error, message: 'Ensure the project has issues.' })
         end
 
         it 'executes integration' do
@@ -114,7 +114,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow_next(IssuesFinder).to receive(:execute).and_return([issue])
 
           expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-          expect(subject).to eq(success_result)
+          expect(execute).to eq(success_result)
         end
       end
 
@@ -136,7 +136,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
 
         it 'returns error message if not enough data' do
           expect(integration).not_to receive(:test)
-          expect(subject).to include({ status: :error, message: 'Ensure the project has merge requests.' })
+          expect(execute).to include({ status: :error, message: 'Ensure the project has merge requests.' })
         end
 
         it 'executes integration' do
@@ -144,7 +144,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow_next(MergeRequestsFinder).to receive(:execute).and_return([merge_request])
 
           expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-          expect(subject).to include(success_result)
+          expect(execute).to include(success_result)
         end
       end
 
@@ -156,7 +156,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
 
         it 'returns error message if not enough data' do
           expect(integration).not_to receive(:test)
-          expect(subject).to include({ status: :error, message: 'Ensure the project has deployments.' })
+          expect(execute).to include({ status: :error, message: 'Ensure the project has deployments.' })
         end
 
         it 'executes integration' do
@@ -164,7 +164,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow_next(DeploymentsFinder).to receive(:execute).and_return([deployment])
 
           expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-          expect(subject).to eq(success_result)
+          expect(execute).to eq(success_result)
         end
       end
 
@@ -174,7 +174,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
 
         it 'returns error message if not enough data' do
           expect(integration).not_to receive(:test)
-          expect(subject).to include({ status: :error, message: 'Ensure the project has CI pipelines.' })
+          expect(execute).to include({ status: :error, message: 'Ensure the project has CI pipelines.' })
         end
 
         it 'executes integration' do
@@ -182,7 +182,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow_next(Ci::PipelinesFinder).to receive(:execute).and_return([pipeline])
 
           expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-          expect(subject).to eq(success_result)
+          expect(execute).to eq(success_result)
         end
       end
 
@@ -195,12 +195,12 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow(project).to receive(:wiki_enabled?).and_return(false)
 
           expect(integration).not_to receive(:test)
-          expect(subject).to include({ status: :error, message: 'Ensure the wiki is enabled and has pages.' })
+          expect(execute).to include({ status: :error, message: 'Ensure the wiki is enabled and has pages.' })
         end
 
         it 'returns error message if not enough data' do
           expect(integration).not_to receive(:test)
-          expect(subject).to include({ status: :error, message: 'Ensure the wiki is enabled and has pages.' })
+          expect(execute).to include({ status: :error, message: 'Ensure the wiki is enabled and has pages.' })
         end
 
         it 'executes integration' do
@@ -208,7 +208,7 @@ RSpec.describe Integrations::Test::ProjectService, feature_category: :integratio
           allow(Gitlab::DataBuilder::WikiPage).to receive(:build).and_return(sample_data)
 
           expect(integration).to receive(:test).with(sample_data).and_return(success_result)
-          expect(subject).to eq(success_result)
+          expect(execute).to eq(success_result)
         end
       end
     end

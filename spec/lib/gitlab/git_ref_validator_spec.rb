@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::GitRefValidator, feature_category: :source_code_management do
   using RSpec::Parameterized::TableSyntax
@@ -21,8 +21,7 @@ RSpec.describe Gitlab::GitRefValidator, feature_category: :source_code_managemen
     ]
   end
 
-  # Invalid ref names that should fail validation
-  # Format: [ref_name, description]
+  # Invalid ref names that should fail validation, as [ref_name, description].
   # Ordered according to git-check-ref-format rules:
   # https://mirrors.edge.kernel.org/pub/software/scm/git/docs/git-check-ref-format.html
   let(:invalid_refs) do

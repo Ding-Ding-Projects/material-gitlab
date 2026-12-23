@@ -8,5 +8,3 @@ panels:
       xPos: 0
       width: 12 # Uses max width otherwise some elements can be hidden and fail the spec.
       height: 12
-    data:
-      namespace: vsd-test-group/vsd-project

@@ -3,7 +3,7 @@
 describe QA::Runtime::AllureReport do
   include QA::Support::Helpers::StubEnv
 
-  let(:rspec_config) { instance_double('RSpec::Core::Configuration', add_formatter: nil, append_after: nil) }
+  let(:rspec_config) { instance_double(RSpec::Core::Configuration, add_formatter: nil, append_after: nil) }
 
   let(:png_path) { 'png_path' }
   let(:html_path) { 'html_path' }
@@ -42,9 +42,9 @@ describe QA::Runtime::AllureReport do
   context 'with report generation enabled' do
     let(:generate_report) { 'true' }
 
-    let(:session) { instance_double('Capybara::Session') }
-    let(:attributes) { class_spy('Runtime::Scenario') }
-    let(:version_response) { instance_double('HTTPResponse', code: 200, body: versions.to_json) }
+    let(:session) { instance_double(Capybara::Session) }
+    let(:attributes) { class_spy(QA::Runtime::Scenario) }
+    let(:version_response) { instance_double(RestClient::Response, code: 200, body: versions.to_json) }
 
     let(:png_file) { 'png-file' }
     let(:html_file) { 'html-file' }
@@ -57,6 +57,7 @@ describe QA::Runtime::AllureReport do
       stub_env('CI_JOB_NAME', ci_job)
       stub_env('GITLAB_QA_ADMIN_ACCESS_TOKEN', 'token')
 
+      QA::Runtime::Scenario.define(:gitlab_address, 'https://gitlab.com')
       stub_const('QA::Runtime::Scenario', attributes)
 
       allow(Allure).to receive(:add_attachment)
@@ -74,7 +75,7 @@ describe QA::Runtime::AllureReport do
     it 'configures Allure options' do
       aggregate_failures do
         expect(allure_config.results_directory).to eq('tmp/allure-results')
-        expect(allure_config.clean_results_directory).to eq(false)
+        expect(allure_config.clean_results_directory).to be(false)
         expect(allure_config.environment_properties.call).to eq(versions)
         expect(allure_config.environment).to eq('ee:relative')
       end

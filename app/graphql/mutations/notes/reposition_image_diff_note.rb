@@ -24,6 +24,8 @@ module Mutations
         description: copy_field_description(Types::Notes::NoteType, :position)
 
       def resolve(id:, position:)
+        verify_notes_update_rate_limit!
+
         note = load_note(id)
         authorize!(note)
 

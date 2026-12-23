@@ -16,7 +16,7 @@ module GitlabSubscriptions
 
       return if purchased_credits?(namespace, previous_monthly_commitment_credits.to_i)
 
-      send_cart_abandonment_lead(build_lead_params(user, namespace, previous_monthly_commitment_credits.to_i))
+      send_cart_abandonment_lead(user, build_lead_params(user, namespace, previous_monthly_commitment_credits.to_i))
     end
 
     private

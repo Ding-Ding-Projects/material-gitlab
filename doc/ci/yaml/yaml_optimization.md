@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Optimize GitLab CI/CD configuration files
 description: Use YAML anchors, !reference tags, and the `extends` keyword to reduce CI/CD configuration file complexity.
 ---
@@ -21,7 +21,7 @@ files by using:
 - The [`extends` keyword](#use-extends-to-reuse-configuration-sections),
   which is more flexible and readable. You should use `extends` where possible.
 
-To create multiple similar jobs, but with different variable values, use [`parallel:matrix](../jobs/job_control.md#run-a-matrix-of-parallel-trigger-jobs).
+To create multiple similar jobs, but with different variable values, use [`parallel:matrix`](../jobs/job_control.md#run-a-matrix-of-parallel-trigger-jobs).
 
 ## Anchors
 
@@ -49,7 +49,7 @@ job1:
     - ./job-script.sh
 ```
 
-You can't use YAML anchors across multiple files when using the [`include`](_index.md#include)
+You cannot use YAML anchors across multiple files when using the [`include`](_index.md#include)
 keyword. Anchors are only valid in the file they were defined in. To reuse configuration
 from different YAML files, use [`!reference` tags](#reference-tags) or the
 [`extends` keyword](#use-extends-to-reuse-configuration-sections).
@@ -387,6 +387,20 @@ In this example:
 - `script` does not merge, but `script: ['rake rspec']` overwrites
   `script: ['echo "Hello world!"']`. You can use [YAML anchors](#anchors) to merge arrays.
 
+GitLab merges `extends` before it resolves `!reference` tags.
+
+That means, for example, that GitLab cannot merge two `variables` sections if one uses a `!reference` tag
+for the entire section, as in `variables: !reference [.referenced_section, variables]`.
+The later `variables` section replaces the earlier one.
+GitLab can merge two `variables` sections if the tag points to a specific variable, for example:
+
+```yaml
+variables:
+  MY_VAR: !reference [.referenced_section, variables, REFERENCED_VAR]
+```
+
+For another example, see `test-vars-2` in [`!reference` tags](#reference-tags).
+
 ## `!reference` tags
 
 Use the `!reference` custom YAML tag to select keyword configuration from other job
@@ -395,8 +409,15 @@ use `!reference` tags to reuse configuration from [included](_index.md#include) 
 files as well.
 
 If you are using `!reference` tags to override configuration from included files, consider using
-[CI/CD inputs](../inputs/_index.md) instead. You cannot use CI/CD inputs in `!reference` tags,
-because `!reference` tags are evaluated before input interpolation.
+[CI/CD inputs](../inputs/_index.md) instead.
+
+You cannot combine `!reference` tags and inputs:
+
+- You cannot use an input inside the path of a `!reference` tag, for example
+  `!reference [.settings, "$[[ inputs.key ]]"]`. The path segments are read when the YAML file is parsed,
+  before inputs are interpolated, so the input is treated as literal text and the reference is not found.
+- Do not use a `!reference` tag in an input value, because
+  [tags are resolved after inputs are interpolated](../inputs/_index.md#input-value-looks-like-gitlabciconfigyamltagsreference).
 
 In the following example, a `script` and an `after_script` from two different locations are
 reused in the `test` job:
@@ -448,8 +469,18 @@ test-vars-2:
     - printenv
 ```
 
-You can use multiple `!reference` tags to build up an array with `rules`, `script`, or stages.
-For example:
+Some keywords that expect an array accept `!reference` tags as array items.
+These keywords include:
+
+- `rules` and `workflow:rules`
+- `script`, `before_script`, `after_script`, `hooks:pre_get_sources_script`, and `services:command`
+- `needs`
+- `cache`
+- `services`
+- `stages`
+
+With these keywords, you can combine one or more `!reference` tags with other array items
+to build up an array. For example:
 
 ```yaml
 .rules_prod:
@@ -467,7 +498,17 @@ deploy_job:
     - !reference [.rules_staging]
 ```
 
-With all other keywords, you get a [`config should be an array of` validation error](../debugging.md#config-should-be-an-array-of-hashes-error-message).
+With other keywords, like `tags`, `artifacts:paths`, or `inherit:variables`, using a
+`!reference` tag as an array item causes a
+[validation error](../debugging.md#config-should-be-an-array-of-hashes-error-message),
+for example `config should be an array of strings`.
+This happens even if the array contains only one `!reference` tag.
+With these keywords, you can:
+
+- Reuse the whole array by setting the keyword to the `!reference` tag directly.
+  For example, `tags: !reference [.base, tags]`.
+- Extend a shared list with additional items by using an
+  [array input](../inputs/_index.md#extend-an-array-input-with-additional-items) instead.
 
 ### Nest `!reference` tags in `script`, `before_script`, and `after_script`
 

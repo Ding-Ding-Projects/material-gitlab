@@ -8,6 +8,7 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import { TYPE_MERGE_REQUEST } from '~/issues/constants';
 import SidebarAssigneesRealtime from '~/sidebar/components/assignees/assignees_realtime.vue';
+import CollapsedAssigneeList from '~/sidebar/components/assignees/collapsed_assignee_list.vue';
 import IssuableAssignees from '~/sidebar/components/assignees/issuable_assignees.vue';
 import SidebarAssigneesWidget from '~/sidebar/components/assignees/sidebar_assignees_widget.vue';
 import SidebarInviteMembers from '~/sidebar/components/assignees/sidebar_invite_members.vue';
@@ -16,12 +17,14 @@ import getIssueAssigneesQuery from '~/sidebar/queries/get_issue_assignees.query.
 import getMrAssigneesQuery from '~/sidebar/queries/get_mr_assignees.query.graphql';
 import updateIssueAssigneesMutation from '~/sidebar/queries/update_issue_assignees.mutation.graphql';
 import UserSelect from '~/vue_shared/components/user_select/user_select.vue';
+import AssigneeDropdown from '~/merge_requests/components/assignees/assignee_dropdown.vue';
 import {
   issuableQueryResponse,
   updateIssueAssigneesMutationResponse,
   updateIssueAssigneesMutationErrorResponse,
   issuableQueryWithPlaceholderResponse,
   mrAssigneesQueryResponse,
+  mrAssignee,
   initialAssigneesPlaceholder,
   initialAssignees,
 } from '../../mock_data';
@@ -40,10 +43,12 @@ describe('Sidebar assignees widget', () => {
   let fakeApollo;
 
   const findAssignees = () => wrapper.findComponent(IssuableAssignees);
+  const findCollapsedAssigneeList = () => wrapper.findComponent(CollapsedAssigneeList);
   const findRealtimeAssignees = () => wrapper.findComponent(SidebarAssigneesRealtime);
   const findEditableItem = () => wrapper.findComponent(SidebarEditableItem);
   const findInviteMembersLink = () => wrapper.findComponent(SidebarInviteMembers);
   const findUserSelect = () => wrapper.findComponent(UserSelect);
+  const findAssigneeDropdown = () => wrapper.findComponent(AssigneeDropdown);
 
   const expandDropdown = () => wrapper.vm.$refs.toggle.expand();
 
@@ -123,6 +128,19 @@ describe('Sidebar assignees widget', () => {
       expect(findAssignees().props('users')).toEqual(initialAssignees);
     });
 
+    it('renders the collapsed assignee list with the initial assignees', () => {
+      createComponent({
+        props: {
+          initialAssignees,
+        },
+      });
+
+      expect(findCollapsedAssigneeList().props()).toMatchObject({
+        users: initialAssignees,
+        issuableType: 'issue',
+      });
+    });
+
     it('renders a collapsible item title calculated with initial assignees length', () => {
       createComponent({
         props: {
@@ -141,61 +159,72 @@ describe('Sidebar assignees widget', () => {
       expect(findEditableItem().props('initialLoading')).toBe(true);
     });
 
-    it('renders assignees list from API response when resolved', async () => {
-      const user = {
-        __typename: 'UserCore',
-        avatarUrl:
-          'https://www.gravatar.com/avatar/a95e5b71488f4b9d69ce5ff58bfd28d6?s=80&d=identicon',
-        id: 'gid://gitlab/User/2',
-        name: 'Jacki Kub',
-        status: null,
-        type: 'HUMAN',
-        username: 'francina.skiles',
-        webPath: '/franc',
-        webUrl: '/franc',
-        compositeIdentityEnforced: false,
-      };
+    describe('when the issuable query is resolved', () => {
+      let user;
 
-      createComponent();
-      await waitForPromises();
-
-      expect(findUserSelect().props('value')).toEqual([{ ...user, canMerge: false }]);
-      expect(findAssignees().props('users')).toEqual([user]);
-    });
-
-    it('renders an error when issuable query is rejected', async () => {
-      createComponent({
-        issuableQueryHandler: mockError,
+      beforeEach(async () => {
+        user = {
+          __typename: 'UserCore',
+          avatarUrl:
+            'https://www.gravatar.com/avatar/a95e5b71488f4b9d69ce5ff58bfd28d6?s=80&d=identicon',
+          id: 'gid://gitlab/User/2',
+          name: 'Jacki Kub',
+          status: null,
+          type: 'HUMAN',
+          username: 'francina.skiles',
+          webPath: '/franc',
+          webUrl: '/franc',
+          compositeIdentityEnforced: false,
+        };
+        createComponent();
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findUserSelect().props('value')).toEqual([]);
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'An error occurred while fetching participants.',
+      it('renders assignees list from API response', () => {
+        expect(findUserSelect().props('value')).toEqual([{ ...user, canMerge: false }]);
+        expect(findAssignees().props('users')).toEqual([user]);
       });
     });
 
-    it('assigns current user when clicking `Assign self`', async () => {
-      createComponent();
-
-      await waitForPromises();
-
-      findAssignees().vm.$emit('assign-self');
-
-      expect(updateIssueAssigneesMutationSuccess).toHaveBeenCalledWith({
-        assigneeUsernames: ['root'],
-        fullPath: '/mygroup/myProject',
-        iid: '1',
+    describe('when issuable query is rejected', () => {
+      beforeEach(async () => {
+        createComponent({
+          issuableQueryHandler: mockError,
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-      await nextTick();
+      it('renders an error', () => {
+        expect(findUserSelect().props('value')).toEqual([]);
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while fetching participants.',
+        });
+      });
+    });
 
-      expect(
-        findAssignees()
-          .props('users')
-          .some((user) => user.username === 'root'),
-      ).toBe(true);
+    describe('when clicking `Assign self`', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        findAssignees().vm.$emit('assign-self');
+      });
+
+      it('assigns current user', async () => {
+        expect(updateIssueAssigneesMutationSuccess).toHaveBeenCalledWith({
+          assigneeUsernames: ['root'],
+          fullPath: '/mygroup/myProject',
+          iid: '1',
+        });
+
+        await waitForPromises();
+        await nextTick();
+
+        expect(
+          findAssignees()
+            .props('users')
+            .some((user) => user.username === 'root'),
+        ).toBe(true);
+      });
     });
 
     it('emits an event with assignees list and issuable id on successful mutation', async () => {
@@ -237,20 +266,20 @@ describe('Sidebar assignees widget', () => {
       ]);
     });
 
-    it('does not trigger mutation or fire event  when editing and exiting without making changes', async () => {
-      createComponent();
+    describe('when editing and exiting without making changes', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        findEditableItem().vm.$emit('open');
+        await waitForPromises();
+        findEditableItem().vm.$emit('close');
+      });
 
-      await waitForPromises();
-
-      findEditableItem().vm.$emit('open');
-
-      await waitForPromises();
-
-      findEditableItem().vm.$emit('close');
-
-      expect(findEditableItem().props('isDirty')).toBe(false);
-      expect(updateIssueAssigneesMutationSuccess).toHaveBeenCalledTimes(0);
-      expect(wrapper.emitted('assignees-updated')).toBe(undefined);
+      it('does not trigger mutation or fire event', () => {
+        expect(findEditableItem().props('isDirty')).toBe(false);
+        expect(updateIssueAssigneesMutationSuccess).toHaveBeenCalledTimes(0);
+        expect(wrapper.emitted('assignees-updated')).toBe(undefined);
+      });
     });
 
     describe('when expanded', () => {
@@ -307,11 +336,15 @@ describe('Sidebar assignees widget', () => {
         expandDropdown();
       });
 
-      it('does not call a mutation when clicking on participants until dropdown is closed', () => {
-        findUserSelect().vm.$emit('input', [{ username: 'root' }]);
+      describe('when clicking on participants', () => {
+        beforeEach(() => {
+          findUserSelect().vm.$emit('input', [{ username: 'root' }]);
+        });
 
-        expect(updateIssueAssigneesMutationSuccess).not.toHaveBeenCalled();
-        expect(findUserSelect().isVisible()).toBe(true);
+        it('does not call a mutation until the dropdown is closed', () => {
+          expect(updateIssueAssigneesMutationSuccess).not.toHaveBeenCalled();
+          expect(findUserSelect().isVisible()).toBe(true);
+        });
       });
 
       it('calls the mutation old issuable id if `iid` prop was changed', async () => {
@@ -345,8 +378,42 @@ describe('Sidebar assignees widget', () => {
       });
     });
 
-    it('shows the specific mutation error message when the response carries one', async () => {
-      const handler = jest.fn().mockResolvedValue(updateIssueAssigneesMutationErrorResponse);
+    describe('when the mutation response contains an error message', () => {
+      let handler;
+
+      beforeEach(async () => {
+        handler = jest.fn().mockResolvedValue(updateIssueAssigneesMutationErrorResponse);
+        createComponent({ updateIssueAssigneesMutationHandler: handler });
+        await waitForPromises();
+        expandDropdown();
+        findUserSelect().vm.$emit('input', []);
+        findEditableItem().vm.$emit('close');
+        await waitForPromises();
+      });
+
+      it('shows the specific mutation error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'You can assign only one service account at a time.',
+        });
+        expect(wrapper.emitted('assignees-updated')).toBe(undefined);
+        expect(findAssignees().props('users')).toEqual(
+          issuableQueryResponse.data.namespace.issuable.assignees.nodes,
+        );
+      });
+    });
+
+    it('shows multiple mutation errors as an escaped list', async () => {
+      const handler = jest.fn().mockResolvedValue({
+        data: {
+          issuableSetAssignees: {
+            ...updateIssueAssigneesMutationErrorResponse.data.issuableSetAssignees,
+            errors: [
+              'You can assign only one service account at a time.',
+              'Error with <b>HTML</b>.',
+            ],
+          },
+        },
+      });
       createComponent({ updateIssueAssigneesMutationHandler: handler });
       await waitForPromises();
       expandDropdown();
@@ -357,12 +424,11 @@ describe('Sidebar assignees widget', () => {
       await waitForPromises();
 
       expect(createAlert).toHaveBeenCalledWith({
-        message: 'You can assign only one service account at a time.',
+        message:
+          '<ul class="gl-m-0"><li>You can assign only one service account at a time.</li><li>Error with &lt;b&gt;HTML&lt;/b&gt;.</li></ul>',
+        renderMessageHTML: true,
       });
       expect(wrapper.emitted('assignees-updated')).toBe(undefined);
-      expect(findAssignees().props('users')).toEqual(
-        issuableQueryResponse.data.namespace.issuable.assignees.nodes,
-      );
     });
   });
 
@@ -423,13 +489,47 @@ describe('Sidebar assignees widget', () => {
     });
   });
 
-  it('does not render invite members link on non-issue sidebar', async () => {
-    createComponent({
-      props: { issuableType: TYPE_MERGE_REQUEST },
+  describe('on a merge request', () => {
+    beforeEach(async () => {
+      createComponent({ props: { issuableType: TYPE_MERGE_REQUEST } });
+      await waitForPromises();
     });
 
-    await waitForPromises();
-    expect(findInviteMembersLink().exists()).toBe(false);
+    it('renders the assignee dropdown instead of the editable item', () => {
+      expect(findEditableItem().exists()).toBe(false);
+      expect(findAssigneeDropdown().props()).toMatchObject({
+        selectedAssignees: [mrAssignee],
+        author: expect.objectContaining({ username: 'root' }),
+        multipleSelectionEnabled: true,
+        currentUserCanMerge: true,
+      });
+    });
+
+    it('does not render the assignees or the dropdown before the query resolves', () => {
+      createComponent({ props: { issuableType: TYPE_MERGE_REQUEST } });
+
+      expect(findAssignees().exists()).toBe(false);
+      expect(findAssigneeDropdown().exists()).toBe(false);
+    });
+
+    describe('when the issuable is not editable', () => {
+      beforeEach(async () => {
+        createComponent({ props: { issuableType: TYPE_MERGE_REQUEST, editable: false } });
+        await waitForPromises();
+      });
+
+      it('does not render the assignee dropdown', () => {
+        expect(findAssigneeDropdown().exists()).toBe(false);
+        expect(findAssignees().exists()).toBe(true);
+      });
+
+      it('renders the collapsed assignee list', () => {
+        expect(findCollapsedAssigneeList().props()).toMatchObject({
+          users: [mrAssignee],
+          issuableType: TYPE_MERGE_REQUEST,
+        });
+      });
+    });
   });
 
   it('does not render invite members link if `directlyInviteMembers` was not passed', async () => {

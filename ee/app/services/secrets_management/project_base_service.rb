@@ -7,13 +7,22 @@ module SecretsManagement
     include Helpers::ErrorResponseHelper
     include EntitlementGate
 
+    def initialize(project, user = nil, params = {}, openbao_timeout: SecretsManagerClient::DEFAULT_TIMEOUT_SECONDS)
+      super(project, user, params)
+      @openbao_timeout = openbao_timeout
+    end
+
+    def secrets_manager_usable?
+      project.secrets_manager&.usable_after_refresh?
+    end
+
     def base_secrets_manager_client
       jwt = ProjectSecretsManagerJwt.new(
         current_user: current_user,
         project: project
       ).encoded
 
-      SecretsManagerClient.new(jwt: jwt)
+      SecretsManagerClient.new(jwt: jwt, timeout: openbao_timeout)
     end
     strong_memoize_attr :base_secrets_manager_client
 
@@ -45,11 +54,14 @@ module SecretsManagement
         auth_namespace: project.secrets_manager.full_project_namespace_path,
         auth_mount: project.secrets_manager.user_auth_mount,
         namespace: project.secrets_manager.full_project_namespace_path,
-        use_cel_auth: true)
+        use_cel_auth: true,
+        timeout: openbao_timeout)
     end
     strong_memoize_attr :user_client
 
     private
+
+    attr_reader :openbao_timeout
 
     def entitlement_root_namespace
       root = project.root_ancestor

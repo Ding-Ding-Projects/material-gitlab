@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::ChatStorage, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::ChatStorage, feature_category: :chat_engine do
   let_it_be(:organization) { create(:organization) }
   let_it_be(:user) { create(:user, organizations: [organization]) }
   let_it_be(:thread, freeze: false) { create(:ai_conversation_thread, organization: organization) }
@@ -30,11 +30,11 @@ RSpec.describe Gitlab::Llm::ChatStorage, feature_category: :duo_chat do
   let(:message) { build(:ai_chat_message, payload) }
   let(:postgres_storage) { Gitlab::Llm::ChatStorage::Postgresql.new(user, thread) }
 
-  subject { described_class.new(user, thread) }
+  subject(:storage) { described_class.new(user, thread) }
 
   describe '#add' do
     it 'stores the message in PostgreSQL' do
-      active_record = subject.add(message)
+      active_record = storage.add(message)
 
       expect(postgres_storage.messages).to include(active_record)
     end
@@ -42,28 +42,28 @@ RSpec.describe Gitlab::Llm::ChatStorage, feature_category: :duo_chat do
 
   shared_examples_for '#messages' do
     before do
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg1', role: 'user', request_id: '1')))
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg2', role: 'assistant', request_id: '2')))
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg3', role: 'assistant', request_id: '3')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg1', role: 'user', request_id: '1')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg2', role: 'assistant', request_id: '2')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg3', role: 'assistant', request_id: '3')))
     end
 
     it 'returns all records for this user' do
-      expect(subject.messages.map(&:content)).to eq(%w[msg1 msg2 msg3])
+      expect(storage.messages.map(&:content)).to eq(%w[msg1 msg2 msg3])
     end
 
     it 'a message contains additional context' do
-      expect(subject.messages.last.extras['additional_context']).to eq(payload[:additional_context].to_a)
+      expect(storage.messages.last.extras['additional_context']).to eq(payload[:additional_context].to_a)
     end
   end
 
   it_behaves_like '#messages'
 
   describe '#messages without thread' do
-    subject { described_class.new(user, nil) }
+    subject(:storage) { described_class.new(user, nil) }
 
     it 'returns []' do
       expect do
-        expect(subject.messages).to eq([])
+        expect(storage.messages).to eq([])
       end.not_to change { ::Ai::Conversation::Thread.count }
     end
   end
@@ -72,20 +72,20 @@ RSpec.describe Gitlab::Llm::ChatStorage, feature_category: :duo_chat do
     let(:filters) { {} }
 
     before do
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg1', role: 'user', request_id: '1')))
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg2', role: 'assistant', request_id: '2')))
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg3', role: 'assistant', request_id: '3')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg1', role: 'user', request_id: '1')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg2', role: 'assistant', request_id: '2')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg3', role: 'assistant', request_id: '3')))
     end
 
     it 'returns all records for this user' do
-      expect(subject.messages_by(filters).map(&:content)).to eq(%w[msg1 msg2 msg3])
+      expect(storage.messages_by(filters).map(&:content)).to eq(%w[msg1 msg2 msg3])
     end
 
     context 'when filtering by role' do
       let(:filters) { { roles: ['user'] } }
 
       it 'returns only records for this role' do
-        expect(subject.messages_by(filters).map(&:content)).to eq(%w[msg1])
+        expect(storage.messages_by(filters).map(&:content)).to eq(%w[msg1])
       end
     end
 
@@ -93,7 +93,7 @@ RSpec.describe Gitlab::Llm::ChatStorage, feature_category: :duo_chat do
       let(:filters) { { request_ids: %w[2 3] } }
 
       it 'returns only records with the same request_id' do
-        expect(subject.messages_by(filters).map(&:content)).to eq(%w[msg2 msg3])
+        expect(storage.messages_by(filters).map(&:content)).to eq(%w[msg2 msg3])
       end
     end
   end
@@ -102,13 +102,13 @@ RSpec.describe Gitlab::Llm::ChatStorage, feature_category: :duo_chat do
 
   shared_examples_for '#last_conversation' do
     before do
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg1', role: 'user', request_id: '1')))
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg2', role: 'user', request_id: '3')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg1', role: 'user', request_id: '1')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg2', role: 'user', request_id: '3')))
     end
 
     it 'returns from current history' do
-      expect(subject).to receive(:last_conversation).and_call_original
-      expect(subject.last_conversation.map(&:content)).to eq(%w[msg1 msg2])
+      expect(storage).to receive(:last_conversation).and_call_original
+      expect(storage.last_conversation.map(&:content)).to eq(%w[msg1 msg2])
     end
   end
 
@@ -165,16 +165,16 @@ RSpec.describe Gitlab::Llm::ChatStorage, feature_category: :duo_chat do
 
   describe '#clear!' do
     before do
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg1', role: 'user', request_id: '1')))
-      subject.add(build(:ai_chat_message, payload.merge(content: '/reset', role: 'user', request_id: '3')))
-      subject.add(build(:ai_chat_message, payload.merge(content: 'msg3', role: 'user', request_id: '3')))
-      subject.add(build(:ai_chat_message, payload.merge(content: '/reset', role: 'user', request_id: '3')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg1', role: 'user', request_id: '1')))
+      storage.add(build(:ai_chat_message, payload.merge(content: '/reset', role: 'user', request_id: '3')))
+      storage.add(build(:ai_chat_message, payload.merge(content: 'msg3', role: 'user', request_id: '3')))
+      storage.add(build(:ai_chat_message, payload.merge(content: '/reset', role: 'user', request_id: '3')))
     end
 
     it 'clears messages from PostgreSQL' do
-      subject.clear!
+      storage.clear!
 
-      expect(subject.messages).to be_empty
+      expect(storage.messages).to be_empty
     end
   end
 
@@ -188,16 +188,16 @@ RSpec.describe Gitlab::Llm::ChatStorage, feature_category: :duo_chat do
     end
 
     before do
-      messages.each { |m| subject.add(m) }
+      messages.each { |m| storage.add(m) }
     end
 
     it 'returns first n messages up to one with matching message id' do
-      result = subject.messages_up_to(messages[1].id)
+      result = storage.messages_up_to(messages[1].id)
       expect(result.map(&:message_xid)).to eq(messages.first(2).map(&:id))
     end
 
     it 'returns [] if message id is not found' do
-      expect(subject.messages_up_to('missing id')).to eq([])
+      expect(storage.messages_up_to('missing id')).to eq([])
     end
   end
 

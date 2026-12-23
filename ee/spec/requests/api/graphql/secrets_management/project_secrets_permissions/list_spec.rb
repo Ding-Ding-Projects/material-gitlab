@@ -45,4 +45,29 @@ RSpec.describe 'List project secrets permissions', :gitlab_secrets_manager, feat
   end
 
   it_behaves_like 'a GraphQL query for listing secrets permissions', 'project'
+
+  context 'with a fine-grained personal access token' do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:query) do
+      graphql_query_for(query_name, { project_path: resource_path }, 'nodes { actions principal { id type } }')
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    before_all do
+      project.add_owner(current_user)
+    end
+
+    before do
+      provision_secrets_manager(secrets_manager, current_user)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_secrets_permission
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_secrets_permission do
+      let(:skipped_data_path) { [query_name, :nodes, 0, :principal] }
+    end
+  end
 end

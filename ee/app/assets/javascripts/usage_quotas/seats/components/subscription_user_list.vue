@@ -12,6 +12,7 @@ import {
   GlTooltip,
   GlTooltipDirective,
 } from '@gitlab/ui';
+import { HTTP_STATUS_TOO_MANY_REQUESTS } from '@gitlab/frontend-utils';
 import getBillableMembersQuery from 'ee/usage_quotas/seats/graphql/get_billable_members.query.graphql';
 import dateFormat from '~/lib/dateformat';
 import {
@@ -26,6 +27,7 @@ import {
   DELETED_BILLABLE_MEMBERS_EXPIRES_STORAGE_KEY_SUFFIX,
   emailNotVisibleTooltipText,
   filterUsersPlaceholder,
+  rateLimitedAlertText,
 } from 'ee/usage_quotas/seats/constants';
 import { s__, __ } from '~/locale';
 import SearchAndSortBar from '~/usage_quotas/components/search_and_sort_bar/search_and_sort_bar.vue';
@@ -104,6 +106,11 @@ export default {
         return members.map((member) => ({ ...member }));
       },
       error(error) {
+        if (error.networkError?.response?.status === HTTP_STATUS_TOO_MANY_REQUESTS) {
+          createAlert({ message: rateLimitedAlertText });
+          return;
+        }
+
         createAlert({
           message: s__('Billing|An error occurred while loading billable members list.'),
         });
@@ -259,8 +266,8 @@ export default {
         :search-input-placeholder="$options.i18n.filterUsersPlaceholder"
         :sort-options="$options.sortOptions"
         initial-sort-by="last_activity_on_desc"
-        @onFilter="applyFilter"
-        @onSort="setSortOption"
+        @on-filter="applyFilter"
+        @on-sort="setSortOption"
       />
       <gl-button
         v-if="seatUsageExportPath"
@@ -303,7 +310,7 @@ export default {
 
       <template #cell(user)="{ item }">
         <div class="gl-flex">
-          <gl-avatar-link target="blank" :href="item.web_url" :alt="item.name">
+          <gl-avatar-link target="_blank" :href="item.web_url" :alt="item.name">
             <gl-avatar-labeled
               :src="item.avatar_url"
               :size="$options.avatarSize"

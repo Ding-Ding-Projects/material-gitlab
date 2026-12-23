@@ -10,7 +10,7 @@ RSpec.describe ResourceEvents::MergeIntoNotesService, feature_category: :team_pl
     create(:resource_label_event, event_params.merge(params))
   end
 
-  def create_weight_event(params, weight = resource.weight)
+  def create_weight_event(params)
     event_params = { issue: resource, user: user }
 
     create(:resource_weight_event, event_params.merge(params))
@@ -58,7 +58,7 @@ RSpec.describe ResourceEvents::MergeIntoNotesService, feature_category: :team_pl
       expect(notes.map(&:note)).to match_array(expected)
     end
 
-    context 'scoped labels' do
+    context 'with scoped labels' do
       context 'when all labels are removed' do
         it 'adds "removed" message for scoped labels' do
           create_label_event(created_at: time, label: scoped_label_group1_1, action: :add)

@@ -4,6 +4,8 @@ module API
   module Ai
     module ExternalAgents
       class Identities < ::API::Base
+        include PaginationParams
+
         feature_category :software_composition_analysis
 
         before do
@@ -14,7 +16,12 @@ module API
           before do
             user_project = find_project!(params[:id])
             not_found! unless Feature.enabled?(:ai_agent_session_tracking, user_project)
+
             forbidden! unless user_project.licensed_feature_available?(:ai_catalog)
+
+            if ::Ai::Governance::AgentGovernance.report_disabled_to?(current_user, user_project)
+              not_found!('AI agent governance')
+            end
           end
 
           namespace ':id/ai_agent/identities' do
@@ -33,7 +40,7 @@ module API
             end
             params do
               requires :agent_type, type: String,
-                desc: 'The type of agent being registered.',
+                desc: 'Type of agent being registered.',
                 values: ::Ai::ExternalAgents::AgentIdentity::AGENT_TYPES
               requires :machine_fingerprint, type: String,
                 desc: 'SHA-256 hash of the machine identifier.',
@@ -41,10 +48,11 @@ module API
                 allow_blank: false
             end
             route_setting :lifecycle, :experiment
+            route_setting :tier, :premium
             route_setting :authorization, permissions: :create_ai_agent_identity, boundary_type: :project
             post do
               authorize! :create_ai_agent_identity, user_project
-              check_rate_limit!(:ai_agent_identity_registration, scope: [current_user, user_project])
+              check_rate_limit!(:ai_agent_identity_registration, scope: { user: current_user, project: user_project })
 
               result = ::Ai::ExternalAgents::Identities::RegisterService.new(
                 project: user_project,
@@ -61,6 +69,78 @@ module API
               else
                 bad_request!(result.message)
               end
+            end
+
+            desc 'List external agent identities for a project.' do
+              detail 'Returns a paginated list of the agent identities the current user registered ' \
+                'for the project, most recently synced first.'
+              success ::API::Entities::Ai::ExternalAgents::Identity
+              is_array true
+              failure [
+                { code: 400, message: 'Bad request' },
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
+              tags %w[projects ai_agent_identities]
+            end
+            params do
+              optional :status, type: String,
+                desc: 'Filter by status. An active identity is unrevoked and synced in the last 30 days.',
+                values: ::Ai::ExternalAgents::AgentIdentitiesFinder::STATUS_SCOPES.keys.map(&:to_s)
+              use :pagination
+            end
+            route_setting :lifecycle, :experiment
+            route_setting :tier, :premium
+            route_setting :authorization, permissions: :read_ai_agent_identity, boundary_type: :project
+            get do
+              authorize! :read_ai_agent_identity, user_project
+
+              identities = ::Ai::ExternalAgents::AgentIdentitiesFinder.new(
+                user_project,
+                { user_id: current_user.id, status: params[:status]&.to_sym }.compact
+              ).execute
+
+              present paginate(identities), with: ::API::Entities::Ai::ExternalAgents::Identity
+            end
+
+            desc 'Revoke an external agent identity.' do
+              detail 'Revokes an agent identity the current user registered for the project, and stops its ' \
+                'open sessions. The identity can no longer register or start new sessions. Revoking it does ' \
+                'not revoke the access token, so an agent with the token can register a new identity. ' \
+                'Revoking an identity that is already revoked only stops any sessions still open.'
+              success code: 204
+              failure [
+                { code: 401, message: 'Unauthorized' },
+                { code: 403, message: 'Forbidden' },
+                { code: 404, message: 'Not found' }
+              ]
+              tags %w[projects ai_agent_identities]
+            end
+            params do
+              requires :identity_id, type: Integer, desc: 'The agent identity ID.'
+            end
+            route_setting :lifecycle, :experiment
+            route_setting :tier, :premium
+            route_setting :authorization, permissions: :revoke_ai_agent_identity, boundary_type: :project
+            delete ':identity_id' do
+              authorize! :revoke_ai_agent_identity, user_project
+
+              identity = ::Ai::ExternalAgents::AgentIdentity
+                .for_project(user_project)
+                .for_user(current_user)
+                .find_by_id(params[:identity_id])
+
+              not_found!('Agent identity') unless identity
+
+              result = ::Ai::ExternalAgents::Identities::RevokeService.new(
+                identity: identity,
+                current_user: current_user
+              ).execute
+
+              forbidden!(result.message) unless result.success?
+
+              no_content!
             end
           end
         end

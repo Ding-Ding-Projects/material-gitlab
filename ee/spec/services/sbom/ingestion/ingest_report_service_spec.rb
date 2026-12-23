@@ -19,7 +19,7 @@ RSpec.describe Sbom::Ingestion::IngestReportService, feature_category: :dependen
       .and_return(
         instance_double(
           ::Security::ProjectTrackedContexts::FindOrCreateService,
-          execute: ServiceResponse.success(payload: { tracked_context: tracked_context })
+          execute!: ServiceResponse.success(payload: { tracked_context: tracked_context })
         )
       )
   end

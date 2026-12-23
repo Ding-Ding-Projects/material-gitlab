@@ -17,13 +17,21 @@ module Gitlab
 
         attr_reader :destination_configuration
 
+        def self.dedicated?
+          false
+        end
+
         def initialize(destination_configuration = DestinationConfiguration.snowplow_configuration)
           @destination_configuration = destination_configuration
           @event_eligibility_checker = Gitlab::Tracking::EventEligibilityChecker.new
         end
 
+        # Returns whether the event was handed to the emitter.
+        #
+        # The eligibility check is a telemetry opt-out. Billing usage is not
+        # telemetry, so the billing destination does not depend on it.
         def event(category, action, label: nil, property: nil, value: nil, context: nil)
-          return unless @event_eligibility_checker.eligible?(action)
+          return false unless billing_auth? || @event_eligibility_checker.eligible?(action)
 
           tracker.track_struct_event(
             category: category,
@@ -32,9 +40,12 @@ module Gitlab
             property: property,
             value: value,
             context: context,
+            subject: request_subject,
             tstamp: (Time.now.to_f * 1000).to_i
           )
           increment_total_events_counter
+
+          true
         end
 
         def emit_event_payload(payload)
@@ -85,7 +96,7 @@ module Gitlab
         end
 
         def product_usage_event_app_id
-          base_app_id = if ::Gitlab::CurrentSettings.gitlab_dedicated_instance?
+          base_app_id = if self.class.dedicated?
                           DEDICATED_APP_ID
                         else
                           SELF_MANAGED_APP_ID
@@ -113,6 +124,18 @@ module Gitlab
           )
         end
 
+        # Attributes the event to the client that made the current request, as
+        # frontend events already are through the browser: the subject's `ua`
+        # is the event's `useragent` once processed. Outside a request (Sidekiq)
+        # there is no user agent and the tracker's default subject stands.
+        # The header is client-controlled and Snowplow caps `useragent`, so it is sanitised first.
+        def request_subject
+          user_agent = Gitlab::Audit::Sanitizer.sanitize_user_agent(Gitlab::RequestContext.instance.user_agent)
+          return if user_agent.blank?
+
+          SnowplowTracker::Subject.new.set_useragent(user_agent)
+        end
+
         def emitter
           @emitter ||= emitter_class.new(
             endpoint: hostname,
@@ -122,7 +145,7 @@ module Gitlab
 
         def emitter_class
           # Use test emitter in test environment to prevent HTTP requests
-          return SnowplowTestEmitter if Rails.env.test?
+          return ::Gitlab::Testing::SnowplowTestEmitter if Rails.env.test?
 
           return ::Gitlab::Tracking::BillingAuthEmitter if billing_auth?
 
@@ -146,7 +169,7 @@ module Gitlab
         end
 
         def billing_auth?
-          destination_configuration.billing? && Feature.enabled?(:billing_events_oidc_auth, :instance)
+          destination_configuration.billing?
         end
 
         def emitter_options
@@ -177,3 +200,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::Tracking::Destinations::Snowplow.prepend_mod

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Oauth::DynamicRegistrationClient, feature_category: :workflow_catalog do
+RSpec.describe Gitlab::Oauth::DynamicRegistrationClient, feature_category: :ai_catalog_curation do
   let(:server_url) { 'https://mcp.example.com/mcp' }
   let(:client_name) { 'GitLab Integration' }
   let(:redirect_uris) { ['https://gitlab.example.com/oauth/mcp_connectors/callback'] }
@@ -17,12 +17,17 @@ RSpec.describe Gitlab::Oauth::DynamicRegistrationClient, feature_category: :work
     # For server_url 'https://mcp.example.com/mcp' the correct URL is:
     #   https://mcp.example.com/.well-known/oauth-protected-resource/mcp
     let(:well_known_url) { 'https://mcp.example.com/.well-known/oauth-protected-resource/mcp' }
+    let(:root_well_known_url) { 'https://mcp.example.com/.well-known/oauth-protected-resource' }
     let(:valid_metadata) do
       {
         resource: server_url,
         authorization_servers: ['https://auth.example.com'],
         scopes_supported: ['mcp:connect']
       }
+    end
+
+    before do
+      stub_request(:get, root_well_known_url).to_return(status: 404, body: '')
     end
 
     context 'when the metadata response is valid (resource matches and authorization_servers present)' do
@@ -42,10 +47,55 @@ RSpec.describe Gitlab::Oauth::DynamicRegistrationClient, feature_category: :work
         expect(result['scopes_supported']).to eq(['mcp:connect'])
       end
 
-      it 'fetches the path-based well-known URL (RFC 9728 §3.1)' do
+      it 'fetches the path-based well-known URL (RFC 9728 §3.1) without trying the root', :aggregate_failures do
         service.discover_resource_metadata
 
         expect(WebMock).to have_requested(:get, well_known_url)
+        expect(WebMock).not_to have_requested(:get, root_well_known_url)
+      end
+    end
+
+    context 'when only the root well-known URL has the metadata' do
+      using RSpec::Parameterized::TableSyntax
+
+      before do
+        stub_request(:get, well_known_url).to_return(status: 404, body: '')
+        stub_request(:get, root_well_known_url)
+          .to_return(
+            status: 200,
+            body: valid_metadata.merge(resource: root_resource).to_json,
+            headers: { 'Content-Type' => 'application/json' }
+          )
+      end
+
+      where(:root_resource, :accepted) do
+        'https://mcp.example.com'       | true
+        'https://mcp.example.com/'      | true
+        'https://mcp.example.com/mcp'   | true
+        'https://mcp.example.com/mcp/'  | true
+        'https://other.example.com'     | false
+        'https://mcp.example.com/other' | false
+      end
+
+      with_them do
+        it 'returns the root metadata only when the resource names the base URL or the server URL' do
+          result = service.discover_resource_metadata
+
+          expect(result&.fetch('scopes_supported')).to eq(accepted ? ['mcp:connect'] : nil)
+        end
+      end
+    end
+
+    context 'when called more than once' do
+      before do
+        stub_request(:get, well_known_url).to_return(status: 404, body: '')
+      end
+
+      it 'only requests the metadata once', :aggregate_failures do
+        2.times { service.discover_resource_metadata }
+
+        expect(WebMock).to have_requested(:get, well_known_url).once
+        expect(WebMock).to have_requested(:get, root_well_known_url).once
       end
     end
 
@@ -80,13 +130,38 @@ RSpec.describe Gitlab::Oauth::DynamicRegistrationClient, feature_category: :work
       end
     end
 
+    context 'when the metadata has no resource field' do
+      before do
+        stub_request(:get, well_known_url)
+          .to_return(
+            status: 200,
+            body: { authorization_servers: ['https://auth.example.com'] }.to_json,
+            headers: { 'Content-Type' => 'application/json' }
+          )
+      end
+
+      it 'returns nil' do
+        expect(service.discover_resource_metadata).to be_nil
+      end
+    end
+
     context 'when the metadata endpoint is not found' do
       before do
         stub_request(:get, well_known_url).to_return(status: 404, body: '')
       end
 
-      it 'returns nil' do
+      it 'tries the root well-known URL and returns nil', :aggregate_failures do
         expect(service.discover_resource_metadata).to be_nil
+        expect(WebMock).to have_requested(:get, root_well_known_url)
+      end
+    end
+
+    context 'when the server URL has no path component and the metadata is not found' do
+      let(:server_url) { 'https://mcp.example.com' }
+
+      it 'requests the well-known URL only once', :aggregate_failures do
+        expect(service.discover_resource_metadata).to be_nil
+        expect(WebMock).to have_requested(:get, root_well_known_url).once
       end
     end
 
@@ -114,6 +189,8 @@ RSpec.describe Gitlab::Oauth::DynamicRegistrationClient, feature_category: :work
 
       before do
         stub_request(:get, 'https://mcp.example.com:8443/.well-known/oauth-protected-resource/mcp')
+          .to_return(status: 404, body: '')
+        stub_request(:get, 'https://mcp.example.com:8443/.well-known/oauth-protected-resource')
           .to_return(status: 404, body: '')
       end
 
@@ -446,10 +523,47 @@ RSpec.describe Gitlab::Oauth::DynamicRegistrationClient, feature_category: :work
             'redirect_uris' => redirect_uris,
             'grant_types' => %w[authorization_code refresh_token],
             'response_types' => %w[code],
-            'token_endpoint_auth_method' => 'client_secret_post'
+            'token_endpoint_auth_method' => 'client_secret_basic'
           ),
           headers: { 'Content-Type' => 'application/json' }
         )
+      end
+
+      context 'with the token endpoint auth methods the server supports' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:methods, :registered_method) do
+          %w[client_secret_post]                     | 'client_secret_post'
+          %w[client_secret_basic client_secret_post] | 'client_secret_basic'
+          %w[client_secret_basic]                    | 'client_secret_basic'
+        end
+
+        with_them do
+          it 'registers the method the token request uses' do
+            service.register_client(metadata.merge('token_endpoint_auth_methods_supported' => methods))
+
+            expect(WebMock).to have_requested(:post, registration_endpoint).with(
+              body: hash_including('token_endpoint_auth_method' => registered_method)
+            )
+          end
+        end
+      end
+
+      context 'when an explicit token_endpoint_auth_method is passed to the constructor' do
+        subject(:service) do
+          described_class.new(
+            server_url: server_url, client_name: client_name,
+            redirect_uris: redirect_uris, token_endpoint_auth_method: 'none'
+          )
+        end
+
+        it 'registers the explicit method' do
+          service.register_client(metadata.merge('token_endpoint_auth_methods_supported' => %w[client_secret_post]))
+
+          expect(WebMock).to have_requested(:post, registration_endpoint).with(
+            body: hash_including('token_endpoint_auth_method' => 'none')
+          )
+        end
       end
 
       context 'when the metadata advertises scopes_supported' do
@@ -762,6 +876,92 @@ RSpec.describe Gitlab::Oauth::DynamicRegistrationClient, feature_category: :work
         expect(params).not_to have_key('code_challenge')
         expect(params).not_to have_key('code_challenge_method')
       end
+    end
+
+    context 'when extra params are provided' do
+      let(:authorization_endpoint) { 'https://accounts.google.com/o/oauth2/v2/auth' }
+      let(:extra_params) { { team: 'T0123ABCD' } }
+
+      subject(:url) do
+        service.build_authorization_url(
+          authorization_endpoint: authorization_endpoint,
+          client_id: client_id,
+          redirect_uri: redirect_uri,
+          state: state,
+          code_challenge: 'test-challenge',
+          extra_params: extra_params
+        )
+      end
+
+      it 'adds them to the URL' do
+        params = URI.decode_www_form(URI.parse(url).query).to_h
+
+        expect(params).to include('team' => 'T0123ABCD', 'client_id' => client_id, 'state' => state)
+      end
+
+      context 'when there is nothing to add' do
+        where(:extra_params) { [[{}], [{ team: nil }]] }
+
+        with_them do
+          it 'builds the same URL as without extra params' do
+            expect(url).to eq(
+              service.build_authorization_url(
+                authorization_endpoint: authorization_endpoint,
+                client_id: client_id,
+                redirect_uri: redirect_uri,
+                state: state,
+                code_challenge: 'test-challenge'
+              )
+            )
+          end
+        end
+      end
+
+      context 'when they name params the URL already sets' do
+        let(:extra_params) do
+          {
+            client_id: 'other-client', redirect_uri: 'https://evil.example.com', response_type: 'token',
+            'state' => 'other-state', scope: 'other:scope', prompt: 'none', access_type: 'online',
+            code_challenge: 'other-challenge', 'code_challenge_method' => 'plain'
+          }
+        end
+
+        it 'keeps the params the URL already sets', :aggregate_failures do
+          pairs = URI.decode_www_form(URI.parse(url).query)
+
+          expect(pairs.map(&:first)).to match_array(
+            %w[client_id redirect_uri response_type state scope prompt access_type code_challenge
+              code_challenge_method]
+          )
+          expect(pairs.to_h).to include(
+            'client_id' => client_id, 'redirect_uri' => redirect_uri, 'response_type' => 'code', 'state' => state,
+            'prompt' => 'consent', 'access_type' => 'offline', 'code_challenge' => 'test-challenge',
+            'code_challenge_method' => 'S256'
+          )
+          expect(pairs.to_h['scope']).to be_nil.or eq('')
+        end
+      end
+    end
+  end
+
+  describe '.token_endpoint_auth_scheme' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:auth_scheme) { described_class.token_endpoint_auth_scheme(metadata) }
+
+    where(:methods, :expected) do
+      nil                                            | :basic_auth
+      []                                             | :basic_auth
+      %w[client_secret_basic]                        | :basic_auth
+      %w[client_secret_post]                         | :request_body
+      %w[client_secret_basic client_secret_post]     | :basic_auth
+      %w[private_key_jwt]                            | :basic_auth
+    end
+
+    with_them do
+      let(:metadata) { { 'token_endpoint_auth_methods_supported' => methods }.compact }
+
+      it { is_expected.to eq(expected) }
     end
   end
 

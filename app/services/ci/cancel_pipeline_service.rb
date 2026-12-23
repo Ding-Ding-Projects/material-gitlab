@@ -3,30 +3,39 @@
 module Ci
   # Cancel a pipelines cancelable jobs and optionally it's child pipelines cancelable jobs
   class CancelPipelineService
-    include Gitlab::Allowable
-
     ##
     # @cascade_to_children - if true cancels all related child pipelines for parent child pipelines
     # @auto_canceled_by_pipeline - store the pipeline_id of the pipeline that triggered cancellation
     # @execute_async - if true cancel the children asyncronously
     # @safe_cancellation - if true only cancel interruptible:true jobs
+    # @rate_limit - if true apply the per-user rate limits; set to false for internal
+    #   callers such as Ci::UserCancelPipelineWorker that must never be throttled
+    # @cascade_from_finished_pipeline - if true cancel the child pipelines even when the
+    #   pipeline itself has finished and can no longer be canceled
     def initialize(
       pipeline:,
       current_user:,
       cascade_to_children: true,
       auto_canceled_by_pipeline: nil,
       execute_async: true,
-      safe_cancellation: false)
+      safe_cancellation: false,
+      rate_limit: true,
+      cascade_from_finished_pipeline: false)
       @pipeline = pipeline
       @current_user = current_user
       @cascade_to_children = cascade_to_children
       @auto_canceled_by_pipeline = auto_canceled_by_pipeline
       @execute_async = execute_async
       @safe_cancellation = safe_cancellation
+      @rate_limit = rate_limit
+      @cascade_from_finished_pipeline = cascade_from_finished_pipeline
     end
 
     def execute
-      return permission_error_response unless can?(current_user, :cancel_pipeline, pipeline)
+      throttled_response = rate_limited_response
+      return throttled_response if throttled_response
+
+      return permission_error_response unless Ability.allowed?(current_user, :cancel_pipeline, pipeline)
 
       force_execute
     end
@@ -38,6 +47,8 @@ module Ci
       return ServiceResponse.error(message: 'No pipeline provided', reason: :no_pipeline) unless pipeline
 
       unless pipeline.cancelable?
+        cancel_children if cascade_to_children? && @cascade_from_finished_pipeline
+
         return ServiceResponse.error(message: 'Pipeline is not cancelable', reason: :pipeline_not_cancelable)
       end
 
@@ -62,6 +73,51 @@ module Ci
     private
 
     attr_reader :pipeline, :current_user, :auto_canceled_by_pipeline
+
+    # Every call that reaches the service with a user is counted, before the permission
+    # and cancelable? checks: a rejected or no-op cancel still costs a request, and counting
+    # it is what stops a caller from looping on it. Internal callers pass rate_limit: false.
+    def rate_limited_response
+      return unless @rate_limit && current_user && pipeline
+
+      limit = throttled_limit
+      return unless limit
+
+      log_rate_limited(limit)
+
+      ServiceResponse.error(
+        message: ::Gitlab::ApplicationRateLimiter.throttled_error_message,
+        reason: :rate_limited
+      )
+    end
+
+    def log_rate_limited(limit)
+      Gitlab::AppJsonLogger.info(
+        class: self.class.to_s,
+        message: 'Pipeline cancel rate limit exceeded',
+        rate_limit: limit.to_s,
+        project_id: pipeline.project_id,
+        pipeline_id: pipeline.id,
+        Labkit::Fields::GL_USER_ID => current_user.id,
+        **Gitlab::ApplicationContext.current
+      )
+    end
+
+    # Returns the key of the limit that fired, or nil.
+    def throttled_limit
+      # Short-circuit on the per-pipeline limit so an already-blocked caller does not
+      # keep consuming the per-project budget: hammering Cancel on one pipeline must
+      # not lock the whole project's other pipelines out of cancellation.
+      return :pipeline_cancel if ::Gitlab::ApplicationRateLimiter.throttled?(
+        :pipeline_cancel, scope: { user: current_user, ci_pipeline: pipeline }
+      )
+
+      return :pipeline_cancel_per_project if ::Gitlab::ApplicationRateLimiter.throttled?(
+        :pipeline_cancel_per_project, scope: { user: current_user, project: pipeline.project }
+      )
+
+      nil
+    end
 
     def log_pipeline_being_canceled
       Gitlab::AppJsonLogger.info(

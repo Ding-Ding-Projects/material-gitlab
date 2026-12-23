@@ -145,22 +145,32 @@ describe('Blob Default Actions Group', () => {
   });
 
   describe('events', () => {
-    it('emits copy event when overrideCopy is true', () => {
-      createComponent({
-        overrideCopy: true,
+    describe('when overrideCopy is true', () => {
+      beforeEach(() => {
+        createComponent({
+          overrideCopy: true,
+        });
+
+        findCopyFileContentItem().vm.$emit('action');
       });
 
-      findCopyFileContentItem().vm.$emit('action');
-      expect(wrapper.emitted('copy')).toHaveLength(1);
+      it('emits copy event', () => {
+        expect(wrapper.emitted('copy')).toHaveLength(1);
+      });
     });
 
-    it('does not emit copy event when overrideCopy is false', () => {
-      createComponent({
-        overrideCopy: false,
+    describe('when overrideCopy is false', () => {
+      beforeEach(() => {
+        createComponent({
+          overrideCopy: false,
+        });
+
+        findCopyFileContentItem().vm.$emit('action');
       });
 
-      findCopyFileContentItem().vm.$emit('action');
-      expect(wrapper.emitted('copy')).toBeUndefined();
+      it('does not emit copy event', () => {
+        expect(wrapper.emitted('copy')).toBeUndefined();
+      });
     });
   });
 });

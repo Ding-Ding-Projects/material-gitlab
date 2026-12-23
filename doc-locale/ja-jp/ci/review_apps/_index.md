@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: レビューアプリをセットアップして使用し、マージ前に変更内容をテストするための一時的な環境を作成します。
 title: レビューアプリ
 ---
@@ -91,7 +91,7 @@ flowchart TD
 
 各ブランチまたはマージリクエストについて、アプリケーションのプレビュー環境を提供する場合、レビューアプリを設定します。
 
-前提要件:
+前提条件:
 
 - プロジェクトのデベロッパーロール以上が必要です。
 - プロジェクトでCI/CDパイプラインを利用できる必要があります。
@@ -322,7 +322,7 @@ GitLabは、定義された順にマッピングを評価します。最初に�
 
 ルートマップを使用すると、ソースファイルからレビューアプリ内の対応するページに直接移動できます。
 
-前提要件:
+前提条件:
 
 - `.gitlab/route-map.yml`でルートマップを設定している必要があります。
 - ブランチまたはマージリクエストにレビューアプリがデプロイされている必要があります。

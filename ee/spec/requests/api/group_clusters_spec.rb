@@ -69,7 +69,7 @@ RSpec.describe API::GroupClusters, feature_category: :deployment_management do
       cluster.reload
     end
 
-    context 'With a GCP cluster' do
+    context 'with a GCP cluster' do
       let(:cluster) do
         create(:cluster, :group, :provided_by_gcp,
           groups: [group])
@@ -80,7 +80,7 @@ RSpec.describe API::GroupClusters, feature_category: :deployment_management do
       end
     end
 
-    context 'With an user cluster' do
+    context 'with a user cluster' do
       let(:cluster) do
         create(:cluster, :group, :provided_by_user,
           groups: [group])

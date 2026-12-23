@@ -71,6 +71,23 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           end
         end
 
+        context 'when the personal access token prefix is a prefix of the instance token prefix' do
+          let(:runner) { create(:ci_runner, registration_type: :authenticated_user) }
+
+          before do
+            stub_application_setting(instance_token_prefix: 'ACME', personal_access_token_prefix: 'ACME')
+          end
+
+          it 'verifies Runner credentials' do
+            expect(runner.token).to start_with('ACME-glrt-')
+
+            verify
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['id']).to eq(runner.id)
+          end
+        end
+
         it 'verifies Runner credentials' do
           verify
 
@@ -135,6 +152,185 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
           it 'creates a runner_manager' do
             expect { verify }.to change { Ci::RunnerManager.count }.by(1)
+          end
+
+          context 'with the info that GitLab Runner sends' do
+            subject(:verify) do
+              post api('/runners/verify'), params: params.to_json, headers: { 'Content-Type': 'application/json' }
+            end
+
+            let(:params) do
+              {
+                token: runner.token,
+                system_id: 's_some_system_id',
+                info: {
+                  name: 'gitlab-runner',
+                  version: '18.7.0',
+                  revision: 'abcdef12',
+                  platform: 'linux',
+                  architecture: 'amd64',
+                  executor: 'docker',
+                  shell: 'bash',
+                  features: { variables: true, cancel_gracefully: true },
+                  config: { gpus: '' },
+                  labels: { 'environment' => 'production' }
+                }
+              }
+            end
+
+            it 'stores the info on the runner manager' do
+              verify
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(runner.runner_managers.last).to have_attributes(
+                version: '18.7.0', revision: 'abcdef12', platform: 'linux', architecture: 'amd64',
+                executor_type: 'docker', labels: { 'environment' => 'production' }
+              )
+            end
+          end
+
+          context 'with runner info' do
+            let(:params) { { token: runner.token, system_id: 's_some_system_id', info: { version: version } } }
+
+            context 'when the version is within the limit' do
+              let(:version) { 'a' * 2048 }
+
+              it 'stores the version on the runner manager' do
+                verify
+
+                expect(response).to have_gitlab_http_status(:ok)
+                expect(runner.runner_managers.last.version).to eq(version)
+              end
+            end
+
+            context 'when the version is longer than 2048 characters' do
+              let(:version) { 'a' * 2049 }
+
+              it 'returns 400 without creating a runner manager' do
+                expect { verify }.not_to change { Ci::RunnerManager.count }
+
+                expect(response).to have_gitlab_http_status(:bad_request)
+                expect(json_response['error']).to include('must be less than 2048 characters')
+              end
+            end
+          end
+
+          context 'when the runner reached ci_runner_manager_creation_ceiling', :clean_gitlab_redis_shared_state do
+            before do
+              stub_application_setting(ci_runner_manager_creation_ceiling: 1_000)
+              Ci::Runners::RunnerManagerCreationCeiling.record(reached_runner_ids: [runner.id], cleared_runner_ids: [])
+            end
+
+            it 'responds with 429 for a new system_id without creating a runner_manager' do
+              expect { verify }.not_to change { Ci::RunnerManager.count }
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              expect(response.headers['Retry-After']).to eq(10.minutes.to_i)
+              expect(json_response.dig('message', 'error')).to eq(
+                ::API::Ci::Helpers::Runner::RUNNER_MANAGER_CREATION_CEILING_MESSAGE
+              )
+            end
+
+            it 'still verifies an existing system_id' do
+              create(:ci_runner_manager, runner: runner, system_xid: 's_existing_system_id')
+
+              post api('/runners/verify'), params: { token: runner.token, system_id: 's_existing_system_id' }
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+          end
+
+          context 'when the runner already created runner_manager_creation_limit managers',
+            :clean_gitlab_redis_rate_limiting do
+            def verify_with(system_id)
+              post api('/runners/verify'), params: { token: runner.token, system_id: system_id }
+            end
+
+            before do
+              stub_application_setting(runner_manager_creation_limit: 1)
+
+              verify_with('s_first_system_id')
+            end
+
+            it 'responds with 429 for a new system_id without creating a runner_manager' do
+              expect { verify }.not_to change { Ci::RunnerManager.count }
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              expect(response.headers['Retry-After']).to eq(10.minutes.to_i)
+            end
+
+            it 'still verifies an existing system_id' do
+              verify_with('s_first_system_id')
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            it 'still creates a runner_manager for another runner' do
+              other_runner = create(:ci_runner)
+
+              expect do
+                post api('/runners/verify'), params: { token: other_runner.token, system_id: 's_some_system_id' }
+              end.to change { other_runner.runner_managers.count }.by(1)
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            context 'when runner_manager_creation_limit is set to 0' do
+              before do
+                stub_application_setting(runner_manager_creation_limit: 0)
+              end
+
+              it 'creates the runner_manager' do
+                expect { verify }.to change { Ci::RunnerManager.count }.by(1)
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+          end
+        end
+      end
+
+      context 'when the runner organization is in maintenance mode' do
+        let_it_be_with_reload(:organization) { create(:organization) }
+
+        let(:params) { { token: runner.token } }
+
+        def request
+          verify
+        end
+
+        context 'with a group runner' do
+          let_it_be(:group) { create(:group, organization: organization) }
+          let_it_be_with_reload(:runner) do
+            create(:ci_runner, :group, groups: [group], token_expires_at: 3.days.from_now)
+          end
+
+          it_behaves_like 'an API request enforcing organization maintenance mode'
+        end
+
+        context 'with a project runner' do
+          let_it_be(:project) { create(:project, organization: organization) }
+          let_it_be_with_reload(:runner) do
+            create(:ci_runner, :project, projects: [project], token_expires_at: 3.days.from_now)
+          end
+
+          it_behaves_like 'an API request enforcing organization maintenance mode'
+        end
+
+        context 'with an instance runner whose organization is not resolved' do
+          let_it_be_with_reload(:runner) do
+            create(:ci_runner, :instance, token_expires_at: 3.days.from_now)
+          end
+
+          before do
+            organization.start_maintenance(maintenance_reason: 'migration')
+            organization.confirm_maintenance
+          end
+
+          it 'is not affected by maintenance mode enforcement' do
+            verify
+
+            expect(response).to have_gitlab_http_status(:ok)
           end
         end
       end

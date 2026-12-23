@@ -1,5 +1,5 @@
-import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import GroupSettingsCreateOrganization from './components/app.vue';
@@ -12,18 +12,19 @@ export const initGroupSettingsCreateOrganizations = () => {
   const {
     dataset: { appData },
   } = el;
-  const { groupFullPath, groupGid } = convertObjectPropsToCamelCase(JSON.parse(appData));
+  const { groupFullPath, groupGid, groupOrganization } = convertObjectPropsToCamelCase(
+    JSON.parse(appData),
+  );
 
   const apolloProvider = new VueApollo({
     defaultClient: createDefaultClient(),
   });
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'GroupSettingsCreateOrganizationRoot',
     apolloProvider,
-    render(createElement) {
-      return createElement(GroupSettingsCreateOrganization, { props: { groupFullPath, groupGid } });
-    },
+    component: GroupSettingsCreateOrganization,
+    props: { groupFullPath, groupGid, groupOrganization },
   });
 };

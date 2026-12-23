@@ -1,12 +1,12 @@
 ---
 stage: Create
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: NeovimでGitLab Duoを接続して使用します。
 title: Neovim用GitLabプラグインをインストールして設定する
 ---
 
-前提要件: 
+前提条件: 
 
 - GitLab.comとGitLabセルフマネージドの両方で、GitLabバージョン16.1以降が必要です。多くの拡張機能は以前のバージョンでも動作する可能性がありますが、サポートされていません。
   - GitLab Duoコード提案機能を使用するには、GitLabバージョン16.8以降が必要です。

@@ -6,7 +6,6 @@ RSpec.describe Gitlab::SidekiqMiddleware::SetSession::Server, feature_category: 
   let(:worker) { instance_double(ApplicationWorker) }
   let(:job) { {} }
   let(:queue) { 'default' }
-  let(:server) { described_class.new }
 
   describe '#call' do
     def call!(&block)

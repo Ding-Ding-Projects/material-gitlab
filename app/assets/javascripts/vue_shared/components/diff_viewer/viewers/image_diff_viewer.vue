@@ -1,4 +1,6 @@
 <script>
+import { GlSegmentedControl } from '@gitlab/ui';
+import { s__ } from '~/locale';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import ImageViewer from '../../content_viewer/viewers/image_viewer.vue';
 import { diffModes, imageViewMode } from '../constants';
@@ -9,6 +11,7 @@ import TwoUpViewer from './image_diff/two_up_viewer.vue';
 export default {
   name: 'ImageDiffViewer',
   components: {
+    GlSegmentedControl,
     ImageViewer,
   },
   mixins: [glSlotsMixin],
@@ -70,6 +73,13 @@ export default {
     imagePath() {
       return this.isNew || this.isRenamed ? this.newPath : this.oldPath;
     },
+    viewModeOptions() {
+      return this.$options.viewModes.map(({ mode, label }) => ({
+        value: mode,
+        text: label,
+        props: { 'aria-pressed': String(this.mode === mode), 'data-testid': 'image-view-mode' },
+      }));
+    },
   },
   methods: {
     changeMode(newMode) {
@@ -77,7 +87,11 @@ export default {
     },
   },
   diffModes,
-  imageViewMode,
+  viewModes: [
+    { mode: imageViewMode.twoup, label: s__('ImageDiffViewer|2-up') },
+    { mode: imageViewMode.swipe, label: s__('ImageDiffViewer|Swipe') },
+    { mode: imageViewMode.onion, label: s__('ImageDiffViewer|Onion skin') },
+  ],
 };
 </script>
 
@@ -96,37 +110,17 @@ export default {
               :rendered-width="renderedWidth"
               :rendered-height="renderedHeight"
               name="image-overlay"
-            ></slot>
+            />
           </template>
         </component>
       </div>
       <div class="view-modes">
-        <ul class="view-modes-menu">
-          <li
-            :class="{
-              active: mode === $options.imageViewMode.twoup,
-            }"
-            @click="changeMode($options.imageViewMode.twoup)"
-          >
-            {{ s__('ImageDiffViewer|2-up') }}
-          </li>
-          <li
-            :class="{
-              active: mode === $options.imageViewMode.swipe,
-            }"
-            @click="changeMode($options.imageViewMode.swipe)"
-          >
-            {{ s__('ImageDiffViewer|Swipe') }}
-          </li>
-          <li
-            :class="{
-              active: mode === $options.imageViewMode.onion,
-            }"
-            @click="changeMode($options.imageViewMode.onion)"
-          >
-            {{ s__('ImageDiffViewer|Onion skin') }}
-          </li>
-        </ul>
+        <gl-segmented-control
+          :value="mode"
+          :options="viewModeOptions"
+          :aria-label="s__('ImageDiffViewer|View mode')"
+          @input="changeMode"
+        />
       </div>
     </div>
     <div v-else class="diff-viewer">
@@ -153,7 +147,7 @@ export default {
               :rendered-width="renderedWidth"
               :rendered-height="renderedHeight"
               name="image-overlay"
-            ></slot>
+            />
           </template>
         </image-viewer>
       </div>

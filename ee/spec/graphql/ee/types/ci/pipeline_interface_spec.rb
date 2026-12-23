@@ -22,9 +22,7 @@ RSpec.describe Types::Ci::PipelineInterface, feature_category: :continuous_integ
       let(:context) { { current_user: user } }
 
       before do
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:read_pipeline, pipeline).and_return(read_pipeline)
-        allow(user).to receive(:can?).with(:read_pipeline_metadata, pipeline).and_return(read_pipeline_metadata)
+        stub_ability(user, pipeline, read_pipeline: read_pipeline, read_pipeline_metadata: read_pipeline_metadata)
       end
 
       it { is_expected.to eq resolved_type }

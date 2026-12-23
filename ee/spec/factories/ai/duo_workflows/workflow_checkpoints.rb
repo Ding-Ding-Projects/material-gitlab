@@ -29,6 +29,6 @@ FactoryBot.define do
     metadata { { metadata_key: 'metadata value' } }
     thread_ts { Gitlab::Utils.uuid_v7 }
     parent_ts { Gitlab::Utils.uuid_v7 }
-    project { association(:project) }
+    project { workflow.project }
   end
 end

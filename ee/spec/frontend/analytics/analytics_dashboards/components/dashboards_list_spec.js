@@ -4,6 +4,7 @@ import { GlSprintf } from '@gitlab/ui';
 import { mockTracking } from 'helpers/tracking_helper';
 import DashboardsList from 'ee/analytics/analytics_dashboards/components/dashboards_list.vue';
 import DashboardListItem from 'ee/analytics/analytics_dashboards/components/list/dashboard_list_item.vue';
+import GitlabIntelligenceBanner from 'ee/analytics/analytics_dashboards/components/gitlab_intelligence_banner.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { InternalEvents } from '~/tracking';
 import { createAlert } from '~/alert';
@@ -14,7 +15,6 @@ import getCustomizableDashboardQuery from 'ee/analytics/analytics_dashboards/gra
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
-  TEST_COLLECTOR_HOST,
   TEST_DASHBOARD_GRAPHQL_EMPTY_SUCCESS_RESPONSE,
   TEST_CUSTOM_GROUP_VSD_DASHBOARD_GRAPHQL_SUCCESS_RESPONSE,
   TEST_CUSTOM_DASHBOARDS_PROJECT,
@@ -45,13 +45,10 @@ describe('DashboardsList', () => {
   const findPageTitle = () => wrapper.findByTestId('page-heading');
   const findPageDescription = () => wrapper.findByTestId('page-heading-description');
   const findHelpLink = () => wrapper.findByTestId('help-link');
+  const findGitlabIntelligenceBanner = () => wrapper.findComponent(GitlabIntelligenceBanner);
 
   const $router = {
     push: jest.fn(),
-  };
-  const showToastMock = jest.fn();
-  const $toast = {
-    show: showToastMock,
   };
 
   let mockAnalyticsDashboardsHandler = jest.fn();
@@ -74,12 +71,10 @@ describe('DashboardsList', () => {
       },
       mocks: {
         $router,
-        $toast,
       },
       provide: {
         isProject: true,
         isGroup: false,
-        collectorHost: TEST_COLLECTOR_HOST,
         namespaceFullPath: TEST_CUSTOM_DASHBOARDS_PROJECT.fullPath,
         ...provided,
       },
@@ -127,6 +122,24 @@ describe('DashboardsList', () => {
 
     it('renders a loading state', () => {
       expect(findLoadingStateList().exists()).toBe(true);
+    });
+
+    it('does not render the GitLab Intelligence banner', () => {
+      expect(findGitlabIntelligenceBanner().exists()).toBe(false);
+    });
+  });
+
+  describe('when the explore dashboards are available', () => {
+    const exploreDashboardsPath = '/explore/analytics_dashboards';
+
+    beforeEach(() => {
+      createWrapper({ exploreDashboardsPath });
+    });
+
+    it('renders the GitLab Intelligence banner', () => {
+      expect(findGitlabIntelligenceBanner().props('exploreDashboardsPath')).toBe(
+        exploreDashboardsPath,
+      );
     });
   });
 

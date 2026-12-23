@@ -27,8 +27,9 @@ export const createAgentWithPermissions = ({
   ...mockAgent,
   foundational,
   verificationLevel,
-  public: isPublic,
+  visibility: isPublic ? 'PUBLIC' : 'PRIVATE',
   isEnabledInManagedByProject,
+  hasDirectProjectConfigurationsInGroup: false,
   userPermissions: {
     adminAiCatalogItem,
   },
@@ -71,8 +72,9 @@ export const createFlowWithPermissions = ({
   ...mockFlow,
   foundational,
   verificationLevel,
-  public: isPublic,
+  visibility: isPublic ? 'PUBLIC' : 'PRIVATE',
   isEnabledInManagedByProject,
+  hasDirectProjectConfigurationsInGroup: false,
   userPermissions: {
     adminAiCatalogItem,
   },

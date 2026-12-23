@@ -641,7 +641,7 @@ AtlErSqafbECNDSwS5BX8yDpu5yRBJ4xegO/rNlmb8ICRYkuJapD1xXicFOsmfUK
     end
 
     with_them do
-      it do
+      it 'returns true only when LDAP is enabled and LDAP sign-in is not prevented' do
         stub_ldap_setting(enabled: enabled, prevent_ldap_sign_in: prevent_ldap_sign_in)
 
         expect(described_class.sign_in_enabled?).to eq(result)
@@ -667,6 +667,38 @@ AtlErSqafbECNDSwS5BX8yDpu5yRBJ4xegO/rNlmb8ICRYkuJapD1xXicFOsmfUK
       end
 
       it { is_expected.to eq('extensionAttribute1') }
+    end
+  end
+
+  describe '#group_filter' do
+    subject(:group_filter) { config.group_filter }
+
+    context 'when config value is not set' do
+      before do
+        stub_ldap_config(options: {})
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when config value is set' do
+      before do
+        stub_ldap_config(options: { 'group_filter' => '(objectClass=group)' })
+      end
+
+      it { is_expected.to eq('(objectClass=group)') }
+    end
+  end
+
+  describe '#constructed_group_filter' do
+    subject(:constructed_group_filter) { config.constructed_group_filter }
+
+    before do
+      stub_ldap_config(options: { 'group_filter' => '(objectClass=group)' })
+    end
+
+    it 'constructs a Net::LDAP::Filter from the group_filter option' do
+      expect(constructed_group_filter).to eq(Net::LDAP::Filter.construct('(objectClass=group)'))
     end
   end
 end

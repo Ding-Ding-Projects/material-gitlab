@@ -12,8 +12,8 @@ RSpec.describe Mutations::VirtualRegistries::Registry::Upstream::Create, feature
   describe '#service_class' do
     subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
-    it 'raises NotImplementedError' do
-      expect { mutation.send(:service_class) }.to raise_error(NotImplementedError)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { mutation.send(:service_class) }.to raise_error(::Gitlab::AbstractMethodError)
     end
   end
 end

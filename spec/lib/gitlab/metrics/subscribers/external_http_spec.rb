@@ -2,13 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Metrics::Subscribers::ExternalHttp, :request_store, feature_category: :observability do
+RSpec.describe Gitlab::Metrics::Subscribers::ExternalHttp, :request_store, feature_category: :scalability do
   let(:transaction) { Gitlab::Metrics::WebTransaction.new({}) }
   let(:subscriber) { described_class.new }
 
   let(:event_1) do
-    double(
-      :event,
+    instance_double(
+      ActiveSupport::Notifications::Event,
       payload: {
         method: 'POST', code: "200", duration: 0.321,
         scheme: 'https', host: 'gitlab.com', port: 443, path: '/api/v4/projects',
@@ -19,8 +19,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::ExternalHttp, :request_store, featu
   end
 
   let(:event_2) do
-    double(
-      :event,
+    instance_double(
+      ActiveSupport::Notifications::Event,
       payload: {
         method: 'GET', code: "301", duration: 0.12,
         scheme: 'http', host: 'gitlab.com', port: 80, path: '/api/v4/projects/2',
@@ -31,8 +31,8 @@ RSpec.describe Gitlab::Metrics::Subscribers::ExternalHttp, :request_store, featu
   end
 
   let(:event_3) do
-    double(
-      :event,
+    instance_double(
+      ActiveSupport::Notifications::Event,
       payload: {
         method: 'POST', duration: 5.3,
         scheme: 'http', host: 'gitlab.com', port: 80, path: '/api/v4/projects/2/issues',

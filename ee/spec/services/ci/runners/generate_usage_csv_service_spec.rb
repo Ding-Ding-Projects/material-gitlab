@@ -92,12 +92,14 @@ RSpec.describe Ci::Runners::GenerateUsageCsvService, :enable_admin_mode, :click_
   context 'when scope is specified' do
     let(:expected_svc_args) do
       [
-        scope: scope,
-        runner_type: runner_type,
-        from_date: from_date,
-        to_date: to_date,
-        max_item_count: max_project_count,
-        additional_group_by_columns: %w[status runner_type]
+        {
+          scope: scope,
+          runner_type: runner_type,
+          from_date: from_date,
+          to_date: to_date,
+          max_item_count: max_project_count,
+          additional_group_by_columns: %w[status runner_type]
+        }
       ]
     end
 

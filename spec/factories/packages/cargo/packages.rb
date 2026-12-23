@@ -6,8 +6,16 @@ FactoryBot.define do
     sequence(:version) { |n| "1.0.#{n}" }
     package_type { :cargo }
 
+    transient do
+      without_package_files { false }
+    end
+
     package_files do
-      [association(:package_file, :cargo, package: instance)]
+      if without_package_files
+        []
+      else
+        [association(:package_file, :cargo, package: instance)]
+      end
     end
 
     trait :with_metadatum do

@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Milestones
 description: Burndown charts, goals, progress tracking, and releases.
 ---
@@ -124,7 +124,7 @@ showing the progress of completing a milestone.
 
 The sidebar on the milestone view shows the following:
 
-- Percentage complete, which is calculated as number of closed work items divided by total number of work items.
+- Percentage complete, which is calculated as the number of closed work items divided by the total number of work items.
 - The start date and due date.
 - The total time spent on all work items and merge requests assigned to the milestone.
 - The total issue weight of all work items assigned to the milestone.
@@ -160,12 +160,19 @@ To create a milestone:
 
 ![The form for creating a new milestone, with fields for a title, description, start date, and due date.](img/milestones_new_project_milestone_v16_11.png)
 
+> [!note]
+> Do not add sensitive information to milestone descriptions.
+> Users who can view a milestone can view its description.
+> When you transfer a project, the group milestones it uses can be copied to the project.
+> Any user who can view the destination project can view the copies.
+> For more information, see [what data gets transferred](../working_with_projects.md#what-data-gets-transferred).
+
 ### Milestone title rules
 
-To avoid confusion within group hierarchies, duplicate milestone titles are not permitted.
+To avoid confusion in group hierarchies, duplicate milestone titles are not permitted.
 
 - For **project milestones**, titles must be unique in the project's ancestor hierarchy for both project and milestone titles.
-- For **group milestones**, titles must be unique within the group's hierarchy, for both ancestors and children, including group and project milestones.
+- For **group milestones**, titles must be unique in the group's hierarchy, for both ancestors and children, including group and project milestones.
 
 ## Edit a milestone
 
@@ -272,7 +279,7 @@ To promote a project milestone:
 
 {{< history >}}
 
-- Ability to assign milestones to epics [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/329) in GitLab 18.2.
+- Assigning milestones to epics [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/329) in GitLab 18.2.
 
 {{< /history >}}
 

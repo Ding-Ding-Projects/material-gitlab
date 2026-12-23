@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SAST analyzers
 ---
 
@@ -11,12 +11,6 @@ title: SAST analyzers
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
-
-{{< history >}}
-
-- [Moved](https://gitlab.com/groups/gitlab-org/-/epics/2098) from GitLab Ultimate to GitLab Free in 13.3.
-
-{{< /history >}}
 
 Static application security testing (SAST) uses analyzers
 to detect vulnerabilities in source code. Each analyzer is a wrapper around a [scanner](../terminology/_index.md#scanner), a third-party code analysis tool.
@@ -37,7 +31,7 @@ For each scanner, an analyzer:
 SAST supports the following official analyzers:
 
 - [`gitlab-advanced-sast`](gitlab_advanced_sast.md), providing cross-file and cross-function taint analysis and improved detection accuracy. Ultimate only.
-- [`gitlab-advanced-sast-ext`](advanced_sast_swift_objc.md), providing cross-file and cross-function taint analysis for Swift and Objective-C. Ultimate only. Beta.
+- [`gitlab-advanced-sast-ext`](advanced_sast_ext.md), providing cross-file and cross-function taint analysis for Dart, Kotlin, Objective-C, Rust, Scala, and Swift. Ultimate only. Beta.
 - [`kubesec`](https://gitlab.com/gitlab-org/security-products/analyzers/kubesec), based on Kubesec. Off by default; see [Enabling KubeSec analyzer](_index.md#enabling-kubesec-analyzer).
 - [`pmd-apex`](https://gitlab.com/gitlab-org/security-products/analyzers/pmd-apex), based on PMD with rules for the Apex language.
 - [`semgrep`](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep), based on the Semgrep OSS engine [with GitLab-managed rules](rules.md#semgrep-based-analyzer).
@@ -45,6 +39,7 @@ SAST supports the following official analyzers:
 <!-- vale gitlab_base.OxfordComma = NO -->
 - [`spotbugs`](https://gitlab.com/gitlab-org/security-products/analyzers/spotbugs), based on SpotBugs with the Find Sec Bugs plugin (Ant, Gradle and wrapper, Grails, Maven and wrapper, SBT).
 <!-- vale gitlab_base.OxfordComma = YES -->
+- [`malicious-sources`](../malicious-sources/_index.md), detecting references to known-malicious domains.
 
 ### Supported versions
 
@@ -78,12 +73,10 @@ For details, see [issue 444926](https://gitlab.com/gitlab-org/gitlab/-/issues/44
 | [NodeJsScan](https://gitlab.com/gitlab-org/security-products/analyzers/nodejs-scan)                        | JavaScript (Node.js only)                                                              | [17.0](../../../update/deprecations.md#sast-analyzer-coverage-changing-in-gitlab-170)         |
 | [phpcs-security-audit](https://gitlab.com/gitlab-org/security-products/analyzers/phpcs-security-audit)     | PHP                                                                                    | [17.0](../../../update/deprecations.md#sast-analyzer-coverage-changing-in-gitlab-170)         |
 | [Security Code Scan](https://gitlab.com/gitlab-org/security-products/analyzers/security-code-scan)         | .NET (including C#, Visual Basic)                                                      | [16.0](../../../update/deprecations.md#sast-analyzer-coverage-changing-in-gitlab-160)         |
-| [SpotBugs](https://gitlab.com/gitlab-org/security-products/analyzers/spotbugs)                             | Java only<sup>1</sup>                                                                  | [15.4](../../../update/deprecations.md#sast-analyzer-consolidation-and-cicd-template-changes) |
-| [SpotBugs](https://gitlab.com/gitlab-org/security-products/analyzers/spotbugs)                             | Kotlin and Scala only<sup>1</sup>                                                      | [17.0](../../../update/deprecations.md#sast-analyzer-coverage-changing-in-gitlab-170)         |
+| [SpotBugs](https://gitlab.com/gitlab-org/security-products/analyzers/spotbugs)                             | Java only[^remains-supported-analyzer]                                                                  | [15.4](../../../update/deprecations.md#sast-analyzer-consolidation-and-cicd-template-changes) |
+| [SpotBugs](https://gitlab.com/gitlab-org/security-products/analyzers/spotbugs)                             | Kotlin and Scala only[^remains-supported-analyzer]                                                      | [17.0](../../../update/deprecations.md#sast-analyzer-coverage-changing-in-gitlab-170)         |
 
-Footnotes:
-
-1. SpotBugs remains a [supported analyzer](_index.md#supported-languages-and-frameworks) for Groovy. It only activates when Groovy code is detected.
+[^remains-supported-analyzer]: SpotBugs remains a [supported analyzer](_index.md#supported-languages-and-frameworks) for Groovy. It only activates when Groovy code is detected.
 
 ## SAST analyzer features
 
@@ -136,6 +129,28 @@ If a vulnerability doesn't match:
 
 - The original vulnerability is marked as "no longer detected" in the vulnerability report.
 - A new vulnerability is then created based on the Semgrep-based finding.
+
+## Identify the bundled Semgrep rules version
+
+Each Semgrep analyzer image bundles a version of the GitLab-managed `sast-rules` ruleset.
+When you [pin the analyzer image version](_index.md#pin-analyzer-image-version), you also pin
+the bundled rules. You cannot pin the bundled rules independently of the analyzer image.
+
+To identify the rules bundled with an analyzer image:
+
+1. Find the full analyzer version, including the patch version, in the
+   [Semgrep analyzer changelog](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep/-/blob/main/CHANGELOG.md).
+1. Find the most recent `sast-rules` update at that version or an earlier version.
+   If the release entry does not update `sast-rules`, the image uses the rules version
+   from the previous update.
+
+Alternatively, read the `SAST_RULES_VERSION` variable in the analyzer's `Dockerfile` at the
+matching tag, for example
+[`v6.26.1`](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep/-/blob/v6.26.1/Dockerfile).
+The analyzer image is built from this value, so it identifies the bundled rules in one step.
+
+For example, analyzer image `6.26.1` bundles `sast-rules` version `2.10.1`, as recorded in
+the [changelog entry for `v6.26.1`](https://gitlab.com/gitlab-org/security-products/analyzers/semgrep/-/blob/v6.26.1/CHANGELOG.md#v6261).
 
 ## Customize analyzers
 

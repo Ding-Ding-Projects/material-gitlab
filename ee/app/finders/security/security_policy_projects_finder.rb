@@ -7,7 +7,7 @@ module Security
     SEARCH_SPACE_LIMIT = 250
 
     def execute
-      return Project.none unless container.licensed_feature_available?(:security_orchestration_policies)
+      return Project.none unless ::Security::PolicyAvailability.any_available?(container)
 
       relation
         .sorted_by_similarity_desc(params[:search], full_path_only: true)
@@ -34,7 +34,7 @@ module Security
     def global_projects
       Project.from_union([
         global_matching_projects,
-        Project.joins(:route).where(routes: { path: params[:search] }) # always include exact matches
+        base_relation.joins(:route).where(routes: { path: params[:search] }) # always include exact matches
       ])
     end
 
@@ -86,6 +86,7 @@ module Security
         .non_archived
         .without_deleted
         .public_or_visible_to_user(current_user, Gitlab::Access::DEVELOPER)
+        .in_organization(container.organization)
     end
 
     def container_project_ids

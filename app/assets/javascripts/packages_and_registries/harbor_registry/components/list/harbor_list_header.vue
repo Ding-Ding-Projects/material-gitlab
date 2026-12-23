@@ -49,7 +49,7 @@ export default {
     :metadata-loading="metadataLoading"
   >
     <template #right-actions>
-      <slot name="commands"></slot>
+      <slot name="commands" />
     </template>
     <template #metadata-count>
       <metadata-item

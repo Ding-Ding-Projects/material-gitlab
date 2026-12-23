@@ -8,7 +8,6 @@ RSpec.describe Authz::CustomAbility::Definition, feature_category: :permissions 
   let(:ability_name) { :admin_group_member }
   let(:project_ability) { true }
   let(:group_ability) { true }
-  let(:admin_ability) { true }
   let(:definition_sample) do
     {
       admin_group_member: {
@@ -128,12 +127,12 @@ RSpec.describe Authz::CustomAbility::Definition, feature_category: :permissions 
             name: 'admin_web_hook',
             group_ability: group_ability,
             project_ability: project_ability,
-            project_permissions: %w[admin_web_hook read_web_hook]
+            project_permissions: %w[create_webhook read_webhook]
           }
         }
       end
 
-      it { is_expected.to match_array([:admin_web_hook, :read_web_hook]) }
+      it { is_expected.to match_array([:create_webhook, :read_webhook]) }
     end
 
     context 'when project_permissions are not defined' do
@@ -151,12 +150,12 @@ RSpec.describe Authz::CustomAbility::Definition, feature_category: :permissions 
             name: 'admin_group_member',
             group_ability: group_ability,
             project_ability: project_ability,
-            group_permissions: %w[admin_group_member destroy_group_member read_billable_member]
+            group_permissions: %w[admin_group_member delete_group_member read_billable_member]
           }
         }
       end
 
-      it { is_expected.to match_array([:admin_group_member, :destroy_group_member, :read_billable_member]) }
+      it { is_expected.to match_array([:admin_group_member, :delete_group_member, :read_billable_member]) }
     end
 
     context 'when group_permissions are not defined' do

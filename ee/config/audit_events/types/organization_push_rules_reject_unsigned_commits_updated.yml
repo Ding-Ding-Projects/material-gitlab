@@ -1,0 +1,10 @@
+---
+name: organization_push_rules_reject_unsigned_commits_updated
+description: The organization's push rule setting to reject unsigned commits is updated
+introduced_by_issue: https://gitlab.com/gitlab-org/gitlab/-/issues/556397
+introduced_by_mr: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018
+feature_category: source_code_management
+milestone: '19.8'
+saved_to_database: true
+streamed: true
+scope: [Instance]

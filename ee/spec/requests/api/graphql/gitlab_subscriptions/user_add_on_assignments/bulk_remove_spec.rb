@@ -51,6 +51,36 @@ RSpec.describe 'UserAddOnAssignmentBulkRemove', feature_category: :seat_cost_man
     end
   end
 
+  shared_examples 'records bulk seat removals' do |audit_event_class|
+    it 'records the signed-in user and original assignment for each removed seat', :aggregate_failures do
+      assignments = add_on_purchase.assigned_users.pluck(:id, :user_id)
+
+      expect do
+        post_graphql_mutation(mutation, current_user: current_user)
+      end.to change { add_on_purchase.assigned_users.count }.from(2).to(0)
+
+      versions = GitlabSubscriptions::UserAddOnAssignmentVersion
+        .where(purchase_id: add_on_purchase.id, event: 'destroy')
+      expect(versions.pluck(:item_id, :user_id)).to match_array(assignments)
+      versions.each do |version|
+        expect(version.whodunnit).to eq(current_user.id.to_s)
+        expect(version.object).to include('id' => version.item_id, 'user_id' => version.user_id)
+      end
+    end
+
+    it 'audits each removed seat with the signed-in user as its author' do
+      stub_licensed_features(audit_events: true, admin_audit_log: true)
+      events = audit_event_class.where(event_name: 'duo_seat_unassigned')
+
+      expect { post_graphql_mutation(mutation, current_user: current_user) }.to change { events.count }.by(2)
+
+      expect(events).to contain_exactly(
+        have_attributes(target_id: assigned_user.id, author_id: current_user.id),
+        have_attributes(target_id: assigned_user_2.id, author_id: current_user.id)
+      )
+    end
+  end
+
   shared_examples 'validates the query' do
     context 'when current_user is not owner or admin' do
       let_it_be(:namespace) { create(:group) }
@@ -92,14 +122,10 @@ RSpec.describe 'UserAddOnAssignmentBulkRemove', feature_category: :seat_cost_man
     end
   end
 
-  context 'on Gitlab.com' do
+  context 'on Gitlab.com', :saas_gitlab_com_subscriptions do
     let_it_be(:namespace) { create(:group) }
     let_it_be_with_reload(:add_on_purchase) do
       create(:gitlab_subscription_add_on_purchase, quantity: 10, namespace: namespace, add_on: add_on)
-    end
-
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
     end
 
     before_all do
@@ -150,6 +176,8 @@ RSpec.describe 'UserAddOnAssignmentBulkRemove', feature_category: :seat_cost_man
         )
       end
 
+      it_behaves_like 'records bulk seat removals', AuditEvents::GroupAuditEvent
+
       it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_add_on_assignment do
         let(:user) { current_user }
         let(:boundary_object) { namespace }
@@ -173,6 +201,8 @@ RSpec.describe 'UserAddOnAssignmentBulkRemove', feature_category: :seat_cost_man
       create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: add_on_purchase, user: assigned_user)
       create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: add_on_purchase, user: assigned_user_2)
     end
+
+    it_behaves_like 'records bulk seat removals', AuditEvents::InstanceAuditEvent
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_add_on_assignment do
       let(:user) { current_user }

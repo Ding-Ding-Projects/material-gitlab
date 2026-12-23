@@ -3,12 +3,10 @@
 class ContainerRepository < ApplicationRecord
   include Gitlab::Utils::StrongMemoize
   include Gitlab::SQL::Pattern
-  include EachBatch
   include Sortable
   include AfterCommitQueue
   include Packages::Destructible
 
-  WAITING_CLEANUP_STATUSES = %i[cleanup_scheduled cleanup_unfinished].freeze
   REQUIRING_CLEANUP_STATUSES = %i[cleanup_unscheduled cleanup_scheduled].freeze
 
   MAX_TAGS_PAGES = 2000
@@ -25,10 +23,12 @@ class ContainerRepository < ApplicationRecord
   validates :name, length: { minimum: 0, allow_nil: false }
   validates :name, uniqueness: { scope: :project_id }
   validates :failed_deletion_count, presence: true
-  validates :failed_deletion_count, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: MAX_DELETION_FAILURES }
+  validates :failed_deletion_count,
+    numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: MAX_DELETION_FAILURES }
 
   enum :status, { delete_scheduled: 0, delete_failed: 1, delete_ongoing: 2 }
-  enum :expiration_policy_cleanup_status, { cleanup_unscheduled: 0, cleanup_scheduled: 1, cleanup_unfinished: 2, cleanup_ongoing: 3 }
+  enum :expiration_policy_cleanup_status,
+    { cleanup_unscheduled: 0, cleanup_scheduled: 1, cleanup_unfinished: 2, cleanup_ongoing: 3 }
 
   delegate :client, :gitlab_api_client, to: :registry
 
@@ -43,10 +43,14 @@ class ContainerRepository < ApplicationRecord
     joins("INNER JOIN (#{project_scope.to_sql}) projects on projects.id=container_repositories.project_id")
   end
   scope :for_project_id, ->(project_id) { where(project_id: project_id) }
+  scope :counts_by_project_id, -> { reorder(nil).group(:project_id).count }
   scope :search_by_name, ->(query) { fuzzy_search(query, [:name], use_minimum_char_limit: false) }
-  scope :waiting_for_cleanup, -> { where(expiration_policy_cleanup_status: WAITING_CLEANUP_STATUSES) }
-  scope :expiration_policy_started_at_nil_or_before, ->(timestamp) { where('expiration_policy_started_at < ? OR expiration_policy_started_at IS NULL', timestamp) }
-  scope :with_stale_ongoing_cleanup, ->(threshold) { cleanup_ongoing.expiration_policy_started_at_nil_or_before(threshold) }
+  scope :expiration_policy_started_at_nil_or_before, ->(timestamp) do
+    where('expiration_policy_started_at < ? OR expiration_policy_started_at IS NULL', timestamp)
+  end
+  scope :with_stale_ongoing_cleanup, ->(threshold) do
+    cleanup_ongoing.expiration_policy_started_at_nil_or_before(threshold)
+  end
   scope :with_stale_delete_at, ->(threshold) { where('delete_started_at < ?', threshold) }
 
   before_update :set_status_updated_at_to_now, if: :status_changed?
@@ -66,14 +70,20 @@ class ContainerRepository < ApplicationRecord
   end
 
   def self.with_enabled_policy
-    joins('INNER JOIN container_expiration_policies ON container_repositories.project_id = container_expiration_policies.project_id')
+    joins(
+      'INNER JOIN container_expiration_policies ' \
+        'ON container_repositories.project_id = container_expiration_policies.project_id'
+    )
       .where(container_expiration_policies: { enabled: true })
   end
 
   def self.requiring_cleanup
     with_enabled_policy
       .where(container_repositories: { expiration_policy_cleanup_status: REQUIRING_CLEANUP_STATUSES })
-      .where('container_repositories.expiration_policy_started_at IS NULL OR container_repositories.expiration_policy_started_at < container_expiration_policies.next_run_at')
+      .where(
+        'container_repositories.expiration_policy_started_at IS NULL OR ' \
+          'container_repositories.expiration_policy_started_at < container_expiration_policies.next_run_at'
+      )
       .where('container_expiration_policies.next_run_at < ?', Time.zone.now)
   end
 
@@ -90,7 +100,32 @@ class ContainerRepository < ApplicationRecord
     delete_scheduled.where('next_delete_attempt_at IS NULL OR next_delete_attempt_at < ?', Time.zone.now)
   end
 
-  # rubocop: disable CodeReuse/ServiceClass
+  def self.build_from_path(path)
+    new(project: path.repository_project, name: path.repository_name)
+  end
+
+  def self.find_or_create_from_path!(path)
+    ContainerRepository.upsert({
+      project_id: path.repository_project.id,
+      name: path.repository_name
+    }, unique_by: %i[project_id name])
+
+    find_by_path!(path)
+  end
+
+  def self.build_root_repository(project)
+    new(project: project, name: '')
+  end
+
+  def self.find_by_path!(path)
+    find_by!(project: path.repository_project, name: path.repository_name)
+  end
+
+  def self.find_by_path(path)
+    find_by(project: path.repository_project, name: path.repository_name)
+  end
+
+  # rubocop: disable CodeReuse/ServiceClass -- The registry is built from the auth service token and config
   def registry
     strong_memoize_with_expiration(:registry, self.class.registry_client_expiration_time) do
       token = Auth::ContainerRegistryAuthenticationService.full_access_token(path)
@@ -129,7 +164,7 @@ class ContainerRepository < ApplicationRecord
   def tag_details(name:)
     return unless gitlab_api_client.supports_gitlab_api?
 
-    tag_details = gitlab_api_client.tag_details(self.path, name)
+    tag_details = gitlab_api_client.tag_details(path, name)
     transform_tag_details(tag_details)
   end
 
@@ -142,23 +177,22 @@ class ContainerRepository < ApplicationRecord
   end
 
   def tags
-    strong_memoize(:tags) do
-      if gitlab_api_client.supports_gitlab_api?
-        result = []
-        each_tags_page do |array_of_tags|
-          result << array_of_tags
-        end
+    if gitlab_api_client.supports_gitlab_api?
+      result = []
+      each_tags_page do |array_of_tags|
+        result << array_of_tags
+      end
 
-        result.flatten
-      else
-        next [] unless manifest && manifest['tags']
+      result.flatten
+    else
+      return [] unless manifest && manifest['tags']
 
-        manifest['tags'].sort.map do |tag|
-          ContainerRegistry::Tag.new(self, tag)
-        end
+      manifest['tags'].sort.map do |tag|
+        ContainerRegistry::Tag.new(self, tag)
       end
     end
   end
+  strong_memoize_attr :tags
 
   def each_tags_page(page_size: 100, &block)
     raise ArgumentError, _('GitLab container registry API not supported') unless gitlab_api_client.supports_gitlab_api?
@@ -170,7 +204,7 @@ class ContainerRepository < ApplicationRecord
 
     while next_page_uri && page_count < MAX_TAGS_PAGES
       last = Rack::Utils.parse_nested_query(next_page_uri.query)['last']
-      current_page = gitlab_api_client.tags(self.path, page_size: page_size, last: last)
+      current_page = gitlab_api_client.tags(path, page_size: page_size, last: last)
 
       if current_page&.key?(:response_body)
         yield transform_tags_page(current_page[:response_body])
@@ -190,7 +224,7 @@ class ContainerRepository < ApplicationRecord
     raise ArgumentError, _('GitLab container registry API not supported') unless gitlab_api_client.supports_gitlab_api?
 
     page = gitlab_api_client.tags(
-      self.path,
+      path,
       page_size: page_size,
       before: before,
       last: last,
@@ -235,7 +269,7 @@ class ContainerRepository < ApplicationRecord
   end
 
   def delete_tag(name_or_digest)
-    client.delete_repository_tag_by_digest(self.path, name_or_digest)
+    client.delete_repository_tag_by_digest(path, name_or_digest)
   end
 
   def start_expiration_policy!
@@ -247,12 +281,11 @@ class ContainerRepository < ApplicationRecord
   end
 
   def size
-    strong_memoize(:size) do
-      next unless gitlab_api_client.supports_gitlab_api?
+    return unless gitlab_api_client.supports_gitlab_api?
 
-      gitlab_api_client_repository_details['size_bytes']
-    end
+    gitlab_api_client_repository_details['size_bytes']
   end
+  strong_memoize_attr :size
 
   def last_published_at
     return unless gitlab_api_client.supports_gitlab_api?
@@ -291,31 +324,6 @@ class ContainerRepository < ApplicationRecord
       delete_started_at: nil,
       status_updated_at: Time.zone.now
     )
-  end
-
-  def self.build_from_path(path)
-    self.new(project: path.repository_project, name: path.repository_name)
-  end
-
-  def self.find_or_create_from_path!(path)
-    ContainerRepository.upsert({
-      project_id: path.repository_project.id,
-      name: path.repository_name
-    }, unique_by: %i[project_id name])
-
-    find_by_path!(path)
-  end
-
-  def self.build_root_repository(project)
-    self.new(project: project, name: '')
-  end
-
-  def self.find_by_path!(path)
-    self.find_by!(project: path.repository_project, name: path.repository_name)
-  end
-
-  def self.find_by_path(path)
-    self.find_by(project: path.repository_project, name: path.repository_name)
   end
 
   def protected_from_delete_by_tag_rules?(user)
@@ -375,7 +383,7 @@ class ContainerRepository < ApplicationRecord
   end
 
   def gitlab_api_client_repository_details
-    gitlab_api_client.repository_details(self.path, sizing: :self)
+    gitlab_api_client.repository_details(path, sizing: :self)
   end
   strong_memoize_attr :gitlab_api_client_repository_details
 

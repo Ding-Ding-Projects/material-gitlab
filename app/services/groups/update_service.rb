@@ -5,7 +5,8 @@ module Groups
     include UpdateVisibilityLevel
 
     SETTINGS_PARAMS = [
-      :allow_mfa_for_subgroups
+      :allow_mfa_for_subgroups,
+      :ai_custom_instructions
     ].freeze
 
     def execute
@@ -26,6 +27,7 @@ module Groups
 
       handle_changes
       handle_namespace_settings
+      handle_avatar_removal
       group.assign_attributes(params.except(*non_assignable_group_params))
 
       return false if group.errors.present?
@@ -68,7 +70,7 @@ module Groups
       false
     end
 
-    def before_assignment_hook(group, params)
+    def before_assignment_hook(group, _params)
       @full_path_before = group.full_path
       @path_before = group.path
     end
@@ -111,27 +113,39 @@ module Groups
       params.delete(:parent_id)
     end
 
+    # Both nil and an empty string mean "remove the avatar". Map to
+    # CarrierWave's `remove_avatar` virtual attribute so the file is only
+    # removed inside the save lifecycle, after validations pass.
+    def handle_avatar_removal
+      return unless params.key?(:avatar) && params[:avatar].blank?
+
+      params.delete(:avatar)
+      params[:remove_avatar] = true
+    end
+
     # overridden in EE
     def remove_unallowed_params
       if Feature.disabled?(:omniauth_step_up_auth_for_namespace, group)
         params.delete(:step_up_auth_required_oauth_provider)
       end
 
-      params.delete(:emails_enabled) unless can?(current_user, :set_emails_disabled, group)
-      params.delete(:max_artifacts_size) unless can?(current_user, :update_max_artifacts_size, group)
+      # A blank lock would normalize to true and lock every subgroup. false.blank? is true, so check nil and ''.
+      params.delete(:share_with_group_lock) if [nil, ''].include?(params[:share_with_group_lock])
+      params.delete(:emails_enabled) unless Ability.allowed?(current_user, :set_emails_disabled, group)
+      params.delete(:max_artifacts_size) unless Ability.allowed?(current_user, :update_max_artifacts_size, group)
 
-      unless can?(current_user, :update_default_branch_protection, group)
+      unless Ability.allowed?(current_user, :update_default_branch_protection, group)
         params.delete(:default_branch_protection)
         params.delete(:default_branch_protection_defaults)
       end
 
-      unless can?(current_user, :admin_namespace, group)
+      unless Ability.allowed?(current_user, :admin_namespace, group)
         params.delete(:math_rendering_limits_enabled)
         params.delete(:lock_math_rendering_limits_enabled)
         params.delete(:allow_runner_registration_token)
       end
 
-      unless can?(current_user, :manage_merge_request_settings, group)
+      unless Ability.allowed?(current_user, :update_merge_request_setting, group)
         params.delete(:require_sha_for_merge)
         params.delete(:lock_require_sha_for_merge)
       end
@@ -156,7 +170,7 @@ module Groups
 
     def valid_share_with_group_lock_change?
       return true unless changing_share_with_group_lock?
-      return true if can?(current_user, :change_share_with_group_lock, group)
+      return true if Ability.allowed?(current_user, :change_share_with_group_lock, group)
 
       group.errors.add(:share_with_group_lock, s_('GroupSettings|cannot be disabled when the parent group "Share with group lock" is enabled, except by the owner of the parent group'))
       false

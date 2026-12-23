@@ -77,7 +77,7 @@ RSpec.describe 'branchRuleApprovalProjectRuleCreate', feature_category: :source_
         expect(mutation_response.dig('approvalRule', 'approvalsRequired')).to eq(approvals_required)
         eligible_approver_ids = mutation_response.dig('approvalRule', 'eligibleApprovers', 'nodes').pluck('id')
         expected_ids = [approvers.first, approvers.last, current_user].map { |u| u.to_global_id.to_s }
-        expect(eligible_approver_ids).to contain_exactly(*expected_ids)
+        expect(eligible_approver_ids).to match_array(expected_ids)
         expect(mutation_response['errors']).to be_empty
       end
 
@@ -155,10 +155,8 @@ RSpec.describe 'branchRuleApprovalProjectRuleCreate', feature_category: :source_
     context 'when coverage_minimum_threshold is provided' do
       let(:params) { super().merge(coverage_minimum_threshold: 80.0) }
 
-      # The mutation does not expose a `report_type` argument, so rules created
-      # through it always have a `nil` report type. The model only permits
-      # `coverage_minimum_threshold` on rules with `report_type: 'code_coverage'`,
-      # so providing the argument here always fails validation.
+      # The mutation exposes no `report_type`, so the rule gets a nil report type, but the
+      # model only allows `coverage_minimum_threshold` for `code_coverage`: it always fails.
       it 'returns a validation error and does not create the rule', :aggregate_failures do
         expect { post_mutation }.not_to change { ApprovalProjectRule.count }
 

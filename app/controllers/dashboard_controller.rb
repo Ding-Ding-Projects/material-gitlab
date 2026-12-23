@@ -4,15 +4,16 @@ class DashboardController < Dashboard::ApplicationController
   include IssuableCollectionsAction
   include FiltersEvents
   include HomepageData
+  include IsolatedOrganizationEvents
   include ::Gitlab::InternalEventsTracking
 
   prepend_before_action(only: [:issues, :work_items]) { authenticate_sessionless_user!(:rss) }
   prepend_before_action(only: [:issues_calendar, :work_items_calendar]) { authenticate_sessionless_user!(:ics) }
 
   before_action :event_filter, only: :activity
-  before_action :projects, only: [:issues, :merge_requests, :search_merge_requests, :work_items, :work_items_calendar]
+  before_action :projects, only: [:issues, :merge_requests, :work_items, :work_items_calendar]
   before_action :set_show_full_reference,
-    only: [:issues, :merge_requests, :search_merge_requests, :work_items, :work_items_calendar]
+    only: [:issues, :merge_requests, :work_items, :work_items_calendar]
 
   before_action only: [:issues] do
     redirect_to_work_items_dashboard
@@ -22,7 +23,7 @@ class DashboardController < Dashboard::ApplicationController
     redirect_to_work_items_dashboard(format: :ics)
   end
 
-  before_action :check_filters_presence!, only: [:issues, :merge_requests, :search_merge_requests, :work_items]
+  before_action :check_filters_presence!, only: [:issues, :merge_requests, :work_items]
 
   before_action only: [:merge_requests] do
     if request.query_string.present?
@@ -34,9 +35,11 @@ class DashboardController < Dashboard::ApplicationController
     push_frontend_feature_flag(:global_time_tracking_report)
   end
 
+  PROJECT_EVENTS_FILTERS = %w[your_projects projects starred].freeze
+
   respond_to :html
 
-  feature_category :notifications, [:home]
+  feature_category :navigation, [:home]
   feature_category :user_profile, [:activity]
   feature_category :planning_views, [:issues, :issues_calendar, :work_items, :work_items_calendar]
   feature_category :code_review_workflow, [:merge_requests, :search_merge_requests]
@@ -45,13 +48,9 @@ class DashboardController < Dashboard::ApplicationController
   urgency :low, [:issues, :issues_calendar, :work_items, :work_items_calendar]
 
   def home
-    if Feature.enabled?(:personal_homepage, current_user)
-      track_internal_event('user_views_homepage', user: current_user)
-      @homepage_app_data = homepage_app_data(current_user)
-      render('root/index')
-    else
-      not_found
-    end
+    track_internal_event('user_views_homepage', user: current_user)
+    @homepage_app_data = homepage_app_data(current_user)
+    render('root/index')
   end
 
   def activity
@@ -60,21 +59,26 @@ class DashboardController < Dashboard::ApplicationController
 
       format.json do
         load_events
-        pager_json('events/_events', @events.count { |event| event.visible_to_user?(current_user) })
+        count = @events.count { |event| event.visible_to_user?(current_user) }
+        # Project events are already limited to the isolated Organization's projects in SQL
+        @events = events_in_isolated_organization(@events) unless PROJECT_EVENTS_FILTERS.include?(event_params[:filter])
+        events_pager_json(@events, count, first_page: event_params[:offset].to_i <= 0)
       end
     end
   end
 
+  def merge_requests; end
+
   def search_merge_requests
-    render_merge_requests
+    render :merge_requests
   end
 
   protected
 
   def load_events
     @events =
-      case params[:filter]
-      when "your_projects", "projects", "starred"
+      case event_params[:filter]
+      when *PROJECT_EVENTS_FILTERS
         load_project_events
       when "followed"
         load_user_events(current_user.followees)
@@ -86,28 +90,32 @@ class DashboardController < Dashboard::ApplicationController
   end
 
   def load_user_events(user)
+    # The activity feed is offset-paginated over raw rows, so it drops other Organizations' events after load.
     UserRecentEventsFinder.new(
       current_user,
       user,
       event_filter,
-      params,
+      event_params.slice(:limit, :offset),
       exclude_transferred_events: true
     ).execute
   end
 
   def load_project_events
     projects =
-      if params[:filter] == "starred"
+      if event_params[:filter] == "starred"
         ProjectsFinder.new(current_user: current_user, params: { starred: true }).execute
       else
         current_user.authorized_projects
       end
 
-    finder_params = { filter: event_filter, transfer_options: { exclude_transferred_events: true } }
-    finder_params[:offset] = [params[:offset].to_i, 0].max
+    organization = ::Gitlab::Organizations::Isolation.isolated_organization
+    projects = projects.in_organization(organization) if organization
 
-    if params[:limit].present?
-      limit = params[:limit].to_i
+    finder_params = { filter: event_filter, transfer_options: { exclude_transferred_events: true } }
+    finder_params[:offset] = [event_params[:offset].to_i, 0].max
+
+    if event_params[:limit].present?
+      limit = event_params[:limit].to_i
       finder_params[:limit] = limit if limit > 0
     end
 
@@ -117,18 +125,23 @@ class DashboardController < Dashboard::ApplicationController
       .map(&:present)
   end
 
+  def event_params
+    params.permit(:filter, :limit, :offset)
+  end
+  strong_memoize_attr :event_params
+
   def set_show_full_reference
     @show_full_reference = true
   end
 
   def check_filters_presence!
-    no_scalar_filters_set = finder_type.scalar_params.none? { |k| params[k].present? }
-    no_array_filters_set = finder_type.array_params.none? { |k, _| params[k].present? }
+    no_scalar_filters_set = finder_type.scalar_params.none? { |k| filter_params[k].present? }
+    no_array_filters_set = finder_type.array_params.none? { |k, _| filter_params[k].present? }
 
     # The `in` param is a modifier of `search`. If it's present while the `search`
     # param isn't, the finder won't use the `in` param. We consider this as a no
     # filter scenario.
-    no_search_filter_set = params[:in].present? && params[:search].blank?
+    no_search_filter_set = filter_params[:in].present? && filter_params[:search].blank?
 
     @no_filters_set = (no_scalar_filters_set && no_array_filters_set) || no_search_filter_set
 
@@ -142,6 +155,11 @@ class DashboardController < Dashboard::ApplicationController
       format.atom { head :bad_request }
     end
   end
+
+  def filter_params
+    params.permit(*finder_type.scalar_params, finder_type.array_params)
+  end
+  strong_memoize_attr :filter_params
 
   def redirect_to_work_items_dashboard(format: nil)
     format ||= request.format.symbol unless request.format.html?

@@ -6,7 +6,13 @@ module Types
       graphql_name 'UserAddOnAssignment'
       description 'An assignment of an AddOnPurchase to a User.'
 
-      authorize :admin_add_on_purchase
+      authorize :read_add_on_purchase
+
+      authorize_granular_token permissions: :read_add_on_purchase,
+        boundaries: [
+          { boundary: :namespace, boundary_type: :group },
+          { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+        ]
 
       field :add_on_purchase,
         type: ::Types::GitlabSubscriptions::AddOnPurchaseType,

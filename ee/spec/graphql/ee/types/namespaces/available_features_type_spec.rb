@@ -32,7 +32,7 @@ def user_features
   all_features.except(*user_excluded_features)
 end
 
-RSpec.describe Types::Namespaces::AvailableFeaturesType, feature_category: :shared do
+RSpec.describe Types::Namespaces::AvailableFeaturesType, feature_category: :team_planning do
   include GraphqlHelpers
 
   let_it_be(:user) { build_stubbed(:user) }

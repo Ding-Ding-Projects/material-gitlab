@@ -3,11 +3,9 @@
 module Projects
   module Security
     module Vulnerabilities
-      class NotesController < Projects::ApplicationController
+      class NotesController < VulnerabilityBaseController
         extend ::Gitlab::Utils::Override
 
-        include SecurityAndCompliancePermissions
-        include SecurityDashboardsPermissions
         include NotesActions
         include NotesHelper
         include ToggleAwardEmoji
@@ -18,8 +16,6 @@ module Projects
         urgency :low
 
         private
-
-        alias_method :vulnerable, :project
 
         def note
           @note ||= noteable.notes.find(service_params[:id])

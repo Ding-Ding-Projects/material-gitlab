@@ -6,6 +6,8 @@ module Types
       graphql_name 'PolicyLicenseScanningViolation'
       description 'Represents policy violation for `license_scanning` report_type'
 
+      authorize_granular_token parent_authorizes: :read_vulnerability
+
       field :license,
         type: GraphQL::Types::String,
         null: false,

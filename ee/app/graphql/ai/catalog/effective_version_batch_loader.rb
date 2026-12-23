@@ -11,6 +11,8 @@ module Ai
         end
 
         def resolve_effective_versions(keys, loader, current_user)
+          preload_consumer_associations(keys)
+
           prefixes = keys.to_h do |key|
             _item, lazy_consumer = key
             [key, readable_pinned_version_prefix(lazy_consumer.sync, current_user)]
@@ -46,9 +48,22 @@ module Ai
           ::Ai::Catalog::ItemVersion.id_in(version_ids).index_by(&:id)
         end
 
+        # The policy reads `consumer.item` and `consumer.container`. Reuse the items already in memory and
+        # share one container instance across consumers, so its namespace and settings load once.
+        def preload_consumer_associations(keys)
+          consumers = keys.filter_map do |_item, lazy_consumer|
+            consumer = lazy_consumer.sync
+            consumer.is_a?(::Ai::Catalog::ItemConsumerAuthorizationSubject) ? consumer.item_consumer : consumer
+          end
+
+          ActiveRecord::Associations::Preloader.new(
+            records: consumers, associations: [:item, :project, :group], available_records: keys.map(&:first)
+          ).call
+        end
+
         def readable_pinned_version_prefix(consumer, current_user)
           return unless consumer
-          return unless current_user&.can?(:read_ai_catalog_item_consumer, consumer)
+          return unless Ability.allowed?(current_user, :read_ai_catalog_item_consumer, consumer)
 
           consumer.pinned_version_prefix
         end

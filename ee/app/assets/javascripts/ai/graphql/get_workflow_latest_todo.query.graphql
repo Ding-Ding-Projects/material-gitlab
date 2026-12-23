@@ -1,0 +1,18 @@
+# @feature_category: web_chat
+query getWorkflowLatestTodo($workflowId: AiDuoWorkflowsWorkflowID!) {
+  duoWorkflowWorkflows(workflowId: $workflowId) {
+    nodes {
+      id
+      latestCheckpoint {
+        latestTodoDuoMessage {
+          content
+          messageType
+          messageSubType
+          status
+          toolInfo
+          messageId
+        }
+      }
+    }
+  }
+}

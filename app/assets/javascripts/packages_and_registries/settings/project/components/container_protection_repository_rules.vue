@@ -53,9 +53,6 @@ export default {
     editIconButton: __('Edit'),
     deleteIconButton: __('Delete'),
     settingBlockTitle: s__('ContainerRegistry|Protected container repositories'),
-    settingBlockDescription: s__(
-      'ContainerRegistry|When a container repository is protected, only users with specific roles can push and delete container images. This helps prevent unauthorized modifications.',
-    ),
     deletionConfirmModal: {
       title: s__('ContainerRegistry|Delete container repository protection rule?'),
       descriptionWarning: s__(
@@ -65,8 +62,6 @@ export default {
         'ContainerRegistry|Users with at least the Developer role for this project will be able to push and delete container images to this repository path.',
       ),
     },
-    minimumAccessLevelForPush: I18N_MINIMUM_ACCESS_LEVEL_FOR_PUSH,
-    minimumAccessLevelForDelete: I18N_MINIMUM_ACCESS_LEVEL_FOR_DELETE,
   },
   apollo: {
     protectionRulesQueryPayload: {
@@ -272,7 +267,11 @@ export default {
     <crud-component
       ref="containerProtectionCrud"
       :title="$options.i18n.settingBlockTitle"
-      :description="$options.i18n.settingBlockDescription"
+      :description="
+        s__(
+          'ContainerRegistry|When a container repository is protected, only users with specific roles can push and delete container images. This helps prevent unauthorized modifications.',
+        )
+      "
       :is-loading="showTopLevelLoading"
       :toggle-text="s__('ContainerRegistry|Add protection rule')"
       @show-form="openNewFormDrawer"
@@ -350,7 +349,7 @@ export default {
           @close="closeDrawer"
         >
           <template #title>
-            <h2 class="gl-my-0 gl-text-size-h2 gl-leading-24">
+            <h2 class="gl-heading-scale-500 gl-my-0">
               {{ drawerTitle }}
             </h2>
           </template>

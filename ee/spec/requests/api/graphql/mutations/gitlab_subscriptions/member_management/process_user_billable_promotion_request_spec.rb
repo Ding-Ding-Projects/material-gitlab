@@ -9,9 +9,7 @@ RSpec.describe 'Update MemberApproval User Status', feature_category: :seat_cost
   let_it_be(:current_user) { create(:admin) }
   let_it_be(:license) { create(:license, plan: License::ULTIMATE_PLAN) }
 
-  let(:group) { create(:group) }
-  let(:project) { create(:project) }
-  let(:project_namespace) { project.project_namespace }
+  let_it_be_with_reload(:group) { create(:group) }
   let!(:member_approval) do
     create(:gitlab_subscription_member_management_member_approval, user: user, member_namespace: group, member: nil,
       old_access_level: nil)
@@ -141,10 +139,12 @@ RSpec.describe 'Update MemberApproval User Status', feature_category: :seat_cost
         end
 
         context 'with multiple pending requests' do
-          let(:another_group) { create(:group) }
-          let!(:existing_member_in_another_src) { create(:group_member, :guest, group: another_group, user: user) }
+          let_it_be(:another_group) { create(:group) }
+          let_it_be_with_reload(:existing_member_in_another_src) do
+            create(:group_member, :guest, group: another_group, user: user)
+          end
 
-          let!(:another_member_approval) do
+          let_it_be_with_reload(:another_member_approval) do
             create(:gitlab_subscription_member_management_member_approval,
               user: user,
               member_namespace: another_group,
@@ -158,8 +158,10 @@ RSpec.describe 'Update MemberApproval User Status', feature_category: :seat_cost
       end
 
       context 'for project' do
+        let_it_be(:project) { create(:project) }
+        let_it_be(:project_namespace) { project.project_namespace }
         let(:source) { project }
-        let!(:member_approval) do
+        let_it_be_with_reload(:member_approval) do
           create(:gitlab_subscription_member_management_member_approval, user: user,
             member_namespace: project_namespace, member: nil, old_access_level: nil)
         end
@@ -171,13 +173,13 @@ RSpec.describe 'Update MemberApproval User Status', feature_category: :seat_cost
         end
 
         context 'with multiple pending requests' do
-          let(:another_project) { create(:project) }
-          let(:another_project_namespace) { another_project.project_namespace }
-          let!(:existing_member_in_another_src) do
+          let_it_be(:another_project) { create(:project) }
+          let_it_be(:another_project_namespace) { another_project.project_namespace }
+          let_it_be_with_reload(:existing_member_in_another_src) do
             create(:project_member, :guest, project: another_project, user: user)
           end
 
-          let!(:another_member_approval) do
+          let_it_be_with_reload(:another_member_approval) do
             create(:gitlab_subscription_member_management_member_approval,
               user: user,
               member_namespace: another_project_namespace,

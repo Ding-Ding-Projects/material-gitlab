@@ -106,6 +106,12 @@ RSpec.describe Gitlab::Duo::Administration::TransportConnectivityCheck, feature_
         expect(results.first).to have_attributes(name: 'GitLab Duo Agent Platform (gRPC)', status: :ok, tls: false)
         expect(OpenSSL::SSL::SSLSocket).not_to have_received(:new)
       end
+
+      it 'opens the connection with its connect timeout' do
+        results
+
+        expect(Socket).to have_received(:tcp).with('dap.example.com', 443, connect_timeout: 10)
+      end
     end
 
     context 'when no endpoints are configured' do

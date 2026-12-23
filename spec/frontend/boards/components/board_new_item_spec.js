@@ -82,17 +82,21 @@ describe('BoardNewItem', () => {
       const glForm = () => wrapper.findComponent(GlForm);
       const titleInput = () => wrapper.find('input[name="issue_title"]');
 
-      it('emits `form-submit` event with title value when `submit` is triggered on gl-form', async () => {
-        titleInput().setValue('Foo');
-        await glForm().trigger('submit');
+      describe('when `submit` is triggered on gl-form', () => {
+        beforeEach(async () => {
+          titleInput().setValue('Foo');
+          await glForm().trigger('submit');
+        });
 
-        expect(wrapper.emitted('form-submit')).toHaveLength(1);
-        expect(wrapper.emitted('form-submit')[0]).toEqual([
-          {
-            title: 'Foo',
-            list: mockList,
-          },
-        ]);
+        it('emits `form-submit` event with title value', () => {
+          expect(wrapper.emitted('form-submit')).toHaveLength(1);
+          expect(wrapper.emitted('form-submit')[0]).toEqual([
+            {
+              title: 'Foo',
+              list: mockList,
+            },
+          ]);
+        });
       });
 
       it('emits `form-submit` event with trimmed title', async () => {
@@ -108,9 +112,8 @@ describe('BoardNewItem', () => {
         ]);
       });
 
-      it('emits `form-cancel` event and clears title value when `reset` is triggered on gl-form', async () => {
+      it('emits `form-cancel` event and clears title value after `reset` is triggered on gl-form', async () => {
         titleInput().setValue('Foo');
-
         await nextTick();
         expect(titleInput().element.value).toBe('Foo');
 

@@ -6,23 +6,32 @@ module Ai
       class UpdateService
         include Gitlab::InternalEventsTracking
 
-        def initialize(feature_setting, user, params)
+        def initialize(feature_setting, user, params, catalog: nil)
           @feature_setting = feature_setting
           @user = user
           @params = params
           @namespace = feature_setting.namespace
+          @catalog = catalog
         end
 
         def execute
           return unless ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only)
 
-          update_params = { offered_model_ref: params[:offered_model_ref] }
+          # Nothing to validate, save, audit or track when the selection is unchanged.
+          return ServiceResponse.success(payload: feature_setting) if skip_unchanged_selection?
 
-          catalog = ::Ai::ModelSelection::ModelDefinitions.fetch(user)
+          model_ref = params[:offered_model_ref]
+
+          unless ::Gitlab::Ai::ModelSelection::RestrictedNamespaceModels.namespace_eligible?(namespace, model_ref)
+            return ServiceResponse.error(message: _('This model is not available for this namespace.'))
+          end
 
           return ServiceResponse.error(message: catalog.error_message) unless catalog.success?
 
-          update_params[:model_definitions] = merge_dev_selectable_models(catalog.payload)
+          update_params = {
+            offered_model_ref: params[:offered_model_ref],
+            model_definitions: merge_dev_selectable_models(catalog.payload)
+          }
 
           if feature_setting.update(update_params)
             record_audit_event
@@ -31,13 +40,29 @@ module Ai
             ServiceResponse.success(payload: feature_setting)
           else
             ServiceResponse.error(payload: feature_setting,
-              message: feature_setting.errors.full_messages.join(", "))
+              message: feature_setting.errors.full_messages.join(", "),
+              reason: error_reason)
           end
         end
 
         private
 
         attr_accessor :feature_setting, :user, :namespace, :params
+
+        def catalog
+          @catalog ||= ::Ai::ModelSelection::ModelDefinitions.fetch(user)
+        end
+
+        def error_reason
+          :model_requires_credits if feature_setting.errors.of_kind?(:offered_model_ref, :model_requires_credits)
+        end
+
+        def skip_unchanged_selection?
+          return false unless feature_setting.persisted?
+
+          # nil and "" both mean the GitLab default model.
+          feature_setting.offered_model_ref.to_s == params[:offered_model_ref].to_s
+        end
 
         def merge_dev_selectable_models(model_definitions)
           return model_definitions unless use_dev_overrides?
@@ -84,7 +109,8 @@ module Ai
             additional_properties: {
               label: params[:offered_model_ref],
               property: feature_setting.feature,
-              selection_scope_gid: selection_scope_gid
+              selection_scope_gid: selection_scope_gid,
+              organization_id: namespace.organization_id
             }
           )
         end

@@ -107,5 +107,11 @@ RSpec.describe Gitlab::Database::Transaction::Settings, feature_category: :datab
     it 'raises an error when config is not allowed' do
       expect { described_class.check_allowed!('some_config') }.to raise_error(described_class::InvalidConfigError)
     end
+
+    it 'accepts an allowed config in any case', :aggregate_failures do
+      expect { described_class.check_allowed!('lock_timeout') }.not_to raise_error
+      expect { described_class.check_allowed!('Lock_Timeout') }.not_to raise_error
+      expect { described_class.check_allowed!('LOCK_TIMEOUT') }.not_to raise_error
+    end
   end
 end

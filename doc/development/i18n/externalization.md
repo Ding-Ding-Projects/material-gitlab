@@ -28,7 +28,12 @@ The following tools are used:
 
   - `tooling/bin/gettext_extractor locale/gitlab.pot`: scan all source files for [new content to translate](#updating-the-po-files-with-the-new-content)
   - `rake gettext:compile`: reads the contents of the PO files and generates JS files which
-    contain all the available translations for the Frontend.
+    contain the translations the Frontend uses. If a string you start using in the Frontend
+    already has a translation but still shows in English, run this task again.
+  - `rake gettext:compile_cache`: writes a pre-parsed copy of the `gitlab.po` file of each
+    available language to `public/assets/translations`.
+    The `gitlab:assets:compile` task runs it when it compiles the assets.
+    For more information, see [Translation cache](#translation-cache).
   - `rake gettext:lint`: [validate PO files](#validating-po-files)
 - [`gettext_i18n_rails`](https://github.com/grosser/gettext_i18n_rails):
   this gem allows us to translate content from models, views, and controllers.
@@ -48,8 +53,8 @@ The following tools are used:
 ## Preparing a page for translation
 
 You must mark strings as translatable with the following available helpers. Keep in mind that
-strings are translated in tools where their context of use might not be obvious. Consider
-[namespacing](#namespaces) domain-specific strings to provide more context to the translators.
+strings are translated in tools where their context of use might not be obvious. Add a
+[namespace](#namespaces) to UI text to provide more context to the translators.
 
 There are four file types:
 
@@ -78,14 +83,14 @@ You can mark that content for translation with:
 
 ```ruby
 def hello
-  _("Hello world!")
+  s_("Example|Hello world!")
 end
 ```
 
 Or:
 
 ```ruby
-hello = _("Hello world!")
+hello = s_("Example|Hello world!")
 ```
 
 Be careful when translating strings at the class or module level because these are only evaluated once
@@ -128,14 +133,14 @@ errors.add(:base, _('Squash option cannot be used with wildcard branch rules. Us
 
 Given the following content in HAML:
 
-```ruby
+```haml
 %h1 Hello world!
 ```
 
 You can mark that content for translation with:
 
-```ruby
-%h1= _("Hello world!")
+```haml
+%h1= s_("Example|Hello world!")
 ```
 
 ### ERB files
@@ -149,7 +154,7 @@ Given the following content in ERB:
 You can mark that content for translation with:
 
 ```html
-<h1><%= _("Hello world!") %></h1>
+<h1><%= s_("Example|Hello world!") %></h1>
 ```
 
 ### JavaScript files
@@ -184,7 +189,7 @@ This means you can externalize strings in Vue templates without having to import
 ```html
 <template>
   <h1>{{ s__('Branches|Create a new branch') }}</h1>
-  <gl-button>{{ __('Create branch') }}</gl-button>
+  <gl-button>{{ s__('Branches|Create branch') }}</gl-button>
 </template>
 ```
 
@@ -212,9 +217,9 @@ expect(rendered).to have_content('Thank you for your feedback!')
 Good:
 
 ```ruby
-click_button _('Submit review')
+click_button s_('MergeRequestReview|Submit review')
 
-expect(rendered).to have_content(_('Thank you for your feedback!'))
+expect(rendered).to have_content(s_('Feedback|Thank you for your feedback!'))
 ```
 
 ### Test files (Jest)
@@ -242,7 +247,7 @@ Also, it makes refactoring easier as we do not have to maintain variables in add
 
 ```javascript
 // Bad. A variable is defined far from where it is used
-const TITLE = __('Organisations');
+const TITLE = s__('Organization|Organisations');
 
 function transform() {
   return TITLE;
@@ -250,7 +255,7 @@ function transform() {
 
 // Good.
 function transform() {
-  return __('Organisations');
+  return s__('Organization|Organisations');
 }
 ```
 
@@ -268,28 +273,12 @@ If using variables with translations is preferred in a particular case, follow t
 In JavaScript files, declare a constant with the translation:
 
 ```javascript
-const ORGANISATIONS_TITLE = __('Organisations');
+const ORGANISATIONS_TITLE = s__('Organization|Organisations');
 ```
 
-In Vue Single-File Components, you can define an `i18n` property in the component's `$options` object.
+For Vue components, see [Vue single-file components](#vue-single-file-components).
 
-```javascript
-<script>
-  export default {
-    i18n: {
-      buttonLabel: s__('Plan|Button Label')
-    }
-  },
-</script>
-
-<template>
-  <gl-button :aria-label="$options.i18n.buttonLabel">
-    {{ $options.i18n.buttonLabel }}
-  </gl-button>
-</template>
-```
-
-In modules, if we reuse the same translation in multiple files, we can add them to a `constants.js` or a `i18n.js` file and import those translations across the module. However, this adds yet another level of complexity to our codebase and thus should be used with caution.
+In modules, if we reuse the same translation in multiple files, we can add them to a `constants.js` or an `i18n.js` file and import those translations across the module. However, this adds yet another level of complexity to our codebase and thus should be used with caution.
 
 Another practice to avoid when exporting copy strings is to import them in specs. While it might seem like a much more efficient test (if we change the copy, the test will still pass!) it creates additional problems:
 
@@ -311,6 +300,93 @@ expect(wrapper.text()).toBe(MyComponent.vm.i18n.buttonLabel);
 expect(wrapper.text()).toBe('There was an error: Please refresh and hope for the best!');
 ```
 
+##### Vue single-file components
+
+In a Vue single-file component, put the translation call directly in the `<template>`. Do not move it
+into the component's `$options.i18n` object unless one of the reasons listed in this section applies.
+
+```javascript
+// Bad. A single-use string moved away from where it is rendered.
+<script>
+  export default {
+    i18n: {
+      buttonLabel: s__('Plan|Button label'),
+    },
+  };
+</script>
+
+<template>
+  <gl-button>{{ $options.i18n.buttonLabel }}</gl-button>
+</template>
+
+// Good.
+<template>
+  <gl-button>{{ s__('Plan|Button label') }}</gl-button>
+</template>
+```
+
+An inline string is readable where it is rendered, so there is no indirection to follow, and a
+refactor that deletes the markup cannot leave an orphaned `i18n` entry behind. For the general
+principle, see [Recommendations](#recommendations).
+
+The translation helpers work throughout a component, so inlining is not limited to the `<template>`:
+
+- In the `<template>`, call `__()`, `s__()`, `n__()`, and `sprintf()` directly. The `translate`
+  mixin provides them, so no import is needed. For more information, see [Vue files](#vue-files).
+- In component JavaScript, such as a method, a lifecycle hook, a `computed` property, or an Apollo
+  `error()` handler, import the helpers from `~/locale` and call them directly.
+  Do not call `this.__()`, `this.s__()`, or `this.n__()`.
+  These calls work at runtime, but the `gettext` extractor skips them,
+  so their strings do not reach the `pot` file and are not translated.
+- In a prop `default` or `validator`, the component instance does not exist yet, so neither `this`
+  nor `$options.i18n` is reachable. Import the helper and call it directly.
+
+The `gettext` extractor parses `<template>` blocks, so inline strings still reach the `pot` file.
+`sprintf`, `n__`, and `GlSprintf` all work in a template too.
+
+Use `$options.i18n` or a constant when:
+
+- The same string is reused and a single source is worth the indirection, such as a string shown in
+  the template and also used in component JavaScript, or one that must stay identical across
+  several usages. Duplication alone is not a reason: two inline calls are fine, and as
+  [Recommendations](#recommendations) notes, DRY is not the only driver. Extract when keeping the
+  usages in sync matters, or when the count grows beyond a couple.
+- The string needs processing that does not belong in a template, such as `sanitize()` from
+  `~/lib/dompurify`.
+- The string is a value in a lookup map keyed by a state or enum value, because the key is only
+  known at runtime.
+- The string is shared by several components in the same module. For more information, see
+  [Shared translations](#shared-translations).
+
+The following example shows a string used in both the template and a method. A single entry keeps
+the two in sync:
+
+```javascript
+<script>
+  import { createAlert } from '~/alert';
+
+  export default {
+    i18n: {
+      saveError: s__('Plan|Could not save the plan'),
+    },
+    methods: {
+      onError() {
+        createAlert({ message: this.$options.i18n.saveError });
+      },
+    },
+  };
+</script>
+
+<template>
+  <gl-alert v-if="failed">{{ $options.i18n.saveError }}</gl-alert>
+</template>
+```
+
+For strings that depend on a count, see [pluralization in Vue](pluralization.md#in-vue).
+
+Apply this guidance to new and changed code. Existing `$options.i18n` usage does not have to be
+migrated on its own.
+
 ### Dynamic translations
 
 For more details you can see how we [keep translations dynamic](#keep-translations-dynamic).
@@ -331,7 +407,7 @@ use `%{created_at}` in Ruby but `%{createdAt}` in JavaScript. Make sure to
 - In Ruby/HAML:
 
   ```ruby
-  format(_("Hello %{name}"), name: 'Joe') => 'Hello Joe'
+  format(s_("UserWelcome|Hello %{name}"), name: 'Joe') => 'Hello Joe'
   ```
 
 - In Vue:
@@ -358,13 +434,13 @@ use `%{created_at}` in Ruby but `%{createdAt}` in JavaScript. Make sure to
 
   ```html
   <script>
-  import { __, sprintf } from '~/locale';
+  import { s__, sprintf } from '~/locale';
 
   export default {
     ...
     computed: {
       userWelcome() {
-        return sprintf(__('Hello %{username}'), { username: this.user.name });
+        return sprintf(s__('UserWelcome|Hello %{username}'), { username: this.user.name });
       }
     }
     ...
@@ -379,9 +455,9 @@ use `%{created_at}` in Ruby but `%{createdAt}` in JavaScript. Make sure to
 - In JavaScript (when Vue cannot be used):
 
   ```javascript
-  import { __, sprintf } from '~/locale';
+  import { s__, sprintf } from '~/locale';
 
-  sprintf(__('Hello %{username}'), { username: 'Joe' }); // => 'Hello Joe'
+  sprintf(s__('UserWelcome|Hello %{username}'), { username: 'Joe' }); // => 'Hello Joe'
   ```
 
   If you need to use markup within the translation, use `sprintf` and stop it
@@ -391,21 +467,21 @@ use `%{created_at}` in Ruby but `%{createdAt}` in JavaScript. Make sure to
 
   ```javascript
   import { escape } from 'lodash-es';
-  import { __, sprintf } from '~/locale';
+  import { s__, sprintf } from '~/locale';
 
   let someDynamicValue = '<script>alert("evil")</script>';
 
   // Dangerous:
-  sprintf(__('This is %{value}'), { value: `<strong>${someDynamicValue}</strong>`, false);
-  // => 'This is <strong><script>alert('evil')</script></strong>'
+  sprintf(s__('Example|This is %{value}'), { value: `<strong>${someDynamicValue}</strong>` }, false);
+  // => 'This is <strong><script>alert("evil")</script></strong>'
 
   // Incorrect:
-  sprintf(__('This is %{value}'), { value: `<strong>${someDynamicValue}</strong>` });
-  // => 'This is &lt;strong&gt;&lt;script&gt;alert(&#x27;evil&#x27;)&lt;/script&gt;&lt;/strong&gt;'
+  sprintf(s__('Example|This is %{value}'), { value: `<strong>${someDynamicValue}</strong>` });
+  // => 'This is &lt;strong&gt;&lt;script&gt;alert(&quot;evil&quot;)&lt;/script&gt;&lt;/strong&gt;'
 
   // OK:
-  sprintf(__('This is %{value}'), { value: `<strong>${escape(someDynamicValue)}</strong>` }, false);
-  // => 'This is <strong>&lt;script&gt;alert(&#x27;evil&#x27;)&lt;/script&gt;</strong>'
+  sprintf(s__('Example|This is %{value}'), { value: `<strong>${escape(someDynamicValue)}</strong>` }, false);
+  // => 'This is <strong>&lt;script&gt;alert(&quot;evil&quot;)&lt;/script&gt;</strong>'
   ```
 
 ### Plurals
@@ -431,9 +507,23 @@ A namespace:
 
 Some languages are more contextual than English.
 For example, `cancel` can be translated in different ways depending on how it's used.
-To define the context of use, always add a namespace to UI text in English.
+To define the context of use, add a namespace to UI text in English:
 
-Namespaces should be PascalCase.
+- Use a namespaced helper for UI text: `s_()` in Ruby and HAML, or `s__()` in JavaScript and Vue.
+- Use the un-namespaced `_()` or `__()` only for a short, generic term reused across the UI,
+  such as "Open", "Edit", or "New".
+
+Namespaces should be PascalCase. A linter does not enforce this yet.
+
+- A namespace must not contain spaces or other whitespace.
+- A namespaced string must contain only one pipe (`|`): the one that ends the namespace.
+  Do not use doubled pipes like `ApprovalRule||year(s)`, or multi-part namespaces like
+  `Pipeline|Source|Security Policy`.
+- Do not use a pipe in the visible text of a namespaced string. GitLab treats a pipe in text like
+  `Value Streams Dashboard | DORA` as the end of a namespace, and translators drop everything before it.
+
+The `rake gettext:lint` task checks the whitespace and single-pipe rules against `locale/gitlab.pot`.
+It runs in CI in the `static-analysis` job.
 
 When choosing namespaces, prefer granular subcategories over broad categories to provide
 better context.
@@ -483,14 +573,14 @@ To include formatting in the translated string, you can do the following:
 - In Ruby/HAML:
 
   ```ruby
-  safe_format(_('Some %{strongOpen}bold%{strongClose} text.'), tag_pair(tag.strong, :strongOpen, :strongClose))
+  safe_format(s_('Example|Some %{strongOpen}bold%{strongClose} text.'), tag_pair(tag.strong, :strongOpen, :strongClose))
   # => 'Some <strong>bold</strong> text.'
   ```
 
 - In JavaScript:
 
   ```javascript
-    sprintf(__('Some %{strongOpen}bold%{strongClose} text.'), { strongOpen: '<strong>', strongClose: '</strong>'}, false);
+    sprintf(s__('Example|Some %{strongOpen}bold%{strongClose} text.'), { strongOpen: '<strong>', strongClose: '</strong>'}, false);
 
     // => 'Some <strong>bold</strong> text.'
   ```
@@ -511,7 +601,7 @@ instead:
 - In Ruby/HAML:
 
   ```ruby
-  safe_format(_('In &lt; 1 hour'))
+  safe_format(s_('Duration|In &lt; 1 hour'))
 
   # => 'In < 1 hour'
   ```
@@ -521,7 +611,7 @@ instead:
   ```javascript
   import { sanitize } from '~/lib/dompurify';
 
-  const i18n = { LESS_THAN_ONE_HOUR: sanitize(__('In &lt; 1 hour'), { ALLOWED_TAGS: [] }) };
+  const i18n = { LESS_THAN_ONE_HOUR: sanitize(s__('Duration|In &lt; 1 hour'), { ALLOWED_TAGS: [] }) };
 
   // ... using the string
   element.innerHTML = i18n.LESS_THAN_ONE_HOUR;
@@ -532,7 +622,7 @@ instead:
 - In Vue:
 
   ```vue
-  <gl-sprintf :message="s__('In &lt; 1 hours')"/>
+  <gl-sprintf :message="s__('Duration|In &lt; 1 hour')"/>
 
   // => 'In < 1 hour'
   ```
@@ -706,6 +796,10 @@ Should be externalized as follows:
 {{ sprintf(s__("mrWidget|Set by %{author} to be merged automatically when the pipeline succeeds"), { author: author.name }) }}
 ```
 
+Do not split a translatable sentence across multiple `GlSprintf` instances.
+Keep the full sentence, such as `Created %{date} by %{author}`, in one `GlSprintf` `:message`
+with placeholders so translators can reorder words to match the grammar of their language.
+
 #### Avoid splitting sentences when adding links
 
 This also applies when using links in between translated sentences. Otherwise, these texts are not
@@ -872,11 +966,17 @@ When using variables to add text into translatable strings, several localization
 You can combine translation helper functions to handle complex scenarios that require
 multiple features like namespacing, pluralization, and parameter substitution.
 
+`ns_()` combines namespacing and pluralization.
+Like `n_()`, it does not substitute any values.
+Pass the result to `format()` to substitute the values.
+
 For example:
 
 ```ruby
-   ns_('BulkImport|%{count} placeholder user has been created.', 'BulkImport|%{count} placeholder users have been created.', @success_count)
+format(ns_('BulkImport|%{count} placeholder user has been created.', 'BulkImport|%{count} placeholder users have been created.', @success_count), count: @success_count)
 ```
+
+For more information, see [pluralization in Ruby and HAML](pluralization.md#in-ruby-and-haml).
 
 ## Case transformation in translatable strings
 
@@ -924,8 +1024,11 @@ using the same command.
 ### Validating PO files
 
 To make sure we keep our translation files up to date, there's a linter that runs on CI as part of
-the `static-analysis` job. To lint the adjustments in PO files locally, you can run
-`rake gettext:lint`.
+the `static-analysis` job.
+In merged results pipelines, the job lints only the PO files and the `gitlab.pot` file that the
+merge request changes, unless the merge request also changes the linter.
+To lint the adjustments in PO files locally, run `rake gettext:lint`, or
+`rake "gettext:lint[locale/gitlab.pot,locale/de/gitlab.po]"` to lint specific files.
 
 The linter takes the following into account:
 
@@ -962,16 +1065,21 @@ variables in the translation that aren't in the message with ID `1 pipeline`.
 
 ## Adding a new language
 
-A new language should only be added as an option in User Preferences once at least 10% of the
-strings have been translated and approved. Even though a larger number of strings may have been
-translated, only the approved translations display in the GitLab UI.
+A language is available in user preferences when:
 
-> [!note]
-> Languages with less than 2% of translations are not available in the UI.
+- The language is listed in `AVAILABLE_LANGUAGES` in `lib/gitlab/i18n.rb`.
+- The language has a value in `data/translation_levels.yml` that is at least
+  `MINIMUM_TRANSLATION_LEVEL`, defined in `lib/gitlab/i18n.rb`. The minimum is 2%.
+
+Even though a larger number of strings might have been translated, only the approved translations
+display in the GitLab UI.
+The daily Crowdin sync job updates the values in `data/translation_levels.yml`.
+For details, see [translation levels](merging_translations.md#translation-levels).
 
 Suppose you want to add translations for a new language, for example, French:
 
-1. Register the new language in `lib/gitlab/i18n.rb`:
+1. Add the new language to `AVAILABLE_LANGUAGES` in `lib/gitlab/i18n.rb` and to
+   `data/translation_levels.yml`:
 
    ```ruby
    ...
@@ -982,6 +1090,17 @@ Suppose you want to add translations for a new language, for example, French:
    ...
    ```
 
+   ```yaml
+   # data/translation_levels.yml
+   ...
+   fr: 2
+   ...
+   ```
+
+   Every language in `AVAILABLE_LANGUAGES` must have an entry in `data/translation_levels.yml`
+   (use `0` if it's not translated yet). Languages below `MINIMUM_TRANSLATION_LEVEL` are not
+   available in user preferences.
+
 1. Add the language:
 
    ```shell
@@ -989,7 +1108,7 @@ Suppose you want to add translations for a new language, for example, French:
    ```
 
    If you want to add a new language for a specific region, the command is similar. You must
-   separate the region with an underscore (`_`), specify the region in capital letters. For example:
+   separate the region with an underscore (`_`) and specify the region in capital letters. For example:
 
    ```shell
    bin/rake gettext:add_language[en_GB]
@@ -1004,14 +1123,62 @@ Suppose you want to add translations for a new language, for example, French:
    bin/rake gettext:compile
    ```
 
-1. To see the translated content, you must change your preferred language. You can find this under
-   the user's **Settings** (`/profile`).
+1. To see the translated content, change your preferred language:
+   1. In the upper-right corner, select your avatar.
+   1. Select **Preferences**.
+   1. Go to the **Localization** section.
+   1. Under **Language**, select the language.
+   1. Select **Save changes**.
 1. After checking that the changes are ok, commit the new files. For example:
 
    ```shell
-   git add locale/fr/ app/assets/javascripts/locale/fr/
+   git add locale/fr/
    git commit -m "Add French translations for Value Stream Analytics page"
    ```
+
+   The `gettext:compile` task also writes `app/assets/javascripts/locale/fr/app.js`.
+   Git ignores this file, so you do not commit it.
+
+## Translation cache
+
+Each process parses the `gitlab.po` file of a language the first time the process uses that language,
+which can take several hundred milliseconds.
+The translation cache replaces the parse with a pre-parsed copy of the file.
+
+The `gettext:compile_cache` task writes the pre-parsed copies to `public/assets/translations`,
+in the same folder structure as the `gitlab.po` files.
+For example, the copy of `locale/ja/gitlab.po` is `public/assets/translations/locale/ja/gitlab.msgpack`.
+The task also handles `jh/locale` when the folder exists.
+It only handles the available languages, and skips copies that are already up to date.
+It reloads each copy it writes, stops with an error if the copy doesn't match the parsed `gitlab.po` file,
+and prints `<folder>: verified identical` otherwise.
+
+The `gitlab:assets:compile` task runs `gettext:compile_cache` after it compiles the assets,
+so the copies ship with the other compiled assets.
+In the GDK, run `bin/rake gettext:compile_cache` yourself.
+
+To use the cache, set the `GITLAB_TRANSLATIONS_CACHE_ENABLED` environment variable
+to `true` or `1`, and restart Puma and Sidekiq.
+The cache is off by default.
+
+If a copy is missing, stale, or unreadable, GitLab parses the `gitlab.po` file instead.
+The translations are the same either way.
+A copy is stale when the `gitlab.po` content or the `fast_gettext` version
+changed after you generated it.
+
+Each time a process loads a language, GitLab logs `Translation locale loaded` in `application_json.log`
+and increments the `gitlab_i18n_translation_loads_total` Prometheus counter, whether or not the cache is on.
+Both record `source` (`cache` or `po`), `cache_result`, and `locale`.
+The log line also records `repository` (`locale` or `jh/locale`) and `duration_s`.
+The `cache_result` is one of:
+
+- `hit`: GitLab loaded the copy.
+- `disabled`: the cache is off.
+- `missing`: the copy doesn't exist.
+- `stale`: the copy was generated from a different `gitlab.po` file or `fast_gettext` version.
+- `corrupt`: the copy can't be read.
+
+To stop using the cache, unset the environment variable and restart Puma and Sidekiq.
 
 ## Manually test translations from the UI
 

@@ -16,10 +16,6 @@ RSpec.describe Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer, f
   let(:base_params) { { base_report:, head_report: } }
   let(:params) { base_params }
 
-  before do
-    stub_feature_flags(security_mr_reports_tab_full_data_set: false)
-  end
-
   subject(:report_comparer) { described_class.new(project, params) }
 
   describe '#base_report_out_of_date' do
@@ -90,6 +86,131 @@ RSpec.describe Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer, f
       end
     end
 
+    describe 'when undismissed findings span multiple slices' do
+      let_it_be(:dismissed_vulnerability) { create(:vulnerability, :dismissed, :with_finding) }
+
+      let(:dismissed_on_default_branch) do
+        build(:security_finding, uuid: dismissed_vulnerability.finding.uuid)
+      end
+
+      # A dismissed finding in the first slice keeps the loop running into a later
+      # slice, so the final cap is what actually enforces MAX_FINDINGS_COUNT here.
+      let(:head_report) do
+        build(:ci_reports_security_aggregated_findings,
+          findings: [dismissed_on_default_branch, new_vuln, low_vuln, build(:security_finding)])
+      end
+
+      before do
+        stub_const("#{described_class}::MAX_FINDINGS_COUNT", 2)
+      end
+
+      it 'returns no more than `MAX_FINDINGS_COUNT`' do
+        expect(report_comparer.added.size).to eq(2)
+      end
+    end
+
+    describe 'when later slices contain several dismissed findings' do
+      let_it_be(:dismissed_vulnerabilities) { create_list(:vulnerability, 4, :dismissed, :with_finding) }
+
+      let(:dismissed) do
+        dismissed_vulnerabilities.map { |vulnerability| build(:security_finding, uuid: vulnerability.finding.uuid) }
+      end
+
+      let(:undismissed) { build_list(:security_finding, 3) }
+
+      context 'when a slice has more dismissed findings than open slots' do
+        let(:head_report) do
+          build(:ci_reports_security_aggregated_findings,
+            findings: [undismissed[0], dismissed[0], dismissed[1], dismissed[2], undismissed[1]])
+        end
+
+        before do
+          stub_const("#{described_class}::MAX_FINDINGS_COUNT", 2)
+        end
+
+        it 'filters out all dismissed findings' do
+          expect(report_comparer.added.map(&:uuid)).to eq(undismissed.first(2).map(&:uuid))
+        end
+      end
+
+      context 'when undismissed findings are spread over several slices' do
+        let(:head_report) do
+          build(:ci_reports_security_aggregated_findings,
+            findings: [
+              undismissed[0], dismissed[0], dismissed[1],
+              undismissed[1], dismissed[2], dismissed[3],
+              undismissed[2]
+            ])
+        end
+
+        before do
+          stub_const("#{described_class}::MAX_FINDINGS_COUNT", 3)
+        end
+
+        it 'keeps checking slices until `MAX_FINDINGS_COUNT` is reached' do
+          expect(report_comparer.added.map(&:uuid)).to eq(undismissed.map(&:uuid))
+        end
+      end
+
+      context 'with slice sizes' do
+        let(:slice_sizes) { [] }
+
+        before do
+          stub_const("#{described_class}::MAX_FINDINGS_COUNT", 1)
+          stub_const("#{described_class}::MAX_DISMISSAL_CHECK_SLICE_SIZE", 4)
+
+          allow(report_comparer).to receive(:undismissed_on_default_branch).and_wrap_original do |method, slice|
+            slice_sizes << slice.size
+            method.call(slice)
+          end
+        end
+
+        context 'when most findings are dismissed' do
+          let(:head_report) do
+            build(:ci_reports_security_aggregated_findings, findings: dismissed + undismissed)
+          end
+
+          it 'doubles the slice size' do
+            expect(report_comparer.added.map(&:uuid)).to eq([undismissed[0].uuid])
+            expect(slice_sizes).to eq([1, 2, 4])
+          end
+
+          context 'when the slice size reaches `MAX_DISMISSAL_CHECK_SLICE_SIZE`' do
+            before do
+              stub_const("#{described_class}::MAX_DISMISSAL_CHECK_SLICE_SIZE", 2)
+            end
+
+            it 'stops growing the slice' do
+              expect(report_comparer.added.map(&:uuid)).to eq([undismissed[0].uuid])
+              expect(slice_sizes).to eq([1, 2, 2])
+            end
+          end
+
+          context 'when security_mr_dismissal_check_growing_slices is disabled' do
+            before do
+              stub_feature_flags(security_mr_dismissal_check_growing_slices: false)
+            end
+
+            it 'keeps the slice size at `MAX_FINDINGS_COUNT`' do
+              expect(report_comparer.added.map(&:uuid)).to eq([undismissed[0].uuid])
+              expect(slice_sizes).to eq([1, 1, 1, 1, 1])
+            end
+          end
+        end
+
+        context 'when the first slice has enough undismissed findings' do
+          let(:head_report) do
+            build(:ci_reports_security_aggregated_findings, findings: undismissed + dismissed)
+          end
+
+          it 'checks only the first slice' do
+            expect(report_comparer.added.map(&:uuid)).to eq([undismissed[0].uuid])
+            expect(slice_sizes).to eq([1])
+          end
+        end
+      end
+    end
+
     describe 'metric tracking' do
       let(:head_report) do
         build(:ci_reports_security_aggregated_findings, findings: [head_vulnerability, new_vuln, low_vuln])
@@ -123,6 +244,31 @@ RSpec.describe Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer, f
 
         it 'does not return fixed findings' do
           expect(report_comparer.fixed).to be_empty
+        end
+
+        it 'does not walk the head findings a second time' do
+          expect(head_vulnerability).to receive(:policy_comparison_uuid).once.and_call_original
+
+          report_comparer
+        end
+      end
+
+      context 'when the report type requires manual resolution' do
+        let(:params) { base_params.merge(report_type: 'secret_detection', lean_findings: true) }
+
+        it 'does not return fixed findings' do
+          expect(report_comparer.fixed).to be_empty
+        end
+
+        context 'when the findings are not lean' do
+          let(:params) { base_params.merge(report_type: 'secret_detection') }
+
+          it 'falls back to the per-finding check' do
+            expect(base_vulnerability).to receive(:requires_manual_resolution?).and_return(true)
+            expect(new_vuln).to receive(:requires_manual_resolution?).and_return(true)
+
+            expect(report_comparer.fixed).to be_empty
+          end
         end
       end
     end
@@ -172,36 +318,6 @@ RSpec.describe Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer, f
                                     .and_call_original
 
         report_comparer.fixed
-      end
-    end
-  end
-
-  describe 'with security_mr_reports_tab_full_data_set feature flag enabled' do
-    let(:new_vuln) { build(:security_finding) }
-    let(:low_vuln) { build(:security_finding, severity: Enums::Vulnerability.severity_levels[:low]) }
-
-    before do
-      stub_feature_flags(security_mr_reports_tab_full_data_set: project)
-      stub_const("#{described_class}::MAX_FINDINGS_COUNT", 1)
-    end
-
-    context 'when there are more added findings than the legacy MAX_FINDINGS_COUNT cap' do
-      let(:head_report) do
-        build(:ci_reports_security_aggregated_findings, findings: [head_vulnerability, new_vuln, low_vuln])
-      end
-
-      it 'returns every undismissed added finding' do
-        expect(report_comparer.added).to contain_exactly(new_vuln, low_vuln)
-      end
-    end
-
-    context 'when there are more fixed findings than the legacy MAX_FINDINGS_COUNT cap' do
-      let(:base_report) do
-        build(:ci_reports_security_aggregated_findings, findings: [base_vulnerability, new_vuln, low_vuln])
-      end
-
-      it 'returns every undismissed fixed finding' do
-        expect(report_comparer.fixed).to contain_exactly(new_vuln, low_vuln)
       end
     end
   end
@@ -299,6 +415,105 @@ RSpec.describe Gitlab::Ci::Reports::Security::SecurityFindingsReportsComparer, f
 
       it 'does not filter any base findings' do
         expect(report_comparer.fixed).to contain_exactly(semgrep_finding, glas_finding, bandit_finding)
+      end
+    end
+
+    context 'with lean findings' do
+      let_it_be(:lean_scan) { create(:security_scan, :latest_successful, project: project) }
+      let_it_be(:lean_semgrep_scanner) { create(:vulnerabilities_scanner, project: project, external_id: 'semgrep') }
+      let_it_be(:lean_glas_scanner) { create(:vulnerabilities_scanner, project: project, external_id: 'glas') }
+
+      let_it_be(:semgrep_finding) do
+        create(:security_finding, :with_finding_data, scan: lean_scan, scanner: lean_semgrep_scanner)
+      end
+
+      let_it_be(:glas_finding) do
+        create(:security_finding, :with_finding_data, scan: lean_scan, scanner: lean_glas_scanner)
+      end
+
+      let_it_be(:bandit_finding) do
+        create(:security_finding, :with_finding_data, scan: lean_scan, scanner: lean_semgrep_scanner)
+      end
+
+      let(:params) do
+        base_params.merge(
+          scan_mode: 'full',
+          lean_findings: true,
+          partial_scan_scanner_ids: [lean_glas_scanner.id]
+        )
+      end
+
+      it 'matches partial scan scanners on `scanner_id`' do
+        expect(report_comparer.fixed).to contain_exactly(semgrep_finding, bandit_finding)
+      end
+    end
+  end
+
+  describe 'with lean findings' do
+    let_it_be(:scan) { create(:security_scan, :latest_successful, project: project) }
+    let_it_be(:unchanged_finding) { create(:security_finding, :with_finding_data, scan: scan) }
+    let_it_be(:fixed_finding) { create(:security_finding, :with_finding_data, scan: scan) }
+    let_it_be(:added_finding) { create(:security_finding, :with_finding_data, scan: scan) }
+
+    let(:base_report) do
+      build(:ci_reports_security_aggregated_findings, findings: lean([unchanged_finding, fixed_finding]))
+    end
+
+    let(:head_report) do
+      build(:ci_reports_security_aggregated_findings, findings: lean([unchanged_finding, added_finding]))
+    end
+
+    let(:params) { base_params.merge(lean_findings: true) }
+
+    # The comparison columns only, as Security::FindingsFinder loads them with `lean: true`.
+    def lean(findings)
+      Security::Finding.id_in(findings.map(&:id)).select(Security::FindingsFinder::LEAN_COLUMNS).to_a
+    end
+
+    it 'compares the lean findings' do
+      expect(report_comparer.added).to eq([added_finding])
+      expect(report_comparer.fixed).to eq([fixed_finding])
+    end
+
+    it 'reloads the added and fixed findings with their associations' do
+      added = report_comparer.added.first
+
+      expect(added).to have_attribute(:finding_data)
+      expect(added.association(:scan)).to be_loaded
+      expect(added.association(:scanner)).to be_loaded
+      expect(added.association(:vulnerability)).to be_loaded
+    end
+
+    it 'runs the policy checks on the reloaded findings only' do
+      expect(Security::Finding).to receive(:preload_auto_dismissal_checks!).with(project, [added_finding])
+        .and_call_original
+      expect(Security::Finding).to receive(:preload_severity_override_checks!).with(project, [added_finding])
+        .and_call_original
+
+      report_comparer.added
+    end
+
+    it 'drops findings that were deleted in the meantime' do
+      deleted_finding = create(:security_finding, :with_finding_data, scan: scan)
+      head_report = build(:ci_reports_security_aggregated_findings, findings: lean([deleted_finding]))
+      comparer = described_class.new(project, params.merge(head_report: head_report))
+      deleted_finding.destroy!
+
+      expect(comparer.added).to be_empty
+    end
+
+    context 'when the findings are not lean' do
+      let(:params) { base_params }
+      let(:base_report) do
+        build(:ci_reports_security_aggregated_findings, findings: [unchanged_finding, fixed_finding])
+      end
+
+      let(:head_report) do
+        build(:ci_reports_security_aggregated_findings, findings: [unchanged_finding, added_finding])
+      end
+
+      it 'returns the findings as they were given' do
+        expect(report_comparer.added.first).to equal(head_report.findings.last)
       end
     end
   end

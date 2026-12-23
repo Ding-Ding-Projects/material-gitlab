@@ -1,21 +1,28 @@
-import { identity, memoize, isEmpty } from 'lodash-es';
-import fuzzaldrinPlus from 'fuzzaldrin-plus';
-import { initEmojiMap, getAllEmoji, searchEmoji } from '~/emoji';
+import { debounce, identity, isEqual, memoize, isEmpty, sortBy } from 'lodash-es';
 import { newDate } from '~/lib/utils/datetime_utility';
 import axios from '~/lib/utils/axios_utils';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import {
   currentAssignees,
+  currentReviewers,
   appliedLabels,
   linkedItems,
   availableStatuses,
   supportedConversionTypes,
 } from '~/graphql_shared/issuable_client_state';
 import { REFERENCE_TYPES } from '~/content_editor/constants/reference_types';
-import { prioritizeMentionedMembers } from '~/lib/utils/autocomplete_mentions';
+import { getDuoCodeReviewLevels } from 'ee_else_ce/content_editor/services/duo_code_review_levels';
 import { isCurrentViewWorkItem } from '~/work_items/utils';
+import SidebarMediator from '~/sidebar/sidebar_mediator';
+import { prioritizeMentionedMembers } from '~/lib/utils/autocomplete_mentions';
+import { membersForCommand } from '~/lib/utils/member_commands';
+import { userIsDisabled } from '~/ai/agents_utils';
+import { filterLabelsByTitle, foldAccents } from '~/labels/utils';
 import { COMMANDS, COMMANDS_WITH_LOCAL_DATA } from '../constants';
 
-export function defaultSorter(searchFields) {
+const MAX_BACKEND_RESULTS = 50;
+
+export function defaultSorter(searchFields, normalize = identity) {
   return (items, query) => {
     if (!query) return items;
 
@@ -23,8 +30,8 @@ export function defaultSorter(searchFields) {
 
     items.forEach((item) => {
       const sortOrders = searchFields.map((searchField) => {
-        const haystack = String(item[searchField]).toLocaleLowerCase();
-        const needle = query.toLocaleLowerCase();
+        const haystack = normalize(String(item[searchField])).toLocaleLowerCase();
+        const needle = normalize(query).toLocaleLowerCase();
 
         const i = haystack.indexOf(needle);
         if (i < 0) return i;
@@ -51,7 +58,7 @@ export function commandSorter(searchFields) {
       (item.aliases || []).some((alias) => alias.toLocaleLowerCase().startsWith(lowerQuery));
 
     // Use default sorting when no alias is available for this command
-    if (!items.some(hasAliasPrefix)) return fallback(items, query);
+    if (!items.some((item) => hasAliasPrefix(item))) return fallback(items, query);
 
     // Map score based on command name and alias
     const scores = new Map(
@@ -66,6 +73,31 @@ export function commandSorter(searchFields) {
     return [...items].sort((a, b) => scores.get(b) - scores.get(a));
   };
 }
+
+// Like the plain text editor and `User#gfm_autocomplete_search`, match the name
+// with its spaces removed. Rich text queries can contain spaces, so strip those too.
+// Only this client match strips them: the backend keeps them in `search`.
+const withoutSpaces = (text) => String(text).replace(/ /g, '').toLocaleLowerCase();
+const userSearchTerms = (user) => [user.name, user.username].map((text) => withoutSpaces(text));
+
+export function userMatcher(user, query) {
+  const needle = withoutSpaces(query);
+  return userSearchTerms(user).some((term) => term.includes(needle));
+}
+
+export function userSorter(items, query) {
+  if (!query) return items;
+
+  const needle = withoutSpaces(query);
+  return sortBy(items, (user) =>
+    userSearchTerms(user).some((term) => term.startsWith(needle)) ? 0 : 1,
+  );
+}
+
+const userMatchTier = (query) => {
+  const needle = query ? withoutSpaces(query) : '';
+  return (user) => (userSearchTerms(user).some((term) => term.startsWith(needle)) ? 0 : 1);
+};
 
 export function customSorter(sorter) {
   return (items) => items.sort(sorter);
@@ -126,66 +158,148 @@ export function createDataSource({
   filter,
   mapper = identity,
   sorter = defaultSorter(searchFields),
+  matcher = (item, query) =>
+    searchFields.some((field) =>
+      String(item[field]).toLocaleLowerCase().includes(query.toLocaleLowerCase()),
+    ),
   cache = true,
   limit = 15,
   filterOnBackend = false,
   isWorkItemsView,
 }) {
-  const fetchData = async ({ query, mentioned = [] }) => {
-    try {
-      const params = {};
-      if (filterOnBackend) params.search = query;
-      // Ask the backend to include already-mentioned members even when they
-      // fall outside the search-limited default set, so they can be surfaced.
-      if (mentioned.length) params.mentioned = mentioned;
+  const request = async ({ query, mentioned = [] }) => {
+    const params = {};
+    if (filterOnBackend) params.search = query;
+    // Ask the backend to include already-mentioned members even when they
+    // fall outside the search-limited default set, so they can be surfaced.
+    if (mentioned.length) params.mentioned = mentioned;
 
-      const queryOptions = Object.keys(params).length ? { params } : {};
-      return source ? (await axios.get(source, queryOptions)).data : [];
-    } catch {
-      return [];
-    }
+    const queryOptions = Object.keys(params).length ? { params } : {};
+    return source ? (await axios.get(source, queryOptions)).data : [];
   };
+  const fetchData = (args) => request(args).catch(() => []);
 
   const cacheTimeoutFn = () => (cache ? 0 : Math.floor(Date.now() / 1e4));
   const memoizedFetchData = memoize(fetchData, cacheTimeoutFn);
 
+  // Mentioned users change the response, so they are part of the key. After each
+  // mention is inserted, the next search misses the cache and waits.
+  const backendSearchKey = ({ query, mentioned }) =>
+    JSON.stringify([cacheTimeoutFn(), mentioned, query]);
+  const backendResults = new Map();
+  const pendingBackendSearches = new Map();
+
+  // Keep only the most recently used searches, so a long-lived page does not grow.
+  const rememberResults = (key, data) => {
+    backendResults.delete(key);
+    backendResults.set(key, data);
+    if (backendResults.size > MAX_BACKEND_RESULTS) {
+      backendResults.delete(backendResults.keys().next().value);
+    }
+  };
+
+  // Failed searches are not kept, so typing the query again retries it.
+  const backendSearch = (args) => {
+    const key = backendSearchKey(args);
+    if (backendResults.has(key)) {
+      const data = backendResults.get(key);
+      rememberResults(key, data);
+      return Promise.resolve(data);
+    }
+
+    if (!pendingBackendSearches.has(key)) {
+      const pending = request(args)
+        .then((data) => {
+          rememberResults(key, data);
+          return data;
+        })
+        .catch(() => [])
+        .finally(() => pendingBackendSearches.delete(key));
+      pendingBackendSearches.set(key, pending);
+    }
+
+    return pendingBackendSearches.get(key);
+  };
+
+  // Prefer a prefix whose results arrived, so narrowing does not wait on a request.
+  const searchedPrefix = (query, mentioned) => {
+    const prefixes = Array.from({ length: query.length + 1 }, (_, i) =>
+      query.slice(0, query.length - i),
+    );
+    const key = (prefix) => backendSearchKey({ query: prefix, mentioned });
+
+    return (
+      prefixes.find((prefix) => backendResults.has(key(prefix))) ??
+      prefixes.find((prefix) => pendingBackendSearches.has(key(prefix))) ??
+      null
+    );
+  };
+
+  const filterAndSort = (data, query, { mentioned, threadParticipants }) => {
+    let results = data.map((item) => mapper(item));
+    if (filter) results = filter(results, query);
+
+    if (query) {
+      // We want fuzzy search only on labels but it can
+      // be expanded to other commands if needed
+      if (referenceType === REFERENCE_TYPES.LABEL) {
+        results = filterLabelsByTitle(results, query);
+      } else {
+        results = results.filter((item) => !searchFields.length || matcher(item, query));
+      }
+    }
+
+    // Thread participants go first within each match tier. Sort before truncating, so
+    // mentioned users float up and survive the limit.
+    const boosted = prioritizeMentionedMembers(results, threadParticipants);
+    return sorter(boosted, query, { mentioned }).slice(0, limit);
+  };
+
+  const refine = debounce(async ({ query, mentioned, boosts, shown, onRefine }) => {
+    const data = await backendSearch({ query, mentioned });
+    if (!backendResults.has(backendSearchKey({ query, mentioned }))) return;
+
+    const refined = filterAndSort(data, query, boosts);
+    if (!isEqual(refined, shown)) onRefine(refined);
+  }, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+
   return {
-    search: async (prefixCommand = '', query, { prioritizeUsernames = [] } = {}) => {
+    search: async (
+      prefixCommand = '',
+      query,
+      { mentioned = [], threadParticipants = [], onRefine } = {},
+    ) => {
+      const boosts = { mentioned, threadParticipants };
       let results = [];
+      let narrowed = false;
 
       // We only want to fetch autocomplete data over the network
       // if it is not available locally in Apollo Cache for Work Items.
       // eg; `/unassign` shows list of currently assigned users (available locally)
       //     Same is the case with `/unlabel` and `/unlink`.
       if (!isWorkItemsView || !COMMANDS_WITH_LOCAL_DATA.includes(prefixCommand)) {
-        results = filterOnBackend
-          ? await fetchData({ query, mentioned: prioritizeUsernames })
-          : await memoizedFetchData({ query });
-      }
-
-      results = results.map(mapper);
-      if (filter) results = filter(results, query);
-
-      if (query) {
-        // We want fuzzy search only on labels but it can
-        // be expanded to other commands if needed
-        if (referenceType === REFERENCE_TYPES.LABEL) {
-          results = fuzzaldrinPlus.filter(results, query, { key: searchFields });
+        if (filterOnBackend) {
+          // Like the plain text editor, narrow down what a shorter query returned
+          // right away, and refine it once the backend answers the full query.
+          const prefix = searchedPrefix(query, mentioned) ?? query;
+          narrowed = prefix !== query;
+          results = await backendSearch({ query: prefix, mentioned });
         } else {
-          results = results.filter((item) => {
-            if (!searchFields.length) return true;
-            return searchFields.some((field) =>
-              String(item[field]).toLocaleLowerCase().includes(query.toLocaleLowerCase()),
-            );
-          });
+          results = await memoizedFetchData({ query });
         }
       }
 
-      // For member quick actions, float users already mentioned in the editor
-      // to the top before truncating, so they survive the limit.
-      const sorted = prioritizeMentionedMembers(sorter(results, query), prioritizeUsernames);
+      const shown = filterAndSort(results, query, boosts);
 
-      return sorted.slice(0, limit);
+      if (onRefine) {
+        // Drop a refine still waiting for an older query, which may have been deleted.
+        refine.cancel();
+      }
+      if (narrowed && onRefine) {
+        refine({ query, mentioned, boosts, shown, onRefine });
+      }
+
+      return shown;
     },
   };
 }
@@ -193,14 +307,28 @@ export function createDataSource({
 export default class AutocompleteHelper {
   tiptapEditor;
 
-  constructor({ dataSourceUrls, sidebarMediator }) {
+  constructor({ dataSourceUrls, threadParticipants = [] }) {
     this.isWorkItemsView = isCurrentViewWorkItem();
+    this.threadParticipants = threadParticipants;
 
     this.updateDataSources(dataSourceUrls);
+  }
 
-    this.sidebarMediator = sidebarMediator;
+  #workItemAssignees() {
+    const { workItemId } = this.tiptapEditor?.view.dom.closest('.js-gfm-wrapper')?.dataset || {};
+    return this.isWorkItemsView && workItemId ? currentAssignees()[workItemId] || [] : null;
+  }
 
-    initEmojiMap();
+  // Read at search time: the editor can be created before the sidebar creates its mediator.
+  // Reviewers come from the GraphQL sidebar, as in the plain text editor.
+  #memberRoles() {
+    const assignees =
+      this.#workItemAssignees() ?? SidebarMediator.singleton?.store?.assignees ?? [];
+
+    return {
+      assignees: assignees.map(({ username }) => username),
+      reviewers: currentReviewers().map(({ username }) => username),
+    };
   }
 
   updateDataSources(dataSourceUrls) {
@@ -244,12 +372,12 @@ export default class AutocompleteHelper {
       iteration: ['id', 'title'],
       status: ['name'],
       type: ['name'],
+      [REFERENCE_TYPES.DUO_CODE_REVIEW_LEVEL]: ['name'],
       vulnerability: ['id', 'title'],
       merge_request: ['iid', 'title'],
       milestone: ['title', 'iid'],
       command: ['name', 'search'],
       wiki: ['title'],
-      emoji: [],
     };
 
     const filters = {
@@ -268,43 +396,10 @@ export default class AutocompleteHelper {
           return true;
         });
       },
+      // Work item /unassign lists the cached assignees, which aren't fetched.
       user: (items) => {
-        const { workItemId } =
-          this.tiptapEditor?.view.dom.closest('.js-gfm-wrapper')?.dataset || {};
-
-        // For work items, read from its cache to handle both /assign and /unassign
-        if (this.isWorkItemsView && workItemId) {
-          const cachedAssignees = currentAssignees()[workItemId] || [];
-
-          // Return assigned users as present in work item cache
-          if (command === COMMANDS.UNASSIGN) {
-            return cachedAssignees;
-          }
-
-          // For /assign, filter out already-assigned users from network results
-          if (command === COMMANDS.ASSIGN) {
-            return items.filter(
-              (item) => !cachedAssignees.some((assignee) => assignee.username === item.username),
-            );
-          }
-        }
-
-        // Non-work-items path (uses sidebarMediator)
-        return items.filter((item) => {
-          const assigned = this.sidebarMediator?.store?.assignees.some(
-            (assignee) => assignee.username === item.username,
-          );
-          const assignedReviewer = this.sidebarMediator?.store?.reviewers.some(
-            (reviewer) => reviewer.username === item.username,
-          );
-
-          if (command === COMMANDS.ASSIGN) return !assigned;
-          if (command === COMMANDS.ASSIGN_REVIEWER) return !assignedReviewer;
-          if (command === COMMANDS.UNASSIGN) return assigned;
-          if (command === COMMANDS.UNASSIGN_REVIEWER) return assignedReviewer;
-
-          return true;
-        });
+        const workItemAssignees = this.#workItemAssignees();
+        return workItemAssignees && command === COMMANDS.UNASSIGN ? workItemAssignees : items;
       },
       /**
        * We're overriding returned items instead of filtering out
@@ -358,18 +453,34 @@ export default class AutocompleteHelper {
         }
         return [];
       },
-      emoji: (_, query) =>
-        query
-          ? searchEmoji(query)
-          : getAllEmoji().map((emoji) => ({ emoji, fieldValue: emoji.name })),
+      [REFERENCE_TYPES.DUO_CODE_REVIEW_LEVEL]: () => getDuoCodeReviewLevels(command),
+      command: (items) => {
+        // Forms opt out of quick actions they reject, e.g. /internal_note on diff comments.
+        const { excludeCommands } =
+          this.tiptapEditor?.view.dom.closest('[data-exclude-commands]')?.dataset || {};
+        if (!excludeCommands) return items;
+
+        const excluded = excludeCommands.split(',').map((name) => name.trim());
+        return items.filter((item) => !excluded.includes(item.name));
+      },
     };
 
     const sorters = {
       milestone: customSorter(sortMilestones),
+      user: (items, query, { mentioned } = {}) =>
+        membersForCommand(userSorter(items, query), {
+          command,
+          ...this.#memberRoles(),
+          mentioned,
+          tierOf: userMatchTier(query),
+          isDisabled: userIsDisabled,
+        }),
       command: commandSorter(searchFields[referenceType]),
+      // Rich text queries keep trailing spaces; trimming keeps the exact title match first.
+      // Titles are compared without Latin accents, as in filterLabelsByTitle.
+      label: (items, query) =>
+        defaultSorter(searchFields[referenceType], foldAccents)(items, query?.trim()),
       default: defaultSorter(searchFields[referenceType]),
-      // do not sort emoji
-      emoji: customSorter(() => 0),
     };
 
     const mappers = {
@@ -384,6 +495,7 @@ export default class AutocompleteHelper {
       searchFields: searchFields[referenceType],
       mapper: mappers[referenceType] || mappers.default,
       sorter: sorters[referenceType] || sorters.default,
+      matcher: referenceType === REFERENCE_TYPES.USER ? userMatcher : undefined,
       filter: filters[referenceType],
       isWorkItemsView: this.isWorkItemsView,
       command,

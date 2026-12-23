@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlModal, GlDatepicker, GlFormGroup } from '@gitlab/ui';
+import { GlModal, GlDatepicker, GlFormGroup } from '@gitlab/ui';
 import { __, s__ } from '~/locale';
 import { stopStaleEnvironments } from '~/rest_api';
 import { MIN_STALE_ENVIRONMENT_DATE, MAX_STALE_ENVIRONMENT_DATE } from '../constants';
@@ -12,9 +12,6 @@ export default {
     GlModal,
     GlDatepicker,
     GlFormGroup,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   inject: {
     projectId: {

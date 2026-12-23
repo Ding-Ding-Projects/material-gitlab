@@ -3,7 +3,10 @@
 module ExternalStatusChecks
   class RetryService < BaseService
     def execute
-      return unauthorized_error_response unless current_user.can?(:retry_failed_status_checks, params[:merge_request])
+      unless Ability.allowed?(current_user, :retry_failed_status_checks, params[:merge_request])
+        return unauthorized_error_response
+      end
+
       return not_failed_error_response unless external_status_check.failed?(params[:merge_request])
 
       last_response = external_status_check.response_for(params[:merge_request], params[:merge_request].diff_head_sha)

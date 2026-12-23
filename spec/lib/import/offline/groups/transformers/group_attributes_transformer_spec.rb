@@ -26,6 +26,7 @@ RSpec.describe Import::Offline::Groups::Transformers::GroupAttributesTransformer
         'id' => 38,
         'name' => 'Source Group Name',
         'path' => 'source-group-path',
+        'created_at' => '2016-08-12T09:41:03',
         'description' => 'Source Group Description',
         'visibility_level' => 20,
         'project_creation_level' => 2,
@@ -50,6 +51,7 @@ RSpec.describe Import::Offline::Groups::Transformers::GroupAttributesTransformer
         'name' => 'Source Group Name',
         'path' => entity.destination_slug,
         'parent_id' => destination_group.id,
+        'created_at' => '2016-08-12T09:41:03',
         'description' => 'Source Group Description',
         'visibility_level' => 20,
         'project_creation_level' => 2,
@@ -70,6 +72,14 @@ RSpec.describe Import::Offline::Groups::Transformers::GroupAttributesTransformer
       expect(transformed_data).not_to have_key('id')
       expect(transformed_data).not_to have_key('traversal_ids')
       expect(transformed_data).not_to have_key('organization_id')
+    end
+
+    context 'when the source share_with_group_lock is NULL' do
+      let(:data) { super().merge('share_with_group_lock' => nil) }
+
+      it 'keeps the group locked' do
+        expect(transformed_data['share_with_group_lock']).to be(true)
+      end
     end
 
     context 'when data is nil' do

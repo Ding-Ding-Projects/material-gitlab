@@ -15,7 +15,7 @@ module GitlabSubscriptions
       def render?
         current_user.present? &&
           group.present? &&
-          current_user.can?(:admin_group, group) && # rubocop:disable Gitlab/Authz/PermissionCheck -- existing check
+          Ability.allowed?(current_user, :admin_group, group) && # rubocop:disable Gitlab/Authz/PermissionCheck -- existing check
           group.namespace_settings&.enable_duo_code_review_by_default_enabled?
       end
     end

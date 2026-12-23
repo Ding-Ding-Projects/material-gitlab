@@ -3,7 +3,6 @@
 RSpec.shared_examples 'a secrets permission' do
   # Note: The including spec must define:
   # - `permission` subject that creates the base permission object
-  # - `link_group_to_resource(resource, group, access_level)` method to create group links
 
   it { is_expected.to validate_presence_of(:resource) }
   it { is_expected.to validate_presence_of(:principal_id) }
@@ -101,10 +100,22 @@ RSpec.shared_examples 'a secrets permission' do
       expect(permission).to be_valid
     end
 
+    it 'accepts create alongside a metadata read' do
+      permission.actions = %w[read_metadata create]
+      expect(permission).to be_valid
+    end
+
     it 'validates principal_type is valid' do
       permission.principal_type = 'InvalidType'
       expect(permission).not_to be_valid
-      expect(permission.errors[:principal_type]).to include('must be one of: User, Role, Group, MemberRole')
+      expect(permission.errors[:principal_type]).to include('must be one of: User, Role, MemberRole')
+    end
+
+    it 'rejects Group as a principal type' do
+      permission.principal_type = 'Group'
+      permission.principal_id = 1
+      expect(permission).not_to be_valid
+      expect(permission.errors[:principal_type]).to include('must be one of: User, Role, MemberRole')
     end
 
     it 'validates actions are valid' do
@@ -118,20 +129,81 @@ RSpec.shared_examples 'a secrets permission' do
       permission.principal_id = 999 # Invalid role ID
       expect(permission).not_to be_valid
       expect(permission.errors[:principal_id][0])
-        .to match(/must be one of: reporter \(20\), security_manager \(25\), developer \(30\), maintainer \(40\)/)
+        .to match(
+          /must be one of: reporter \(20\), security_manager \(25\), developer \(30\), maintainer \(40\), owner \(50\)/
+        )
+    end
+  end
+
+  describe 'Owner role validation' do
+    before do
+      permission.principal_type = 'Role'
+      permission.principal_id = Gitlab::Access::OWNER
+      permission.expired_at = nil
+    end
+
+    it 'is valid with a metadata read action and no expiry' do
+      permission.actions = %w[read_metadata write delete]
+
+      expect(permission).to be_valid
+    end
+
+    it 'is invalid without a metadata read action' do
+      permission.actions = %w[read_value]
+
+      expect(permission).not_to be_valid
+      expect(permission.errors[:actions]).to include('must include read or read_metadata for the Owner role')
+    end
+
+    it 'is invalid with an expiry' do
+      permission.actions = %w[read_metadata]
+      permission.expired_at = 1.week.from_now.iso8601
+
+      expect(permission).not_to be_valid
+      expect(permission.errors[:expired_at]).to include('must be blank for the Owner role')
+    end
+
+    it 'does not apply the Owner rules to another role' do
+      permission.principal_id = Gitlab::Access::MAINTAINER
+      permission.actions = %w[read_value]
+      permission.expired_at = 1.week.from_now.iso8601
+
+      expect(permission).to be_valid
+    end
+
+    it 'does not apply the Owner rules to a User principal with the same ID', :aggregate_failures do
+      permission.principal_type = 'User'
+      permission.actions = %w[read_value]
+      permission.expired_at = 1.week.from_now.iso8601
+
+      permission.validate
+
+      expect(permission.errors[:actions]).not_to include('must include read or read_metadata for the Owner role')
+      expect(permission.errors[:expired_at]).not_to include('must be blank for the Owner role')
     end
   end
 
   describe '#management_capabilities' do
     using RSpec::Parameterized::TableSyntax
 
-    where(:actions, :expected_data, :expected_metadata) do
-      %w[read]                       | []                   | %w[read]
-      %w[read_metadata]              | []                   | %w[read]
-      %w[read_value]                 | []                   | []
-      %w[read_metadata read_value]   | []                   | %w[read]
-      %w[read write]                 | %w[create update]    | %w[read create update]
-      %w[read delete]                | %w[delete]           | %w[read delete]
+    where(:actions, :expected_data, :expected_metadata, :expected_detailed_metadata) do
+      %w[read]                       | []                   | %w[read list]                 | %w[list]
+      %w[read_metadata]              | []                   | %w[read list]                 | %w[list]
+      %w[read_value]                 | []                   | []                            | []
+      %w[read_metadata read_value]   | []                   | %w[read list]                 | %w[list]
+      %w[read write]                 | %w[create update]    | %w[read list create update]   | %w[list]
+      %w[read delete]                | %w[delete]           | %w[read list delete]          | %w[list]
+      # `create` grants nothing on metadata: creation writes it on the app client.
+      %w[read create]                | %w[create]           | %w[read list]                 | %w[list]
+      %w[read update]                | %w[update]           | %w[read list update]          | %w[list]
+      # `create` + `update` normalizes to `write`, so it grants the same as `write`.
+      %w[read create update]         | %w[create update]    | %w[read list create update]   | %w[list]
+      # `write` already covers `create`, so both together behave as `write` alone.
+      %w[read create write]          | %w[create update]    | %w[read list create update]   | %w[list]
+      # Without metadata read, nothing can be listed.
+      %w[create read_value]          | %w[create]           | []                            | []
+      %w[write read_value]           | %w[create update]    | %w[create update]             | []
+      %w[delete read_value]          | %w[delete]           | %w[delete]                    | []
     end
 
     with_them do
@@ -141,6 +213,7 @@ RSpec.shared_examples 'a secrets permission' do
 
         expect(result[:data]).to match_array(expected_data)
         expect(result[:metadata]).to match_array(expected_metadata)
+        expect(result[:detailed_metadata]).to match_array(expected_detailed_metadata)
       end
     end
   end
@@ -152,6 +225,7 @@ RSpec.shared_examples 'a secrets permission' do
 
       expect(result[:data]).to contain_exactly('read')
       expect(result[:metadata]).to contain_exactly('list')
+      expect(result[:detailed_metadata]).to be_empty
     end
 
     it 'is empty without read_value' do
@@ -192,6 +266,64 @@ RSpec.shared_examples 'a secrets permission' do
       )
 
       expect(permission.actions).to contain_exactly('read', 'write', 'delete')
+    end
+
+    it 'maps create without update to create' do
+      permission.set_actions_from_capabilities(
+        management_metadata: Set.new(%w[read]),
+        management_data: Set.new(%w[create]),
+        api_data: Set.new
+      )
+
+      expect(permission.actions).to contain_exactly('read', 'create')
+    end
+
+    it 'maps update without create to update' do
+      permission.set_actions_from_capabilities(
+        management_metadata: Set.new(%w[read update]),
+        management_data: Set.new(%w[update]),
+        api_data: Set.new
+      )
+
+      expect(permission.actions).to contain_exactly('read', 'update')
+    end
+  end
+
+  describe '#actions=' do
+    it 'drops create when write is also given' do
+      permission.actions = %w[read create write]
+
+      expect(permission.actions).to contain_exactly('read', 'write')
+    end
+
+    it 'keeps create when write is absent' do
+      permission.actions = %w[read create]
+
+      expect(permission.actions).to contain_exactly('read', 'create')
+    end
+
+    it 'collapses create and update into write' do
+      permission.actions = %w[read create update]
+
+      expect(permission.actions).to contain_exactly('read', 'write')
+    end
+
+    it 'drops update when write is also given' do
+      permission.actions = %w[read update write]
+
+      expect(permission.actions).to contain_exactly('read', 'write')
+    end
+
+    it 'keeps update when create and write are absent' do
+      permission.actions = %w[read update]
+
+      expect(permission.actions).to contain_exactly('read', 'update')
+    end
+
+    it 'leaves nil alone, so presence validation still applies' do
+      permission.actions = nil
+
+      expect(permission.actions).to be_nil
     end
   end
 
@@ -246,79 +378,60 @@ RSpec.shared_examples 'a secrets permission' do
             expect(permission).to be_valid
           end
         end
-      end
-    end
-  end
 
-  describe 'Group principal validation' do
-    context 'when principal_type is Group' do
-      it 'is invalid when group does not exist' do
-        permission.principal_type = 'Group'
-        permission.principal_id = Group.count + 1
-        expect(permission).not_to be_valid
-        expect(permission.errors[:principal_id]).to include('group does not exist')
-      end
+        context 'when user has Owner role' do
+          let(:access_level_name) { :owner }
 
-      it 'is invalid when group does not have access to the resource' do
-        unrelated_group = create(:group)
-        permission.principal_type = 'Group'
-        permission.principal_id = unrelated_group.id
-        expect(permission).not_to be_valid
-        expect(permission.errors[:principal_id].first).to include('group does not have access to this')
-      end
-
-      context 'with group role validation' do
-        let(:shared_group) { create(:group) }
-        let(:principal_type) { 'Group' }
-        let(:principal_id) { shared_group.id }
-
-        context 'when group has Guest access level' do
-          let(:access_level) { Gitlab::Access::GUEST }
-
-          before do
-            link_group_to_resource(permission.resource, shared_group, access_level)
+          it 'is valid' do
+            expect(permission).to be_valid
           end
+        end
+      end
 
-          it 'is invalid' do
+      context 'when user is an instance admin', :enable_admin_mode do
+        let(:admin) { create(:admin) }
+        let(:principal_id) { admin.id }
+
+        context 'when the admin is not a member of the resource' do
+          it 'is invalid', :aggregate_failures do
             expect(permission).not_to be_valid
-            expect(permission.errors[:principal_id]).to include('group must have at least Reporter role')
+            expect(permission.errors[:principal_id].first).to include('user is not a member of the')
           end
         end
 
-        context 'when group has Reporter access level' do
-          let(:access_level) { Gitlab::Access::REPORTER }
-
+        context 'when the admin is a member with the Guest role' do
           before do
-            link_group_to_resource(permission.resource, shared_group, access_level)
+            permission.resource.add_guest(admin)
+          end
+
+          it 'is invalid', :aggregate_failures do
+            expect(permission).not_to be_valid
+            expect(permission.errors[:principal_id]).to include('user must have at least Reporter role')
+          end
+        end
+
+        context 'when the admin is a member with the Developer role' do
+          before do
+            permission.resource.add_developer(admin)
           end
 
           it 'is valid' do
             expect(permission).to be_valid
           end
         end
+      end
 
-        context 'when group has Developer access level' do
-          let(:access_level) { Gitlab::Access::DEVELOPER }
+      context 'when user is an organization owner who is not a member of the resource' do
+        let(:organization_owner) { create(:user, organizations: []) }
+        let(:principal_id) { organization_owner.id }
 
-          before do
-            link_group_to_resource(permission.resource, shared_group, access_level)
-          end
-
-          it 'is valid' do
-            expect(permission).to be_valid
-          end
+        before do
+          create(:organization_owner, user: organization_owner, organization: permission.resource.organization)
         end
 
-        context 'when group has Maintainer access level' do
-          let(:access_level) { Gitlab::Access::MAINTAINER }
-
-          before do
-            link_group_to_resource(permission.resource, shared_group, access_level)
-          end
-
-          it 'is valid' do
-            expect(permission).to be_valid
-          end
+        it 'is invalid', :aggregate_failures do
+          expect(permission).not_to be_valid
+          expect(permission.errors[:principal_id].first).to include('user is not a member of the')
         end
       end
     end

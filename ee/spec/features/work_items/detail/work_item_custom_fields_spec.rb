@@ -41,7 +41,7 @@ RSpec.describe 'Work Item Custom Fields', :js, feature_category: :team_planning 
       visit project_work_item_path(project, work_item)
 
       within_testid('work-item-custom-field') do
-        expect(page).not_to have_text('Edit')
+        expect(page).to have_no_text('Edit')
       end
     end
   end
@@ -75,13 +75,25 @@ RSpec.describe 'Work Item Custom Fields', :js, feature_category: :team_planning 
 
         click_button('Edit')
 
+        expect(page).to have_field("custom-field-date-input-#{date_field.id}", focused: true)
+        fill_in("custom-field-date-input-#{date_field.id}", with: "2032-01-15\n")
+        find_by_testid('apply-button').click
+
+        expect(page).to have_css('[data-testid="custom-field-value"]', text: 'Jan 15, 2032')
+      end
+
+      page.within(':scope > :nth-child(4)') do
+        expect(page).to have_text('None')
+
+        click_button('Edit')
+
         expect(page).to have_field('custom-field-text-input', placeholder: 'Enter text')
         fill_in('custom-field-text-input', with: "Sample text\n")
 
         expect(page).to have_text('Sample text')
       end
 
-      page.within(':scope > :nth-child(4)') do
+      page.within(':scope > :nth-child(5)') do
         expect(page).to have_text('None')
 
         click_button('Edit')
@@ -101,10 +113,12 @@ RSpec.describe 'Work Item Custom Fields', :js, feature_category: :team_planning 
 
       expect(page).to have_css(':scope > :nth-child(2)', text: '5')
 
-      expect(page).to have_css(':scope > :nth-child(3)', text: 'Sample text')
+      expect(page).to have_css(':scope > :nth-child(3)', text: 'Jan 15, 2032')
 
-      expect(page).to have_css(':scope > :nth-child(4)', text: multi_select_option_2.value)
-      expect(page).to have_css(':scope > :nth-child(4)', text: multi_select_option_3.value)
+      expect(page).to have_css(':scope > :nth-child(4)', text: 'Sample text')
+
+      expect(page).to have_css(':scope > :nth-child(5)', text: multi_select_option_2.value)
+      expect(page).to have_css(':scope > :nth-child(5)', text: multi_select_option_3.value)
     end
   end
 end

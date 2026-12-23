@@ -9,7 +9,8 @@ module Types
 
       authorize_granular_token permissions: :read_secrets_manager_enrollment,
         boundary: :instance,
-        boundary_type: :instance
+        boundary_type: :instance,
+        assignable_when: [:admin, :self_managed]
 
       field :enrolled,
         GraphQL::Types::Boolean,

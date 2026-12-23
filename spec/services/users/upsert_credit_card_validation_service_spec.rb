@@ -10,9 +10,9 @@ RSpec.describe Users::UpsertCreditCardValidationService, feature_category: :user
   let(:user_id) { user.id }
 
   let(:network) { 'American Express' }
-  let(:holder_name) {  'John Smith' }
-  let(:last_digits) {  '1111' }
-  let(:expiration_year) { Date.today.year + 10 }
+  let(:holder_name) { 'John Smith' }
+  let(:last_digits) { '1111' }
+  let(:expiration_year) { Date.current.year + 10 }
   let(:expiration_month) { 1 }
   let(:expiration_date) { Date.new(expiration_year, expiration_month, -1) }
   let(:credit_card_validated_at) { Time.utc(2020, 1, 1) }

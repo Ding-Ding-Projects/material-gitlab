@@ -47,6 +47,66 @@ RSpec.describe 'getting a repository in a project', feature_category: :source_co
     end
   end
 
+  describe 'divergedFromUpstream' do
+    let_it_be(:mirror_project) do
+      create(:project, :repository).tap do |project|
+        create(:import_state, :mirror, :finished, project: project)
+
+        repository = project.repository
+        repository.write_ref('refs/remotes/upstream/master', repository.commit('master').parent_id)
+        repository.write_ref('refs/remotes/upstream/feature', repository.commit('feature').id)
+      end
+    end
+
+    let(:queried_project) { mirror_project }
+    let(:ref) { 'master' }
+    let(:current_user) { queried_project.first_owner }
+    let(:diverged_data) { graphql_data.dig('project', 'repository', 'divergedFromUpstream') }
+    let(:query) do
+      graphql_query_for(
+        :project, { full_path: queried_project.full_path }, query_graphql_field(
+          :repository, {}, field_with_params(:diverged_from_upstream, { ref: ref })
+        )
+      )
+    end
+
+    it 'returns true when the branch has commits upstream does not have' do
+      expect(diverged_data).to be(true)
+    end
+
+    context 'when the branch is up to date with upstream' do
+      let(:ref) { 'feature' }
+
+      it 'returns false' do
+        expect(diverged_data).to be(false)
+      end
+    end
+
+    context 'when the project is not a pull mirror' do
+      let(:queried_project) { project }
+
+      it 'returns false' do
+        expect(diverged_data).to be(false)
+      end
+    end
+
+    context 'when the branch does not exist' do
+      let(:ref) { 'does-not-exist' }
+
+      it 'returns false' do
+        expect(diverged_data).to be(false)
+      end
+    end
+
+    context 'when the user cannot read code' do
+      let(:current_user) { create(:user, guest_of: queried_project) }
+
+      it 'does not return the repository' do
+        expect(graphql_data['project']).to include('repository' => nil)
+      end
+    end
+  end
+
   describe 'blob fields for Duo Workflow' do
     let(:current_user) { project.first_owner }
 
@@ -74,6 +134,39 @@ RSpec.describe 'getting a repository in a project', feature_category: :source_co
       post_graphql(query, current_user: current_user)
 
       expect(blob_data['showDuoWorkflowAction']).to be(false)
+    end
+  end
+
+  describe 'validateCodeownerFile for a repository without a default branch' do
+    let_it_be(:branchless_project) { create(:project, :empty_repo) }
+
+    let(:current_user) { branchless_project.first_owner }
+    let(:query) do
+      graphql_query_for(
+        :project, { full_path: branchless_project.full_path }, query_graphql_field(
+          :repository, {}, validate_codeowner_file_field
+        )
+      )
+    end
+
+    shared_examples 'returning null without an error' do
+      it 'returns null without an error', :aggregate_failures do
+        expect(graphql_errors).to be_nil
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(graphql_data.dig('project', 'repository')).to eq('validateCodeownerFile' => nil)
+      end
+    end
+
+    context 'when ref and path args are omitted' do
+      let(:validate_codeowner_file_field) { 'validateCodeownerFile { total }' }
+
+      it_behaves_like 'returning null without an error'
+    end
+
+    context 'when only the path arg is passed' do
+      let(:validate_codeowner_file_field) { 'validateCodeownerFile(path: "CODEOWNERS") { total }' }
+
+      it_behaves_like 'returning null without an error'
     end
   end
 end

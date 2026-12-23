@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting the GitLab agent for Kubernetes
 ---
 
@@ -69,7 +69,7 @@ same schemes are configured on both sides.
 }
 ```
 
-This error occurs when the version of the agent is newer that the version of the agent server (KAS).
+This error occurs when the version of the agent is newer than the version of the agent server (KAS).
 To fix it, make sure that both `agentk` and the agent server are the same version.
 
 ## Certificate signed by unknown authority

@@ -44,21 +44,21 @@ RSpec.describe "deleting designs", feature_category: :design_management do
     end
   end
 
-  context 'the designs list is empty' do
+  context 'when the designs list is empty' do
     it_behaves_like 'a failed request' do
       let(:designs) { [] }
       let(:the_error) { a_string_matching %r{no filenames} }
     end
   end
 
-  context 'the designs list contains filenames we cannot find' do
+  context 'when the designs list contains filenames we cannot find' do
     it_behaves_like 'a failed request' do
-      let(:designs) { %w[foo bar baz].map { |fn| double('file', filename: fn) } }
+      let(:designs) { %w[foo bar baz].map { |fn| instance_double(DesignManagement::Design, filename: fn) } }
       let(:the_error) { a_string_matching %r{filenames were not found} }
     end
   end
 
-  context 'the current user does not have reporter access' do
+  context 'when the current user does not have reporter access' do
     it_behaves_like 'a failed request' do
       let(:current_user) { create(:user) }
       let(:the_error) { a_string_matching %r{you don't have permission} }
@@ -88,7 +88,7 @@ RSpec.describe "deleting designs", feature_category: :design_management do
     end
   end
 
-  context 'one of the designs is already deleted' do
+  context 'when one of the designs is already deleted' do
     let(:designs) do
       create_designs(2).push(create(:design, :with_file, deleted: true, issue: issue))
     end
@@ -119,7 +119,7 @@ RSpec.describe "deleting designs", feature_category: :design_management do
     end
   end
 
-  it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_design do
+  it_behaves_like 'authorizing granular token permissions for GraphQL', [:delete_design, :read_design] do
     let(:user) { reporter }
     let(:boundary_object) { project }
     let(:request) do
@@ -127,7 +127,7 @@ RSpec.describe "deleting designs", feature_category: :design_management do
         graphql_mutation(
           :design_management_delete,
           { project_path: project.full_path, iid: issue.iid, filenames: designs.map(&:filename) },
-          'errors'
+          'version { id } errors'
         ),
         token: { personal_access_token: pat }
       )

@@ -138,7 +138,7 @@ describe('Milestone Popover', () => {
       },
     );
 
-    it.each`
+    describe.each`
       startDate       | dueDate         | expectedText
       ${'2024-04-01'} | ${'2024-04-30'} | ${'Apr 1 – 30, 2024'}
       ${'2024-03-01'} | ${null}         | ${'Started Mar 1, 2024'}
@@ -146,23 +146,27 @@ describe('Milestone Popover', () => {
       ${null}         | ${'2024-04-20'} | ${'Ends Apr 20, 2024'}
       ${null}         | ${'2024-02-20'} | ${'Ended Feb 20, 2024'}
     `(
-      'shows timeframe text when startDate is $startDate and dueDate is $dueDate',
-      async ({ startDate, dueDate, expectedText }) => {
-        mountComponent({
-          queryResponse: jest.fn().mockResolvedValue({
-            data: {
-              milestone: {
-                ...mockMilestone,
-                startDate,
-                dueDate,
+      'when startDate is $startDate and dueDate is $dueDate',
+      ({ startDate, dueDate, expectedText }) => {
+        beforeEach(async () => {
+          mountComponent({
+            queryResponse: jest.fn().mockResolvedValue({
+              data: {
+                milestone: {
+                  ...mockMilestone,
+                  startDate,
+                  dueDate,
+                },
               },
-            },
-          }),
+            }),
+          });
+
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findMilestoneTimeframe().text()).toBe(`· ${expectedText}`);
+        it('shows timeframe text', () => {
+          expect(findMilestoneTimeframe().text()).toBe(`· ${expectedText}`);
+        });
       },
     );
 
@@ -176,25 +180,29 @@ describe('Milestone Popover', () => {
       expect(progressEl.find('span').text()).toBe('66% complete');
     });
 
-    it('does not show progress when there are no issues associated with the milestone', async () => {
-      mountComponent({
-        queryResponse: jest.fn().mockResolvedValue({
-          data: {
-            milestone: {
-              ...mockMilestone,
-              stats: {
-                closedIssuesCount: 0,
-                totalIssuesCount: 0,
-                __typename: 'MilestoneStats',
+    describe('when there are no issues associated with the milestone', () => {
+      beforeEach(async () => {
+        mountComponent({
+          queryResponse: jest.fn().mockResolvedValue({
+            data: {
+              milestone: {
+                ...mockMilestone,
+                stats: {
+                  closedIssuesCount: 0,
+                  totalIssuesCount: 0,
+                  __typename: 'MilestoneStats',
+                },
               },
             },
-          },
-        }),
+          }),
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findMilestoneProgress().exists()).toBe(false);
+      it('does not show progress', () => {
+        expect(findMilestoneProgress().exists()).toBe(false);
+      });
     });
 
     it.each`

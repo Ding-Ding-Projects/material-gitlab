@@ -1,6 +1,9 @@
 import { sprintf, s__, n__ } from '~/locale';
 import { EXTENSION_ICONS } from '~/vue_merge_request_widget/constants';
-import { LICENSE_APPROVAL_STATUS } from 'ee/vue_shared/license_compliance/constants';
+import {
+  LICENSE_APPROVAL_STATUS,
+  LICENSE_TYPES_UNKNOWN_FALLBACK_REASON,
+} from 'ee/vue_shared/license_compliance/constants';
 
 const APPROVAL_STATUS_TO_ICON = {
   allowed: EXTENSION_ICONS.success,
@@ -82,6 +85,50 @@ export const getSummaryTextWithReportItems = ({
   );
 };
 
+const classificationReasonText = (approvalStatus, dependencies) => {
+  if (approvalStatus === LICENSE_APPROVAL_STATUS.ALLOWED) {
+    return s__(
+      'LicenseCompliance|Classified as unknown under a license_types policy, and allowed under that name.',
+    );
+  }
+
+  if (approvalStatus !== LICENSE_APPROVAL_STATUS.DENIED) {
+    return undefined;
+  }
+
+  if (dependencies.length === 0) {
+    return s__(
+      'LicenseCompliance|Classified as unknown under a license_types policy, and denied under that name.',
+    );
+  }
+
+  return sprintf(
+    s__(
+      'LicenseCompliance|Classified as unknown under a license_types policy, and denied under that name. Used by %{dependencies}.',
+    ),
+    { dependencies: parseDependencies(dependencies) },
+  );
+};
+
+const resolveSupportingText = (approvalStatus, hasFallbackReason, dependencies) => {
+  if (hasFallbackReason) {
+    return classificationReasonText(approvalStatus, dependencies);
+  }
+
+  if (
+    approvalStatus === LICENSE_APPROVAL_STATUS.ALLOWED ||
+    approvalStatus === LICENSE_APPROVAL_STATUS.UNCLASSIFIED
+  ) {
+    return undefined;
+  }
+
+  return dependencies.length > 0
+    ? sprintf(s__('LicenseCompliance| Used by %{dependencies}'), {
+        dependencies: parseDependencies(dependencies),
+      })
+    : '';
+};
+
 /**
  * Transforms a raw license object from the API into a format suitable for the MR widget.
  * Output is used by groupLicensesByStatus.
@@ -99,8 +146,13 @@ export const getSummaryTextWithReportItems = ({
  * // Returns: { status: 'unclassified', icon: {...}, link: {...}, actions: [...] }
  */
 export const transformLicense = (license, fullReportPath) => {
-  const { approval_status: approvalStatus } = license.classification;
-  let supportingText;
+  const { approval_status: approvalStatus, reason } = license.classification;
+  const hasFallbackReason = reason === LICENSE_TYPES_UNKNOWN_FALLBACK_REASON;
+  const supportingText = resolveSupportingText(
+    approvalStatus,
+    hasFallbackReason,
+    license.dependencies,
+  );
   let actions;
 
   if (
@@ -113,13 +165,6 @@ export const transformLicense = (license, fullReportPath) => {
         href: fullReportPath,
       },
     ];
-  } else {
-    supportingText =
-      license.dependencies.length > 0
-        ? sprintf(s__('License Compliance| Used by %{dependencies}'), {
-            dependencies: parseDependencies(license.dependencies),
-          })
-        : '';
   }
 
   return {

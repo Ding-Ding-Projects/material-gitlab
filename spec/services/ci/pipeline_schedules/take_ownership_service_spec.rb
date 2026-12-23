@@ -40,11 +40,9 @@ RSpec.describe Ci::PipelineSchedules::TakeOwnershipService, feature_category: :c
         subject(:service) { described_class.new(pipeline_schedule, owner) }
 
         before do
-          allow(pipeline_schedule).to receive(:update).and_return(false)
-
           errors = ActiveModel::Errors.new(pipeline_schedule)
           errors.add(:base, 'An error occurred')
-          allow(pipeline_schedule).to receive(:errors).and_return(errors)
+          allow(pipeline_schedule).to receive_messages(update: false, errors: errors)
         end
 
         it 'returns ServiceResponse.error' do
@@ -53,6 +51,37 @@ RSpec.describe Ci::PipelineSchedules::TakeOwnershipService, feature_category: :c
           expect(result).to be_a(ServiceResponse)
           expect(result.error?).to be(true)
           expect(result.message).to eq(['An error occurred'])
+        end
+      end
+    end
+
+    context 'with rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      let(:unauthorized_user) { reporter }
+
+      def grant_access(member)
+        project.add_maintainer(member)
+      end
+
+      def execute_service(actor = user, target_project = project)
+        schedule = create(:ci_pipeline_schedule, project: target_project, owner: owner)
+
+        described_class.new(schedule, actor).execute
+      end
+
+      it_behaves_like 'a rate limited pipeline schedule management action'
+
+      context 'when the rate limit is reached' do
+        let(:schedule) { create(:ci_pipeline_schedule, project: project, owner: owner) }
+
+        before do
+          stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+          execute_service
+        end
+
+        it 'leaves the owner unchanged' do
+          described_class.new(schedule, user).execute
+
+          expect(schedule.reload.owner).to eq(owner)
         end
       end
     end

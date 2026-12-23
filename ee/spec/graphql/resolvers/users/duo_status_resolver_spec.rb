@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Users::DuoStatusResolver, feature_category: :workflow_catalog do
+RSpec.describe Resolvers::Users::DuoStatusResolver, feature_category: :ai_catalog_curation do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group) }

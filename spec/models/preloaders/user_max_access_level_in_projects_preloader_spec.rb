@@ -11,20 +11,11 @@ RSpec.describe Preloaders::UserMaxAccessLevelInProjectsPreloader, feature_catego
   let_it_be(:project_5) { create(:project) }
 
   let(:projects) { [project_1, project_2, project_3, project_4, project_5] }
-  let(:query) { projects.each { |project| user.can?(:read_project, project) } }
+  let(:query) { projects.each { |project| Ability.allowed?(user, :read_project, project) } }
 
-  before do
+  before_all do
     project_1.add_developer(user)
     project_2.add_developer(user)
-  end
-
-  context 'without preloader' do
-    it 'runs some queries', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/444712' do
-      # we have an existing N+1, one for each project for which user is not a member
-      # in this spec, project_3, project_4, project_5
-      # https://gitlab.com/gitlab-org/gitlab/-/issues/362890
-      expect { query }.to make_queries(projects.size + 3)
-    end
   end
 
   describe '#execute', :request_store do
@@ -60,6 +51,41 @@ RSpec.describe Preloaders::UserMaxAccessLevelInProjectsPreloader, feature_catego
         end
       end
     end
+
+    shared_examples 'stores the access level of every project' do
+      it 'stores the access level of every project' do
+        described_class.new(projects_arg, user).execute
+        levels = nil
+
+        expect { levels = projects.map { |project| project.team.max_member_access(user.id) } }
+          .not_to exceed_query_limit(0)
+        expect(levels).to eq([
+          Gitlab::Access::DEVELOPER, Gitlab::Access::DEVELOPER,
+          Gitlab::Access::NO_ACCESS, Gitlab::Access::NO_ACCESS, Gitlab::Access::NO_ACCESS
+        ])
+      end
+    end
+
+    shared_examples 'stores the access level of every project, whatever the input' do
+      it_behaves_like 'stores the access level of every project'
+
+      context 'when projects is an array of IDs' do
+        let(:projects_arg) { projects.map(&:id) }
+
+        it_behaves_like 'stores the access level of every project'
+      end
+
+      context 'when projects is a relation including project_authorizations' do
+        let(:projects_arg) do
+          Project.where(id: ProjectAuthorization.where(project_id: projects).select(:project_id))
+            .or(Project.id_in(projects))
+        end
+
+        it_behaves_like 'stores the access level of every project'
+      end
+    end
+
+    it_behaves_like 'stores the access level of every project, whatever the input'
 
     context 'when user is not present' do
       before do

@@ -5,16 +5,11 @@ require 'spec_helper'
 RSpec.describe DesignManagement::SaveDesignsService, feature_category: :design_management do
   include DesignManagementTestHelpers
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:project, freeze: false) { create(:project) }
-  let_it_be(:issue, freeze: false) { create(:issue, project: project) }
-  let_it_be(:user, freeze: false) { create(:user) }
-  let_it_be(:design_file, freeze: false) { fixture_file_upload('spec/fixtures/rails_sample.jpg') }
-  let_it_be(:design_repository, freeze: false) { project.find_or_create_design_management_repository.repository }
+  let_it_be_with_reload(:project) { create(:project) }
+  let_it_be(:issue) { create(:issue, project: project) }
+  let_it_be(:user) { create(:user) }
+  let(:design_file) { fixture_file_upload('spec/fixtures/rails_sample.jpg') }
+  let_it_be(:design_repository, freeze: false) { DesignManagement.repository_for(project) }
 
   subject { described_class.new(project, user, issue: issue, files: [design_file]) }
 

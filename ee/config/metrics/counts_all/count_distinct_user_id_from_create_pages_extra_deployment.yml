@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.count_distinct_user_id_from_create_pages_extra_deployment
 description: Count of unique users who created a Gitlab Pages extra deployment
-product_group: knowledge
+product_group: planner_intelligence
 product_categories:
 - pages
 performance_indicator_type: []

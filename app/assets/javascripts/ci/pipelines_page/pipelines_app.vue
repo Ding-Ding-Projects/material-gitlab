@@ -1,6 +1,7 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import { GlCollapsibleListbox, GlKeysetPagination, GlLoadingIcon } from '@gitlab/ui';
+import { removeArgumentsFromDocument } from '@apollo/client/utilities';
 import Visibility from 'visibilityjs';
 import { debounce } from 'lodash-es';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -8,14 +9,23 @@ import { createAlert, VARIANT_INFO, VARIANT_WARNING } from '~/alert';
 import { reportToSentry } from '~/ci/utils';
 import { s__, __ } from '~/locale';
 import Tracking from '~/tracking';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { fetchPolicies } from '~/lib/graphql';
 import { limitedCounterWithDelimiter } from '~/lib/utils/text_utility';
-import { getParameterByName, setUrlParams, updateHistory } from '~/lib/utils/url_utility';
+import {
+  getParameterByName,
+  queryToObject,
+  setUrlParams,
+  updateHistory,
+} from '~/lib/utils/url_utility';
 import { isLoggedIn } from '~/lib/utils/common_utils';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import NavigationTabs from '~/vue_shared/components/navigation_tabs.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
 import PipelinesTable from '~/ci/common/pipelines_table.vue';
 import {
   FILTER_TAG_IDENTIFIER,
+  FILTER_USERNAME_IDENTIFIER,
   PIPELINE_ID_KEY,
   PIPELINE_IID_KEY,
   RAW_TEXT_WARNING,
@@ -46,8 +56,28 @@ const DEFAULT_PAGINATION = {
   after: null,
 };
 
+const getPaginationFromUrl = () => {
+  const after = getParameterByName('after') || null;
+  const before = after ? null : getParameterByName('before') || null;
+
+  return {
+    after,
+    before,
+    first: before ? null : PIPELINES_PER_PAGE,
+    last: before ? PIPELINES_PER_PAGE : null,
+  };
+};
+
 const BATCH_DEBOUNCE = 3000;
 const POLL_INTERVAL = 60000;
+const getPipelinesWithoutNameQuery = removeArgumentsFromDocument(
+  [{ name: 'name' }],
+  getPipelinesQuery,
+);
+const getAllPipelinesCountWithoutNameQuery = removeArgumentsFromDocument(
+  [{ name: 'name' }],
+  getAllPipelinesCountQuery,
+);
 
 export default {
   name: 'PipelinesAppRoot',
@@ -73,9 +103,11 @@ export default {
     GlCollapsibleListbox,
     GlKeysetPagination,
     GlLoadingIcon,
+    IndexLayout,
     NavigationControls,
     NavigationTabs,
     NoCiEmptyState,
+    PanelActionsPortal,
     PipelinesTable,
     PipelinesFilteredSearch,
     ExternalConfigEmptyState,
@@ -85,7 +117,7 @@ export default {
       () => import('ee_component/vue_shared/components/pipeline_account_verification_alert.vue'),
     ),
   },
-  mixins: [Tracking.mixin()],
+  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
   inject: {
     fullPath: {
       default: '',
@@ -124,7 +156,9 @@ export default {
 
         return headers;
       },
-      query: getPipelinesQuery,
+      query() {
+        return this.pipelinesQuery;
+      },
       // we poll with eTag caching as a safety net every 60 seconds
       pollInterval: POLL_INTERVAL,
       variables() {
@@ -184,43 +218,46 @@ export default {
           return !this.pipelines?.projectId || this.pipelines?.list?.length === 0;
         },
         updateQuery(
-          previousData,
+          _previousData,
           {
             subscriptionData: {
               data: { ciPipelineStatusesUpdated },
             },
           },
         ) {
-          if (ciPipelineStatusesUpdated) {
-            const { id: updatedId } = ciPipelineStatusesUpdated;
+          const { id: updatedId } = ciPipelineStatusesUpdated;
 
-            const { list } = this.pipelines;
+          const { list } = this.pipelines;
 
-            const isVisible = list.some((p) => p.id === updatedId);
-            const topPipelineId = list[0]?.id;
+          const isVisible = list.some((p) => p.id === updatedId);
+          const topPipelineId = list[0]?.id;
 
-            const isNewPipeline = this.isIdNewer(updatedId, topPipelineId);
+          const isNewPipeline = this.isIdNewer(updatedId, topPipelineId);
 
-            if (isVisible) {
-              // SCENARIO A: Status update for existing pipeline on view
-              this.pendingIds.add(updatedId);
-              this.fetchUpdatedPipelines();
-            } else if (
-              isNewPipeline &&
-              !this.pagination.after &&
-              this.scope === this.$options.scopes.all &&
-              !this.hasActiveFilters
-            ) {
-              // SCENARIO B: Brand new pipeline detected while on Page 1
-              this.fetchNewPipeline(updatedId);
-            }
+          if (isVisible) {
+            // SCENARIO A: Status update for existing pipeline on view
+            this.pendingIds.add(updatedId);
+            this.fetchUpdatedPipelines();
+          } else if (isNewPipeline && this.canPrependNewPipeline) {
+            // SCENARIO B: Brand new pipeline detected on the unpaginated All view
+            this.fetchNewPipeline(updatedId);
           }
-          return previousData;
+
+          // Return undefined so Apollo skips the cache write: entities are refreshed
+          // separately, and the cached list can be partial during a refetch.
+          return undefined;
         },
       },
     },
     pipelinesCount: {
-      query: getAllPipelinesCountQuery,
+      skip() {
+        return !this.shouldFetchCount;
+      },
+      query() {
+        return this.glFeatures.pipelineNameFilter
+          ? getAllPipelinesCountQuery
+          : getAllPipelinesCountWithoutNameQuery;
+      },
       variables() {
         return {
           fullPath: this.fullPath,
@@ -251,24 +288,36 @@ export default {
       // preservePlus so branch/ref names with '+' in URL are not decoded as space (see #589047)
       scope: getParameterByName('scope', window.location.search, { preservePlus: true }) || 'all',
       visibilityPipelineIdType: this.defaultVisibilityPipelineIdType,
-      pagination: {
-        ...DEFAULT_PAGINATION,
-      },
-      filterParams: getInitialFilterParams(this.params),
+      pagination: getPaginationFromUrl(),
+      filterSearchKey: 0,
+      filterParams: getInitialFilterParams(this.params, {
+        pipelineNameFilter: this.glFeatures.pipelineNameFilter,
+      }),
       pendingIds: new Set(),
       isTabSyncing: false,
     };
   },
   computed: {
+    shouldFetchCount() {
+      return (
+        !this.filterParams.name || Object.keys(this.filterParams).every((key) => key === 'name')
+      );
+    },
+    allPipelinesCountText() {
+      return limitedCounterWithDelimiter(this.pipelinesCount);
+    },
+    pipelinesQuery() {
+      return this.glFeatures.pipelineNameFilter ? getPipelinesQuery : getPipelinesWithoutNameQuery;
+    },
     isLoading() {
-      if (this.isTabSyncing) {
+      if (this.isTabSyncing && this.hasInitiallyLoaded) {
         return false;
       }
 
       return this.$apollo.queries.pipelines.loading;
     },
     isCountLoading() {
-      if (this.isTabSyncing) {
+      if (this.isTabSyncing || !this.shouldFetchCount) {
         return false;
       }
 
@@ -300,6 +349,10 @@ export default {
       return !this.isLoading && !this.pipelinesError && this.hasPipelines;
     },
     emptyTabMessage() {
+      if (this.glFeatures.pipelineNameFilter && this.hasActiveFilters) {
+        return s__('Pipelines|No pipelines match your filters.');
+      }
+
       if (this.scope === this.$options.scopes.finished) {
         return s__('Pipelines|There are currently no finished pipelines.');
       }
@@ -316,7 +369,7 @@ export default {
         {
           name: __('All'),
           scope: scopes.all,
-          count: limitedCounterWithDelimiter(this.pipelinesCount),
+          count: this.shouldFetchCount ? this.allPipelinesCountText : undefined,
           isActive: this.scope === scopes.all,
           isLoading: this.isCountLoading,
         },
@@ -360,8 +413,17 @@ export default {
     hasActiveFilters() {
       return Object.keys(this.filterParams).length > 0;
     },
+    canPrependNewPipeline() {
+      return (
+        this.scope === this.$options.scopes.all &&
+        !this.hasActiveFilters &&
+        !this.pagination.after &&
+        !this.pagination.before
+      );
+    },
   },
   created() {
+    window.addEventListener('popstate', this.restoreFromUrl);
     this.fetchUpdatedPipelines = debounce(this.updatePipelines, BATCH_DEBOUNCE);
 
     this.pollingVisibilityCleanup = setupQueryPollingByVisibility(
@@ -375,7 +437,9 @@ export default {
 
         try {
           await this.$apollo.queries.pipelines.refetch();
-          await this.$apollo.queries.pipelinesCount.refetch();
+          if (this.shouldFetchCount) {
+            await this.$apollo.queries.pipelinesCount.refetch();
+          }
         } catch (error) {
           Sentry.captureException(error);
         } finally {
@@ -384,12 +448,22 @@ export default {
       }
     });
   },
-  beforeDestroy() {
+  beforeUnmount() {
+    window.removeEventListener('popstate', this.restoreFromUrl);
     this.pollingVisibilityCleanup?.();
     this.cancelBatch();
     Visibility.unbind(this.visibilityId);
   },
   methods: {
+    restoreFromUrl() {
+      this.scope = getParameterByName('scope') || this.$options.scopes.all;
+      this.pagination = getPaginationFromUrl();
+      this.filterParams = getInitialFilterParams(
+        queryToObject(window.location.search, { preservePlusForKeys: ['ref'] }),
+        { pipelineNameFilter: this.glFeatures.pipelineNameFilter },
+      );
+      this.filterSearchKey += 1;
+    },
     onChangeTab(scope) {
       if (this.scope === scope) {
         return;
@@ -417,6 +491,7 @@ export default {
         first: PIPELINES_PER_PAGE,
         last: null,
       };
+      this.updatePaginationUrl();
     },
     prevPage() {
       this.pagination = {
@@ -425,6 +500,11 @@ export default {
         first: null,
         last: PIPELINES_PER_PAGE,
       };
+      this.updatePaginationUrl();
+    },
+    updatePaginationUrl() {
+      const { after, before } = this.pagination;
+      updateHistory({ url: setUrlParams({ after, before }) });
     },
     async clearRunnerCache() {
       this.clearCacheLoading = true;
@@ -529,11 +609,17 @@ export default {
       const newFilterParams = {};
 
       filters.forEach((filter) => {
+        if (filter.type === 'name' && !this.glFeatures.pipelineNameFilter) {
+          return;
+        }
+
         // do not add Any for username query param, so we
         // can fetch all trigger authors
         if (
           filter.type &&
-          filter.value.data !== ANY_TRIGGER_AUTHOR &&
+          !(
+            filter.type === FILTER_USERNAME_IDENTIFIER && filter.value.data === ANY_TRIGGER_AUTHOR
+          ) &&
           filter.type !== FILTER_TAG_IDENTIFIER
         ) {
           newFilterParams[filter.type] = filter.value.data;
@@ -558,7 +644,10 @@ export default {
       this.pagination = { ...DEFAULT_PAGINATION };
 
       updateHistory({
-        url: setUrlParams({ ...this.filterParams, scope: this.scope }, window.location.href, true),
+        url: setUrlParams(
+          { ...this.filterParams, scope: this.scope },
+          { url: window.location.href, clearParams: true },
+        ),
       });
     },
     transformFilterParams(filterParams) {
@@ -589,7 +678,7 @@ export default {
       try {
         await this.$apollo.query({
           fetchPolicy: fetchPolicies.NETWORK_ONLY,
-          query: getPipelinesQuery,
+          query: this.pipelinesQuery,
           variables: { fullPath: this.fullPath, ids: idsToFetch, first: idsToFetch.length },
         });
       } catch (err) {
@@ -605,6 +694,9 @@ export default {
           query: getSinglePipelineQuery,
           variables: { fullPath: this.fullPath, id: newPipelineId },
         });
+
+        // The user may have changed the view while the request was in flight.
+        if (!this.canPrependNewPipeline) return;
 
         const newPipeline = data?.project?.pipeline;
         const isNotAlreadyInList = this.pipelines.list.every((p) => p.id !== newPipelineId);
@@ -629,31 +721,38 @@ export default {
 </script>
 
 <template>
-  <div class="pipelines-container gl-mt-2">
-    <pipeline-account-verification-alert class="gl-mt-5" />
+  <index-layout :heading="__('Pipelines')" page-heading-sr-only class="gl-mt-2">
+    <pipeline-account-verification-alert class="gl-mt-5" button-variant="default" />
 
     <div v-if="showControls">
-      <div
-        v-if="shouldRenderButtons"
-        class="top-area scrolling-tabs-container inner-page-scroll-tabs gl-border-none"
-      >
-        <!-- Navigation -->
-        <navigation-tabs :tabs="tabs" scope="pipelines" @on-change-tab="onChangeTab" />
+      <template v-if="shouldRenderButtons">
+        <panel-actions-portal>
+          <navigation-controls
+            :new-pipeline-path="newPipelinePath"
+            :reset-cache-path="resetCachePath"
+            :is-reset-cache-button-loading="clearCacheLoading"
+            @reset-runners-cache="clearRunnerCache"
+          />
+        </panel-actions-portal>
 
-        <navigation-controls
-          :new-pipeline-path="newPipelinePath"
-          :reset-cache-path="resetCachePath"
-          :is-reset-cache-button-loading="clearCacheLoading"
-          @reset-runners-cache="clearRunnerCache"
-        />
-      </div>
+        <div class="top-area scrolling-tabs-container inner-page-scroll-tabs gl-border-none">
+          <!-- Navigation -->
+          <navigation-tabs
+            :tabs="tabs"
+            scope="pipelines"
+            class="[&_.gl-tabs-wrapper]:gl-w-full"
+            @on-change-tab="onChangeTab"
+          />
+        </div>
+      </template>
 
       <div class="gl-flex">
         <div
-          class="row-content-block gl-flex gl-max-w-full gl-flex-grow gl-flex-wrap gl-gap-4 gl-border-b-0 @sm/panel:gl-flex-nowrap"
+          class="gl-flex gl-max-w-full gl-flex-grow gl-flex-wrap gl-gap-4 gl-border-b-0 gl-py-3 @sm/panel:gl-flex-nowrap"
         >
           <!-- Filtered search -->
           <pipelines-filtered-search
+            :key="filterSearchKey"
             class="gl-flex gl-max-w-full gl-flex-grow"
             :params="filterParams"
             @filter-pipelines="filterPipelines"
@@ -711,5 +810,5 @@ export default {
       @prev="prevPage"
       @next="nextPage"
     />
-  </div>
+  </index-layout>
 </template>

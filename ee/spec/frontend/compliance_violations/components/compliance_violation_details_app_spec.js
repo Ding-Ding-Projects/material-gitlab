@@ -1,4 +1,4 @@
-import { GlAlert, GlLoadingIcon, GlToast } from '@gitlab/ui';
+import { GlAlert, GlLoadingIcon } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -6,6 +6,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import ComplianceViolationDetailsApp from 'ee/compliance_violations/components/compliance_violation_details_app.vue';
+import AiAuditEvent from 'ee/compliance_violations/components/ai_audit_event.vue';
 import AuditEvent from 'ee/compliance_violations/components/audit_event.vue';
 import ViolationSection from 'ee/compliance_violations/components/violation_section.vue';
 import SystemNote from '~/work_items/components/notes/system_note.vue';
@@ -27,13 +28,14 @@ import {
   mockUpdateResponseData,
   mockGraphQlError,
   mockDataWithoutAuditEvent,
+  mockAiAuditEvent,
+  mockDataWithAiAuditEvent,
   mockDataWithoutNotes,
   mockDataWithNullNotes,
   mockDataWithOnlyNonSystemNotes,
 } from './mock_data';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 jest.mock('~/sentry/sentry_browser_wrapper');
 
@@ -46,7 +48,6 @@ describe('ComplianceViolationDetailsApp', () => {
   const neverResolvingPromise = () => new Promise(() => {});
 
   const createComponent = ({
-    props = {},
     mockQueryHandler = jest.fn().mockResolvedValue(mockComplianceViolationData),
     mockMutationHandler = jest.fn().mockResolvedValue(mockUpdateResponseData),
     mockNoteCreatedHandler = jest.fn().mockImplementation(neverResolvingPromise),
@@ -69,7 +70,6 @@ describe('ComplianceViolationDetailsApp', () => {
       propsData: {
         violationId,
         complianceCenterPath,
-        ...props,
       },
     });
   };
@@ -79,6 +79,7 @@ describe('ComplianceViolationDetailsApp', () => {
   const findStatusDropdown = () => wrapper.findComponent(ComplianceViolationStatusDropdown);
   const findViolationDetails = () => wrapper.findByTestId('compliance-violation-details');
   const findAuditEvent = () => wrapper.findComponent(AuditEvent);
+  const findAiAuditEvent = () => wrapper.findComponent(AiAuditEvent);
   const findViolationSection = () => wrapper.findComponent(ViolationSection);
   const findFixSuggestionSection = () => wrapper.findComponent(FixSuggestionSection);
   const findRelatedIssues = () => wrapper.findComponent(RelatedIssues);
@@ -163,7 +164,7 @@ describe('ComplianceViolationDetailsApp', () => {
       const projectLink = wrapper.findByTestId('compliance-violation-location-link');
       expect(projectLink.exists()).toBe(true);
       expect(projectLink.text()).toBe(project.nameWithNamespace);
-      expect(projectLink.attributes('href')).toBe(project.webUrl);
+      expect(projectLink.attributes('href')).toBe(project.webPath);
     });
 
     it('renders the violation section', () => {
@@ -182,7 +183,7 @@ describe('ComplianceViolationDetailsApp', () => {
         mockComplianceViolation.complianceControl.name,
       );
       expect(fixSuggestionSectionComponent.props('projectPath')).toBe(
-        mockComplianceViolation.project.webUrl,
+        mockComplianceViolation.project.fullPath,
       );
     });
 
@@ -198,6 +199,68 @@ describe('ComplianceViolationDetailsApp', () => {
         expect(auditEventComponent.exists()).toBe(true);
         expect(auditEventComponent.props('auditEvent')).toEqual(mockComplianceViolation.auditEvent);
       });
+    });
+
+    describe('when the violation was raised from an AI audit event', () => {
+      beforeEach(async () => {
+        createComponent({
+          mockQueryHandler: jest.fn().mockResolvedValue(mockDataWithAiAuditEvent),
+        });
+        await waitForPromises();
+      });
+
+      it('renders the AI audit event instead of the audit event', () => {
+        expect(findAuditEvent().exists()).toBe(false);
+        expect(findAiAuditEvent().props()).toEqual({
+          aiAuditEvent: mockAiAuditEvent,
+          aiGovernanceSession: null,
+          projectPath: mockComplianceViolation.project.fullPath,
+        });
+      });
+
+      describe('when the event cannot be shown', () => {
+        beforeEach(async () => {
+          const { projectComplianceViolation } = mockDataWithAiAuditEvent.data;
+          createComponent({
+            mockQueryHandler: jest.fn().mockResolvedValue({
+              data: {
+                projectComplianceViolation: { ...projectComplianceViolation, aiAuditEvent: null },
+              },
+            }),
+          });
+          await waitForPromises();
+        });
+
+        it('still renders the AI audit event section', () => {
+          expect(findAiAuditEvent().props('aiAuditEvent')).toBeNull();
+        });
+      });
+
+      it('passes the AI governance session of an external agent to the AI audit event', async () => {
+        const { projectComplianceViolation } = mockDataWithAiAuditEvent.data;
+        const aiGovernanceSession = {
+          id: 'gid://gitlab/Ai::Governance::Session/57',
+          sessionId: 'e3bd4e1f-0c1d-4f2a-9a52-2f3f8f6b9d10',
+          source: 'CLAUDE_CODE_GLAB',
+        };
+        createComponent({
+          mockQueryHandler: jest.fn().mockResolvedValue({
+            data: {
+              projectComplianceViolation: {
+                ...projectComplianceViolation,
+                aiGovernanceSession: { __typename: 'AiGovernanceSession', ...aiGovernanceSession },
+              },
+            },
+          }),
+        });
+        await waitForPromises();
+
+        expect(findAiAuditEvent().props('aiGovernanceSession')).toMatchObject(aiGovernanceSession);
+      });
+    });
+
+    it('does not render the AI audit event section for a violation from another audit event', () => {
+      expect(findAiAuditEvent().exists()).toBe(false);
     });
 
     describe('when violation does not have an audit event', () => {
@@ -278,8 +341,10 @@ describe('ComplianceViolationDetailsApp', () => {
         await nextTick();
       });
 
-      it('renders the activity section when there are discussion notes', () => {
-        expect(findActivitySection().exists()).toBe(true);
+      describe('when there are discussion notes', () => {
+        it('renders the activity section', () => {
+          expect(findActivitySection().exists()).toBe(true);
+        });
       });
 
       it('does not render any system notes', () => {
@@ -331,15 +396,19 @@ describe('ComplianceViolationDetailsApp', () => {
       await nextTick();
     });
 
-    it('calls mutation when status is changed', async () => {
-      findStatusDropdown().vm.$emit('change', 'resolved');
-      await waitForPromises();
+    describe('when status is changed', () => {
+      beforeEach(async () => {
+        findStatusDropdown().vm.$emit('change', 'resolved');
+        await waitForPromises();
+      });
 
-      expect(mutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: `gid://gitlab/ComplianceManagement::Projects::ComplianceViolation/${violationId}`,
-          status: 'RESOLVED',
-        },
+      it('calls mutation', () => {
+        expect(mutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: `gid://gitlab/ComplianceManagement::Projects::ComplianceViolation/${violationId}`,
+            status: 'RESOLVED',
+          },
+        });
       });
     });
 
@@ -368,17 +437,21 @@ describe('ComplianceViolationDetailsApp', () => {
         await nextTick();
       });
 
-      it('shows error toast when mutation fails', async () => {
-        findStatusDropdown().vm.$emit('change', 'resolved');
-        await waitForPromises();
+      describe('when mutation fails', () => {
+        beforeEach(async () => {
+          findStatusDropdown().vm.$emit('change', 'resolved');
+          await waitForPromises();
+        });
 
-        expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(
-          'Failed to update compliance violation status. Please try again later.',
-          { variant: 'danger' },
-        );
+        it('shows error toast', () => {
+          expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(
+            'Failed to update compliance violation status. Please try again later.',
+            { variant: 'danger' },
+          );
+        });
       });
 
-      it('resets loading state even when mutation fails', async () => {
+      it('resets loading state after the mutation fails', async () => {
         const dropdown = findStatusDropdown();
 
         dropdown.vm.$emit('change', 'resolved');
@@ -404,33 +477,43 @@ describe('ComplianceViolationDetailsApp', () => {
       expect(commentForm.exists()).toBe(true);
     });
 
-    it('shows error toast when comment form emits error event', async () => {
-      const mockToast = { show: jest.fn() };
-      wrapper.vm.$toast = mockToast;
+    describe('when comment form emits error event', () => {
+      let mockToast;
+      let errorMessage;
 
-      const errorMessage = 'Failed to submit comment';
-      const commentForm = findCommentForm();
+      beforeEach(async () => {
+        mockToast = { show: jest.fn() };
+        wrapper.vm.$toast = mockToast;
+        errorMessage = 'Failed to submit comment';
+        const commentForm = findCommentForm();
+        commentForm.vm.$emit('error', errorMessage);
+        await nextTick();
+      });
 
-      commentForm.vm.$emit('error', errorMessage);
-      await nextTick();
-
-      expect(mockToast.show).toHaveBeenCalledWith(errorMessage, {
-        variant: 'danger',
+      it('shows error toast', () => {
+        expect(mockToast.show).toHaveBeenCalledWith(errorMessage, {
+          variant: 'danger',
+        });
       });
     });
 
-    it('shows error toast when discussion emits error event', async () => {
-      const mockToast = { show: jest.fn() };
-      wrapper.vm.$toast = mockToast;
+    describe('when discussion emits error event', () => {
+      let mockToast;
+      let errorMessage;
 
-      const errorMessage = 'Failed to perform action';
-      const discussion = findDiscussions().at(0);
+      beforeEach(async () => {
+        mockToast = { show: jest.fn() };
+        wrapper.vm.$toast = mockToast;
+        errorMessage = 'Failed to perform action';
+        const discussion = findDiscussions().at(0);
+        discussion.vm.$emit('error', errorMessage);
+        await nextTick();
+      });
 
-      discussion.vm.$emit('error', errorMessage);
-      await nextTick();
-
-      expect(mockToast.show).toHaveBeenCalledWith(errorMessage, {
-        variant: 'danger',
+      it('shows error toast', () => {
+        expect(mockToast.show).toHaveBeenCalledWith(errorMessage, {
+          variant: 'danger',
+        });
       });
     });
   });

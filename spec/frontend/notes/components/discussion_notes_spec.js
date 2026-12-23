@@ -35,7 +35,7 @@ describe('DiscussionNotes', () => {
 
   const createComponent = (props, mountingMethod = shallowMount) => {
     wrapper = mountingMethod(DiscussionNotes, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         discussion: discussionMock,
         isExpanded: false,
@@ -112,7 +112,7 @@ describe('DiscussionNotes', () => {
       expect(wrapper.findComponent(component).exists()).toBe(true);
     });
 
-    it.each([
+    describe.each([
       {
         case: 'duo_session_status is present (duo_mention_started note)',
         note: { id: 4, system: true, note: 'started session', duo_session_status: 'running' },
@@ -126,23 +126,37 @@ describe('DiscussionNotes', () => {
           author: { user_type: 'duo_code_review_bot' },
         },
       },
-    ])('does not render a plain SystemNote when $case', ({ note }) => {
-      createComponent({
-        discussion: { ...discussionMock, notes: [note] },
+    ])('when $case', ({ note }) => {
+      beforeEach(() => {
+        createComponent({
+          discussion: { ...discussionMock, notes: [note] },
+        });
       });
 
-      // Routed to DuoCodeReviewSystemNote (stubbed via ee_component in CE) instead.
-      expect(wrapper.findComponent(SystemNote).exists()).toBe(false);
+      it('does not render a plain SystemNote', () => {
+        // Routed to DuoCodeReviewSystemNote (stubbed via ee_component in CE) instead.
+        expect(wrapper.findComponent(SystemNote).exists()).toBe(false);
+      });
     });
 
-    it('renders footer scoped slot with showReplies === true when expanded', () => {
-      createComponent({ isExpanded: true });
-      expect(wrapper.text()).toMatch('showReplies:true');
+    describe('when expanded', () => {
+      beforeEach(() => {
+        createComponent({ isExpanded: true });
+      });
+
+      it('renders footer scoped slot with showReplies === true', () => {
+        expect(wrapper.text()).toMatch('showReplies:true');
+      });
     });
 
-    it('renders footer scoped slot with showReplies === false when collapsed', () => {
-      createComponent({ isExpanded: false });
-      expect(wrapper.text()).toMatch('showReplies:false');
+    describe('when collapsed', () => {
+      beforeEach(() => {
+        createComponent({ isExpanded: false });
+      });
+
+      it('renders footer scoped slot with showReplies === false', () => {
+        expect(wrapper.text()).toMatch('showReplies:false');
+      });
     });
 
     it('passes down avatar-badge slot content', () => {
@@ -157,25 +171,31 @@ describe('DiscussionNotes', () => {
         createComponent({ shouldGroupReplies: true, isExpanded: true });
       });
 
-      it('emits delete-note when first note emits handle-delete-note', async () => {
-        findNoteableNotes().at(0).vm.$emit('handle-delete-note');
+      describe('when first note emits handle-delete-note', () => {
+        it('emits delete-note', async () => {
+          findNoteableNotes().at(0).vm.$emit('handle-delete-note');
 
-        await nextTick();
-        expect(wrapper.emitted()['delete-note']).toHaveLength(1);
+          await nextTick();
+          expect(wrapper.emitted('delete-note')).toHaveLength(1);
+        });
       });
 
-      it('emits start-replying when first note emits start-replying', async () => {
-        findNoteableNotes().at(0).vm.$emit('start-replying');
+      describe('when first note emits start-replying', () => {
+        it('emits start-replying', async () => {
+          findNoteableNotes().at(0).vm.$emit('start-replying');
 
-        await nextTick();
-        expect(wrapper.emitted()['start-replying']).toHaveLength(1);
+          await nextTick();
+          expect(wrapper.emitted('start-replying')).toHaveLength(1);
+        });
       });
 
-      it('emits delete-note when second note emits handle-delete-note', async () => {
-        findNoteableNotes().at(1).vm.$emit('handle-delete-note');
+      describe('when second note emits handle-delete-note', () => {
+        it('emits delete-note', async () => {
+          findNoteableNotes().at(1).vm.$emit('handle-delete-note');
 
-        await nextTick();
-        expect(wrapper.emitted()['delete-note']).toHaveLength(1);
+          await nextTick();
+          expect(wrapper.emitted('delete-note')).toHaveLength(1);
+        });
       });
     });
 
@@ -186,11 +206,13 @@ describe('DiscussionNotes', () => {
         note = wrapper.findComponent('.notes > *');
       });
 
-      it('emits delete-note when first note emits handle-delete-note', async () => {
-        note.vm.$emit('handle-delete-note');
+      describe('when first note emits handle-delete-note', () => {
+        it('emits delete-note', async () => {
+          note.vm.$emit('handle-delete-note');
 
-        await nextTick();
-        expect(wrapper.emitted()['delete-note']).toHaveLength(1);
+          await nextTick();
+          expect(wrapper.emitted('delete-note')).toHaveLength(1);
+        });
       });
     });
   });

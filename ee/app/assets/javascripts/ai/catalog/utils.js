@@ -1,12 +1,18 @@
 import { s__, sprintf } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
+import { RESOURCE_ACCESS_ERROR } from '~/graphql_shared/constants';
 import {
   VERSION_LATEST,
   VERSION_PINNED,
   VERSION_PINNED_GROUP,
+  VERSION_EFFECTIVE,
   VERIFICATION_LEVEL_GITLAB_MAINTAINED,
   AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
-  TYPENAME_AI_FOUNDATIONAL_CHAT_AGENT,
+  AI_CATALOG_TYPE_SKILL,
+  AI_CATALOG_ITEM_TYPE_FILTER_ALL,
+  AI_CATALOG_ITEM_TYPE_FILTER_SKILLS,
+  AI_CATALOG_ITEM_TYPE_FILTER_ITEM_TYPES,
+  VISIBILITY_LEVEL_PUBLIC,
 } from './constants';
 
 /**
@@ -17,8 +23,7 @@ import {
 const KNOWN_PERMISSION_ERROR_MESSAGES = [
   // eslint-disable-next-line @gitlab/require-i18n-strings
   "You don't have permission to access this workflow.",
-  // eslint-disable-next-line @gitlab/require-i18n-strings
-  "The resource that you are attempting to access does not exist or you don't have permission to perform this action",
+  RESOURCE_ACCESS_ERROR,
 ];
 
 /**
@@ -50,7 +55,7 @@ export const isKnownPermissionError = (error) => {
   return KNOWN_PERMISSION_ERROR_MESSAGES.some((knownMessage) => message.includes(knownMessage));
 };
 
-export const prerequisitesPath = helpPagePath('user/duo_agent_platform/ai_catalog', {
+const prerequisitesPath = helpPagePath('user/duo_agent_platform/ai_catalog', {
   anchor: 'view-the-ai-catalog',
 });
 
@@ -97,6 +102,7 @@ const resolveVersionKey = (item, { isGlobalNamespace, isGroupNamespace } = {}) =
   if (isGlobalNamespace) return VERSION_LATEST;
   if (item?.configurationForProject) return VERSION_PINNED;
   if (isGroupNamespace && item?.configurationForGroup) return VERSION_PINNED_GROUP;
+  if (!isGroupNamespace && item?.effectiveVersion) return VERSION_EFFECTIVE;
   return VERSION_LATEST;
 };
 
@@ -104,7 +110,9 @@ const resolveVersionKey = (item, { isGlobalNamespace, isGroupNamespace } = {}) =
  * Determines version based on scope configuration priority:
  * 1. Project config > VERSION_PINNED
  * 2. Group config (group namespace only) > VERSION_PINNED_GROUP
- * 3. Global, project namespace without a project config, or no configs > VERSION_LATEST
+ * 3. Project namespace without a project config > VERSION_EFFECTIVE, which the backend resolves
+ *    to the version inherited from the top-level group, or else the latest version
+ * 4. Global, or no configs and no effective version > VERSION_LATEST
  */
 export const resolveVersion = (item, { isGlobalNamespace, isGroupNamespace } = {}) => {
   const key = resolveVersionKey(item, { isGlobalNamespace, isGroupNamespace });
@@ -154,6 +162,25 @@ export const isGitLabMaintainedItem = (item) => {
   return item?.verificationLevel === VERIFICATION_LEVEL_GITLAB_MAINTAINED;
 };
 
+// The first version is saved a few milliseconds after its item, so exact equality can miss it
+const FIRST_VERSION_MAX_DELAY_MS = 60 * 1000;
+
+/**
+ * Checks whether a version is the item's first version. Items have no creator field, so
+ * the first version's author is the item's creator.
+ *
+ * @param {Object} item - The AI Catalog item
+ * @param {Object} version - The version being shown
+ * @returns {Boolean}
+ */
+export const isFirstItemVersion = (item, version) => {
+  if (!version) return true;
+  if (!item?.createdAt || !version.createdAt) return version.createdAt === item?.createdAt;
+
+  const delay = new Date(version.createdAt) - new Date(item.createdAt);
+  return Math.abs(delay) < FIRST_VERSION_MAX_DELAY_MS;
+};
+
 /**
  * Normalizes a node from the `aiCatalogCustomAndFoundationalItems` query into the
  * shape the catalog list components expect.
@@ -167,15 +194,13 @@ export const isGitLabMaintainedItem = (item) => {
  * @returns {Object} A list-item-compatible item
  */
 export const normalizeCustomOrFoundationalItem = (node) => {
-  // eslint-disable-next-line no-underscore-dangle
-  if (node?.__typename !== TYPENAME_AI_FOUNDATIONAL_CHAT_AGENT) {
+  if (node?.itemType !== AI_CATALOG_TYPE_FOUNDATIONAL_AGENT) {
     return node;
   }
 
   return {
-    itemType: AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
     foundational: true,
-    public: true,
+    visibility: VISIBILITY_LEVEL_PUBLIC,
     verificationLevel: VERIFICATION_LEVEL_GITLAB_MAINTAINED,
     starCount: 0,
     starred: false,
@@ -183,3 +208,54 @@ export const normalizeCustomOrFoundationalItem = (node) => {
     ...node,
   };
 };
+
+/**
+ * Transforms a raw `AiFoundationalChatAgent` GraphQL type into an
+ * `AiCatalogItem`-compatible type expected by the show page and its children.
+ *
+ * @param {Object} foundationalAgent - Raw `AiFoundationalChatAgent` node
+ * @returns {Object}
+ */
+export const transformFoundationalAgentToItem = (foundationalAgent) => {
+  const versionName = foundationalAgent.flowConfig?.flowVersion || undefined;
+
+  return {
+    ...foundationalAgent,
+    itemType: AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+    foundational: true,
+    visibility: VISIBILITY_LEVEL_PUBLIC,
+    verificationLevel: VERIFICATION_LEVEL_GITLAB_MAINTAINED,
+    foundationalAgentReference: foundationalAgent.reference,
+    latestVersion: {
+      humanVersionName: versionName,
+      versionName,
+      systemPrompt: foundationalAgent.systemPrompt,
+      tools: {
+        nodes: foundationalAgent.tools,
+      },
+      mcpServers: {
+        nodes: [],
+      },
+    },
+  };
+};
+
+/**
+ * Returns the item type filter for a `type` query param value, or the All items filter when the
+ * value is unknown or names a filter that is not available, such as Skills without the feature.
+ */
+export const getItemTypeFilter = (type, { skillsEnabled = false } = {}) => {
+  const isAvailable =
+    Object.hasOwn(AI_CATALOG_ITEM_TYPE_FILTER_ITEM_TYPES, type) &&
+    (type !== AI_CATALOG_ITEM_TYPE_FILTER_SKILLS || skillsEnabled);
+
+  return isAvailable ? type : AI_CATALOG_ITEM_TYPE_FILTER_ALL;
+};
+
+/**
+ * Returns the AI Catalog item types to query for a `type` query param value.
+ */
+export const getItemTypesForFilter = (type, { skillsEnabled = false } = {}) =>
+  AI_CATALOG_ITEM_TYPE_FILTER_ITEM_TYPES[getItemTypeFilter(type, { skillsEnabled })].filter(
+    (itemType) => skillsEnabled || itemType !== AI_CATALOG_TYPE_SKILL,
+  );

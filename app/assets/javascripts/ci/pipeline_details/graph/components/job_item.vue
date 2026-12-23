@@ -7,16 +7,22 @@ import {
   GlModal,
   GlTooltipDirective,
   GlToastMixin,
+  hideGlTooltip,
 } from '@gitlab/ui';
 import delayedJobMixin from '~/ci/mixins/delayed_job_mixin';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
 import { __, s__, sprintf } from '~/locale';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import JobSourceBadge from '~/ci/job_details/components/job_source_badge.vue';
 import ActionComponent from '../../../common/private/job_action_component.vue';
 import JobNameComponent from '../../../common/private/job_name_component.vue';
-import { BRIDGE_KIND, RETRY_ACTION_TITLE, SINGLE_JOB, SKIP_RETRY_MODAL_KEY } from '../constants';
+import {
+  BRIDGE_KIND,
+  JOB_HOVER_CLASS,
+  RETRY_ACTION_TITLE,
+  SINGLE_JOB,
+  SKIP_RETRY_MODAL_KEY,
+} from '../constants';
 
 /**
  * Renders the badge for the pipeline graph and the job's dropdown.
@@ -47,11 +53,6 @@ export default {
   name: 'JobItem',
   confirmationModalDocLink: helpPagePath('/ci/pipelines/downstream_pipelines'),
   i18n: {
-    bridgeBadgeText: __('trigger job'),
-    bridgeRetryText: s__(
-      'PipelineGraph|Downstream pipeline might not display in the graph while the new downstream pipeline is being created.',
-    ),
-    unauthorizedTooltip: __('You are not authorized to run this manual job'),
     manualConfirmationModal: {
       title: s__('PipelineGraph|Are you sure you want to run %{jobName}?'),
       confirmationText: s__('PipelineGraph|Do you want to continue?'),
@@ -66,9 +67,8 @@ export default {
       actionCancel: { text: __('Cancel') },
       actionPrimary: { text: __('Retry') },
     },
-    runAgainTooltipText: __('Run again'),
   },
-  hoverClass: 'gl-shadow-x0-y0-b3-s1-blue-500',
+  hoverClass: JOB_HOVER_CLASS,
   components: {
     ActionComponent,
     CiIcon,
@@ -240,6 +240,14 @@ export default {
         this.job.status?.label?.includes('(not allowed)')
       );
     },
+    hasActionButton() {
+      return Boolean(this.hasAction || this.hasUnauthorizedManualAction);
+    },
+    unauthorizedManualActionTooltip() {
+      return this.job.hasOutdatedDeployment
+        ? s__('Job|A newer deployment has already run.')
+        : __('You are not authorized to run this manual job');
+    },
     unauthorizedManualActionIcon() {
       /*
         The action object is not available when the user cannot run the action.
@@ -274,9 +282,7 @@ export default {
       const { group } = this.status;
       const { title, icon } = this.status.action;
 
-      return icon === 'retry' && group === 'success'
-        ? this.$options.i18n.runAgainTooltipText
-        : title;
+      return icon === 'retry' && group === 'success' ? __('Run again') : title;
     },
   },
   watch: {
@@ -293,7 +299,7 @@ export default {
       }
     },
     hideTooltips() {
-      this.$root.$emit(BV_HIDE_TOOLTIP);
+      hideGlTooltip();
     },
     jobItemClick(evt) {
       if (this.isSingleItem) {
@@ -310,7 +316,11 @@ export default {
       this.$emit('pipeline-action-request-complete');
 
       if (this.isBridge) {
-        this.$toast.show(this.$options.i18n.bridgeRetryText);
+        this.$toast.show(
+          s__(
+            'PipelineGraph|Downstream pipeline might not display in the graph while the new downstream pipeline is being created.',
+          ),
+        );
       }
     },
     executePendingAction() {
@@ -333,19 +343,23 @@ export default {
   >
     <component
       :is="nameComponent"
-      v-gl-tooltip.viewport.left="{ customClass: 'ci-job-component-tooltip' }"
+      v-gl-tooltip.left="{ customClass: 'ci-job-component-tooltip' }"
       :title="tooltipText"
       :href="detailsPath"
       :class="jobClasses"
       class="gl-w-full !gl-no-underline"
       data-testid="ci-job-item-content"
       @click="jobItemClick"
-      @mouseout="hideTooltips"
+      @mouseleave="hideTooltips"
     >
       <div class="gl-flex gl-grow gl-items-center">
         <ci-icon :status="job.status" :use-link="false" :show-tooltip="false" />
         <div class="gl-pipeline-job-width gl-flex gl-flex-col gl-pl-3 gl-pr-3">
-          <div class="gl-flex gl-items-center">
+          <div
+            class="gl-flex gl-items-center"
+            :class="{ 'gl-pr-6': hasActionButton }"
+            data-testid="job-name-row"
+          >
             <div
               class="gl-line-clamp-2 gl-pr-1 gl-text-left gl-leading-normal gl-text-default"
               :title="job.name"
@@ -356,8 +370,9 @@ export default {
           </div>
           <div
             v-if="showStageName"
+            class="gl-truncate gl-text-left gl-text-sm gl-leading-normal gl-text-subtle"
+            :class="{ 'gl-pr-6': hasActionButton }"
             data-testid="stage-name-in-job"
-            class="gl-truncate gl-pr-6 gl-text-left gl-text-sm gl-leading-normal gl-text-subtle"
           >
             {{ stageName }}
           </div>
@@ -369,7 +384,7 @@ export default {
         variant="info"
         data-testid="job-bridge-badge"
       >
-        {{ $options.i18n.bridgeBadgeText }}
+        {{ __('trigger job') }}
       </gl-badge>
     </component>
 
@@ -384,12 +399,12 @@ export default {
       @action-button-clicked="handleConfirmationModalPreferences"
       @pipeline-action-request-complete="pipelineActionRequestComplete"
       @show-action-confirmation-modal="showActionConfirmationModal"
-      @focus.native="hideTooltips"
+      @focus="hideTooltips"
     />
     <action-component
       v-if="hasUnauthorizedManualAction"
       disabled
-      :tooltip-text="$options.i18n.unauthorizedTooltip"
+      :tooltip-text="unauthorizedManualActionTooltip"
       :action-icon="unauthorizedManualActionIcon"
       :link="`unauthorized-${computedJobId}`"
       class="gl-mr-1"

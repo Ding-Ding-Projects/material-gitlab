@@ -23,14 +23,14 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
 
       it 'project buttons are not visible' do
         within_testid('project-page-sidebar') do
-          expect(page).not_to have_link('New file')
-          expect(page).not_to have_link('Add README')
-          expect(page).not_to have_link('Add CHANGELOG')
-          expect(page).not_to have_link('Add CONTRIBUTING')
-          expect(page).not_to have_link('Enable Auto DevOps')
-          expect(page).not_to have_link('Auto DevOps enabled')
-          expect(page).not_to have_link('Add Kubernetes cluster')
-          expect(page).not_to have_link('Kubernetes')
+          expect(page).to have_no_link('New file')
+          expect(page).to have_no_link('Add README')
+          expect(page).to have_no_link('Add CHANGELOG')
+          expect(page).to have_no_link('Add CONTRIBUTING')
+          expect(page).to have_no_link('Enable Auto DevOps')
+          expect(page).to have_no_link('Auto DevOps enabled')
+          expect(page).to have_no_link('Add Kubernetes cluster')
+          expect(page).to have_no_link('Kubernetes')
         end
       end
     end
@@ -104,15 +104,15 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
 
         it 'no Auto DevOps button if can not manage pipelines' do
           within_testid('project-buttons') do
-            expect(page).not_to have_link('Enable Auto DevOps')
-            expect(page).not_to have_link('Auto DevOps enabled')
+            expect(page).to have_no_link('Enable Auto DevOps')
+            expect(page).to have_no_link('Auto DevOps enabled')
           end
         end
 
         it 'no Kubernetes cluster button if can not manage clusters' do
           within_testid('project-buttons') do
-            expect(page).not_to have_link('Add Kubernetes cluster')
-            expect(page).not_to have_link('Kubernetes')
+            expect(page).to have_no_link('Add Kubernetes cluster')
+            expect(page).to have_no_link('Kubernetes')
           end
         end
       end
@@ -138,7 +138,7 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
             expect(project.repository.readme).not_to be_nil
 
             within_testid('project-buttons') do
-              expect(page).not_to have_link('Add README', href: presenter.add_readme_ide_path)
+              expect(page).to have_no_link('Add README', href: presenter.add_readme_ide_path)
               expect(page).to have_link('README', href: presenter.readme_path)
             end
           end
@@ -150,7 +150,7 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
               visit project_path(project)
 
               within_testid('project-buttons') do
-                expect(page).not_to have_link('Add README', href: presenter.add_readme_path)
+                expect(page).to have_no_link('Add README', href: presenter.add_readme_path)
                 expect(page).to have_link('README', href: presenter.readme_path)
               end
             end
@@ -176,7 +176,7 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
         expect(project.repository.changelog).not_to be_nil
 
         within_testid('project-buttons') do
-          expect(page).not_to have_link('Add CHANGELOG')
+          expect(page).to have_no_link('Add CHANGELOG')
         end
       end
 
@@ -186,7 +186,7 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
         expect(project.repository.license_blob).not_to be_nil
 
         within_testid('project-buttons') do
-          expect(page).not_to have_link('Add LICENSE')
+          expect(page).to have_no_link('Add LICENSE')
         end
       end
 
@@ -196,7 +196,7 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
         expect(project.repository.contribution_guide).not_to be_nil
 
         within_testid('project-buttons') do
-          expect(page).not_to have_link('Add CONTRIBUTING')
+          expect(page).to have_no_link('Add CONTRIBUTING')
         end
       end
 
@@ -230,7 +230,7 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
             visit project_path(project)
 
             within_testid('project-buttons') do
-              expect(page).not_to have_link('Set up CI/CD')
+              expect(page).to have_no_link('Set up CI/CD')
               expect(page).to have_link('CI/CD configuration')
             end
           end
@@ -265,8 +265,8 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
             visit project_path(project)
 
             within_testid('project-buttons') do
-              expect(page).not_to have_link('Enable Auto DevOps')
-              expect(page).not_to have_link('Auto DevOps enabled')
+              expect(page).to have_no_link('Enable Auto DevOps')
+              expect(page).to have_no_link('Auto DevOps enabled')
             end
           end
 
@@ -299,8 +299,8 @@ RSpec.describe 'Projects > Show > User sees setup shortcut buttons', feature_cat
             visit project_path(project)
 
             within_testid('project-buttons') do
-              expect(page).not_to have_link('Enable Auto DevOps')
-              expect(page).not_to have_link('Auto DevOps enabled')
+              expect(page).to have_no_link('Enable Auto DevOps')
+              expect(page).to have_no_link('Auto DevOps enabled')
             end
           end
         end

@@ -76,6 +76,68 @@ RSpec.shared_examples 'Ai::Catalog::AuditEventMessageService' do
           expect(messages).to eq(["Enabled AI #{item_name} for project/group: Pinned to latest version"])
         end
       end
+
+      context 'when the item consumer is direct' do
+        let(:params) { { scope: 'group', item_consumer: item_consumer } }
+
+        it 'returns the unchanged direct enable message' do
+          expect(messages).to eq(["Enabled AI #{item_name} for group: Pinned to version 1.0.0"])
+        end
+      end
+
+      context 'when the item consumer is an inheritance kind' do
+        let(:item_consumer) do
+          build_stubbed(:ai_catalog_item_consumer, item: item, pinned_version_prefix: '1.0.0', kind: :inheritance)
+        end
+
+        let(:params) { { scope: 'group', item_consumer: item_consumer } }
+
+        it 'returns enable message scoped to group descendants' do
+          expect(messages).to eq(
+            ["Enabled inheriting AI #{item_name} for descendants of group: Pinned to version 1.0.0"]
+          )
+        end
+
+        context 'when item_consumer has no pinned_version_prefix' do
+          let(:item_consumer) do
+            build_stubbed(:ai_catalog_item_consumer, item: item, pinned_version_prefix: nil, kind: :inheritance)
+          end
+
+          it 'returns enable message with pinned to latest version' do
+            expect(messages).to eq(
+              ["Enabled inheriting AI #{item_name} for descendants of group: Pinned to latest version"]
+            )
+          end
+        end
+      end
+
+      context 'when fanned out to a descendant project' do
+        let(:params) do
+          {
+            scope: 'project',
+            inherited_from: 'acme/platform',
+            pinned_version: '1.0.0'
+          }
+        end
+
+        it 'names the group the enablement was inherited from' do
+          expect(messages).to eq(
+            ["Enabled AI #{item_name} for project inherited from group acme/platform: Pinned to version 1.0.0"]
+          )
+        end
+
+        context 'when no pinned_version is given' do
+          let(:params) do
+            { scope: 'project', inherited_from: 'acme/platform' }
+          end
+
+          it 'falls back to the latest version' do
+            expect(messages).to eq(
+              ["Enabled AI #{item_name} for project inherited from group acme/platform: Pinned to latest version"]
+            )
+          end
+        end
+      end
     end
 
     context 'when event_type is disable' do
@@ -98,6 +160,36 @@ RSpec.shared_examples 'Ai::Catalog::AuditEventMessageService' do
 
         it 'returns disable message with group scope' do
           expect(messages).to eq(["Disabled AI #{item_name} for group"])
+        end
+      end
+
+      context 'when the item consumer is direct' do
+        let(:params) { { scope: 'group', item_consumer: build_stubbed(:ai_catalog_item_consumer, item: item) } }
+
+        it 'returns the unchanged direct disable message' do
+          expect(messages).to eq(["Disabled AI #{item_name} for group"])
+        end
+      end
+
+      context 'when the item consumer is an inheritance kind' do
+        let(:params) do
+          { scope: 'group', item_consumer: build_stubbed(:ai_catalog_item_consumer, item: item, kind: :inheritance) }
+        end
+
+        it 'returns disable message scoped to group descendants' do
+          expect(messages).to eq(["Disabled inheriting AI #{item_name} for descendants of group"])
+        end
+      end
+
+      context 'when fanned out to a descendant project' do
+        let(:params) do
+          { scope: 'project', inherited_from: 'acme/platform' }
+        end
+
+        it 'names the group the disablement was inherited from' do
+          expect(messages).to eq(
+            ["Disabled AI #{item_name} for project inherited from group acme/platform"]
+          )
         end
       end
     end
@@ -127,6 +219,20 @@ RSpec.shared_examples 'Ai::Catalog::AuditEventMessageService' do
 
         it 'returns update enabled message with latest version' do
           expect(messages).to eq(["Updated enabled AI #{item_name} to latest version"])
+        end
+      end
+
+      context 'when the item consumer is an inheritance kind' do
+        let(:params) { { item_consumer: item_consumer } }
+
+        before do
+          item_consumer.update!(pinned_version_prefix: '2.0.0')
+          # Assign in memory; persisting inheritance kind needs a root group consumer.
+          item_consumer.kind = :inheritance
+        end
+
+        it 'returns update enabled message with the inheriting label' do
+          expect(messages).to eq(["Updated enabled inheriting AI #{item_name} to version 2.0.0"])
         end
       end
 

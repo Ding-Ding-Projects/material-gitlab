@@ -24,6 +24,6 @@ RSpec.describe GitlabSchema.types['VirtualRegistryCleanupPolicy'], feature_categ
       updated_at]
   end
 
-  it { is_expected.to require_graphql_authorizations(:admin_virtual_registry) }
+  it { is_expected.to require_graphql_authorizations(:read_virtual_registry_cleanup_policy) }
   it { is_expected.to have_graphql_fields(fields) }
 end

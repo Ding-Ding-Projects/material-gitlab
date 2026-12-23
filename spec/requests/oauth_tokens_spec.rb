@@ -61,6 +61,18 @@ RSpec.describe 'OAuth Tokens requests', feature_category: :system_access do
       expect(response.headers['Access-Control-Allow-Credentials']).to be_nil
     end
 
+    context 'when the token is sent by both the header and params' do
+      let(:token) { create(:oauth_access_token, user: user, scopes: %w[api]).plaintext_token }
+
+      it 'returns the token info' do
+        get '/oauth/token/info', params: { access_token: token },
+          headers: { 'Authorization' => "Bearer #{token}" }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['resource_owner_id']).to eq(user.id)
+      end
+    end
+
     context 'and the request is done by the resource owner' do
       context 'with authorization code grant type' do
         include_examples 'issues a new token'

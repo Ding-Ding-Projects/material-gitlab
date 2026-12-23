@@ -1,6 +1,9 @@
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import DuoWorkflowAction from 'ee_component/ai/shared/widgets/duo_workflow_action.vue';
+import { showSessionStartedToast } from 'ee/ai/shared/utils/session_started_toast';
 import ResolveWithDuoButton from 'ee/merge_conflicts/components/resolve_with_duo_button.vue';
+
+jest.mock('ee/ai/shared/utils/session_started_toast');
 
 describe('ResolveWithDuoButton', () => {
   let wrapper;
@@ -54,6 +57,23 @@ describe('ResolveWithDuoButton', () => {
     });
   });
 
+  describe('when the flow starts', () => {
+    beforeEach(() => {
+      createComponent();
+      findDuoWorkflowAction().vm.$emit('agent-flow-started', { id: 7 });
+    });
+
+    it('shows the session started toast', () => {
+      expect(showSessionStartedToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: 7,
+          sessionUrl: '/gitlab-org/gitlab/-/automate/agent-sessions/7',
+          source: 'merge_request_code_conflict',
+        }),
+      );
+    });
+  });
+
   describe('when the MR does not allow resolving with AI', () => {
     it('does not render DuoWorkflowAction', () => {
       createComponent({
@@ -82,7 +102,7 @@ describe('ResolveWithDuoButton', () => {
       expect(goal).toContain('not to introduce new behavior');
     });
 
-    it('directs the agent to the MR intent when branches disagree', () => {
+    it('directs the agent to the MR intent if branches disagree', () => {
       expect(goal).toMatch(/MR's intent.*title, description, and commits/);
     });
 

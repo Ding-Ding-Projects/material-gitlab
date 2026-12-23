@@ -11,23 +11,39 @@ module Ci
       attribute :tag_list, Gitlab::Database::Type::TagListType.new
 
       scope :tagged_with, ->(tags, like_search_enabled: false) do
-        Gitlab::Ci::Tags::Parser
-          .new(tags)
-          .parse
-          .map { |tag| with_tag(tag, like_search_enabled: like_search_enabled) }
-          .reduce(:and)
+        names = Gitlab::Ci::Tags::Parser.new(tags).parse
+
+        if !like_search_enabled && names.any?
+          with_all_tags_by_name(names)
+        else
+          names
+            .map { |tag| with_tag(tag, like_search_enabled: like_search_enabled) }
+            .reduce(:and)
+        end
       end
 
       scope :with_tag, ->(name, like_search_enabled: false) do
-        query = taggings_join_model.scoped_taggables
+        next with_all_tags_by_name([name]) unless like_search_enabled
 
-        if like_search_enabled
-          query = query.where(tag_id: Tag.where("name LIKE ?", "%#{sanitize_sql_like(name)}%")) # rubocop:disable GitlabSecurity/SqlInjection -- we are sanitizing
-        else
-          query = query.where(tag_id: Tag.where(name: name))
-        end
+        query = taggings_join_model.scoped_taggables
+          .where(tag_id: Tag.where('name LIKE ?', "%#{sanitize_sql_like(name)}%")) # rubocop:disable GitlabSecurity/SqlInjection -- we are sanitizing
 
         where_exists(query)
+      end
+
+      # The planner can't estimate a tag's taggings from its name, so we look up the IDs first. One subquery
+      # matches every tag, so planning time doesn't grow with the tag count. Tag names are unique, so fewer
+      # IDs than distinct names means a tag doesn't exist.
+      scope :with_all_tags_by_name, ->(names) do
+        names = names.uniq
+        tag_ids = Tag.named(names).limit(names.size).pluck(:id)
+        next none if tag_ids.size < names.size
+
+        taggings = taggings_join_model.scoped_taggables_in_partition.where(tag_id: tag_ids)
+        relation = where_exists(taggings)
+        next relation if tag_ids.one?
+
+        relation.where('(?) = ?', taggings.select('COUNT(*)'), tag_ids.size)
       end
     end
 
@@ -44,7 +60,7 @@ module Ci
 
     def reload(*args)
       clear_memoization(:tag_list)
-      super(*args)
+      super
     end
 
     private

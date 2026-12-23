@@ -23,7 +23,7 @@ RSpec.describe 'Merge Requests > User filters by author', :js, feature_category:
 
       expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
       expect(page).to have_content 'Bugfix1'
-      expect(page).not_to have_content 'Bugfix2'
+      expect(page).to have_no_content 'Bugfix2'
     end
   end
 
@@ -33,7 +33,7 @@ RSpec.describe 'Merge Requests > User filters by author', :js, feature_category:
 
       expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
       expect(page).to have_content 'Bugfix2'
-      expect(page).not_to have_content 'Bugfix1'
+      expect(page).to have_no_content 'Bugfix1'
     end
   end
 end

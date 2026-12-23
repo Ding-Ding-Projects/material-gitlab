@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: Integrate LDAP with GitLab
 description: Integrate directory services for centralized authentication.
@@ -143,7 +143,7 @@ The file you edit differs depending on your GitLab setup:
        'active_directory' => false,
        'user_filter' => '(employeeType=developer)',
        'base' => 'dc=example,dc=com',
-       'lowercase_usernames' => 'false',
+       'lowercase_usernames' => false,
        'retry_empty_result_with_codes' => [80],
        'allow_username_or_email_login' => false,
        'block_auto_created_users' => false
@@ -209,10 +209,8 @@ For more information, see
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
-       image: 'gitlab/gitlab-ee:latest'
        restart: always
        hostname: 'gitlab.example.com'
        environment:
@@ -232,7 +230,7 @@ For more information, see
                'active_directory' => false,
                'user_filter' => '(employeeType=developer)',
                'base' => 'dc=example,dc=com',
-               'lowercase_usernames' => 'false',
+               'lowercase_usernames' => false,
                'retry_empty_result_with_codes' => [80],
                'allow_username_or_email_login' => false,
                'block_auto_created_users' => false
@@ -300,25 +298,25 @@ After configuring LDAP, to test the configuration, use the
 
 The following basic settings are available:
 
-| Setting                         | Required                             | Type                          | Description |
-|---------------------------------|--------------------------------------|-------------------------------|-------------|
-| `label`                         | {{< icon name="check-circle" >}} Yes | String                        | A human-friendly name for your LDAP server. It is displayed on your sign-in page. Example: `'Paris'` or `'Acme, Ltd.'` |
-| `host`                          | {{< icon name="check-circle" >}} Yes | String                        | IP address or domain name of your LDAP server. Ignored when `hosts` is defined. Example: `'ldap.mydomain.com'` |
-| `port`                          | {{< icon name="check-circle" >}} Yes | Integer                       | The port to connect with on your LDAP server. Ignored when `hosts` is defined. Example: `389` or `636` (for SSL) |
-| `uid`                           | {{< icon name="check-circle" >}} Yes | String                        | The LDAP attribute that maps to the username that users use to sign in. Should be the attribute, not the value that maps to the `uid`. Does not affect the GitLab username (see [attributes section](#attribute-configuration-settings)). Example: `'sAMAccountName'` or `'uid'` or `'userPrincipalName'` |
-| `base`                          | {{< icon name="check-circle" >}} Yes | String                        | Base where we can search for users. Example: `'ou=people,dc=gitlab,dc=example'` or `'DC=mydomain,DC=com'` |
-| `encryption`                    | {{< icon name="check-circle" >}} Yes | String                        | Encryption method (the `method` key is deprecated in favor of `encryption`). It can have one of three values: `'start_tls'`, `'simple_tls'`, or `'plain'`. `simple_tls` corresponds to 'Simple TLS' in the LDAP library. `start_tls` corresponds to StartTLS, not to be confused with regular TLS. If you specify `simple_tls`, usually it's on port 636, while `start_tls` (StartTLS) would be on port 389. `plain` also operates on port 389. |
-| `hosts`                         | {{< icon name="dotted-circle" >}} No | Array of strings and integers | An array of host and port pairs to open connections. Each configured server should have an identical data set. This is not meant to configure multiple distinct LDAP servers, but to configure failover. Hosts are tried in the order they are configured. Example: `[['ldap1.mydomain.com', 636], ['ldap2.mydomain.com', 636]]` |
-| `bind_dn`                       | {{< icon name="dotted-circle" >}} No | String                        | The full DN of the user you bind with. Example: `'america\momo'` or `'CN=Gitlab,OU=Users,DC=domain,DC=com'` |
-| `password`                      | {{< icon name="dotted-circle" >}} No | String                        | The password of the bind user. |
-| `verify_certificates`           | {{< icon name="dotted-circle" >}} No | Boolean                       | Defaults to `true`. Enables SSL certificate verification if encryption method is `start_tls` or `simple_tls`. If set to `false`, no validation of the LDAP server's SSL certificate is performed. |
-| `timeout`                       | {{< icon name="dotted-circle" >}} No | Integer                       | Defaults to `10`. Set a timeout, in seconds, for LDAP queries. This helps avoid blocking a request if the LDAP server becomes unresponsive. A value of `0` means there is no timeout. |
-| `active_directory`              | {{< icon name="dotted-circle" >}} No | Boolean                       | This setting specifies if LDAP server is Active Directory LDAP server. For non-AD servers it skips the AD specific queries. If your LDAP server is not AD, set this to false. |
-| `allow_username_or_email_login` | {{< icon name="dotted-circle" >}} No | Boolean                       | Defaults to `false`. If enabled, GitLab ignores everything after the first `@` in the LDAP username submitted by the user on sign-in. If you are using `uid: 'userPrincipalName'` on ActiveDirectory you must disable this setting, because the `userPrincipalName` contains an `@`. |
-| `block_auto_created_users`      | {{< icon name="dotted-circle" >}} No | Boolean                       | Defaults to `false`. To maintain tight control over the number of billable users on your GitLab installation, enable this setting to keep new users blocked until they have been cleared by an administrator . |
-| `user_filter`                   | {{< icon name="dotted-circle" >}} No | String                        | Filter LDAP users. Follows the format of [RFC 4515](https://www.rfc-editor.org/rfc/rfc4515.html). GitLab does not support `omniauth-ldap`'s custom filter syntax. Examples of the `user_filter` field syntax:<br/><br/>- `'(employeeType=developer)'`<br/>- `'(&(objectclass=user)(\|(samaccountname=momo)(samaccountname=toto)))'` |
-| `lowercase_usernames`           | {{< icon name="dotted-circle" >}} No | Boolean                       | If enabled, GitLab converts the name to lowercase. |
-| `retry_empty_result_with_codes` | {{< icon name="dotted-circle" >}} No | Array                         | An array of LDAP query response code that attempt to retry the operation if the result/content is empty. For Google Secure LDAP, set this value to `[80]`. |
+| Setting                         | Required    | Type                          | Description |
+|---------------------------------|-------------|-------------------------------|-------------|
+| `label`                         | {{< yes >}} | String                        | A human-friendly name for your LDAP server. It is displayed on your sign-in page. Example: `'Paris'` or `'Acme, Ltd.'` |
+| `host`                          | {{< yes >}} | String                        | IP address or domain name of your LDAP server. Ignored when `hosts` is defined. Example: `'ldap.mydomain.com'` |
+| `port`                          | {{< yes >}} | Integer                       | The port to connect with on your LDAP server. Ignored when `hosts` is defined. Example: `389` or `636` (for SSL) |
+| `uid`                           | {{< yes >}} | String                        | The LDAP attribute that maps to the username that users use to sign in. Should be the attribute, not the value that maps to the `uid`. Does not affect the GitLab username (see [attributes section](#attribute-configuration-settings)). Example: `'sAMAccountName'` or `'uid'` or `'userPrincipalName'` |
+| `base`                          | {{< yes >}} | String                        | Base where we can search for users. Example: `'ou=people,dc=gitlab,dc=example'` or `'DC=mydomain,DC=com'` |
+| `encryption`                    | {{< yes >}} | String                        | Encryption method (the `method` key is deprecated in favor of `encryption`). It can have one of three values: `'start_tls'`, `'simple_tls'`, or `'plain'`. `simple_tls` corresponds to 'Simple TLS' in the LDAP library. `start_tls` corresponds to StartTLS, not to be confused with regular TLS. If you specify `simple_tls`, usually it's on port 636, while `start_tls` (StartTLS) would be on port 389. `plain` also operates on port 389. |
+| `hosts`                         | {{< no >}}  | Array of strings and integers | An array of host and port pairs to open connections. Each configured server should have an identical data set. This is not meant to configure multiple distinct LDAP servers, but to configure failover. Hosts are tried in the order they are configured. Example: `[['ldap1.mydomain.com', 636], ['ldap2.mydomain.com', 636]]` |
+| `bind_dn`                       | {{< no >}}  | String                        | The full DN of the user you bind with. Example: `'america\momo'` or `'CN=Gitlab,OU=Users,DC=domain,DC=com'` |
+| `password`                      | {{< no >}}  | String                        | The password of the bind user. |
+| `verify_certificates`           | {{< no >}}  | Boolean                       | Defaults to `true`. Enables SSL certificate verification if encryption method is `start_tls` or `simple_tls`. If set to `false`, no validation of the LDAP server's SSL certificate is performed. |
+| `timeout`                       | {{< no >}}  | Integer                       | Defaults to `10`. Set a timeout, in seconds, for LDAP queries. This helps avoid blocking a request if the LDAP server becomes unresponsive. A value of `0` means there is no timeout. |
+| `active_directory`              | {{< no >}}  | Boolean                       | This setting specifies if LDAP server is Active Directory LDAP server. For non-AD servers it skips the AD specific queries. If your LDAP server is not AD, set this to false. |
+| `allow_username_or_email_login` | {{< no >}}  | Boolean                       | Defaults to `false`. If enabled, GitLab ignores everything after the first `@` in the LDAP username submitted by the user on sign-in. If you are using `uid: 'userPrincipalName'` on ActiveDirectory you must disable this setting, because the `userPrincipalName` contains an `@`. |
+| `block_auto_created_users`      | {{< no >}}  | Boolean                       | Defaults to `false`. To maintain tight control over the number of billable users on your GitLab installation, enable this setting to keep new users blocked until they have been cleared by an administrator. |
+| `user_filter`                   | {{< no >}}  | String                        | Filter LDAP users. Follows the format of [RFC 4515](https://www.rfc-editor.org/rfc/rfc4515.html). GitLab does not support `omniauth-ldap`'s custom filter syntax. Examples of the `user_filter` field syntax:<br/><br/>- `'(employeeType=developer)'`<br/>- `'(&(objectclass=user)(\|(samaccountname=momo)(samaccountname=toto)))'` |
+| `lowercase_usernames`           | {{< no >}}  | Boolean                       | If enabled, GitLab converts the name to lowercase. |
+| `retry_empty_result_with_codes` | {{< no >}}  | Array                         | An array of LDAP query response code that attempt to retry the operation if the result/content is empty. For Google Secure LDAP, set this value to `[80]`. |
 
 > [!note]
 > GitLab is unaffected by the stricter binding requirements for Microsoft Active Directory
@@ -415,10 +413,8 @@ For more information, see
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
-       image: 'gitlab/gitlab-ee:latest'
        restart: always
        hostname: 'gitlab.example.com'
        environment:
@@ -493,10 +489,9 @@ attribute can be either:
 
 The user's LDAP sign in is the LDAP attribute [specified as `uid`](#basic-configuration-settings).
 
-All of the following LDAP attributes are optional. If you define these attributes,
 All of the following LDAP attributes are optional. You only need to specify attributes
 that differ from the default. If you specify one, for example `username`, you do not
-need to specify the others, defaults will apply.
+need to specify the others. Defaults will apply.
 
 If you define any of them, you must do so in an `attributes` hash.
 
@@ -580,10 +575,8 @@ Example configuration that uses `displayName` for the user's name and an array o
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
-       image: 'gitlab/gitlab-ee:latest'
        restart: always
        hostname: 'gitlab.example.com'
        environment:
@@ -654,19 +647,20 @@ Example configuration that uses `displayName` for the user's name and an array o
 
 {{< /details >}}
 
-These LDAP sync configuration settings are optional, excluding `group_base` which
-required when `external_groups` is configured:
+These LDAP sync configuration settings are optional, excluding `group_base`, which
+is required when `external_groups` is configured:
 
 | Setting           | Description | Examples |
 |-------------------|-------------|----------|
 | `group_base`      | Base used to search for groups. All valid groups have this base as part of their DN. | `'ou=groups,dc=gitlab,dc=example'` |
+| `group_filter`    | Filter LDAP groups searched under `group_base`. Follows the format of [RFC 4515](https://www.rfc-editor.org/rfc/rfc4515.html). | `'(objectclass=group)'` |
 | `admin_group`     | The CN of a group containing GitLab administrators. Not `cn=administrators` or the full DN. | `'administrators'` |
 | `audit_group`     | The CN of a group containing GitLab auditors. Not `cn=auditors` or the full DN. | `'auditors'` |
 | `external_groups` | An array of CNs of groups containing users that should be considered external. Not `cn=interns` or the full DN. | `['interns', 'contractors']` |
 | `sync_ssh_keys`   | The LDAP attribute containing a user's public SSH key. | `'sshPublicKey'` or false if not set |
 
 > [!note]
-> If Sidekiq is configured on a different server to the Rails server, you must add the LDAP configuration to every Sidekiq server as well for LDAP synchronisation to work.
+> If Sidekiq is configured on a different server to the Rails server, you must add the LDAP configuration to every Sidekiq server as well for LDAP synchronization to work.
 
 ### Use multiple LDAP servers
 
@@ -785,10 +779,8 @@ minimal configuration:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
-       image: 'gitlab/gitlab-ee:latest'
        restart: always
        hostname: 'gitlab.example.com'
        environment:
@@ -947,10 +939,8 @@ necessary, you can set up an LDAP user filter. The filter must comply with [RFC 
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
-       image: 'gitlab/gitlab-ee:latest'
        restart: always
        hostname: 'gitlab.example.com'
        environment:
@@ -1103,10 +1093,8 @@ the configuration option `lowercase_usernames`. By default, this configuration o
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
-       image: 'gitlab/gitlab-ee:latest'
        restart: always
        hostname: 'gitlab.example.com'
        environment:
@@ -1215,10 +1203,8 @@ provider only, also
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
-       image: 'gitlab/gitlab-ee:latest'
        restart: always
        hostname: 'gitlab.example.com'
        environment:
@@ -1331,10 +1317,8 @@ read about [Helm LDAP secrets](https://docs.gitlab.com/charts/installation/secre
 1. If initially your LDAP configuration in `docker-compose.yml` looked like:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
-       image: 'gitlab/gitlab-ee:latest'
        restart: always
        hostname: 'gitlab.example.com'
        environment:
@@ -1350,8 +1334,8 @@ read about [Helm LDAP secrets](https://docs.gitlab.com/charts/installation/secre
 1. Get inside the container, and edit the encrypted secret:
 
    ```shell
-   sudo docker exec -t <container_name> bash
-   gitlab-rake gitlab:ldap:secret:edit EDITOR=vim
+   sudo docker exec -it <container_name> /bin/bash
+   gitlab-rake gitlab:ldap:secret:edit EDITOR=editor
    ```
 
 1. Enter the unencrypted contents of the LDAP secret:
@@ -1387,7 +1371,7 @@ read about [Helm LDAP secrets](https://docs.gitlab.com/charts/installation/secre
 1. Edit the encrypted secret:
 
    ```shell
-   bundle exec rake gitlab:ldap:secret:edit EDITOR=vim RAILS_ENVIRONMENT=production
+   bundle exec rake gitlab:ldap:secret:edit EDITOR=vim RAILS_ENV=production
    ```
 
 1. Enter the unencrypted contents of the LDAP secret:
@@ -1426,7 +1410,7 @@ When a user tries to sign in with LDAP, GitLab tries to find the user using the 
 - If GitLab cannot find a user by their DN, it tries to find the user by their email. If GitLab:
   - Finds the user by their email, GitLab updates the DN stored in the user's GitLab account. Both values now
     match the information stored in LDAP.
-  - Cannot find the user by their email address (both the DN **and** the email address have changed), see
+  - Cannot find the user by their email address (both the DN and the email address have changed), see
     [User DN and email have changed](ldap-troubleshooting.md#user-dn-and-email-have-changed).
 
 ## Disable anonymous LDAP authentication
@@ -1469,7 +1453,7 @@ You can find more details on the expected behavior of user updates in our [LDAP 
 
 ## Google Secure LDAP
 
-[Google Cloud Identity](https://cloud.google.com/identity/) provides a Secure
+[Google Cloud Identity](https://docs.cloud.google.com/identity/docs) provides a Secure
 LDAP service that can be configured with GitLab for authentication and group sync.
 See [Google Secure LDAP](google_secure_ldap.md) for detailed configuration instructions.
 

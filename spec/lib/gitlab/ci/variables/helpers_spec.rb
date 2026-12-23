@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Variables::Helpers do
+RSpec.describe Gitlab::Ci::Variables::Helpers, feature_category: :pipeline_composition do
   describe '.merge_variables' do
     let(:current_variables) do
       [

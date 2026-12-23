@@ -10,6 +10,7 @@ import IssueSystemNote from '~/vue_shared/components/notes/system_note.vue';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { globalAccessorPlugin } from '~/pinia/plugins';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
+import { AgentActorLineStub, mockRestAgentPresence } from 'jest/ai/mock_data';
 
 Vue.use(PiniaVuePlugin);
 
@@ -77,10 +78,10 @@ describe('system note component', () => {
     mock = new MockAdapter(axios);
 
     wrapper = mount(IssueSystemNote, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: props,
       provide: {
-        glFeatures: { saveDescriptionVersions: true, descriptionDiffs: true },
+        glFeatures: { descriptionDiffs: true },
       },
     });
   });
@@ -109,27 +110,75 @@ describe('system note component', () => {
     expect(findDeleteDescriptionVersionButton().exists()).toBe(true);
   });
 
-  it('applies correct classes to delete button when single-line diff', async () => {
-    mockFetchDiff();
+  describe('when the diff is a single line', () => {
+    beforeEach(async () => {
+      mockFetchDiff();
 
-    findBlankBtn().trigger('click');
-    await nextTick();
-    await waitForPromises();
+      findBlankBtn().trigger('click');
+      await nextTick();
+      await waitForPromises();
+    });
 
-    expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-top-5');
-    expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-right-2');
-    expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-mt-2');
+    it('applies the single-line classes to the delete button', () => {
+      expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-top-5');
+      expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-right-2');
+      expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-mt-2');
+    });
   });
 
-  it('applies correct classes to delete button when multi-line diff', async () => {
-    mockFetchMultilineDiff();
+  describe('when the diff has multiple lines', () => {
+    beforeEach(async () => {
+      mockFetchMultilineDiff();
 
-    findBlankBtn().trigger('click');
-    await nextTick();
-    await waitForPromises();
+      findBlankBtn().trigger('click');
+      await nextTick();
+      await waitForPromises();
+    });
 
-    expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-top-6');
-    expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-right-3');
+    it('applies the multi-line classes to the delete button', () => {
+      expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-top-6');
+      expect(findDeleteDescriptionVersionButton().classes()).toContain('gl-right-3');
+    });
+  });
+
+  describe('when an agent session changed the description', () => {
+    const findAgentActorLine = () => wrapper.findComponent({ name: 'AgentActorLine' });
+
+    beforeEach(() => {
+      wrapper = mount(IssueSystemNote, {
+        global: { plugins: [pinia] },
+        propsData: {
+          note: {
+            ...props.note,
+            note_html: '<p dir="auto">changed the description</p>',
+            agent_presence: mockRestAgentPresence,
+          },
+        },
+        provide: {
+          glFeatures: { descriptionDiffs: true },
+        },
+        stubs: { AgentActorLine: AgentActorLineStub },
+      });
+    });
+
+    it('renders the actor line, the note text, and the compare button together', () => {
+      expect(findAgentActorLine().exists()).toBe(true);
+      expect(wrapper.text()).toContain('changed the description');
+      expect(findBlankBtn().text()).toContain('Compare with previous version');
+    });
+
+    describe('when Compare with previous version is clicked', () => {
+      beforeEach(async () => {
+        mockFetchDiff();
+        findBlankBtn().trigger('click');
+        await nextTick();
+        await waitForPromises();
+      });
+
+      it('shows the description diff', () => {
+        expect(findDescriptionVersion().html()).toContain(diffData);
+      });
+    });
   });
 
   describe('click on delete icon button', () => {

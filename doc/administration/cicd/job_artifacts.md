@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Jobs artifacts administration
 ---
 
@@ -70,7 +70,6 @@ To disable artifacts site-wide:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -196,7 +195,7 @@ You should use the [consolidated object storage settings](../object_storage.md#c
 ### Migrating to object storage
 
 You can migrate the job artifacts from local storage to object storage. The
-processing is done in a background worker and requires **no downtime**.
+processing is done in a background worker and requires no downtime.
 
 1. [Configure the object storage](#using-object-storage).
 1. Migrate the artifacts:
@@ -305,7 +304,7 @@ processing is done in a background worker and requires **no downtime**.
 
    {{< /tabs >}}
 
-1. If [Geo](../geo/_index.md) is enabled, [reverify all job artifacts](../geo/replication/troubleshooting/synchronization_verification.md#reverify-one-component-on-all-sites).
+1. If [Geo](../geo/_index.md) is enabled, [reverify all job artifacts](../geo/replication/resync_reverify.md#reverify-one-component-on-all-sites).
 
 In some cases, you need to run the [orphan artifact file cleanup Rake task](../raketasks/cleanup.md#remove-orphan-artifact-files)
 to clean up orphaned artifacts.
@@ -328,10 +327,16 @@ Otherwise, they expire per the [default artifacts expiration setting](../setting
 
 Expired artifacts are deleted by the `Ci::ScheduleBulkDeleteJobArtifactCronWorker` Sidekiq cron job, which runs every 30 minutes (`*/30 * * * *` in [Cron](../../topics/cron/_index.md) syntax) and enqueues `Ci::BulkDeleteExpiredJobArtifactsWorker` to perform the deletion.
 
+On [Geo](../geo/_index.md) deployments, expiring artifacts also reduces storage use on
+secondary sites and the load from Geo sync, verification, and
+[metrics collection](../geo/replication/troubleshooting/common.md#excessive-database-io-from-geo-metrics-collection).
+For more information, see
+[Reduce the amount of replicated data](../geo/replication/tuning.md#reduce-the-amount-of-replicated-data).
+
 ## Set the maximum file size of the artifacts
 
 If artifacts are enabled, you can change the maximum file size of the
-artifacts through the [**Admin** area settings](limits.md#maximum-artifacts-size).
+artifacts through the [{{< ui text="Navigation|Admin" >}} area settings](limits.md#maximum-artifacts-size).
 
 ## Storage statistics
 
@@ -339,7 +344,7 @@ You can view the total storage used for job artifacts for groups and projects.
 
 To find which groups or projects use the most storage:
 
-- In the **Admin** area, go to **Overview** > **Projects** and sort by **Storage size**.
+- In the {{< ui text="Navigation|Admin" >}} area, go to {{< ui text="Admin|Instance overview" >}} > {{< ui text="Projects" >}} and sort by {{< ui text="Storage size" >}}.
 - Use the [groups](../../api/groups.md) and [projects](../../api/projects.md) APIs
   to return storage statistics for each group or project.
 
@@ -352,7 +357,7 @@ The metadata file is in a binary format, with additional Gzip compression.
 
 GitLab doesn't extract the artifacts archive to save space, memory, and disk
 I/O. It instead inspects the metadata file which contains all the relevant
-information. This is especially important when there is a lot of artifacts, or
+information. This is especially important when there are a lot of artifacts, or
 an archive is a very large file.
 
 When selecting a specific file, [GitLab Workhorse](https://gitlab.com/gitlab-org/gitlab-workhorse) extracts it

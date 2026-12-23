@@ -3,6 +3,7 @@ import { defineAsyncComponent } from 'vue';
 import { GlForm, GlModal, GlAlert, GlButton } from '@gitlab/ui';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { __, s__ } from '~/locale';
+import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
 import { formType } from '../constants';
 
 import { setError } from '../graphql/cache_updates';
@@ -59,6 +60,7 @@ export default {
     BoardConfigurationOptions,
     GlAlert,
     GlForm,
+    UserCalloutDismisser,
   },
   inject: {
     fullPath: {
@@ -72,6 +74,9 @@ export default {
     },
     isProjectBoard: {
       default: false,
+    },
+    workItemBoardViewUrl: {
+      default: '',
     },
   },
   props: {
@@ -111,13 +116,13 @@ export default {
   emits: ['add-board', 'cancel', 'show-board-modal', 'shown', 'update-board'],
   data() {
     return {
+      error: undefined,
       board: { ...boardDefaults, ...this.currentBoard },
       isLoading: false,
       isDisabled: false,
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     error: {
       query: errorQuery,
       update: (data) => data.boardsAppError,
@@ -211,15 +216,27 @@ export default {
       return this.$options.i18n.lastBoardDefaultMessage;
     },
   },
+  watch: {
+    currentBoard(board) {
+      if (!this.isNewForm && !this.board.id && Object.keys(board).length) {
+        this.resetFormState();
+      }
+    },
+  },
   mounted() {
     this.resetFormState();
-    if (this.$refs.name) {
-      this.$refs.name.focus();
-    }
+    this.focusTitle();
     this.$emit('shown');
   },
   methods: {
     setError,
+    focusTitle() {
+      this.$refs.name?.focus();
+    },
+    dismissWorkItemBoardViewTip(dismiss) {
+      dismiss();
+      this.focusTitle();
+    },
     isFocusMode() {
       return Boolean(
         document.querySelector('.content-wrapper > .js-focus-mode-board.is-focused') ||
@@ -348,9 +365,33 @@ export default {
     :action-primary="primaryProps"
     :action-cancel="cancelProps"
     :no-close-on-backdrop="true"
+    :no-focus-on-show="!isDeleteForm && !readonly"
+    @shown="focusTitle"
     @primary.prevent="submit"
     @hidden="cancel"
   >
+    <user-callout-dismisser
+      v-if="isNewForm && workItemBoardViewUrl"
+      feature-name="work_item_board_view_tip"
+    >
+      <template #default="{ dismiss, shouldShowCallout }">
+        <gl-alert
+          v-if="shouldShowCallout"
+          variant="tip"
+          class="gl-mb-5"
+          :primary-button-text="s__('Boards|Try Board view')"
+          :primary-button-link="workItemBoardViewUrl"
+          data-testid="work-item-board-view-tip"
+          @dismiss="dismissWorkItemBoardViewTip(dismiss)"
+        >
+          {{
+            s__(
+              'Boards|See your work items as a board that updates in real time, with the same filters and saved views as the work items list.',
+            )
+          }}
+        </gl-alert>
+      </template>
+    </user-callout-dismisser>
     <gl-alert
       v-if="error"
       class="gl-mb-3"
@@ -385,9 +426,11 @@ export default {
       </div>
 
       <board-configuration-options
-        :hide-backlog-list.sync="board.hideBacklogList"
-        :hide-closed-list.sync="board.hideClosedList"
+        :hide-backlog-list="board.hideBacklogList"
+        :hide-closed-list="board.hideClosedList"
         :readonly="readonly"
+        @update:hide-backlog-list="board.hideBacklogList = $event"
+        @update:hide-closed-list="board.hideClosedList = $event"
       />
 
       <board-scope

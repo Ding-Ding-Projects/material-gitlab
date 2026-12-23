@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: OS command injection
 ---
 
@@ -14,7 +14,7 @@ This check modifies parameters in the request (path, query string, headers, JSON
 
 ## Remediation
 
-It is possible to execute arbitrary OS commands on the target application server. OS Command Injection is a critical vulnerability that can lead to a full system compromise. User input should never be used in constructing commands or command arguments to functions which execute OS commands. This includes filenames supplied by user uploads or downloads.
+It is possible to execute arbitrary OS commands on the target application server. OS command injection is a critical vulnerability that can lead to a full system compromise. User input should never be used in constructing commands or command arguments to functions which execute OS commands. This includes filenames supplied by user uploads or downloads.
 
 Ensure your application does not:
 
@@ -27,5 +27,5 @@ The application should have a hardcoded set of arguments that are to be passed t
 
 ## Links
 
-- [OWASP](https://owasp.org/Top10/A03_2021-Injection/)
+- [OWASP](https://top10.owasp.org/A03_2021-Injection/)
 - [CWE](https://cwe.mitre.org/data/definitions/78.html)

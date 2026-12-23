@@ -2,7 +2,12 @@ import { shallowMount } from '@vue/test-utils';
 import AiCatalogItemView from 'ee/ai/catalog/components/ai_catalog_item_view.vue';
 import AiCatalogAgentDetails from 'ee/ai/catalog/components/ai_catalog_agent_details.vue';
 import AiCatalogFlowDetails from 'ee/ai/catalog/components/ai_catalog_flow_details.vue';
-import { VERSION_LATEST, AI_CATALOG_TYPE_FOUNDATIONAL_AGENT } from 'ee/ai/catalog/constants';
+import AiCatalogSkillDetails from 'ee/ai/catalog/components/ai_catalog_skill_details.vue';
+import {
+  VERSION_LATEST,
+  AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+  AI_CATALOG_TYPE_SKILL,
+} from 'ee/ai/catalog/constants';
 import { mockAgent, mockFlow, mockThirdPartyFlow } from '../mock_data';
 
 describe('AiCatalogItemView', () => {
@@ -19,6 +24,7 @@ describe('AiCatalogItemView', () => {
 
   const findAgentDetails = () => wrapper.findComponent(AiCatalogAgentDetails);
   const findFlowDetails = () => wrapper.findComponent(AiCatalogFlowDetails);
+  const findSkillDetails = () => wrapper.findComponent(AiCatalogSkillDetails);
 
   const mockFoundationalAgent = {
     ...mockAgent,
@@ -53,6 +59,20 @@ describe('AiCatalogItemView', () => {
       } else {
         expect(findFlowDetails().exists()).toBe(false);
       }
+    });
+  });
+
+  describe('when item is a skill', () => {
+    let item;
+
+    beforeEach(() => {
+      item = { ...mockAgent, itemType: AI_CATALOG_TYPE_SKILL };
+      createComponent({ props: { item } });
+    });
+
+    it('renders AiCatalogSkillDetails', () => {
+      expect(findSkillDetails().props()).toEqual({ item, versionKey: VERSION_LATEST });
+      expect(findAgentDetails().exists()).toBe(false);
     });
   });
 });

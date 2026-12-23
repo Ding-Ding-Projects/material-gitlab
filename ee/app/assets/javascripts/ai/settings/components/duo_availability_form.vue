@@ -22,7 +22,6 @@ export default {
         'AiPowered|Control whether GitLab Duo is available for the instance.',
       ),
     },
-    alwaysOnText: s__('AiPowered|Always on'),
     alwaysOnHelpText: {
       [IS_SAAS_ATTRIBUTE]: s__(
         'AiPowered|GitLab Duo is always available. Subgroups and projects cannot opt out.',
@@ -31,7 +30,6 @@ export default {
         'AiPowered|GitLab Duo is always available. Groups, subgroups, and projects cannot opt out.',
       ),
     },
-    defaultOnText: s__('AiPowered|On by default'),
     defaultOnHelpText: {
       [IS_SAAS_ATTRIBUTE]: s__(
         'AiPowered|GitLab Duo is available by default. Subgroups and projects can opt out individually.',
@@ -40,7 +38,6 @@ export default {
         'AiPowered|GitLab Duo is available by default. Groups, subgroups, and projects can opt out individually.',
       ),
     },
-    defaultOffText: s__('AiPowered|Off by default'),
     defaultOffHelpText: {
       [IS_SAAS_ATTRIBUTE]: s__(
         'AiPowered|GitLab Duo is unavailable by default. Subgroups and projects can opt in individually.',
@@ -49,7 +46,6 @@ export default {
         'AiPowered|GitLab Duo is unavailable by default. Groups, subgroups, and projects can opt in individually.',
       ),
     },
-    alwaysOffText: s__('AiPowered|Always off'),
     alwaysOffHelpText: {
       [IS_SAAS_ATTRIBUTE]: s__(
         'AiPowered|GitLab Duo is always unavailable. Subgroups and projects cannot opt in.',
@@ -58,9 +54,6 @@ export default {
         'AiPowered|GitLab Duo is always unavailable. Groups, subgroups, and projects cannot opt in.',
       ),
     },
-    adminLockedMessage: s__(
-      'AiPowered|GitLab Duo availability for this group is managed by your instance administrator.',
-    ),
   },
   components: {
     GlAlert,
@@ -116,7 +109,11 @@ export default {
       :dismissible="false"
       data-testid="duo-availability-admin-locked-alert"
     >
-      {{ $options.i18n.adminLockedMessage }}
+      {{
+        s__(
+          'AiPowered|GitLab Duo availability for this group is managed by your instance administrator.',
+        )
+      }}
     </gl-alert>
     <gl-form-group
       :label="s__('AiPowered|GitLab Duo availability')"
@@ -128,7 +125,7 @@ export default {
           :disabled="isReadOnly"
           @change="radioChanged"
         >
-          {{ $options.i18n.alwaysOnText }}
+          {{ s__('AiPowered|Always on') }}
           <template #help>
             <gl-sprintf :message="$options.i18n.alwaysOnHelpText[isSaaS]" />
           </template>
@@ -139,21 +136,21 @@ export default {
           :disabled="isReadOnly"
           @change="radioChanged"
         >
-          {{ $options.i18n.defaultOnText }}
+          {{ s__('AiPowered|On by default') }}
 
           <template #help>
             <gl-sprintf :message="$options.i18n.defaultOnHelpText[isSaaS]" />
           </template>
         </gl-form-radio>
 
-        <slot name="amazon-q-settings"></slot>
+        <slot name="amazon-q-settings" />
 
         <gl-form-radio
           :value="$options.availabilityOptions.defaultOff"
           :disabled="isReadOnly"
           @change="radioChanged"
         >
-          {{ $options.i18n.defaultOffText }}
+          {{ s__('AiPowered|Off by default') }}
           <template #help>
             <gl-sprintf :message="$options.i18n.defaultOffHelpText[isSaaS]" />
           </template>
@@ -164,7 +161,7 @@ export default {
           :disabled="isReadOnly"
           @change="radioChanged"
         >
-          {{ $options.i18n.alwaysOffText }}
+          {{ s__('AiPowered|Always off') }}
           <cascading-lock-icon
             v-if="showCascadingButton"
             :is-locked-by-group-ancestor="duoAvailabilityCascadingSettings.lockedByAncestor"

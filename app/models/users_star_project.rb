@@ -19,6 +19,7 @@ class UsersStarProject < ApplicationRecord
   scope :order_user_name_asc, -> { joins(:user).merge(User.order_name_asc) }
   scope :order_user_name_desc, -> { joins(:user).merge(User.order_name_desc) }
   scope :by_project, ->(project) { where(project_id: project.id) }
+  scope :lock_for_user_and_project, ->(user, project) { where(project: project, user: user).lock(true) }
   scope :with_visible_profile, ->(user) { joins(:user).merge(User.with_visible_profile(user)) }
   scope :with_public_profile, -> { joins(:user).merge(User.with_public_profile) }
   scope :preload_users, -> { preload(:user) }

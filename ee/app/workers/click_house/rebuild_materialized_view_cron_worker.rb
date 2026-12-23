@@ -29,11 +29,12 @@ module ClickHouse
 
     def perform
       return unless Gitlab::ClickHouse.globally_enabled_for_analytics?
+      return if Gitlab::ClickHouse.siphon_enabled?('events')
 
       in_lock("#{self.class}:#{MATERIALIZED_VIEW[:view_name]}", ttl: MAX_TTL, retries: 0) do
         state = build_state
 
-        if state[:finished_at] && DateTime.parse(Gitlab::Json.parse(state[:finished_at])) > REBUILDING_SCHEDULE.ago
+        if state[:finished_at] && DateTime.parse(Gitlab::Json.safe_parse(state[:finished_at])) > REBUILDING_SCHEDULE.ago
           break
         end
 
@@ -74,7 +75,7 @@ module ClickHouse
     def build_state
       Gitlab::Redis::SharedState.with do |redis|
         raw = redis.get(self.class.redis_key)
-        state = raw.present? ? Gitlab::Json.parse(raw) : {}
+        state = raw.present? ? Gitlab::Json.safe_parse(raw) : {}
         state.merge(initial_state).symbolize_keys
       end
     end

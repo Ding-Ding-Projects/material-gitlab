@@ -14,6 +14,8 @@ RSpec.describe ComplianceManagement::ChainOfCustodyReportWorker, feature_categor
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
 
+  it_behaves_like 'an idempotent worker'
+
   describe "#perform" do
     before do
       allow(::Groups::ComplianceReportCsvService).to receive(:new)

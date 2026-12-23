@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Duo Chat
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use GitLab Duo Agentic Chat to answer complex questions and create or edit files autonomously.
 title: GitLab Duo Agentic Chat
 ---
@@ -9,7 +9,7 @@ title: GitLab Duo Agentic Chat
 {{< details >}}
 
 - Tier: [Free](../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
-- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
 
 {{< /details >}}
 
@@ -63,7 +63,10 @@ Agentic Chat can:
 
 <i class="fa-youtube-play" aria-hidden="true"></i>
 For an overview, see [GitLab Duo Chat (agentic)](https://youtu.be/uG9-QLAJrrg?si=c25SR7DoRAep7jvQ).
+
 <!-- Video published on 2025-06-02 -->
+
+Share your feedback in [issue 542198](https://gitlab.com/gitlab-org/gitlab/-/issues/542198).
 
 ## Use GitLab Duo Chat
 
@@ -85,6 +88,8 @@ in your terminal.
 - New navigation and GitLab Duo sidebar introduced on GitLab.com in GitLab 18.6 with a [flag](../../administration/feature_flags/_index.md) named `paneled_view`. Enabled by default.
 - Previous navigation instructions removed in GitLab 18.7.
 - New navigation and GitLab Duo sidebar [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/574049) in GitLab 18.8. Feature flag `paneled_view` removed.
+- Ability to retry the previous question [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/21289) in GitLab 19.5 with a [flag](../../administration/feature_flags/_index.md) named `agentic_manual_retry_for_duo_chat_responses`. Disabled by default.
+- Ability to retry the previous question [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/601522) in GitLab 19.5. Feature flag `agentic_manual_retry_for_duo_chat_responses` removed.
 
 {{< /history >}}
 
@@ -96,17 +101,20 @@ Prerequisites:
 To use Chat in the GitLab UI:
 
 1. In the top bar, select **Search or go to** and find your project.
-1. On the GitLab Duo sidebar, select either **Add new chat** ({{< icon name="pencil-square" >}})
+1. On the GitLab Duo sidebar, select either **New GitLab Duo Chat** ({{< icon name="pencil-square" >}})
    or **Current GitLab Duo Chat** ({{< icon name="duo-chat" >}}).
 
    If you have selected a new chat, from the dropdown list, select an agent.
 
    A Chat conversation opens in the GitLab Duo sidebar on the right side of your screen.
+
 1. Under the chat text box, ensure the **Agentic** toggle is turned on.
 1. Enter your question in the chat text box and press <kbd>Enter</kbd> or select **Send**.
-   - You can provide additional [context](../duo_agent_platform/context.md#gitlab-duo-agentic-chat) for your chat.
+   - You can provide additional [context](../duo_agent_platform/context.md#context-available-to-gitlab-duo) for your chat.
    - It might take a few seconds for the interactive AI chat to produce an answer.
 1. Optional. You can:
+   - Select **Retry** ({{< icon name="retry" >}}) to try to get a different answer
+     to your question. Use the arrows to select from the original or retry answers to continue the conversation.
    - Ask a follow-up question.
    - Start [another conversation](#have-multiple-conversations).
 
@@ -118,20 +126,109 @@ most recent conversation, and that conversation is still active in the Chat draw
 {{< history >}}
 
 - Triggering foundational flows in a GitLab Duo Agentic Chat conversation [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/20484) in GitLab 19.2 [with a feature flag](../../administration/feature_flags/_index.md) named `agentic_foundational_flow_tool`. Enabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/605446) in GitLab 19.5. Feature flag `agentic_foundational_flow_tool` removed.
 
 {{< /history >}}
 
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
-
 Where appropriate, the following foundational flows can be triggered from an Agentic Chat conversation to answer a question or accomplish a goal.
 
-- [Developer Flow](../duo_agent_platform/flows/foundational_flows/developer.md#use-the-flow-in-agentic-chat)
+- [Developer Flow](../project/merge_requests/developer.md#use-the-flow-in-agentic-chat)
 - [Code Review Flow](../duo_agent_platform/flows/foundational_flows/code_review/_index.md#use-the-flow)
-- [Fix CI/CD Pipeline Flow](../duo_agent_platform/flows/foundational_flows/fix_pipeline.md#fix-the-pipeline-in-a-merge-request)
+- [Fix CI/CD Pipeline Flow](../../ci/pipelines/fix_pipeline.md#fix-the-pipeline-in-a-merge-request)
+
+#### Trigger a flow with a slash command
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252920) in GitLab 19.4 [with a feature flag](../../administration/feature_flags/_index.md) named `duo_chat_flow_commands`. Disabled by default.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/629298) in GitLab 19.4.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/629298) in GitLab 19.5.
+
+{{< /history >}}
+
+In GitLab Duo Agentic Chat, you can start a flow with a slash command. Use a flow command when a flow does not have a configured automation, or when you want to start the flow yourself instead of waiting for an automation.
+
+Prerequisites:
+
+- You must have Chat open in a project. Flow commands are not available outside a project.
+- The flow must be [turned on in the project](../duo_agent_platform/flows/custom.md#turn-on-a-flow).
+
+> [!warning]
+> If you trigger a flow with a slash command, it has write access to the GitLab API and to Git.
+> The flow can commit and push changes, and post comments on issues and merge requests.
+> Unlike Chat, a flow does not ask you to approve these actions.
+> [Tool approvals](#tool-approvals) apply to the Chat session only, not to flows that the session starts.
+> Each flow run also uses [compute minutes](../../ci/pipelines/compute_minutes.md), because flows started from the GitLab UI run as a CI/CD pipeline.
+
+To trigger a flow from Chat:
+
+1. In the top bar, select **Search or go to** and find your project.
+1. On the GitLab Duo sidebar, open a new or existing Chat conversation.
+1. In the Chat message box, enter `/` at the start of your message.
+1. In the **Flows** section, select a flow. The command is the flow name in slug format, with a `/flow:` prefix. For example, a flow named `Security scanner` becomes `/flow:security-scanner`. If two flows in a project have names that produce the same command, a numeric ID is appended to the second command.
+1. Optional. After the command, enter the goal for the flow. For example:
+
+   > `/flow:security-scanner` check the auth module
+
+1. Press <kbd>Enter</kbd> or select **Send**.
+
+#### Start a long-running task with the `/goal` command
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/23107) in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `duo_chat_goal_command`. Disabled by default.
+- [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260971) in GitLab 19.5.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267398) in GitLab 19.6. Feature flag `duo_chat_goal_command` removed.
+
+{{< /history >}}
+
+Use `/goal` when you want GitLab Duo to keep working on a task until it's done,
+instead of answering one turn at a time and waiting for you to ask it to continue.
+
+When you send a goal, Chat starts a [Developer Flow](../project/merge_requests/developer.md)
+session that works toward it. Goals work best for a concrete change with a clear end state,
+for example, fixing a set of failing tests or making a change across several files.
+To ask a question, use a regular Chat message instead.
+
+Prerequisites:
+
+- [Open a chat window](#use-gitlab-duo-chat-in-the-gitlab-ui) in a project. `/goal` is not available outside a project.
+- Meet the [Developer Flow prerequisites](../project/merge_requests/developer.md#prerequisites),
+  including turning on the Developer Flow for the top-level group.
+
+> [!warning]
+> A goal runs the Developer Flow, which has write access to the GitLab API and to Git.
+> The flow can commit and push changes, create merge requests, and post comments on issues and merge requests.
+> Unlike Chat, the flow does not ask you to approve these actions.
+> [Tool approvals](#tool-approvals) apply to the Chat session only, not to flows that the session starts.
+> Each goal also uses [compute minutes](../../ci/pipelines/compute_minutes.md), because flows started from the GitLab UI run as a CI/CD pipeline.
+
+To start a long-running task:
+
+1. In the top bar, select **Search or go to** and find your project.
+1. On the GitLab Duo sidebar, open a new or existing Chat conversation.
+1. In the Chat message box, do one of the following:
+   - At the start of your message, enter `/goal` and select it from the list.
+   - Select **More actions** ({{< icon name="plus" >}}) > **Goal**.
+
+   A **Goal** label appears in the message box.
+1. Describe what you want done. For example:
+
+   > Fix the failing tests in `spec/models/user_spec.rb`
+
+1. Press <kbd>Enter</kbd> or select **Send**.
+
+In the conversation, your message shows a **Goal** label.
+
+To remove the goal before you send the message, on the **Goal** label, select **Remove goal** ({{< icon name="close" >}}).
 
 ### Use GitLab Duo Chat in VS Code
+
+{{< history >}}
+
+- [Moved](https://gitlab.com/gitlab-org/gitlab-vscode-extension/-/releases/v7.7.1) to the Secondary Side Bar in GitLab for VS Code 7.7.1 during the GitLab 19.6 release.
+
+{{< /history >}}
 
 Prerequisites:
 
@@ -150,8 +247,12 @@ Turn on GitLab Duo Chat:
 
 Then, to use GitLab Duo Chat:
 
-1. In the left sidebar, select **GitLab Duo Agent Platform** ({{< icon name="duo-agentic-chat" >}}).
-1. Select the **Chat** tab.
+1. Open the **GitLab Duo** panel by using one of these methods:
+   - In the Secondary Side Bar, select **GitLab Duo**.
+   - In the left sidebar, select **GitLab** ({{< icon name="tanuki" >}}). Under **Recent GitLab Duo Chats**,
+     select a chat, or select **Open GitLab Duo** if no chats are listed.
+   - In the Command Palette, run `GitLab: Open GitLab Duo`.
+1. If you use the [classic layout](#change-the-layout-in-your-ide), select the **Chat** tab.
 1. Select **Refresh page** if prompted.
 1. In the message box, enter your question and press <kbd>Enter</kbd> or select **Send**.
 
@@ -172,7 +273,7 @@ Turn on GitLab Duo Chat:
 Then, to use GitLab Duo Chat:
 
 1. On the right tool window bar, select **GitLab Duo Agent Platform** ({{< icon name="duo-agentic-chat" >}}).
-1. Select the **Chat** tab.
+1. If you use the [classic layout](#change-the-layout-in-your-ide), select the **Chat** tab.
 1. In the message box, enter your question and press <kbd>Enter</kbd> or select **Send**.
 
 ### Use GitLab Duo Chat in Visual Studio
@@ -194,6 +295,74 @@ Then, to use GitLab Duo Chat:
 1. Select **Extensions** > **GitLab** > **Open Agentic Chat**.
 1. In the message box, enter your question and press **Enter**.
 
+## Change the layout in your IDE
+
+{{< history >}}
+
+- New layout [made the default](https://gitlab.com/groups/gitlab-org/editor-extensions/-/epics/243) in GitLab for VS Code 7.2.0 and GitLab Duo plugin for JetBrains IDEs 3.50.0.
+
+{{< /history >}}
+
+In VS Code and JetBrains IDEs, the Agent Platform panel uses the new layout by default.
+The new layout has no tabs. You start conversations, view your chat history, and select
+an agent and model in the same view.
+
+The classic layout has separate **Chat** and **Flows** tabs. Switch to the classic layout to:
+
+- Use the [Software Development Flow](../../editor_extensions/software_development.md).
+- View the flows you have run in your IDE.
+
+Your IDE remembers the layout you select.
+Visual Studio uses the classic layout only.
+
+### Switch to the classic layout
+
+Before the layout changes, an optional survey asks why you are switching.
+You can:
+
+- Select one or more reasons, then select **Share feedback**.
+- Select **Don't show again** to switch without answering.
+- Select **Dismiss** ({{< icon name="close" >}}) to switch without answering.
+  The survey appears again the next time you switch.
+
+After you share feedback or select **Don't show again**, the survey does not appear again.
+
+{{< tabs >}}
+
+{{< tab title="VS Code" >}}
+
+To switch to the classic layout:
+
+1. In the Secondary Side Bar, select **GitLab Duo**.
+1. In the panel title bar, select **Use classic layout**.
+1. Optional. Complete the survey.
+
+{{< /tab >}}
+
+{{< tab title="JetBrains IDEs" >}}
+
+To switch to the classic layout:
+
+1. On the tool window bar, select **GitLab Duo Agent Platform** ({{< icon name="duo-agentic-chat" >}}).
+1. In the tool window title bar, select **Use Classic Layout**.
+1. Optional. Complete the survey.
+
+You can also switch in the settings. Go to **Settings** > **Tools** > **GitLab Duo**, and under
+**GitLab Duo Agent Platform**, select the **Use classic layout** checkbox.
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+### Switch to the new layout
+
+To switch back to the new layout:
+
+- In VS Code, in the **GitLab Duo** panel title bar, select **Use new layout**.
+- In a JetBrains IDE, in the **GitLab Duo Agent Platform** tool window title bar, select **Use New Layout**.
+  You can also go to **Settings** > **Tools** > **GitLab Duo**, and under **GitLab Duo Agent Platform**,
+  clear the **Use classic layout** checkbox.
+
 ## View the chat history
 
 {{< history >}}
@@ -208,12 +377,24 @@ To view your chat history:
 - In the GitLab UI, on the GitLab Duo sidebar, select **GitLab Duo Chat history**
   ({{< icon name="history" >}}).
 
-- In your IDE, in the upper-right corner of the message box, select
-  **Chat history** ({{< icon name="history" >}}).
+- In your IDE, at the top of the panel, select **History** ({{< icon name="history" >}}).
+  In the [classic layout](#change-the-layout-in-your-ide), in the upper-right corner of the
+  message box, select **Chat history** ({{< icon name="history" >}}).
+
+- In VS Code, you can also resume one of your three most recent conversations.
+  In the left sidebar, select **GitLab** ({{< icon name="tanuki" >}}), then under
+  **Recent GitLab Duo Chats**, select a conversation. Recent conversations are not listed
+  in the classic layout.
 
 In the GitLab UI, all of the conversations in your chat history are visible.
 
-In your IDE, the last 20 conversations are visible. [Issue 1308](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/issues/1308) proposes to change this.
+In your IDE, scroll down the chat history to load older conversations.
+In the classic layout, only the last 20 conversations are visible.
+
+Only you can read your conversations with the default GitLab Duo agent or a custom agent.
+Users with the `read_agent_artifacts` permission can still see the AI audit events for these conversations, which can include prompts and responses.
+They can also read the full content of your conversations with other foundational agents, like the Planner or Security Analyst.
+For more information, see [who can view a session](../duo_agent_platform/sessions/_index.md#who-can-view-a-session).
 
 ## Have multiple conversations
 
@@ -231,26 +412,29 @@ Your conversations synchronize across GitLab Duo Chat in the GitLab UI and your 
 1. Open GitLab Duo Chat in the GitLab UI or your IDE.
 1. Enter your question and press <kbd>Enter</kbd> or select **Send**.
 1. Create a new Chat conversation:
-
    - In the GitLab UI, you can do either of the following:
-
      - To create a new conversation with a specific agent:
-       1. On the GitLab Duo sidebar, select **Add new chat** ({{< icon name="pencil-square" >}}).
+       1. On the GitLab Duo sidebar, select **New GitLab Duo Chat** ({{< icon name="pencil-square" >}}).
        1. From the dropdown list, select an agent.
      - To create a new conversation with the same agent as the existing conversation,
        in the message box, type `/new` and press <kbd>Enter</kbd> or select **Send**.
 
      A new Chat conversation replaces the existing one.
+
    - Under the Chat text box, ensure the **Agentic** toggle is turned on.
-   - In your IDE, in the upper-right corner of the message box, select **New chat**
-     ({{< icon name="plus" >}}).
+   - In your IDE, at the top of the panel, select **New chat** ({{< icon name="plus" >}}).
+     In the classic layout, **New chat** is in the upper-right corner of the message box.
+   - In VS Code, you can also go to the left sidebar and select **GitLab** ({{< icon name="tanuki" >}}).
+     Then, next to **Recent GitLab Duo Chats**, select **Start New Chat** ({{< icon name="duo-chat-new" >}}).
+
 1. Enter your question and press <kbd>Enter</kbd> or select **Send**.
 1. To view all of your conversations, look at your [chat history](#view-the-chat-history).
 1. To switch between conversations, in your chat history, select the
    appropriate conversation.
 1. To search for a specific conversation in the chat history:
    - GitLab UI: In the **Search for a thread** text box, enter your search term.
-   - IDE: In the **Search chats** text box, enter your search term.
+   - IDE: In the **Search history** text box, enter your search term.
+     In the classic layout, use the **Search chats** text box.
 
 Because of LLM context window limits, conversations are truncated to 200,000 tokens
 (roughly 800,000 characters) each.
@@ -266,7 +450,20 @@ Because of LLM context window limits, conversations are truncated to 200,000 tok
 1. In the GitLab UI or your IDE, select the [chat history](#view-the-chat-history).
 1. In the history, select **Delete this chat** ({{< icon name="remove" >}}).
 
-Individual conversations expire and are automatically deleted after 30 days of inactivity.
+## Archived conversations
+
+GitLab archives Agentic Chat conversations 30 days after you create them, even if you used them
+more recently. You cannot restore an archived conversation.
+
+In the GitLab UI, when a conversation is archived:
+
+- It still appears in your chat history, with dimmed text and an archive icon.
+- When you select it, Agentic Chat shows **This conversation has been archived**.
+- You cannot send new messages to it.
+- You cannot view its messages.
+- You can delete it in your chat history.
+
+To ask more questions, start a new conversation.
 
 ## Customize GitLab Duo Chat in your local environment
 
@@ -311,8 +508,8 @@ the model to use for conversations.
 If you open a previous chat from the chat history and continue that conversation,
 Chat uses the model that you previously selected.
 
-If you select a new model when in an existing conversation, Chat creates a new
-conversation.
+If you select a new model when in an existing conversation, Chat continues the
+current conversation with the newly selected model.
 
 Prerequisites:
 
@@ -320,15 +517,20 @@ Prerequisites:
 
 {{< tab title=GitLab.com >}}
 
-- The Owner of the top-level group has not selected a model for the GitLab Duo Agent Platform. If a [model has been selected for the group](../gitlab_duo/model_selection.md), you cannot change the model for Chat.
+- A user with the Owner role for the top-level group has not pinned a model for Agentic Chat.
+  If they [selected a non-default model without restricting Agentic Chat to specific models](../duo_agent_platform/model_selection.md#select-a-model-for-agentic-chat),
+  the model is pinned and cannot be changed.
+  Otherwise, you can choose from the available models.
 - You must be using Chat in the top-level group. You cannot change the model if you access Chat in the organization.
 
 {{< /tab >}}
 
-{{< tab title="Self-managed" >}}
+{{< tab title="GitLab Self-Managed" >}}
 
-- The administrator has not selected a model for the instance. If a model has been selected for the instance,
-  you cannot change the model for Chat.
+- An administrator has not pinned a model for Agentic Chat.
+  If they [selected a non-default model without restricting Agentic Chat to specific models](../../administration/gitlab_duo/model_selection.md#select-a-model-for-agentic-chat),
+  the model is pinned and cannot be changed.
+  Otherwise, you can choose from the available models.
 - Your instance must be connected to the GitLab AI Gateway.
 
 {{< /tab >}}
@@ -341,9 +543,38 @@ To select a model:
   1. Under the chat text box, ensure the **Agentic** toggle is turned on.
   1. Select a model from the dropdown list.
 - In your IDE:
-  1. In the sidebar, select **GitLab Duo Agent Platform** ({{< icon name="duo-agentic-chat" >}}).
-  1. Select the **Chat** tab.
+  1. Open the Agent Platform panel:
+     - In VS Code, in the Secondary Side Bar, select **GitLab Duo**.
+     - In JetBrains IDEs, on the right tool window bar, select **GitLab Duo Agent Platform** ({{< icon name="duo-agentic-chat" >}}).
+  1. If you use the [classic layout](#change-the-layout-in-your-ide), select the **Chat** tab.
   1. Select a model from the dropdown list.
+
+### Select an effort level
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/634592) in GitLab 19.7 [with a feature flag](../../administration/feature_flags/_index.md) named `duo_chat_effort_selection`. Enabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Some models let you choose how much reasoning effort they spend on a request.
+Higher effort can give better answers to hard problems, but it takes longer and uses more credits.
+
+Chat remembers the level you chose for each model.
+If you switch to a model that does not offer that level, the effort is set back to **Default**.
+
+To select an effort level:
+
+1. In the model picker, select **Effort**.
+   If the selected model offers no effort levels, **Effort** is unavailable.
+1. Select **Default** to use the model's default level, or select a level.
+   The levels are the ones the model's provider supports, from lowest to highest.
+
+The effort level applies to the current conversation from your next message.
 
 ## Select an agent
 
@@ -359,8 +590,8 @@ you can select a specific agent for Chat to use.
 
 Prerequisites:
 
-- In your project, [an agent from the AI Catalog must be enabled](../duo_agent_platform/agents/custom.md#enable-an-agent).
-- You must be a member of the project the agent is enabled in.
+- In your project, [an agent from the AI Catalog must be turned on](../duo_agent_platform/agents/custom.md#turn-on-an-agent).
+- You must be a member of the project the agent is turned on in.
 - For VS Code, [install and configure the GitLab for VS Code extension](../../editor_extensions/visual_studio_code/setup.md) version 6.49.12 or later.
 - For a JetBrains IDE, [install and configure the GitLab Duo plugin for JetBrains IDEs](../../editor_extensions/jetbrains_ide/setup.md) version 3.22.0 or later.
 
@@ -375,10 +606,321 @@ To select an agent:
 After you create a conversation with an agent:
 
 - The conversation remembers the agent you selected. You cannot select a different
-  agent for that conversation.
+  agent for that conversation. In the new IDE layout, if you select a different agent,
+  Chat asks you to confirm, then starts a new conversation.
 - If you use the chat history to go back to the same conversation, it uses the same agent.
 - If you go back to a conversation and the associated agent is no longer available,
   you cannot continue that conversation.
+
+## Attach images
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250665) in GitLab 19.5 as an [experiment](../../policy/development_stages_support.md#experiment) with a [feature flag](../../administration/feature_flags/_index.md) named `dap_web_chat_file_attachments`. Disabled by default.
+- Instance setting to allow file attachments [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269169) in GitLab 19.6.
+- Group setting to allow file attachments [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268362) in GitLab 19.6.
+- Instance and group settings to allow file attachments [turned on by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276527) in GitLab 19.7.
+- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278535) in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Attach images to a Chat message in the GitLab UI so Chat can answer questions about them.
+For example, you can attach a screenshot of an error message or a UI design.
+
+Chat sends your images and message to the model provider.
+Do not attach images that contain sensitive information.
+
+GitLab stores the images you attach with the conversation, so they still show after you reload the page.
+GitLab deletes them when the conversation is deleted or archived.
+
+[Geo](../../administration/geo/_index.md) does not replicate attached images to secondary sites.
+After a failover, images attached before the failover do not show.
+For more information, see [issue 639618](https://gitlab.com/gitlab-org/gitlab/-/work_items/639618).
+
+### Supported formats and limits
+
+| Limit | Value |
+| ----- | ----- |
+| Formats | PNG, JPEG, and WebP |
+| Size of each image | 2 MiB |
+| Images in each message | 5 |
+| Total size of the images in each message | 2.5 MB |
+
+If a file does not meet these limits, Chat does not attach it and shows a message.
+
+These restrictions also apply:
+
+- Chat does not support other file types, like PDF, GIF, and HEIC.
+- You can attach images only in the GitLab UI, not in editor extensions.
+- Because of the total size limit, a message cannot contain five images of the maximum size.
+- Chat sends an image to the model only with the message you attach it to.
+  To ask about the image in a later message, attach it again.
+
+### Allow file attachments for an instance
+
+{{< details >}}
+
+- Offering: GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+Allow file attachments for an instance so users can attach images to Chat messages.
+File attachments are turned on by default.
+
+Prerequisites:
+
+- Administrator access.
+
+To allow file attachments for an instance:
+
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="GitLab Duo" >}}.
+1. Select {{< ui text="AiPowered|Change configuration" >}}.
+1. In the {{< ui text="AiPowered|Data and privacy" >}} section, under {{< ui text="DuoWorkflowSettings|File attachments" >}},
+   select the {{< ui text="DuoWorkflowSettings|Allow file attachments" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
+
+You can also use the [application settings API](../../api/settings.md#update-application-settings)
+to set the `duo_workflow_file_attachments_enabled` attribute.
+
+### Allow file attachments for a group
+
+{{< details >}}
+
+- Offering: GitLab.com
+
+{{< /details >}}
+
+Allow file attachments for a top-level group so users in the group can attach images to Chat messages.
+The setting applies to all subgroups and projects in the group.
+File attachments are turned on by default.
+
+Prerequisites:
+
+- You must have the Owner role for the top-level group.
+
+To allow file attachments for a group:
+
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **Settings** > **GitLab Duo**.
+1. Select **Change configuration**.
+1. In the **Data and privacy** section, under **File attachments**, select the **Allow file attachments** checkbox.
+1. Select **Save changes**.
+
+To allow file attachments for a group, you can also [use the API](../../api/groups.md#options-for-ai_settings_attributes)
+to set the `duo_workflow_file_attachments_enabled` attribute.
+
+When a user changes the **Allow file attachments** setting for a group,
+GitLab creates a `duo_workflow_file_attachments_enabled_updated` audit event.
+
+### Attach an image to a message
+
+Prerequisites:
+
+- On GitLab.com, [file attachments must be allowed for the top-level group](#allow-file-attachments-for-a-group).
+  They are allowed by default.
+- On GitLab Self-Managed and GitLab Dedicated, [file attachments must be allowed for the instance](#allow-file-attachments-for-an-instance).
+  They are allowed by default.
+
+To attach an image to a message:
+
+1. On the GitLab Duo sidebar, open a new or existing Chat conversation.
+1. In the Chat text box, select **Add or enable** ({{< icon name="plus" >}}).
+1. Select **Attach image**, then select one or more images.
+1. Enter your message and send it.
+
+You can also paste an image into the Chat text box or drag an image onto the
+GitLab Duo sidebar.
+
+## Web search
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/219759) in GitLab 18.9 as an [experiment](../../policy/development_stages_support.md#experiment) with a [flag](../../administration/feature_flags/_index.md) named `dap_web_search`. Disabled by default.
+- Group setting to allow web search [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253643) in GitLab 19.4.
+- Audit event for web searches [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/604065) in GitLab 19.5.
+- Instance setting to allow web search on GitLab Self-Managed and GitLab Dedicated [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/637200) in GitLab 19.6. The group setting applies only on GitLab.com.
+- [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271323) in GitLab 19.6.
+- Web search toggle shown when web search is not allowed [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/20480) in GitLab 19.7 with a [flag](../../administration/feature_flags/_index.md) named `dap_web_search_unavailable_hint`. Disabled by default.
+- Web search [turned on by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/641684) in new conversations in GitLab 19.7.
+- Setting to block domains [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/604066) in GitLab 19.7.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/587158) in GitLab 19.7. Feature flag `dap_web_search` removed.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the web search toggle shown when web search is not allowed is controlled by a feature flag.
+> For more information, see the history.
+
+Use web search to ask Chat questions that need current information. Chat finds the answer
+by searching the web and reading web pages. For example, you can ask about the latest version of a package,
+the status of a security advisory, or the documentation for a third-party tool.
+
+When Chat searches the web, the model writes a search query from your conversation and
+sends the query to a search service. The search service depends on the model provider.
+For more information, see [search services](#search-services).
+
+> [!warning]
+> The search query might include content from your conversation.
+> Do not include sensitive information in a conversation that uses web search.
+>
+> Web search might not respect your data residency choices.
+> For example, the Amazon Bedrock AgentCore web search connector runs only in the AWS `us-east-1` region.
+
+Web search is limited for each model call:
+
+- Anthropic models: up to five web searches.
+- OpenAI models: up to five web search and page read calls.
+
+Chat can make more than one model call to answer a message,
+so the total for one message can be higher than five.
+
+To stop web search from reaching specific domains, [block domains for web search](#block-domains-for-web-search).
+
+When web search is allowed for a group or instance, [GitLab Duo in Slack](../project/integrations/gitlab_slack_application.md#search-the-web)
+can also search the web. GitLab Duo in Slack has no web search toggle for each conversation.
+
+### Allow web search for a group
+
+On GitLab.com, allow web search for a top-level group so users in the group can use web search
+in their Chat conversations. The setting applies to all subgroups and projects in the group.
+
+On GitLab Self-Managed and GitLab Dedicated, the group setting is not available.
+Instead, an administrator [allows web search for the instance](#allow-web-search-for-an-instance).
+
+Prerequisites:
+
+- You must have the Owner role for the top-level group.
+
+To allow web search for a group:
+
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **Settings** > **GitLab Duo**.
+1. Select **Change configuration**.
+1. In the **Data and privacy** section, under **Web search**, select the **Allow web search** checkbox.
+1. Select **Save changes**.
+
+To allow web search for a group, you can also [use the API](../../api/groups.md#options-for-ai_settings_attributes)
+to set the `web_search_enabled` attribute.
+
+### Allow web search for an instance
+
+On GitLab Self-Managed and GitLab Dedicated, allow web search for the instance so users
+can use web search in their Chat conversations in any group or project.
+This setting is the only one that controls web search on the instance.
+It is off by default.
+
+Prerequisites:
+
+- Administrator access.
+- An instance with one of the following:
+  - For online licenses, an active GitLab Duo Pro or Enterprise add-on.
+    For offline licenses, an active GitLab Duo Agent Platform Self-Hosted add-on.
+  - Active GitLab Credits.
+
+To allow web search for an instance:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **GitLab Duo**.
+1. Select **Change configuration**.
+1. In the **Data and privacy** section, under **Web search**, select the **Allow web search** checkbox.
+1. Select **Save changes**.
+
+To allow web search for an instance, you can also use the `webSearchEnabled` argument of the
+[`duoSettingsUpdate`](../../api/graphql/reference/mutations.md#duosettingsupdate) GraphQL mutation.
+
+### Block domains for web search
+
+Block domains so that Chat does not search or read them when web search is on.
+Subdomains are blocked too, so `example.com` also blocks `docs.example.com`.
+
+You can block up to 100 domains.
+Enter each domain without a scheme or path, for example `example.com`.
+IP addresses and names without a dot, such as `localhost`, are not supported.
+A leading `*.` and a trailing `.` are removed.
+Use ASCII characters only, and enter internationalized domain names in their punycode form,
+for example `xn--mnchen-3ya.de`.
+Domains with an internationalized top-level domain, such as `example.xn--p1ai`, are not supported.
+
+Prerequisites:
+
+- On GitLab.com, you must have the Owner role for the top-level group.
+- On GitLab Self-Managed and GitLab Dedicated, you must have administrator access.
+
+To block domains on GitLab.com:
+
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **Settings** > **GitLab Duo**.
+1. Select **Change configuration**.
+1. In the {{< ui text="AiPowered|Data and privacy" >}} section, under {{< ui text="DuoWorkflowSettings|Web search" >}}, in {{< ui text="DuoWorkflowSettings|Blocked websites" >}}, add or remove domains.
+
+To block domains on GitLab Self-Managed and GitLab Dedicated:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **GitLab Duo**.
+1. Select **Change configuration**.
+1. In the {{< ui text="AiPowered|Data and privacy" >}} section, under {{< ui text="DuoWorkflowSettings|Web search" >}}, in {{< ui text="DuoWorkflowSettings|Blocked websites" >}}, add or remove domains.
+
+You can also block domains with the API.
+Set `domainSettingType` to `WEB_SEARCH_DENIED` in one of these GraphQL mutations:
+
+- On GitLab.com, [`aiDomainSettingsNamespaceUpdate`](../../api/graphql/reference/mutations.md#aidomainsettingsnamespaceupdate)
+  for the top-level group.
+- On GitLab Self-Managed and GitLab Dedicated,
+  [`aiDomainSettingsInstanceUpdate`](../../api/graphql/reference/mutations.md#aidomainsettingsinstanceupdate).
+
+### Turn web search on or off in a conversation
+
+Turn web search on or off in a conversation to choose whether Chat searches the web for an answer.
+Chat saves the setting with the conversation. When you start a new conversation, web search
+starts with the setting you last chose in your browser. If you have not chosen a setting,
+web search is on.
+
+Prerequisites:
+
+- On GitLab.com, a group Owner must [allow web search for the top-level group](#allow-web-search-for-a-group).
+- On GitLab Self-Managed and GitLab Dedicated, an administrator must
+  [allow web search for the instance](#allow-web-search-for-an-instance).
+
+To turn web search on or off:
+
+1. In GitLab, open a new or existing Chat conversation.
+1. In the Chat message box, select **Add or enable** ({{< icon name="plus" >}}).
+1. Turn the **Web search** toggle on or off.
+
+If web search is not allowed, the **Web search** toggle is turned off and you cannot change it.
+A note at the bottom of the menu tells you who can allow web search.
+
+On GitLab.com, the toggle and note show only in projects and groups that you are a member of and
+that are in a top-level group. They do not show in your personal namespace.
+
+### Search services
+
+The search service that Chat uses depends on the provider of the selected model:
+
+| Model provider | Search service |
+| -------------- | -------------- |
+| Anthropic | The Anthropic web search and web fetch tools. |
+| OpenAI | The OpenAI built-in web search tool. |
+| Google Vertex AI and other providers | The Amazon Bedrock AgentCore web search connector, which runs in the AWS `us-east-1` region. With a self-hosted AI Gateway, web search with these models works only if the AI Gateway is configured to use the connector. |
+
+For Anthropic models, Chat can read up to five web pages for each request.
+
+### Audit events
+
+Web search creates the following audit events:
+
+- `web_search_enabled_updated`: A user changes the **Allow web search** setting for a group.
+- `web_search_denied_domains_updated`: A user changes the blocked domains for a group.
+- `ai_setting_updated`: An administrator changes the **Allow web search** setting or the blocked domains for an instance.
+- `ai_web_search_invoked`: Chat runs a web search.
+
+For more information, see [audit event types](../compliance/audit_event_types.md).
+To view web searches in agent sessions, see [AI audit events](../ai-governance/ai-audit-events.md).
 
 ## Prompt caching
 
@@ -397,7 +939,7 @@ by the model vendor.
 Prompt caching significantly improves latency by avoiding the
 re-processing of cached prompt and input data.
 
-You can [turn off prompt caching](../gitlab_duo/data_usage.md#turn-off-prompt-caching):
+You can [turn prompt caching on or off](../gitlab_duo/data_usage.md#turn-prompt-caching-on-or-off):
 
 - On GitLab.com: For a top-level group.
 - On GitLab Self-Managed: For an instance.
@@ -431,6 +973,56 @@ once for the entire session instead.
 
 Session approvals apply to Chat only, not to flows.
 
+### Auto mode in your IDE
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/23687) in GitLab 19.7 with [feature flags](../../administration/feature_flags/_index.md) named `duo_auto_mode` and `duo_ide_default_flow`. `duo_auto_mode` is enabled by default. `duo_ide_default_flow` is disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by feature flags.
+> For more information, see the history.
+
+In GitLab for VS Code and the GitLab Duo plugin for JetBrains IDEs, GitLab Duo Developer
+sessions can run in auto mode. In auto mode, GitLab Duo can use tools without asking for approval.
+
+Auto mode in your IDE works the same way as
+[auto mode in the GitLab Duo CLI](../gitlab_duo_cli/use.md#auto-mode), and uses the same settings.
+If tool governance for local access is turned on for your top-level group, your
+[agent tool governance](../ai-governance/tool-governance.md#auto-mode) rules still apply.
+Otherwise, auto mode runs tools without approval.
+
+> [!warning]
+> GitLab Duo can make mistakes, and in auto mode it can run shell commands and change files
+> without asking first. Follow the precautions for auto mode in the GitLab Duo CLI.
+
+Prerequisites:
+
+- Auto mode [turned on](../gitlab_duo_cli/use.md#turn-auto-mode-on-or-off) for your project.
+
+To use auto mode:
+
+1. In a GitLab Duo Developer session, from the mode dropdown list,
+   select {{< external-ui text="Auto" >}}.
+1. Enter your prompt. Auto mode applies from that prompt onward.
+
+When the session is in {{< external-ui text="Build" >}} mode, you can also switch to auto mode
+when GitLab Duo asks you to approve a tool.
+Next to {{< external-ui text="Approve" >}}, open the dropdown list and select
+{{< external-ui text="Approve and enter auto mode" >}} to approve the tool and switch
+the session to auto mode.
+
+To stop using auto mode, select another mode from the mode dropdown list.
+
 ### Manage tool approvals
 
 Owners and administrators can control whether users can approve tools for a session. Settings cascade from instance to group to project.
@@ -457,7 +1049,10 @@ To configure default tool approval settings:
 
 1. In the top bar, select **Search or go to** and find your group.
 1. Select **Settings** > **GitLab Duo**.
-1. From the **Tool approval for session** dropdown list, select your preferred option.
+1. Select {{< ui text="AiPowered|Change configuration" >}}.
+1. Under {{< ui text="DuoAgentPlatform|Agent Platform" >}}, from the {{< ui text="AiPowered|Tool approval for sessions" >}} dropdown list, select your
+   preferred option.
+1. Select {{< ui text="Save changes" >}}.
 
 {{< /tab >}}
 
@@ -469,9 +1064,11 @@ Prerequisites:
 
 To configure default tool approval settings:
 
-1. In the upper-right corner, select **Admin**.
-1. Select **GitLab Duo**.
-1. From the **Tool approval for session** dropdown list, select your preferred option.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="GitLab Duo" >}}.
+1. Select {{< ui text="AiPowered|Change configuration" >}}.
+1. From the {{< ui text="AiPowered|Tool approval for sessions" >}} dropdown list, select your preferred option.
+1. Select {{< ui text="Save changes" >}}.
 
 {{< /tab >}}
 
@@ -483,9 +1080,11 @@ Prerequisites:
 
 To configure default tool approval settings:
 
-1. In the upper-right corner, select **Admin**.
-1. Select **GitLab Duo**.
-1. From the **Tool approval for session** dropdown list, select your preferred option.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="GitLab Duo" >}}.
+1. Select {{< ui text="AiPowered|Change configuration" >}}.
+1. From the {{< ui text="AiPowered|Tool approval for sessions" >}} dropdown list, select your preferred option.
+1. Select {{< ui text="Save changes" >}}.
 
 {{< /tab >}}
 
@@ -494,6 +1093,7 @@ To configure default tool approval settings:
 #### Manage group or project settings
 
 Configure tool approval settings for a specific group or project.
+For a top-level group on GitLab.com, configure the default settings instead.
 
 Prerequisites:
 
@@ -501,10 +1101,29 @@ Prerequisites:
 
 To configure tool approval settings:
 
-1. In the top bar, select **Search or go to** and find your group or project.
-1. Select **Settings** > **GitLab Duo**.
-1. For groups, from the **Tool approval for session** dropdown list, select your preferred option.
-1. For projects, select or clear the **Allow tool approval for session** checkbox.
+{{< tabs >}}
+
+{{< tab title="For a group" >}}
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="GitLab Duo features" >}}.
+1. From the {{< ui text="AiPowered|Tool approval for sessions" >}} dropdown list, select your preferred option.
+1. Select {{< ui text="Save changes" >}}.
+
+{{< /tab >}}
+
+{{< tab title="For a project" >}}
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="ProjectSettings|GitLab Duo" >}}.
+1. Turn the {{< ui text="AiPowered|Tool approval for sessions" >}} toggle on or off.
+1. Select {{< ui text="Save changes" >}}.
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 ### Approve tools in your local environment
 
@@ -529,39 +1148,28 @@ All approvals reset when you start a new conversation.
 
 ## Chat feature comparison
 
-| Capability                                              | GitLab Duo Non-Agentic Chat |                                                         GitLab Duo Agentic Chat                                                                                                           |
-| ------------                                            |------|                                                         -------------                                                                                                          |
-| Ask general programming questions |                       Yes  |                                                          Yes                                                                                                                   |
-| Get answers about an open file in the editor |     Yes  |                                                          Yes. Provide the path of the file in your question.                                                                   |
-| Provide context about specified files |                   Yes. Use `/include` to add a file to the conversation. <sup>1</sup> |        Yes. Provide the path of the file in your question.                                                                   |
-| Autonomously search project contents |                    No |                                                            Yes                                                                                                                   |
-| Autonomously create files and change files |              No |                                                            Yes. Ask it to change files. Note, it may overwrite changes that you have made manually and have not committed, yet.  |
-| Retrieve issues and MRs without specifying IDs |          No |                                                            Yes. Search by other criteria. For example, an MR or issue's title or assignee.                                       |
-| Combine information from multiple sources |               No |                                                            Yes                                                                                                                   |
-| Analyze pipeline logs |                                   Yes. Requires GitLab Duo Enterprise add-on. |                          Yes                                                                                                                   |
-| Restart a conversation |                                  Yes. Use `/new` or `/reset`. |                             Yes. Use `/new` or, if in the UI, `/reset`.                                                                                       |
-| Delete a conversation |                                   Yes, in the chat history.|                                             Yes, in the chat history                                                                                                            |
-| Create issues and MRs |                                   No |                                                            Yes                                                                                                                   |
-| Use Git read-only commands |                                                 No |                                                            Yes                                                  |
-| Use Git write commands |                                                 No |                                                            Yes, UI only                                                  |
-| Run Shell commands |                                      No |                                                            Yes, IDEs only                                                                                                        |
-| Run MCP tools |                                      No |                                                            Yes, IDEs only                                                                                                          |
-| Approve tools for a session |                        No |                                                            Yes, IDEs only                                                                                                          |
+| Capability                                     | GitLab Duo Non-Agentic Chat                                              | GitLab Duo Agentic Chat                                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Ask general programming questions              | Yes                                                                      | Yes                                                                                                               |
+| Get answers about an open file in the editor   | Yes                                                                      | Yes. Provide the path of the file in your question.                                                               |
+| Provide context about specified files          | Yes. Use `/include` to add a file to the conversation.[^not-in-ide-chat] | Yes. Provide the path of the file in your question. In the new IDE layout, you can also type `@` to add the file. |
+| Autonomously search project contents           | No                                                                       | Yes                                                                                                               |
+| Autonomously create files and change files     | No                                                                       | Yes. Ask it to change files. It might overwrite changes that you have made manually and have not committed yet.   |
+| Retrieve issues and MRs without specifying IDs | No                                                                       | Yes. Search by other criteria. For example, an MR or issue's title or assignee.                                   |
+| Combine information from multiple sources      | No                                                                       | Yes                                                                                                               |
+| Analyze pipeline logs                          | Yes. Requires GitLab Duo Enterprise add-on.                              | Yes                                                                                                               |
+| Restart a conversation                         | Yes. Use `/new` or `/reset`.                                             | Yes. Use `/new` or, if in the UI, `/reset`.                                                                       |
+| Delete a conversation                          | Yes, in the chat history.                                                | Yes, in the chat history                                                                                          |
+| Expire a conversation                          | Yes. By default, after 30 days of inactivity.[^expiration]               | Yes. Archived 30 days after you create it, regardless of use.                                                     |
+| Create issues and MRs                          | No                                                                       | Yes                                                                                                               |
+| Use Git read-only commands                     | No                                                                       | Yes                                                                                                               |
+| Use Git write commands                         | No                                                                       | Yes, UI only                                                                                                      |
+| Run Shell commands                             | No                                                                       | Yes, IDEs only                                                                                                    |
+| Run MCP tools                                  | No                                                                       | Yes, IDEs only                                                                                                    |
+| Approve tools for a session                    | No                                                                       | Yes, IDEs only                                                                                                    |
 
-**Footnotes**:
-
-1. Not available when using GitLab Duo Non-Agentic Chat in the Web IDE.
-
-## Troubleshooting
-
-When working with GitLab Duo Chat, you might encounter issues.
-
-For information on resolving these issues, see [Troubleshooting](troubleshooting.md).
-
-## Feedback
-
-Your feedback is valuable in helping us improve this feature.
-Share your experience in [issue 542198](https://gitlab.com/gitlab-org/gitlab/-/issues/542198).
+[^not-in-ide-chat]: Not available when using GitLab Duo Non-Agentic Chat in the Web IDE.
+[^expiration]: Administrators can [change how long Non-Agentic Chat conversations last before they expire](_index.md#configure-chat-conversation-expiration).
 
 ## Related topics
 

@@ -34,7 +34,7 @@ RSpec.describe Projects::EnableDeployKeyService do
   end
 
   it_behaves_like 'sends correct event type in audit event stream' do
-    let(:subject) { service.execute }
+    subject { service.execute }
 
     let_it_be(:event_type) { "deploy_key_added" }
   end

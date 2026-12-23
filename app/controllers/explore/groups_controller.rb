@@ -3,6 +3,8 @@
 class Explore::GroupsController < Explore::ApplicationController
   include GroupTree
 
+  before_action :check_explore_listing_rate_limit!, only: [:index]
+
   feature_category :groups_and_projects
   urgency :low
 
@@ -23,7 +25,7 @@ class Explore::GroupsController < Explore::ApplicationController
       visibility: Gitlab::VisibilityLevel.levels_for_user(current_user)
     }
 
-    render_group_tree GroupsFinder.new(current_user, finder_params).execute.limit(MAX_QUERY_SIZE)
+    render_group_tree group_tree_finder(finder_params).execute.limit(MAX_QUERY_SIZE)
   end
 end
 

@@ -67,6 +67,16 @@ RSpec.describe Ai::DuoWorkflows::CheckpointHeader, feature_category: :duo_agent_
     end
   end
 
+  describe '.in_reverse_checkpoint_order' do
+    it 'orders by thread_ts descending, so the first row is the newest checkpoint' do
+      create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-2')
+      create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-3')
+      create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-1')
+
+      expect(described_class.in_reverse_checkpoint_order.map(&:thread_ts)).to eq(%w[ts-3 ts-2 ts-1])
+    end
+  end
+
   describe '.for_current_thread' do
     it 'orders the group by thread_ts, so the last row is the newest checkpoint' do
       # Insert the newest thread_ts first: a higher id must not count as newer.
@@ -77,6 +87,67 @@ RSpec.describe Ai::DuoWorkflows::CheckpointHeader, feature_category: :duo_agent_
       # Assert on thread_ts, not the records: the composite primary key makes
       # object equality depend on workflow_created_at precision across reloads.
       expect(described_class.for_current_thread(1).map(&:thread_ts)).to eq(%w[ts-2 ts-3])
+    end
+  end
+
+  describe '.latest_per_workflow' do
+    let_it_be(:other_workflow) { create(:duo_workflows_workflow) }
+
+    it 'returns one newest header per workflow, breaking thread_ts ties by id', :aggregate_failures do
+      # Insert the newest thread_ts first: a higher id must not count as newer.
+      create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-2')
+      create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-1')
+      # A re-sent checkpoint appends a second row for the same thread_ts.
+      resent = create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-2')
+      create(:duo_workflows_checkpoint_header, workflow: other_workflow, thread_ts: 'ts-0')
+
+      latest = described_class.latest_per_workflow.index_by(&:workflow_id)
+
+      expect(latest.keys).to contain_exactly(workflow.id, other_workflow.id)
+      expect(latest[workflow.id].thread_ts).to eq('ts-2')
+      expect(latest[workflow.id].id.first).to eq(resent.id.first)
+      expect(latest[other_workflow.id].thread_ts).to eq('ts-0')
+    end
+  end
+
+  describe '.earliest_per_workflow' do
+    let_it_be(:other_workflow) { create(:duo_workflows_workflow) }
+
+    it 'returns one oldest header per workflow, breaking thread_ts ties by id', :aggregate_failures do
+      # Insert the oldest thread_ts last: a lower id must not count as older.
+      create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-2')
+      first = create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-1')
+      # A re-sent checkpoint appends a second row for the same thread_ts.
+      create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-1')
+      create(:duo_workflows_checkpoint_header, workflow: other_workflow, thread_ts: 'ts-0')
+
+      earliest = described_class.earliest_per_workflow.index_by(&:workflow_id)
+
+      expect(earliest.keys).to contain_exactly(workflow.id, other_workflow.id)
+      expect(earliest[workflow.id].thread_ts).to eq('ts-1')
+      expect(earliest[workflow.id].id.first).to eq(first.id.first)
+      expect(earliest[other_workflow.id].thread_ts).to eq('ts-0')
+    end
+  end
+
+  describe '#to_global_id' do
+    let_it_be(:persisted_header) { create(:duo_workflows_checkpoint_header, workflow: workflow) }
+
+    it 'returns a GlobalID with the first id element' do
+      gid = persisted_header.to_global_id
+
+      expect(gid).to be_a(GlobalID)
+      expect(gid.model_id).to eq(persisted_header.id.first.to_s)
+    end
+
+    # Compares the scalar id, not the whole composite key: the in-memory record keeps
+    # nanosecond precision and the reloaded one is truncated to microseconds by the
+    # column type, so the timestamps differ even for the same row.
+    it 'round-trips through GlobalID::Locator, as GraphQL subscription payloads do', :aggregate_failures do
+      located = GlobalID::Locator.locate(persisted_header.to_gid_param)
+
+      expect(located).to be_a(described_class)
+      expect(located.id.first).to eq(persisted_header.id.first)
     end
   end
 

@@ -20,7 +20,7 @@ query projectSecurityPolicyDetails(
             actionApprovers {
               allGroups {
                 id
-                webUrl
+                webPath @gl_introduced(version: "19.7.0")
                 fullPath
               }
               customRoles {
@@ -30,7 +30,7 @@ query projectSecurityPolicyDetails(
               roles
               users {
                 id
-                webUrl
+                webPath
                 name
               }
             }

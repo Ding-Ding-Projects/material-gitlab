@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: REST API to manage comments on issues, merge requests, snippets, epics, and wikis.
 title: Notes API
 ---
 
@@ -51,7 +52,43 @@ Read more on [pagination](rest/_index.md#pagination).
 ## Rate limits
 
 To help avoid abuse, you can limit your users to a specific number of `Create` requests per minute.
-For more information, see [Rate limits on note creation](../administration/settings/rate_limit_on_notes_creation.md).
+For more information, see [content creation rate limits](../rate_limits/content_creation.md).
+
+## Note body normalization
+
+When you create or update a note on an issue, merge request, epic, or commit, GitLab normalizes
+the body before saving it.
+This applies to notes sent through any API, including the
+[Discussions API](discussions.md), [Draft notes API](draft_notes.md), and [Commits API](commits.md).
+
+To normalize the body, GitLab does the following:
+
+- Runs and then removes any [quick actions](../user/project/quick_actions.md)
+- Removes carriage return characters (`\r`)
+- Removes trailing whitespace, including trailing newlines
+
+As a result, the `body` returned by later requests might not match the `body` you sent.
+Notes on snippets and wiki pages are saved as sent.
+
+## Comments and system notes
+
+Notes in this API can be user comments or [system notes](../user/project/system_notes.md)
+about changes to an object, for example when the title changes.
+The `system` attribute is `true` for system notes.
+
+To return only comments or only system notes, use the `activity_filter` parameter
+on list endpoints. Valid values are:
+
+- `all_notes` (default): Returns all notes.
+- `only_comments`: Returns only user comments.
+- `only_activity`: Returns only system notes.
+
+The GraphQL API documents the same filter values as
+[`NotesFilterType`](graphql/reference/enums.md#notesfiltertype).
+
+For the difference between notes, discussions, and discussion notes, see
+[Understand note types in the API](discussions.md#understand-note-types-in-the-api)
+in the Discussions API.
 
 ## Issues
 
@@ -72,6 +109,7 @@ GET /projects/:id/issues/:issue_iid/notes?activity_filter=only_comments
 | `activity_filter` | string      | no       | Filter notes by activity type. Valid values: `all_notes`, `only_comments`, `only_activity`. Default is `all_notes` |
 | `sort`      | string            | no       | Return issue notes sorted in `asc` or `desc` order. Default is `desc` |
 | `order_by`  | string            | no       | Return issue notes ordered by `created_at` or `updated_at` fields. Default is `created_at` |
+{.sortable}
 
 ```json
 [
@@ -156,6 +194,11 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 
 Creates a note for a specified project issue.
 
+When [quick actions](../user/project/quick_actions.md) in the note return messages,
+the `201 Created` response includes a `summary` array.
+This endpoint does not apply some quick actions, such as `/status`.
+For these quick actions, `summary` includes an error message.
+
 ```plaintext
 POST /projects/:id/issues/:issue_iid/notes
 ```
@@ -170,6 +213,7 @@ Parameters:
 | `confidential` | boolean           | no       | **Deprecated**: Renamed to `internal`. The confidential flag of a note. Default is false. |
 | `internal`     | boolean           | no       | The internal flag of a note. Overrides `confidential` when both parameters are submitted. Default is false. |
 | `created_at`   | string            | no       | Date time string, ISO 8601 formatted. It must be after 1970-01-01. Example: `2016-03-11T03:45:40Z` (requires administrator or project/group owner rights) |
+{.sortable}
 
 ```shell
 curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -193,6 +237,7 @@ Parameters:
 | `note_id`      | integer           | yes      | The ID of a note. |
 | `body`         | string            | no       | The content of a note. Limited to 1,000,000 characters. |
 | `confidential` | boolean           | no       | **Deprecated**. The confidential flag of a note. Default is false. |
+{.sortable}
 
 ```shell
 curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -222,7 +267,7 @@ curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
 
 ## Snippets
 
-The Snippets Notes API is intended for project-level snippets, and not for personal snippets.
+The Snippets Notes API is intended for project snippets, not personal snippets.
 
 ### List all snippet notes
 
@@ -231,12 +276,14 @@ Lists all notes for a specified snippet. Snippet notes are comments users can po
 ```plaintext
 GET /projects/:id/snippets/:snippet_id/notes
 GET /projects/:id/snippets/:snippet_id/notes?sort=asc&order_by=updated_at
+GET /projects/:id/snippets/:snippet_id/notes?activity_filter=only_comments
 ```
 
 | Attribute    | Type              | Required | Description |
 |--------------|-------------------|----------|-------------|
 | `id`         | integer or string | yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) |
 | `snippet_id` | integer           | yes      | The ID of a project snippet |
+| `activity_filter` | string      | no       | Filter notes by activity type. Valid values: `all_notes`, `only_comments`, `only_activity`. Default is `all_notes` |
 | `sort`       | string            | no       | Return snippet notes sorted in `asc` or `desc` order. Default is `desc` |
 | `order_by`   | string            | no       | Return snippet notes ordered by `created_at` or `updated_at` fields. Default is `created_at` |
 
@@ -313,7 +360,7 @@ Parameters:
 
 ```shell
 curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
-  --url "https://gitlab.example.com/api/v4/projects/5/snippet/11/notes?body=note"
+  --url "https://gitlab.example.com/api/v4/projects/5/snippets/11/notes?body=note"
 ```
 
 ### Update a snippet note
@@ -368,12 +415,14 @@ Lists all notes for a specified merge request.
 ```plaintext
 GET /projects/:id/merge_requests/:merge_request_iid/notes
 GET /projects/:id/merge_requests/:merge_request_iid/notes?sort=asc&order_by=updated_at
+GET /projects/:id/merge_requests/:merge_request_iid/notes?activity_filter=only_comments
 ```
 
 | Attribute           | Type              | Required | Description |
 |---------------------|-------------------|----------|-------------|
 | `id`                | integer or string | yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) |
 | `merge_request_iid` | integer           | yes      | The IID of a project merge request |
+| `activity_filter` | string      | no       | Filter notes by activity type. Valid values: `all_notes`, `only_comments`, `only_activity`. Default is `all_notes` |
 | `sort`              | string            | no       | Return merge request notes sorted in `asc` or `desc` order. Default is `desc` |
 | `order_by`          | string            | no       | Return merge request notes ordered by `created_at` or `updated_at` fields. Default is `created_at` |
 
@@ -452,6 +501,7 @@ Parameters:
 | `created_at`                  | string            | no       | Date time string, ISO 8601 formatted. Example: `2016-03-11T03:45:40Z` (requires administrator or project/group owner rights) |
 | `internal`                    | boolean           | no       | The internal flag of a note. Default is false. |
 | `merge_request_diff_head_sha` | string            | no       | Required for the [`/merge`](../user/project/quick_actions.md#merge) quick action. The SHA of the head commit, which ensures the merge request wasn't updated after the API request was sent. |
+{.sortable}
 
 ```shell
 curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -475,6 +525,7 @@ Parameters:
 | `note_id`           | integer           | no       | The ID of a note |
 | `body`              | string            | yes      | The content of a note. Limited to 1,000,000 characters. |
 | `confidential`      | boolean           | no       | **Deprecated**. The confidential flag of a note. Default is false. |
+{.sortable}
 
 ```shell
 curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -530,12 +581,14 @@ Lists all notes for a specified epic. Epic notes are comments users can post to 
 ```plaintext
 GET /groups/:id/epics/:epic_id/notes
 GET /groups/:id/epics/:epic_id/notes?sort=asc&order_by=updated_at
+GET /groups/:id/epics/:epic_id/notes?activity_filter=only_comments
 ```
 
 | Attribute  | Type              | Required | Description |
 |------------|-------------------|----------|-------------|
 | `id`       | integer or string | yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group |
 | `epic_id`  | integer           | yes      | The ID of a group epic |
+| `activity_filter` | string      | no       | Filter notes by activity type. Valid values: `all_notes`, `only_comments`, `only_activity`. Default is `all_notes` |
 | `sort`     | string            | no       | Return epic notes sorted in `asc` or `desc` order. Default is `desc` |
 | `order_by` | string            | no       | Return epic notes ordered by `created_at` or `updated_at` fields. Default is `created_at` |
 
@@ -610,6 +663,7 @@ Parameters:
 | `id`           | integer or string | yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group |
 | `confidential` | boolean           | no       | **Deprecated**: Renamed to `internal`. The confidential flag of a note. Default is `false`. |
 | `internal`     | boolean           | no       | The internal flag of a note. Overrides `confidential` when both parameters are submitted. Default is `false`. |
+{.sortable}
 
 ```shell
 curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -633,6 +687,7 @@ Parameters:
 | `note_id`      | integer           | yes      | The ID of a note |
 | `body`         | string            | yes      | The content of a note. Limited to 1,000,000 characters. |
 | `confidential` | boolean           | no       | **Deprecated**. The confidential flag of a note. Default is false. |
+{.sortable}
 
 ```shell
 curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -673,6 +728,7 @@ Lists all notes for a specified project wiki page. Project wiki notes are commen
 ```plaintext
 GET /projects/:id/wiki_pages/:wiki_page_meta_id/notes
 GET /projects/:id/wiki_pages/:wiki_page_meta_id/notes?sort=asc&order_by=updated_at
+GET /projects/:id/wiki_pages/:wiki_page_meta_id/notes?activity_filter=only_comments
 ```
 
 Parameters:
@@ -681,6 +737,7 @@ Parameters:
 |------------|-------------------|----------|-------------|
 | `id`       | integer or string | yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) |
 | `wiki_page_meta_id`  | integer           | yes      | The ID of a wiki page meta |
+| `activity_filter` | string      | no       | Filter notes by activity type. Valid values: `all_notes`, `only_comments`, `only_activity`. Default is `all_notes` |
 | `sort`     | string            | no       | Return wiki page notes sorted in `asc` or `desc` order. Default is `desc` |
 | `order_by` | string            | no       | Return wiki page notes ordered by `created_at` or `updated_at` fields. Default is `created_at` |
 
@@ -823,12 +880,14 @@ Lists all notes for a specified group wiki page. Group wiki notes are comments u
 ```plaintext
 GET /groups/:id/wiki_pages/:wiki_page_meta_id/notes
 GET /groups/:id/wiki_pages/:wiki_page_meta_id/notes?sort=asc&order_by=updated_at
+GET /groups/:id/wiki_pages/:wiki_page_meta_id/notes?activity_filter=only_comments
 ```
 
 | Attribute  | Type              | Required | Description |
 |------------|-------------------|----------|-------------|
 | `id`       | integer or string | yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group |
 | `wiki_page_meta_id`  | integer           | yes      | The ID of a wiki page meta |
+| `activity_filter` | string      | no       | Filter notes by activity type. Valid values: `all_notes`, `only_comments`, `only_activity`. Default is `all_notes` |
 | `sort`     | string            | no       | Return wiki page notes sorted in `asc` or `desc` order. Default is `desc` |
 | `order_by` | string            | no       | Return wiki page notes ordered by `created_at` or `updated_at` fields. Default is `created_at` |
 

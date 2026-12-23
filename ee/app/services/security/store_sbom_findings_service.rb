@@ -3,12 +3,9 @@
 module Security
   class StoreSbomFindingsService < StoreFindingsService
     extend ::Gitlab::Utils::Override
+    include ::Gitlab::Utils::Executable
 
     attr_reader :existing_finding_uuids
-
-    def self.execute(...)
-      new(...).execute
-    end
 
     def initialize(security_scan, scanner, report, deduplicated_finding_uuids, existing_finding_uuids)
       super(security_scan, scanner, report, deduplicated_finding_uuids)

@@ -216,7 +216,7 @@ RSpec.describe 'Epics through GroupQuery', feature_category: :portfolio_manageme
         end
       end
 
-      context 'query performance' do
+      context 'for query performance' do
         let_it_be(:child_epic) { create(:epic, group: group, parent: create(:epic, group: group)) }
 
         let(:epic_node) do
@@ -250,7 +250,7 @@ RSpec.describe 'Epics through GroupQuery', feature_category: :portfolio_manageme
         end
       end
 
-      context 'using OR label filter' do
+      context 'when using OR label filter' do
         let_it_be(:label1) { create(:group_label, group: group) }
         let_it_be(:label2) { create(:group_label, group: group) }
         let_it_be(:label_epic1) { create(:labeled_epic, group: group, labels: [label1]) }
@@ -292,7 +292,7 @@ RSpec.describe 'Epics through GroupQuery', feature_category: :portfolio_manageme
         end
       end
 
-      context 'using OR author filter' do
+      context 'when using OR author filter' do
         let_it_be(:epic3) { create(:epic, group: group) }
         let_it_be(:epic4) { create(:epic, group: group) }
 
@@ -329,6 +329,22 @@ RSpec.describe 'Epics through GroupQuery', feature_category: :portfolio_manageme
             expect_array_response([epic4.to_global_id.to_s, epic3.to_global_id.to_s,
               epic2.to_global_id.to_s, epic.to_global_id.to_s])
           end
+        end
+      end
+
+      context 'with milestone_title argument and title sort' do
+        let_it_be(:milestone) { create(:milestone, group: group) }
+
+        before_all do
+          create_list(:issue, 2, project: project, milestone: milestone, epic: epic2)
+          create(:issue, project: project, milestone: milestone, epic: epic)
+        end
+
+        it 'returns each matching epic once in title order', :aggregate_failures do
+          post_graphql(query({ milestone_title: milestone.title, sort: :TITLE_ASC }), current_user: user)
+
+          expect(graphql_errors).to be_nil
+          expect_array_response([epic2.to_global_id.to_s, epic.to_global_id.to_s])
         end
       end
 
@@ -378,6 +394,29 @@ RSpec.describe 'Epics through GroupQuery', feature_category: :portfolio_manageme
         it_behaves_like 'query with a search term' do
           let(:issuable_data) { epics_data }
           let(:issuable) { epic2 }
+        end
+      end
+
+      context 'with an ancestor group milestone on a subgroup' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be(:subgroup_project) { create(:project, :public, group: subgroup) }
+        let_it_be(:subgroup_epic) { create(:epic, group: subgroup) }
+        let_it_be(:milestone) { create(:milestone, group: group) }
+
+        before_all do
+          create(:issue, project: subgroup_project, milestone: milestone, epic: subgroup_epic)
+          create(:issue, project: project, milestone: milestone, epic: epic2)
+        end
+
+        it 'returns matching subgroup epics without the ancestor group epics', :aggregate_failures do
+          args = { milestone_title: milestone.title, include_descendant_groups: false }
+          subgroup_query = graphql_query_for('group', { 'fullPath' => subgroup.full_path },
+            query_graphql_field('epics', args, epic_node))
+
+          post_graphql(subgroup_query, current_user: user)
+
+          expect(graphql_errors).to be_nil
+          expect_array_response([subgroup_epic.to_global_id.to_s])
         end
       end
     end
@@ -609,7 +648,6 @@ RSpec.describe 'Epics through GroupQuery', feature_category: :portfolio_manageme
   end
 
   def execute_query
-    stub_last_activity_update
     query = graphql_query_for(
       :group,
       { full_path: group.full_path },

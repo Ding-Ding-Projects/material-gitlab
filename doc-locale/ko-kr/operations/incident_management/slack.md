@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Slack용 GitLab 앱을 사용하여 Slack에서 직접 GitLab 이슈를 관리합니다. 여기에는 이슈 선언, 빠른 작업 사용, 알림 수신이 포함됩니다."
 title: Slack을 위한 이슈 관리
 ---

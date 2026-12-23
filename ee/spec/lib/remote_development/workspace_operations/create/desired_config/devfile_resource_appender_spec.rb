@@ -229,7 +229,7 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Create::DesiredConfig::De
 
     it "includes a ResourceQuota resource" do
       result = appended_context[:desired_config_array]
-      kinds = result.map { |r| r[:kind] }
+      kinds = result.pluck(:kind)
       expect(kinds).to include("ResourceQuota")
     end
   end
@@ -239,7 +239,7 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Create::DesiredConfig::De
 
     it "does not include a ResourceQuota resource" do
       result = appended_context[:desired_config_array]
-      kinds = result.map { |r| r[:kind] }
+      kinds = result.pluck(:kind)
       expect(kinds).not_to include("ResourceQuota")
     end
   end

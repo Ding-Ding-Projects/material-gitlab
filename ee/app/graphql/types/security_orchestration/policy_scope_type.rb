@@ -7,6 +7,8 @@ module Types
 
       authorize []
 
+      authorize_granular_token parent_authorizes: :read_security_policy
+
       field :match_mode, PolicyScopeMatchModeEnum,
         null: false,
         description: 'Specifies how multiple policy scope conditions are combined.',

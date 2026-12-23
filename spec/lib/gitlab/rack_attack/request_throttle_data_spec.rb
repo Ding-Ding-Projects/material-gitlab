@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fast_spec_helper'
+require 'labkit/rate_limit'
 
 RSpec.describe Gitlab::RackAttack::RequestThrottleData, feature_category: :rate_limiting do
   let(:throttle_data) do
@@ -97,11 +98,64 @@ RSpec.describe Gitlab::RackAttack::RequestThrottleData, feature_category: :rate_
       )
       expect(data.retry_after).to eq(1)
     end
+
+    context 'with reset_at' do
+      let(:now) { Time.utc(2021, 1, 5, 10, 29, 30) }
+
+      def build(reset_at)
+        described_class.new(
+          name: 'test', period: 60, limit: 100, observed: 100, now: now.to_i, reset_at: reset_at
+        )
+      end
+
+      it 'returns the seconds until reset_at when it falls before the next clock boundary' do
+        expect(build(now + 15).retry_after).to eq(15)
+      end
+
+      it 'returns the seconds until reset_at when it falls after the next clock boundary' do
+        expect(build(now + 45).retry_after).to eq(45)
+      end
+
+      it 'rounds a fractional remaining time up' do
+        expect(build(now + 14.2).retry_after).to eq(15)
+      end
+
+      it 'returns at least 1 second when reset_at is now' do
+        expect(build(now).retry_after).to eq(1)
+      end
+
+      it 'returns at least 1 second when reset_at is already in the past' do
+        expect(build(now - 5).retry_after).to eq(1)
+      end
+    end
   end
 
   describe '#reset_time' do
     it 'calculates correct reset time' do
       expect(throttle_data.reset_time).to eq(Time.utc(2021, 1, 5, 11, 0, 0))
+    end
+
+    context 'with reset_at' do
+      let(:now) { Time.utc(2021, 1, 5, 10, 29, 30) }
+      let(:reset_at) { Time.utc(2021, 1, 5, 10, 29, 45) }
+
+      let(:data) do
+        described_class.new(
+          name: 'test', period: 60, limit: 100, observed: 100, now: now.to_i, reset_at: reset_at
+        )
+      end
+
+      it 'returns reset_at instead of the clock-aligned boundary' do
+        expect(data.reset_time).to eq(reset_at)
+      end
+
+      it 'stays at now plus retry_after when reset_at has a fractional second' do
+        fractional = described_class.new(
+          name: 'test', period: 60, limit: 100, observed: 100, now: now.to_i, reset_at: now + 14.2
+        )
+
+        expect(fractional.reset_time).to eq(now + fractional.retry_after)
+      end
     end
   end
 
@@ -124,6 +178,14 @@ RSpec.describe Gitlab::RackAttack::RequestThrottleData, feature_category: :rate_
       expect(data.limit).to eq(3600)
       expect(data.observed).to eq(3700)
       expect(data.now).to eq(Time.utc(2021, 1, 5, 10, 29, 30).to_i)
+    end
+
+    it 'keeps the clock-aligned reset math because Rack::Attack counters are clock-aligned' do
+      data = described_class.from_rack_attack('throttle_unauthenticated', match_data)
+
+      expect(data.reset_at).to be_nil
+      expect(data.retry_after).to eq(1830)
+      expect(data.reset_time).to eq(Time.utc(2021, 1, 5, 11, 0, 0))
     end
 
     context 'when name is nil' do
@@ -191,16 +253,100 @@ RSpec.describe Gitlab::RackAttack::RequestThrottleData, feature_category: :rate_
       expect(data.observed).to eq(3700)
     end
 
-    it 'produces headers byte-identical to the Rack::Attack path for equivalent inputs' do
-      freeze_time do
-        now = Time.current.to_i
-        labkit = described_class.from_labkit_result(name: 'throttle_authenticated_api', result: result)
-        rack_attack = described_class.from_rack_attack(
-          'throttle_authenticated_api',
-          { count: 3700, period: 3600, limit: 3600, epoch_time: now }
-        )
+    it 'passes labkit reset_at through' do
+      data = described_class.from_labkit_result(name: 'throttle_authenticated_api', result: result)
 
-        expect(labkit.throttled_response_headers).to eq(rack_attack.throttled_response_headers)
+      expect(data.reset_at).to eq(info.reset_at)
+    end
+
+    context 'when the counter TTL is reported' do
+      let(:now) { Time.utc(2021, 1, 5, 11, 27, 9) }
+      let(:reset_at) { now + 51 }
+
+      let(:info) do
+        instance_double(
+          Labkit::RateLimit::Result::Info,
+          resolved_limit: 3600,
+          resolved_period: 60,
+          count: 3700,
+          remaining: 0,
+          reset_at: reset_at
+        )
+      end
+
+      it 'derives Retry-After and the reset headers from the counter TTL' do
+        travel_to(now) do
+          headers = described_class
+            .from_labkit_result(name: 'throttle_authenticated_api', result: result)
+            .throttled_response_headers
+
+          expect(headers['Retry-After']).to eq('51')
+          expect(headers['RateLimit-Reset']).to eq(reset_at.to_i.to_s)
+          expect(headers['RateLimit-ResetTime']).to eq(reset_at.httpdate)
+        end
+      end
+    end
+
+    context 'when the window started after the previous clock boundary' do
+      let(:now) { Time.utc(2021, 1, 5, 11, 27, 9) }
+      let(:reset_at) { now + 58 }
+
+      let(:info) do
+        instance_double(
+          Labkit::RateLimit::Result::Info,
+          resolved_limit: 3600,
+          resolved_period: 60,
+          count: 3700,
+          remaining: 0,
+          reset_at: reset_at
+        )
+      end
+
+      it 'does not tell the client to retry at the next clock boundary' do
+        travel_to(now) do
+          labkit = described_class.from_labkit_result(name: 'throttle_authenticated_api', result: result)
+          rack_attack = described_class.from_rack_attack(
+            'throttle_authenticated_api',
+            { count: 3700, period: 60, limit: 3600, epoch_time: now.to_i }
+          )
+
+          expect(rack_attack.retry_after).to eq(51)
+          expect(labkit.retry_after).to eq(58)
+        end
+      end
+    end
+
+    context 'when conceal_reset is set' do
+      let(:now) { Time.utc(2021, 1, 5, 11, 27, 9) }
+
+      def result_for(reset_at)
+        instance_double(
+          Labkit::RateLimit::Result,
+          info: instance_double(
+            Labkit::RateLimit::Result::Info,
+            resolved_limit: 60, resolved_period: 3600, count: 61, remaining: 0, reset_at: reset_at
+          )
+        )
+      end
+
+      def headers_for(reset_at)
+        travel_to(now) do
+          described_class
+            .from_labkit_result(name: 'shared_name', result: result_for(reset_at), conceal_reset: true)
+            .throttled_response_headers
+        end
+      end
+
+      it 'reports a full period whatever the counter TTL' do
+        expect(headers_for(now + 600)).to include(
+          'Retry-After' => '3600',
+          'RateLimit-Reset' => (now + 3600).to_i.to_s,
+          'RateLimit-ResetTime' => (now + 3600).httpdate
+        )
+      end
+
+      it 'returns the same headers for counters with different reset_at values' do
+        expect(headers_for(now + 600)).to eq(headers_for(now + 3300))
       end
     end
 

@@ -6,7 +6,7 @@ RSpec.describe Resolvers::IncidentManagement::IssuableResourceLinksResolver, fea
   include GraphqlHelpers
 
   let_it_be(:current_user) { create(:user) }
-  let_it_be(:project) { create(:project) }
+  let_it_be(:project) { create(:project, reporters: current_user) }
   let_it_be(:incident) { create(:incident, project: project) }
   let_it_be(:first_issuable_resource_link) { create(:issuable_resource_link, issue: incident) }
   let_it_be(:second_issuable_resource_link) { create(:issuable_resource_link, issue: incident) }
@@ -20,7 +20,6 @@ RSpec.describe Resolvers::IncidentManagement::IssuableResourceLinksResolver, fea
 
   before do
     stub_licensed_features(issuable_resource_links: true)
-    project.add_reporter(current_user)
   end
 
   specify do
@@ -35,7 +34,7 @@ RSpec.describe Resolvers::IncidentManagement::IssuableResourceLinksResolver, fea
   end
 
   context 'when user does not have permissions' do
-    before do
+    before_all do
       project.add_guest(current_user)
     end
 

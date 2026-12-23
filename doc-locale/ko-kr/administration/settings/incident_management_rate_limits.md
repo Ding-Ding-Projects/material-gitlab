@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 인바운드 인시던트 관리 알림에 대한 속도 제한을 구성합니다. 알림 과부하를 방지하기 위해 프로젝트당 최대 요청 수와 시간 범위를 설정합니다.
 gitlab_dedicated: yes
 title: 인시던트 관리 속도 제한

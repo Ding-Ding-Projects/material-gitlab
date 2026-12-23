@@ -19,11 +19,13 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
   let_it_be(:epic1) { create(:epic, group: group, title: 'Beta') }
   let_it_be(:epic2) { create(:epic, group: group, title: 'Alpha') }
 
+  let(:board_path) { project_boards_path(project) }
+
   before do
     stub_licensed_features(epics: true, swimlanes: true)
 
     sign_in(user)
-    load_board project_boards_path(project)
+    load_board board_path
     load_epic_swimlanes
     load_unassigned_issues
   end
@@ -40,7 +42,7 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
     end
   end
 
-  context 'drag and drop issue' do
+  context 'when dragging and dropping issue' do
     let_it_be(:issue2) { create(:issue, project: project) }
     let_it_be(:issue3) { create(:issue, project: project, state: :closed) }
     let_it_be(:issue4) { create(:issue, project: project) }
@@ -93,7 +95,12 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
       drag(list_from_index: 6, list_to_index: 3)
 
       wait_for_board_cards_in_second_epic(0, 1)
-      wait_for_board_cards_in_unassigned_lane(0, 0)
+
+      within_testid('board-lane-unassigned-issues') do
+        page.within(first(".board")) do
+          expect(page).to have_css('.board-card', count: 0)
+        end
+      end
     end
 
     it 'between lists within epic lane' do
@@ -105,7 +112,12 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
       wait_for_board_cards(1, 1)
       wait_for_board_cards(2, 2)
       wait_for_board_cards_in_first_epic(0, 0)
-      wait_for_board_cards_in_first_epic(1, 1)
+
+      page.within(first("[data-testid='board-epic-lane-issues']")) do
+        page.within(all(".board")[1]) do
+          expect(page).to have_css('.board-card', count: 1)
+        end
+      end
     end
 
     it 'between lists within unassigned lane' do
@@ -118,7 +130,12 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
       wait_for_board_cards(1, 1)
       wait_for_board_cards(2, 2)
       wait_for_board_cards_in_unassigned_lane(0, 0)
-      wait_for_board_cards_in_unassigned_lane(1, 1)
+
+      within_testid('board-lane-unassigned-issues') do
+        page.within(all(".board")[1]) do
+          expect(page).to have_css('.board-card', count: 1)
+        end
+      end
     end
 
     it 'between lists and epics' do
@@ -130,12 +147,53 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
 
         wait_for_board_cards(2, 0)
         wait_for_board_cards(3, 2)
-        wait_for_board_cards_in_first_epic(2, 2)
+
+        page.within(first("[data-testid='board-epic-lane-issues']")) do
+          page.within(all(".board")[2]) do
+            expect(page).to have_css('.board-card', count: 2)
+          end
+        end
       end
     end
   end
 
-  context 'drag and drop list' do
+  context 'when issues from different projects share an iid on a group board' do
+    let_it_be(:other_project) { create(:project, :public, group: group) }
+    let_it_be(:other_issue) { create(:issue, project: other_project, iid: issue1.iid) }
+    let_it_be(:group_board) { create(:board, group: group) }
+    let_it_be(:group_label) { create(:group_label, group: group, name: 'Doing') }
+    let_it_be(:group_list) { create(:list, board: group_board, label: group_label, position: 0) }
+
+    let(:board_path) { group_board_path(group, group_board) }
+
+    it 'moves and relabels the dragged issue only' do
+      resize_window(2000, 1200)
+
+      within_testid('board-lane-unassigned-issues') do
+        cards = first('.board').all('.board-card', count: 2)
+        expect(cards.first).to have_text(issue1.title)
+        expect(cards.last).to have_text(other_issue.title)
+
+        doing_cell = find(".board-cell[data-list-id='gid://gitlab/List/#{group_list.id}']")
+        cards.last.drag_to(doing_cell)
+
+        page.within(doing_cell) do
+          expect(page).to have_css('.board-card', count: 1)
+          expect(page).to have_text(other_issue.title)
+        end
+      end
+
+      # The card moves on the optimistic response, so wait for the server write.
+      wait_for('dragged issue to be relabelled', polling_interval: 0.1) do
+        other_issue.reload.labels.include?(group_label)
+      end
+
+      expect(other_issue.reload.labels).to contain_exactly(group_label)
+      expect(issue1.reload.labels).to contain_exactly(label)
+    end
+  end
+
+  context 'when dragging and dropping list' do
     let_it_be(:label2) { create(:label, project: project, name: 'Label 2') }
     let_it_be(:list2) { create(:list, board: board, label: label2, position: 1) }
 
@@ -147,8 +205,8 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
 
       wait_for_requests
 
-      expect(find_board_list_header(2)).to have_content(label2.title)
-      expect(find_board_list_header(3)).to have_content(label.title)
+      expect(find_board_list_header(2)).to have_text(label2.title)
+      expect(find_board_list_header(3)).to have_text(label.title)
       expect(list.reload.position).to eq(1)
       expect(list2.reload.position).to eq(0)
     end
@@ -170,14 +228,14 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
 
   def wait_for_board_cards(board_number, expected_cards)
     page.within(find(".board-swimlanes-headers .board:nth-child(#{board_number})")) do
-      expect(page.find('.board-header')).to have_content(expected_cards.to_s)
+      expect(page.find('.board-header')).to have_text(expected_cards.to_s)
     end
   end
 
   def wait_for_board_cards_in_first_epic(board_number, expected_cards)
-    page.within(all("[data-testid='board-epic-lane-issues']")[0]) do
+    page.within(first("[data-testid='board-epic-lane-issues']")) do
       page.within(all(".board")[board_number]) do
-        expect(page).to have_selector('.board-card', count: expected_cards)
+        expect(page).to have_css('.board-card', count: expected_cards)
       end
     end
   end
@@ -185,7 +243,7 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
   def wait_for_board_cards_in_second_epic(board_number, expected_cards)
     page.within(all("[data-testid='board-epic-lane-issues']")[1]) do
       page.within(all(".board")[board_number]) do
-        expect(page).to have_selector('.board-card', count: expected_cards)
+        expect(page).to have_css('.board-card', count: expected_cards)
       end
     end
   end
@@ -193,7 +251,7 @@ RSpec.describe 'epics swimlanes', :js, feature_category: :planning_views do
   def wait_for_board_cards_in_unassigned_lane(board_number, expected_cards)
     within_testid('board-lane-unassigned-issues') do
       page.within(all(".board")[board_number]) do
-        expect(page).to have_selector('.board-card', count: expected_cards)
+        expect(page).to have_css('.board-card', count: expected_cards)
       end
     end
   end

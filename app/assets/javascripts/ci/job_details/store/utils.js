@@ -1,5 +1,5 @@
 import { isEmpty } from 'lodash-es';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 
 /**
  * Filters out lines that have an offset lower than the offset provided.
@@ -74,14 +74,17 @@ export const logLinesParser = (
 
     if (content.length) {
       lineNumber += 1;
-      lines.push({
-        offset,
-        lineNumber,
-        content,
-        ...(timestamp ? { time: extractTime(timestamp) } : {}),
-        ...(section ? { section } : {}),
-        ...(isHeader ? { isHeader: true } : {}),
-      });
+      // Frozen so Vue does not make every line reactive; lines never change after parsing.
+      lines.push(
+        Object.freeze({
+          offset,
+          lineNumber,
+          content,
+          ...(timestamp ? { time: extractTime(timestamp) } : {}),
+          ...(section ? { section } : {}),
+          ...(isHeader ? { isHeader: true } : {}),
+        }),
+      );
     }
 
     // root level lines have no section, skip creating one

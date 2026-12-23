@@ -41,6 +41,14 @@ RSpec.describe 'Destroy a Maven registry', feature_category: :virtual_registry d
     stub_licensed_features(packages_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :delete_maven_virtual_registry do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { maven_delete_mutation }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   shared_examples 'returning error message' do
     let(:error_msg) do
       "The resource that you are attempting to access does " \

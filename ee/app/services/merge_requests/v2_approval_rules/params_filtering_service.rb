@@ -7,7 +7,7 @@ module MergeRequests
 
       override :execute
       def execute
-        params.delete(:v2_approval_rules_attributes) unless current_user.can?(:update_approvers, target)
+        params.delete(:v2_approval_rules_attributes) unless Ability.allowed?(current_user, :update_approvers, target)
 
         filter_non_user_defined_rules if updating?
         params.delete(:reset_approval_rules_to_defaults) unless updating?
@@ -42,7 +42,7 @@ module MergeRequests
         @visible_user_ids = params[:v2_approval_rules_attributes].flat_map { |hash| hash[:approver_user_ids] }
         return unless @visible_user_ids.present?
 
-        @visible_user_ids = project.members_among(::User.id_in(@visible_user_ids)).pluck(:id)
+        @visible_user_ids = project.team.members_among(::User.id_in(@visible_user_ids)).pluck(:id)
         # rubocop: enable CodeReuse/ActiveRecord
         # rubocop: enable Database/AvoidUsingPluckWithoutLimit
       end

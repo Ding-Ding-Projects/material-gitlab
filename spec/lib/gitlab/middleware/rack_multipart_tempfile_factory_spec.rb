@@ -38,7 +38,7 @@ RSpec.describe Gitlab::Middleware::RackMultipartTempfileFactory do
     }
   end
 
-  subject { described_class.new(app) }
+  subject(:middleware) { described_class.new(app) }
 
   context 'for a multipart request' do
     let(:env) { Rack::MockRequest.env_for('/', multipart_fixture) }
@@ -50,13 +50,13 @@ RSpec.describe Gitlab::Middleware::RackMultipartTempfileFactory do
       expect(Rack::Multipart::Parser::TEMPFILE_FACTORY).to receive(:call).and_return(tempfile)
       expect(tempfile).to receive(:unlink).and_call_original
 
-      subject.call(env)
+      middleware.call(env)
 
       expect(tempfile.path).to be_nil
     end
 
     it 'processes the request as normal' do
-      expect(subject.call(env)).to eq([200, { 'Content-Type' => 'image/jpeg' }, [file_contents]])
+      expect(middleware.call(env)).to eq([200, { 'Content-Type' => 'image/jpeg' }, [file_contents]])
     end
   end
 
@@ -65,7 +65,7 @@ RSpec.describe Gitlab::Middleware::RackMultipartTempfileFactory do
 
     it 'does nothing' do
       expect(Rack::Multipart::Parser::TEMPFILE_FACTORY).not_to receive(:call)
-      expect(subject.call(env)).to eq([204, {}, []])
+      expect(middleware.call(env)).to eq([204, {}, []])
     end
   end
 end

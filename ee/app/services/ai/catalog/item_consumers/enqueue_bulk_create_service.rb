@@ -6,23 +6,29 @@ module Ai
       class EnqueueBulkCreateService
         include Gitlab::Utils::StrongMemoize
 
-        def initialize(current_user:, item:, project_ids:, trigger_types: nil, trigger_filter: nil, pinned_version: nil)
+        def initialize(
+          current_user:, item:, project_ids:, trigger_types: nil, trigger_filter: nil,
+          trigger_goals: nil, pinned_version: nil)
           @current_user = current_user
           @item = item
           @project_ids = GitlabSchema.parse_gids(project_ids, expected_type: ::Project).map(&:model_id).uniq
           @trigger_types = trigger_types
           @trigger_filter = trigger_filter
+          @trigger_goals = trigger_goals
           @pinned_version = pinned_version
         end
 
         def execute
           return error(foundational_item_message) if item.foundational? && !item.third_party_flow?
+          return error(factory_not_supported_message) if item.software_factory?
           return error(trigger_types_required_message) if should_have_trigger_types? && trigger_types.blank?
-          return error(trigger_types_not_supported_message) if !should_have_trigger_types? && trigger_types.present?
-          return error(trigger_filter_not_supported_message) if !should_have_trigger_types? && trigger_filter.present?
+
+          unsupported_argument = unsupported_trigger_argument_message
+          return error(unsupported_argument) if unsupported_argument
+
           return error(version_not_released_message) if requested_version_invalid?
           return error(projects_not_available_message) unless all_projects_exist_and_authorized?
-          return error(organization_mismatch_message) unless all_projects_in_item_organization?
+          return error(organization_mismatch_message) unless all_projects_within_item_organization_boundary?
 
           Gitlab::ApplicationContext.with_context(organization: item.organization) do
             BulkCreateWorker.perform_async(
@@ -38,11 +44,12 @@ module Ai
 
         private
 
-        attr_reader :current_user, :item, :project_ids, :trigger_types, :trigger_filter, :pinned_version
+        attr_reader :current_user, :item, :project_ids, :trigger_types, :trigger_filter, :trigger_goals,
+          :pinned_version
 
         def worker_params
           { 'trigger_types' => trigger_types, 'trigger_filter' => trigger_filter,
-            'pinned_version' => pinned_version }.compact
+            'trigger_goals' => trigger_goals, 'pinned_version' => pinned_version }.compact
         end
 
         strong_memoize_attr def projects
@@ -53,8 +60,18 @@ module Ai
           item.flow? || item.third_party_flow?
         end
 
+        # An item that carries no trigger of its own can use no trigger argument.
+        def unsupported_trigger_argument_message
+          return if should_have_trigger_types?
+
+          return trigger_types_not_supported_message if trigger_types.present?
+          return trigger_filter_not_supported_message if trigger_filter.present?
+
+          trigger_goals_not_supported_message if trigger_goals.present?
+        end
+
         def requested_version_invalid?
-          pinned_version.present? && !item.resolve_version(pinned_version)&.released?
+          pinned_version.present? && !item.resolve_version(pinned_version, track_missing: false)&.released?
         end
 
         def all_projects_exist_and_authorized?
@@ -67,8 +84,8 @@ module Ai
           end
         end
 
-        def all_projects_in_item_organization?
-          projects.all? { |project| project.organization_id == item.organization_id }
+        def all_projects_within_item_organization_boundary?
+          projects.uniq(&:organization_id).all? { |project| item.within_organization_boundary?(project) }
         end
 
         def allowed_for_project?(project)
@@ -78,6 +95,8 @@ module Ai
             Ability.allowed?(current_user, :create_ai_catalog_flow_item_consumer, project)
           elsif item.third_party_flow?
             Ability.allowed?(current_user, :create_ai_catalog_third_party_flow_item_consumer, project)
+          elsif item.skill?
+            Ability.allowed?(current_user, :create_ai_catalog_skill_item_consumer, project)
           else
             raise ArgumentError, "Unsupported item type: #{item.item_type}"
           end
@@ -91,6 +110,10 @@ module Ai
           s_('AICatalog|Foundational agents and flows must be enabled in the Admin area or group settings.')
         end
 
+        def factory_not_supported_message
+          s_('AICatalog|Enabling a Software Factory in several projects at once is not supported yet.')
+        end
+
         def trigger_types_required_message
           s_('AICatalog|Trigger types are required for flows.')
         end
@@ -101,6 +124,10 @@ module Ai
 
         def trigger_filter_not_supported_message
           s_('AICatalog|Trigger filters are not supported for this item type.')
+        end
+
+        def trigger_goals_not_supported_message
+          s_('AICatalog|Trigger goals are not supported for this item type.')
         end
 
         def version_not_released_message

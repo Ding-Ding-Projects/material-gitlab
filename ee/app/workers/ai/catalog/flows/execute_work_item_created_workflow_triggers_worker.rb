@@ -25,6 +25,14 @@ module Ai
 
         private
 
+        # The CE event does not carry the EE Software Factory marker, so the job reads it from the work item.
+        def filter_data_extras(cloud_event, resource)
+          {
+            'work_item_type_id' => cloud_event.event_data[:work_item_type_id],
+            'software_factory_enabled' => resource.ai_planning_enabled?
+          }
+        end
+
         def find_resource_and_container(cloud_event)
           work_item = WorkItem.find_by_id(cloud_event.event_data[:work_item_id])
 

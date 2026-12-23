@@ -1,4 +1,4 @@
-import { GlCollapsibleListbox } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { i18n, ERRORS } from 'ee/analytics/cycle_analytics/vsa_settings/constants';
 import CustomStageEventField from 'ee/analytics/cycle_analytics/vsa_settings/components/custom_stage_event_field.vue';
@@ -36,7 +36,7 @@ describe('CustomStageEventField', () => {
 
   let wrapper = null;
 
-  const findEventField = () => wrapper.findByTestId(`custom-stage-${eventType}-${index}`);
+  const findEventField = () => wrapper.findComponent(GlFormGroup);
   const findCollapsibleListbox = () => findEventField().findComponent(GlCollapsibleListbox);
 
   beforeEach(() => {
@@ -45,10 +45,10 @@ describe('CustomStageEventField', () => {
 
   describe('Event collapsible listbox', () => {
     it('renders the listbox', () => {
-      expect(findEventField().attributes()).toMatchObject({
+      expect(findEventField().props()).toMatchObject({
         label: fieldLabel,
-        state: 'true',
-        'invalid-feedback': '',
+        state: true,
+        invalidFeedback: '',
       });
 
       expect(findCollapsibleListbox().attributes('disabled')).toBeUndefined();
@@ -59,21 +59,25 @@ describe('CustomStageEventField', () => {
       expect(findCollapsibleListbox().props('items')).toBe(eventsList);
     });
 
-    it('emits the `update-identifier` event when an event is selected', () => {
-      expect(wrapper.emitted('update-identifier')).toBeUndefined();
+    describe('when an event is selected', () => {
+      it('emits the `update-identifier` event', () => {
+        expect(wrapper.emitted('update-identifier')).toBeUndefined();
 
-      const firstEvent = eventsList[0];
-      findCollapsibleListbox().vm.$emit('select', firstEvent.value);
+        const firstEvent = eventsList[0];
+        findCollapsibleListbox().vm.$emit('select', firstEvent.value);
 
-      expect(wrapper.emitted('update-identifier')[0]).toEqual([firstEvent.value]);
+        expect(wrapper.emitted('update-identifier')[0]).toEqual([firstEvent.value]);
+      });
     });
 
-    it('sets disables the listbox when the disabled prop is set', () => {
-      expect(findCollapsibleListbox().attributes('disabled')).toBeUndefined();
+    describe('when the disabled prop is set', () => {
+      it('disables the listbox', () => {
+        expect(findCollapsibleListbox().attributes('disabled')).toBeUndefined();
 
-      wrapper = createComponent({ disabled: true });
+        wrapper = createComponent({ disabled: true });
 
-      expect(findCollapsibleListbox().attributes('disabled')).toBeDefined();
+        expect(findCollapsibleListbox().attributes('disabled')).toBeDefined();
+      });
     });
   });
 
@@ -87,7 +91,7 @@ describe('CustomStageEventField', () => {
 
     it('sets the form group error state', () => {
       expect(findEventField().attributes('state')).toBeUndefined();
-      expect(findEventField().attributes('invalid-feedback')).toBe(identifierError);
+      expect(findEventField().props('invalidFeedback')).toBe(identifierError);
     });
 
     it('sets the listbox error state', () => {
@@ -104,9 +108,14 @@ describe('CustomStageEventField', () => {
       expect(findCollapsibleListbox().props().selected).toBe(eventsList[0].value);
     });
 
-    it('updates the selected listbox item when the prop changes', async () => {
-      await wrapper.setProps({ initialValue: eventsList[1].value });
-      expect(findCollapsibleListbox().props().selected).toBe(eventsList[1].value);
+    describe('when the prop changes', () => {
+      beforeEach(async () => {
+        await wrapper.setProps({ initialValue: eventsList[1].value });
+      });
+
+      it('updates the selected listbox item', () => {
+        expect(findCollapsibleListbox().props().selected).toBe(eventsList[1].value);
+      });
     });
   });
 });

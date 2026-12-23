@@ -5,6 +5,7 @@ require 'spec_helper'
 RSpec.describe API::Ci::Helpers::Runner, feature_category: :runner_core do
   let(:helper) do
     Class.new do
+      include API::Helpers
       include API::Ci::Helpers::Runner
       include Gitlab::RackLoadBalancingHelpers
     end.new
@@ -25,14 +26,22 @@ RSpec.describe API::Ci::Helpers::Runner, feature_category: :runner_core do
 
       expect(Ci::Build.sticking)
         .to receive(:find_caught_up_replica)
-        .with(:build, build.id, hash_id: false)
+        .with(:build, build.id.to_s, hash_id: false)
 
       helper.current_job
 
       stick_object = env_hash[::Gitlab::Database::LoadBalancing::RackMiddleware::STICK_OBJECT].first
       expect(stick_object[0]).to eq(Ci::Build.sticking)
       expect(stick_object[1]).to eq(:build)
-      expect(stick_object[2]).to eq(build.id)
+      expect(stick_object[2]).to eq(build.id.to_s)
+    end
+
+    it 'looks up the build once whether the id is the raw String or the coerced Integer' do
+      allow(helper).to receive(:params).and_return({ id: build.id.to_s }, { id: build.id })
+
+      expect(Ci::Build.sticking).to receive(:find_caught_up_replica).once
+
+      2.times { helper.current_job }
     end
 
     it 'does not handle sticking if no build ID was specified' do
@@ -173,9 +182,21 @@ RSpec.describe API::Ci::Helpers::Runner, feature_category: :runner_core do
 
     subject(:current_runner_manager) { helper.current_runner_manager }
 
+    context 'when no runner is found' do
+      before do
+        allow(helper).to receive(:params).and_return({})
+      end
+
+      it 'returns nil without creating a runner manager' do
+        expect { current_runner_manager }.not_to change { Ci::RunnerManager.count }
+
+        expect(current_runner_manager).to be_nil
+      end
+    end
+
     context 'when runner manager already exists' do
       let!(:existing_runner_manager) do
-        create(:ci_runner_machine, runner: runner, system_xid: 'bar', contacted_at: 1.hour.ago)
+        create(:ci_runner_manager, runner: runner, system_xid: 'bar', contacted_at: 1.hour.ago)
       end
 
       before do
@@ -217,6 +238,175 @@ RSpec.describe API::Ci::Helpers::Runner, feature_category: :runner_core do
         expect(current_runner_manager.system_xid).to eq(::API::Ci::Helpers::Runner::LEGACY_SYSTEM_XID)
         expect(current_runner_manager.runner).to eq(runner)
         expect(current_runner_manager.runner_type).to eq(runner.runner_type)
+      end
+    end
+
+    describe 'runner manager creation limit' do
+      let(:system_id) { 'new_system_id' }
+      let(:throttled) { false }
+
+      before do
+        stub_application_setting(ci_runner_manager_creation_ceiling: 0)
+        allow(helper).to receive(:params).and_return(token: runner.token, system_id: system_id)
+        allow(request).to receive(:path).and_return('/api/v4/runners/verify')
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:runner_manager_creation, scope: { ci_runner: runner })
+          .and_return(throttled)
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:log_request)
+      end
+
+      it 'creates the runner manager without logging' do
+        expect { current_runner_manager }.to change { Ci::RunnerManager.count }.by(1)
+
+        expect(Gitlab::AppJsonLogger).not_to have_received(:info)
+      end
+
+      context 'when the limit is exceeded' do
+        let(:throttled) { true }
+
+        before do
+          allow(helper).to receive(:too_many_requests!).and_raise(StandardError, '429')
+        end
+
+        it 'logs and responds with too many requests without creating the runner manager' do
+          expect { current_runner_manager }.to raise_error(StandardError, '429')
+
+          expect(Ci::RunnerManager.count).to eq(0)
+          expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+            message: 'Runner manager creation limit exceeded',
+            runner_id: runner.id,
+            runner_type: runner.runner_type,
+            system_xid: system_id,
+            path: '/api/v4/runners/verify',
+            limit: Gitlab::CurrentSettings.runner_manager_creation_limit
+          )
+          expect(::Gitlab::ApplicationRateLimiter)
+            .to have_received(:log_request).with(request, :runner_manager_creation_request_limit, nil)
+          expect(helper).to have_received(:too_many_requests!).with(
+            { error: ::Gitlab::ApplicationRateLimiter.throttled_error_message },
+            retry_after: 10.minutes
+          )
+        end
+
+        context 'when the runner manager already exists' do
+          before do
+            create(:ci_runner_manager, runner: runner, system_xid: system_id)
+          end
+
+          it 'does not check the limit' do
+            expect { current_runner_manager }.not_to change { Ci::RunnerManager.count }
+
+            expect(::Gitlab::ApplicationRateLimiter)
+              .not_to have_received(:throttled?).with(:runner_manager_creation, anything)
+          end
+        end
+
+        context 'when system_id is not specified' do
+          before do
+            allow(helper).to receive(:params).and_return(token: runner.token)
+          end
+
+          it 'creates the <legacy> runner manager without checking the limit' do
+            expect { current_runner_manager }.to change { Ci::RunnerManager.count }.by(1)
+
+            expect(current_runner_manager.system_xid).to eq(::API::Ci::Helpers::Runner::LEGACY_SYSTEM_XID)
+            expect(::Gitlab::ApplicationRateLimiter)
+              .not_to have_received(:throttled?).with(:runner_manager_creation, anything)
+          end
+        end
+      end
+    end
+
+    describe 'runner manager creation ceiling', :clean_gitlab_redis_shared_state do
+      let(:system_id) { 'new_system_id' }
+      let(:reached) { true }
+
+      before do
+        stub_application_setting(ci_runner_manager_creation_ceiling: 1_000)
+        allow(helper).to receive(:params).and_return(token: runner.token, system_id: system_id)
+        allow(request).to receive(:path).and_return('/api/v4/runners/verify')
+        allow(::Ci::Runners::RunnerManagerCreationCeiling).to receive(:reached?).with(runner).and_return(reached)
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+        allow(helper).to receive(:too_many_requests!).and_raise(StandardError, '429')
+      end
+
+      it 'logs and responds with too many requests without creating the runner manager' do
+        expect { current_runner_manager }.to raise_error(StandardError, '429')
+
+        expect(Ci::RunnerManager.count).to eq(0)
+        expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+          Labkit::Fields::CLASS_NAME => helper.class.name,
+          message: 'Runner manager creation ceiling exceeded',
+          runner_id: runner.id,
+          runner_type: runner.runner_type,
+          system_xid: system_id,
+          path: '/api/v4/runners/verify',
+          limit: Gitlab::CurrentSettings.ci_runner_manager_creation_ceiling
+        )
+        expect(helper).to have_received(:too_many_requests!).with(
+          { error: described_class::RUNNER_MANAGER_CREATION_CEILING_MESSAGE },
+          retry_after: 10.minutes
+        )
+      end
+
+      context 'when the runner has not reached the ceiling' do
+        let(:reached) { false }
+
+        it 'creates the runner manager without logging' do
+          expect { current_runner_manager }.to change { Ci::RunnerManager.count }.by(1)
+
+          expect(Gitlab::AppJsonLogger).not_to have_received(:info)
+        end
+      end
+
+      context 'when the runner manager already exists' do
+        let!(:existing_runner_manager) { create(:ci_runner_manager, runner: runner, system_xid: system_id) }
+
+        it 'returns it without checking the ceiling' do
+          expect(current_runner_manager).to eq(existing_runner_manager)
+
+          expect(::Ci::Runners::RunnerManagerCreationCeiling).not_to have_received(:reached?)
+        end
+      end
+
+      context 'when system_id is not specified' do
+        before do
+          allow(helper).to receive(:params).and_return(token: runner.token)
+        end
+
+        it 'creates the <legacy> runner manager without checking the ceiling' do
+          expect { current_runner_manager }.to change { Ci::RunnerManager.count }.by(1)
+
+          expect(::Ci::Runners::RunnerManagerCreationCeiling).not_to have_received(:reached?)
+        end
+      end
+
+      context 'when the ceiling is 0' do
+        before do
+          stub_application_setting(ci_runner_manager_creation_ceiling: 0)
+        end
+
+        it 'creates the runner manager without checking the ceiling' do
+          expect { current_runner_manager }.to change { Ci::RunnerManager.count }.by(1)
+
+          expect(::Ci::Runners::RunnerManagerCreationCeiling).not_to have_received(:reached?)
+        end
+      end
+
+      context 'when the creation limit is also exceeded' do
+        before do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+        end
+
+        it 'responds with the ceiling error' do
+          expect { current_runner_manager }.to raise_error(StandardError, '429')
+
+          expect(helper).to have_received(:too_many_requests!).once
+          expect(helper).to have_received(:too_many_requests!)
+            .with({ error: described_class::RUNNER_MANAGER_CREATION_CEILING_MESSAGE }, anything)
+        end
       end
     end
   end
@@ -387,6 +577,51 @@ RSpec.describe API::Ci::Helpers::Runner, feature_category: :runner_core do
 
     context 'when Current.organization is already assigned' do
       let_it_be(:runner, freeze: true) { create(:ci_runner, :group, groups: [group]) }
+      let_it_be(:other_organization, freeze: true) { create(:organization) }
+
+      before do
+        Current.organization = other_organization
+      end
+
+      it 'does not overwrite the existing organization' do
+        expect { set_current_organization }.not_to change { Current.organization }
+      end
+    end
+  end
+
+  describe '#set_current_organization_from_job' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+
+    subject(:set_current_organization) { helper.send(:set_current_organization_from_job, job) }
+
+    context 'with a job' do
+      let_it_be(:job, freeze: true) { create(:ci_build, pipeline: pipeline) }
+
+      it 'sets Current.organization to the job project organization' do
+        set_current_organization
+
+        expect(Current.organization).to eq(Organizations::Organization.find(project.organization_id))
+        expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => project.organization_id)
+      end
+    end
+
+    context 'when the job project has been deleted' do
+      let(:job) { build_stubbed(:ci_build) }
+
+      before do
+        allow(job).to receive(:project).and_return(nil)
+      end
+
+      it 'does not set Current.organization' do
+        set_current_organization
+
+        expect(Current.organization_assigned).to be_falsey
+      end
+    end
+
+    context 'when Current.organization is already assigned' do
+      let_it_be(:job, freeze: true) { create(:ci_build, pipeline: pipeline) }
       let_it_be(:other_organization, freeze: true) { create(:organization) }
 
       before do
@@ -614,6 +849,32 @@ RSpec.describe API::Ci::Helpers::Runner, feature_category: :runner_core do
 
         ensure_enabled
       end
+    end
+  end
+
+  describe '#log_job_auth_failure' do
+    let(:token_context) { { job_id: 1, job_user_id: 2, job_project_id: 3 } }
+
+    it 'uses the loaded job for all IDs even when its user is missing' do
+      job = instance_double(Ci::Build, id: 4, user_id: nil, project_id: 5, status: 'failed')
+
+      expect(Gitlab::AppLogger).to receive(:info).with(a_hash_including(
+        job_id: job.id, job_user_id: nil, job_project_id: job.project_id, job_status: job.status
+      ))
+
+      helper.send(:log_job_auth_failure, job, 'job_token_expired', token_context: token_context)
+    end
+
+    it 'only accepts job identifiers from the token when the job is unavailable', :aggregate_failures do
+      context = token_context.merge(job_status: 'running', auth_fail_reason: 'other', extra_claim: 'value')
+      allow(Gitlab::AppLogger).to receive(:info)
+
+      helper.send(:log_job_auth_failure, nil, 'job_token_expired', token_context: context)
+
+      expect(Gitlab::AppLogger).to have_received(:info).with(a_hash_including(
+        **token_context, job_status: nil, auth_fail_reason: 'job_token_expired'
+      ))
+      expect(Gitlab::AppLogger).not_to have_received(:info).with(a_hash_including(:extra_claim))
     end
   end
 end

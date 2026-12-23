@@ -13,11 +13,11 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
 
   def stub_phone_verification_limits(soft: false, hard: false)
     allow(::Gitlab::ApplicationRateLimiter).to receive(:peek)
-      .with(:soft_phone_verification_transactions_limit, scope: :global)
+      .with(:soft_phone_verification_transactions_limit, scope: { scope: :global })
       .and_return(soft)
 
     allow(::Gitlab::ApplicationRateLimiter).to receive(:peek)
-      .with(:hard_phone_verification_transactions_limit, scope: :global)
+      .with(:hard_phone_verification_transactions_limit, scope: { scope: :global })
       .and_return(hard)
   end
 
@@ -97,13 +97,10 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
 
     with_them do
       before do
-        allow(user).to receive(:identity_verification_enabled?).and_return(true)
-        allow(user).to receive(:identity_verification_state).and_return(
-          {
-            phone: phone_verified,
-            credit_card: credit_card_verified
-          }
-        )
+        allow(user).to receive_messages(identity_verification_enabled?: true, identity_verification_state: {
+          phone: phone_verified,
+          credit_card: credit_card_verified
+        })
       end
 
       it { is_expected.to eq(result) }
@@ -127,8 +124,8 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
 
     context 'when the user has a pre-existing credit card validation' do
       before do
-        allow(user).to receive(:identity_verification_enabled?).and_return(true)
-        allow(user).to receive(:credit_card_verified?).and_return(credit_card_verified)
+        allow(user).to receive_messages(identity_verification_enabled?: true,
+          credit_card_verified?: credit_card_verified)
         allow(user).to receive(:identity_verification_state) do
           state = { described_class::VERIFICATION_METHODS[:PHONE_NUMBER] => phone_verified }
           state[described_class::VERIFICATION_METHODS[:CREDIT_CARD]] = credit_card_verified if credit_card_required
@@ -155,7 +152,7 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
 
     context 'when the user is a bot' do
       let_it_be(:human_user) { build_stubbed(:user, :with_sign_ins, :identity_verification_eligible) }
-      let_it_be(:user, freeze: false) { create(:user, :project_bot, created_by: human_user) }
+      let(:user) { create(:user, :project_bot, created_by: human_user) }
 
       it 'verifies the identity of the bot creator', :aggregate_failures do
         expect(human_user).to receive(:identity_verified?).and_call_original
@@ -182,19 +179,68 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
       end
 
       context 'when the bot is in a paid namespace' do
+        let(:user) do
+          create(:user, :project_bot, created_by: human_user,
+            bot_namespace: create(:group_with_plan, plan: :ultimate_plan))
+        end
+
+        it { is_expected.to be(true) }
+
+        context 'when the bot belongs to a project in a subgroup' do
+          let(:user) do
+            paid_group = create(:group_with_plan, plan: :ultimate_plan)
+            project = create(:project, group: create(:group, parent: paid_group))
+
+            create(:user, :project_bot, created_by: human_user, bot_namespace: project.project_namespace)
+          end
+
+          it { is_expected.to be(true) }
+        end
+      end
+
+      context 'when the bot is in a trial namespace' do
+        let(:user) do
+          create(:user, :project_bot, created_by: human_user,
+            bot_namespace: create(:group_with_plan, plan: :ultimate_trial_plan))
+        end
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when the bot was created by an internal bot' do
+        let(:user) do
+          unverified_owner = create(:user, :with_sign_ins, :identity_verification_eligible)
+          project = create(:project, group: create(:group, owners: unverified_owner))
+
+          create(:user, :project_bot, created_by: create(:user, :admin_bot), bot_namespace: project.project_namespace)
+        end
+
+        it 'does not check the top-level group owners' do
+          expect(identity_verified?).to be(true)
+        end
+      end
+
+      context 'when an administrator has exempted the bot' do
+        let(:user) { create(:user, :project_bot, created_by: human_user) }
+
         before do
-          create(:group_with_plan, plan: :ultimate_plan, developers: user)
+          user.add_identity_verification_exemption('set by admin')
         end
 
         it { is_expected.to be(true) }
       end
 
-      context 'when the bot is in a trial namespace' do
-        before do
-          create(:group_with_plan, plan: :ultimate_trial_plan, developers: user)
+      context 'when the bot is in an open source namespace' do
+        let(:user) do
+          create(:user, :project_bot, created_by: human_user,
+            bot_namespace: create(:group_with_plan, plan: :opensource_plan))
         end
 
-        it { is_expected.to be(false) }
+        it 'falls back to verifying the identity of the bot creator', :aggregate_failures do
+          expect(human_user).to receive(:identity_verified?).and_call_original
+
+          expect(identity_verified?).to be(false)
+        end
       end
 
       context 'when the bot creator is nil' do
@@ -227,17 +273,333 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
       end
     end
 
+    context 'when the user is a service account' do
+      let_it_be(:human_user) { build_stubbed(:user, :with_sign_ins, :identity_verification_eligible) }
+      let_it_be(:free_group) { create(:group) }
+      let_it_be(:paid_group) { create(:group_with_plan, plan: :ultimate_plan) }
+      let_it_be(:trial_group) { create(:group_with_plan, plan: :ultimate_trial_plan) }
+
+      let(:user) { create(:service_account, created_by: human_user, provisioned_by_group: free_group) }
+
+      before do
+        travel_to(described_class::IDENTITY_VERIFICATION_FOR_SERVICE_ACCOUNTS_FROM_DATE)
+      end
+
+      it 'verifies the identity of the service account creator', :aggregate_failures do
+        expect(human_user).to receive(:identity_verified?).and_call_original
+
+        expect(identity_verified?).to be(false)
+      end
+
+      it 'checks the creator once when the failure reason is read again', :aggregate_failures do
+        expect(human_user).to receive(:identity_verified?).once.and_call_original
+
+        expect(identity_verified?).to be(false)
+        expect(user.bot_identity_verification_failure_reason).to eq(:creator_unverified)
+      end
+
+      context 'when the creator is identity verified' do
+        before do
+          allow(human_user).to receive(:identity_verified?).and_return(true)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when the identity_verification_service_accounts feature flag is disabled' do
+        before do
+          stub_feature_flags(identity_verification_service_accounts: false)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when the service account was created before identity verification applied to service accounts' do
+        let(:user) do
+          create(:service_account, created_by: human_user, provisioned_by_group: free_group,
+            created_at: described_class::IDENTITY_VERIFICATION_FOR_SERVICE_ACCOUNTS_FROM_DATE - 1.second)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when provisioned by a group in a paid namespace' do
+        let(:user) do
+          create(:service_account, created_by: human_user, provisioned_by_group: create(:group, parent: paid_group))
+        end
+
+        it { is_expected.to be(true) }
+
+        context 'when the creator is nil' do
+          let(:user) { create(:service_account, provisioned_by_group: paid_group) }
+
+          it { is_expected.to be(true) }
+        end
+      end
+
+      context 'when provisioned by a project in a paid namespace' do
+        let(:user) do
+          create(:service_account, created_by: human_user,
+            provisioned_by_project: create(:project, namespace: paid_group))
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when provisioned by a project in a free namespace' do
+        let(:user) do
+          create(:service_account, created_by: human_user,
+            provisioned_by_project: create(:project, namespace: free_group))
+        end
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when provisioned by a group in a trial namespace' do
+        let(:user) { create(:service_account, created_by: human_user, provisioned_by_group: trial_group) }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when the service account has no provisioning group or project' do
+        let(:user) { create(:service_account, created_by: human_user) }
+
+        it { is_expected.to be(false) }
+
+        context 'when the creator is identity verified' do
+          before do
+            allow(human_user).to receive(:identity_verified?).and_return(true)
+          end
+
+          it { is_expected.to be(true) }
+        end
+      end
+
+      context 'when the creator is nil' do
+        let(:user) { create(:service_account, provisioned_by_group: free_group) }
+
+        it { is_expected.to be(false) }
+
+        context 'when an administrator has exempted the service account' do
+          before do
+            user.add_identity_verification_exemption('set by admin')
+          end
+
+          it { is_expected.to be(true) }
+        end
+      end
+
+      context 'when the creator has been banned' do
+        it 'fails the identity verification check', :aggregate_failures do
+          expect(human_user).to receive(:banned?).and_return(true)
+          expect(human_user).not_to receive(:identity_verified?)
+
+          expect(identity_verified?).to be(false)
+        end
+      end
+
+      context 'when the creator is an internal bot' do
+        let_it_be(:admin_bot) { create(:user, :admin_bot) }
+        let_it_be(:unverified_owner) { create(:user, :with_sign_ins, :identity_verification_eligible) }
+        let_it_be(:verified_owner) { create(:user) }
+        let_it_be(:group) { create(:group, owners: unverified_owner) }
+
+        let(:user) { create(:service_account, created_by: admin_bot, provisioned_by_group: group) }
+
+        it 'verifies the identity of the top-level group owners', :aggregate_failures do
+          expect(admin_bot).not_to receive(:identity_verified?)
+
+          expect(identity_verified?).to be(false)
+        end
+
+        context 'when any top-level group owner is identity verified' do
+          let_it_be(:group) { create(:group, owners: [unverified_owner, verified_owner]) }
+
+          it { is_expected.to be(true) }
+
+          context 'when the service account is provisioned by a subgroup' do
+            let(:user) do
+              create(:service_account, created_by: admin_bot, provisioned_by_group: create(:group, parent: group))
+            end
+
+            it { is_expected.to be(true) }
+          end
+        end
+
+        context 'when the verified owner has been banned' do
+          let_it_be(:group) { create(:group, owners: create(:user, :banned)) }
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when the only owner is a service account' do
+          let_it_be(:group) { create(:group) }
+
+          before_all do
+            group.add_owner(create(:service_account, created_by: admin_bot, provisioned_by_group: group))
+          end
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when the service account is provisioned by a project in a personal namespace' do
+          let(:namespace_owner) { unverified_owner }
+          let(:user) do
+            project = create(:project, namespace: create(:user_namespace, owner: namespace_owner))
+
+            create(:service_account, created_by: admin_bot, provisioned_by_project: project)
+          end
+
+          it { is_expected.to be(false) }
+
+          context 'when the namespace owner is identity verified' do
+            let(:namespace_owner) { verified_owner }
+
+            it { is_expected.to be(true) }
+          end
+
+          context 'when the namespace owner has been banned' do
+            let(:namespace_owner) { create(:user, :banned) }
+
+            it { is_expected.to be(false) }
+          end
+        end
+
+        context 'when the service account has no provisioning group or project' do
+          let(:user) { create(:service_account, created_by: admin_bot) }
+
+          it { is_expected.to be(false) }
+        end
+
+        context 'when the top-level group has more Owners than are checked' do
+          let(:group) { create(:group, owners: create_list(:user, 2, :with_sign_ins, :identity_verification_eligible)) }
+
+          before do
+            stub_const("#{described_class}::NAMESPACE_OWNERS_TO_VERIFY_LIMIT", 2)
+          end
+
+          it 'checks only the oldest Owners' do
+            group.add_owner(create(:user))
+
+            expect(identity_verified?).to be(false)
+          end
+
+          it 'does not run more queries for the extra Owners' do
+            User.find(user.id).identity_verified?
+            control = ActiveRecord::QueryRecorder.new { User.find(user.id).identity_verified? }
+
+            create_list(:user, 2, :with_sign_ins, :identity_verification_eligible).each do |owner|
+              group.add_owner(owner)
+            end
+
+            expect { User.find(user.id).identity_verified? }.not_to exceed_query_limit(control)
+          end
+        end
+      end
+    end
+
     context 'when the user was created before the release date' do
       let_it_be(:user, freeze: false) do
         create(:user, :with_sign_ins, created_at: described_class::IDENTITY_VERIFICATION_RELEASE_DATE - 1.day)
       end
 
       before do
-        allow(user).to receive(:identity_verification_enabled?).and_return(true)
-        allow(user).to receive(:identity_verification_state).and_return({ phone: false })
+        allow(user).to receive_messages(identity_verification_enabled?: true,
+          identity_verification_state: { phone: false })
       end
 
       it { is_expected.to be true }
+    end
+  end
+
+  describe '#identity_verification_resolvable_by?' do
+    let_it_be(:other_user) { create(:user) }
+    let_it_be(:unverified_user) { create(:user, :with_sign_ins, :identity_verification_eligible) }
+    let_it_be(:free_group) { create(:group) }
+
+    before do
+      travel_to(described_class::IDENTITY_VERIFICATION_FOR_SERVICE_ACCOUNTS_FROM_DATE)
+    end
+
+    context 'when the user is human' do
+      let(:user) { unverified_user }
+
+      it 'can be resolved only by the user', :aggregate_failures do
+        expect(user.identity_verification_resolvable_by?(user)).to be(true)
+        expect(user.identity_verification_resolvable_by?(other_user)).to be(false)
+      end
+    end
+
+    context 'when the creator of a service account is not identity verified' do
+      let(:user) { create(:service_account, created_by: unverified_user, provisioned_by_group: free_group) }
+
+      it 'can be resolved only by the creator', :aggregate_failures do
+        expect(user.identity_verification_resolvable_by?(unverified_user)).to be(true)
+        expect(user.identity_verification_resolvable_by?(other_user)).to be(false)
+      end
+    end
+
+    context 'when the service account passes identity verification' do
+      let(:user) { create(:service_account, created_by: other_user, provisioned_by_group: free_group) }
+
+      it 'cannot be resolved by the creator' do
+        expect(user.identity_verification_resolvable_by?(other_user)).to be(false)
+      end
+    end
+
+    context 'when the creator of a service account has been banned' do
+      let(:banned_user) { create(:user, :banned) }
+      let(:user) { create(:service_account, created_by: banned_user, provisioned_by_group: free_group) }
+
+      it 'cannot be resolved by the creator' do
+        expect(user.identity_verification_resolvable_by?(banned_user)).to be(false)
+      end
+    end
+
+    context 'when an internal bot created the service account' do
+      let_it_be(:admin_bot) { create(:user, :admin_bot) }
+      let_it_be(:banned_owner) { create(:user, :banned) }
+      let_it_be(:group) { create(:group, owners: [unverified_user, banned_owner]) }
+
+      let(:user) do
+        create(:service_account, created_by: admin_bot, provisioned_by_group: create(:group, parent: group))
+      end
+
+      it 'can be resolved only by an Owner of the top-level group who is not banned', :aggregate_failures do
+        expect(user.identity_verification_resolvable_by?(unverified_user)).to be(true)
+        expect(user.identity_verification_resolvable_by?(banned_owner)).to be(false)
+        expect(user.identity_verification_resolvable_by?(admin_bot)).to be(false)
+        expect(user.identity_verification_resolvable_by?(other_user)).to be(false)
+      end
+
+      context 'when the Owner is not one of the Owners checked' do
+        let_it_be(:newest_owner) { create(:user, :with_sign_ins, :identity_verification_eligible) }
+
+        before_all do
+          group.add_owner(newest_owner)
+        end
+
+        before do
+          stub_const("#{described_class}::NAMESPACE_OWNERS_TO_VERIFY_LIMIT", 1)
+        end
+
+        it 'cannot be resolved by that Owner' do
+          expect(user.identity_verification_resolvable_by?(newest_owner)).to be(false)
+        end
+      end
+
+      context 'when the service account is provisioned by a project in a personal namespace' do
+        let(:user) do
+          project = create(:project, namespace: create(:user_namespace, owner: unverified_user))
+
+          create(:service_account, created_by: admin_bot, provisioned_by_project: project)
+        end
+
+        it 'can be resolved only by the namespace owner', :aggregate_failures do
+          expect(user.identity_verification_resolvable_by?(unverified_user)).to be(true)
+          expect(user.identity_verification_resolvable_by?(other_user)).to be(false)
+        end
+      end
     end
   end
 
@@ -256,8 +618,8 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
     end
 
     before do
-      allow(user).to receive(:signup_identity_verification_enabled?).and_return(identity_verification_enabled?)
-      allow(user).to receive(:signup_identity_verified?).and_return(identity_verified?)
+      allow(user).to receive_messages(signup_identity_verification_enabled?: identity_verification_enabled?,
+        signup_identity_verified?: identity_verified?)
       stub_application_setting_enum('email_confirmation_setting', email_confirmation_setting)
     end
 
@@ -292,13 +654,10 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
 
     with_them do
       before do
-        allow(user).to receive(:signup_identity_verification_enabled?).and_return(true)
-        allow(user).to receive(:identity_verification_state).and_return(
-          {
-            phone: phone_verified,
-            email: email_verified
-          }
-        )
+        allow(user).to receive_messages(signup_identity_verification_enabled?: true, identity_verification_state: {
+          phone: phone_verified,
+          email: email_verified
+        })
       end
 
       it { is_expected.to eq(result) }
@@ -661,20 +1020,12 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
 
     context 'when a user is a member of an open source plan namespace' do
       let(:group_oss) { create(:group_with_plan, :public, plan: :opensource_plan) }
-      let(:id_check_for_oss_feature_flag) { true }
 
       before do
-        stub_feature_flags(id_check_for_oss: id_check_for_oss_feature_flag)
         create(:group_member, :developer, source: group_oss, user: user)
       end
 
       it { is_expected.to be false }
-
-      context 'with id_check_for_oss feature flag is disabled' do
-        let(:id_check_for_oss_feature_flag) { false }
-
-        it { is_expected.to be true }
-      end
 
       context 'with user created before ID check become required for OSS' do
         before do
@@ -830,8 +1181,7 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
     subject { user.requires_identity_verification_to_create_group?(group) }
 
     before do
-      allow(user).to receive(:identity_verification_enabled?).and_return(true)
-      allow(user).to receive(:identity_verified?).and_return(false)
+      allow(user).to receive_messages(identity_verification_enabled?: true, identity_verified?: false)
     end
 
     context 'when the user has created the max number of groups' do
@@ -863,12 +1213,30 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
 
       it { is_expected.to be(false) }
     end
+
+    context 'when the stored count has reached the limit and the user has no groups' do
+      before do
+        AntiAbuse::UserMetadata.initialize_metric(
+          user.id, :top_level_groups_created_count, ::Gitlab::CurrentSettings.unverified_account_group_creation_limit
+        )
+      end
+
+      it { is_expected.to be(true) }
+
+      context 'when the top_level_group_creation_tracking feature flag is disabled' do
+        before do
+          stub_feature_flags(top_level_group_creation_tracking: false)
+        end
+
+        it { is_expected.to be(false) }
+      end
+    end
   end
 
   it 'delegates risk profile methods', :aggregate_failures do
     expect_next_instance_of(IdentityVerification::UserRiskProfile, user) do |instance|
       expect(instance).to receive(:arkose_verified?).ordered
-      expect(instance).to receive(:assume_low_risk!).with(reason: 'Low reason').ordered
+      expect(instance).to receive(:assume_arkose_fallback_risk!).with(reason: 'Fallback reason').ordered
       expect(instance).to receive(:assume_high_risk!).with(reason: 'High reason').ordered
       expect(instance).to receive(:assumed_high_risk?).ordered
       expect(instance).to receive(:add_identity_verification_exemption)
@@ -878,7 +1246,7 @@ RSpec.describe IdentityVerifiable, :saas, feature_category: :instance_resiliency
     end
 
     user.arkose_verified?
-    user.assume_low_risk!(reason: 'Low reason')
+    user.assume_arkose_fallback_risk!(reason: 'Fallback reason')
     user.assume_high_risk!(reason: 'High reason')
     user.assumed_high_risk?
     user.add_identity_verification_exemption

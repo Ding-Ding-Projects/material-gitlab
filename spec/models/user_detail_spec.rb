@@ -7,6 +7,7 @@ RSpec.describe UserDetail, feature_category: :system_access do
   it { is_expected.to belong_to(:bot_namespace).inverse_of(:bot_user_details) }
   it { is_expected.to belong_to(:provisioned_by_group) }
   it { is_expected.to belong_to(:provisioned_by_project) }
+  it { is_expected.to belong_to(:provisioned_by_user).class_name('User').inverse_of(:provisioned_agent_details) }
 
   describe 'validations' do
     context 'for onboarding_status json schema' do
@@ -311,7 +312,7 @@ RSpec.describe UserDetail, feature_category: :system_access do
       it { is_expected.to allow_value('did:plc:ewvi7nxzyoun6zhxrhs64oiz').for(:bluesky) }
       it { is_expected.not_to allow_value('a' * 33).for(:bluesky).with_message(error_message) }
 
-      it do
+      it 'does not allow a did:plc identifier with uppercase letters' do
         is_expected.not_to allow_value('did:plc:ewvi7nxzyoun6zhxrhs64OIZ').for(:bluesky).with_message(error_message)
       end
 
@@ -511,7 +512,7 @@ RSpec.describe UserDetail, feature_category: :system_access do
 
         # HTML entities NOT encoded - location, company preserve &
         :location     | 'test&attr'                                  | 'test&attr'
-        :company | 'test&attr' | 'test&attr'
+        :company      | 'test&attr'                                  | 'test&attr'
 
         # Legitimate edge cases
         :website_url  | 'https://example.com/search?q=hello%20world' | 'https://example.com/search?q=hello%20world'
@@ -574,12 +575,10 @@ RSpec.describe UserDetail, feature_category: :system_access do
       it_behaves_like 'standard sanitization tests'
 
       where(:field, :input, :expected) do
-        # HTML entities encoding - fields that encode & to &amp;
-        :linkedin     | 'test&attr'                                 | 'test&amp;attr'
-        :twitter      | 'test&attr'                                 | 'test&amp;attr'
-        :github       | 'test&attr'                                 | 'test&amp;attr'
-
-        # HTML entities NOT encoded - location, company, website_url preserve &
+        # HTML entities NOT encoded - all fields preserve &
+        :linkedin     | 'test&attr'                                 | 'test&attr'
+        :twitter      | 'test&attr'                                 | 'test&attr'
+        :github       | 'test&attr'                                 | 'test&attr'
         :location     | 'test&attr'                                 | 'test&attr'
         :company      | 'test&attr'                                 | 'test&attr'
         :website_url  | 'http://example.com?test&attr'              | 'http://example.com?test&attr'
@@ -588,11 +587,84 @@ RSpec.describe UserDetail, feature_category: :system_access do
         :twitter      | '&lt;script&gt;alert(1)&lt;/script&gt;'     | '&lt;script&gt;alert(1)&lt;/script&gt;'
         :linkedin     | '%2526lt%253Bscript%2526gt%253B'            | '%2526lt%253Bscript%2526gt%253B'
         :github       | 'main../../../../../../api/v4/projects/1'   | 'main../../../../../../api/v4/projects/1'
+
+        # Strips tags when the input also contains HTML entities
+        :twitter      | '<script>alert(1)</script>&amp;'            | '&'
+        :linkedin     | '<b>test</b>&lt;'                           | 'test&lt;'
+
+        # Keeps < and > like Sanitizable.sanitize
+        :linkedin     | 'a > b'                                     | 'a > b'
+        :twitter      | 'a <3 b'                                    | 'a <3 b'
+        :github       | '<b>a</b> > b'                              | 'a > b'
+
+        # Keeps < and > encoded when a second pass would change the value
+        :linkedin     | '<<b>script>alert(1)<</b>/script>'          | '&lt;script&gt;alert(1)&lt;/script&gt;'
+
+        # location and company still encode < and >
+        :location     | 'a > b'                                     | 'a &gt; b'
+        :company      | 'a > b'                                     | 'a &gt; b'
       end
 
       with_them do
         it { is_expected.to be_valid }
         it { is_expected.to have_attributes field => expected }
+      end
+
+      context 'when the feature flag is enabled after saving' do
+        where(:field, :input, :expected) do
+          :linkedin | 'a > b'        | 'a > b'
+          :twitter  | 'a <3 b'       | 'a <3 b'
+          :github   | '<b>a</b> > b' | 'a > b'
+        end
+
+        with_them do
+          it 'keeps the saved value valid' do
+            user_detail = create(:user).user_detail
+            user_detail.update!(field => input)
+
+            stub_feature_flags(validate_sanitizable_user_details: true)
+            user_detail.reload
+
+            expect(user_detail).to be_valid
+            expect(user_detail).to have_attributes field => expected
+          end
+        end
+      end
+    end
+
+    describe 'sanitization optimization' do
+      context 'when a social link changes' do
+        it 'sanitizes the changed social link' do
+          user_detail = build(:user_detail, twitter: '<script>alert(1)</script>')
+
+          user_detail.valid?
+
+          expect(user_detail.twitter).to eq('')
+        end
+
+        it 'leaves unchanged social links untouched', :aggregate_failures do
+          user_detail = build(:user_detail, github: '<script>evil</script>')
+          user_detail.clear_changes_information
+
+          user_detail.twitter = '<script>alert(1)</script>'
+          user_detail.valid?
+
+          expect(user_detail.twitter).to eq('')
+          expect(user_detail.github).to eq('<script>evil</script>')
+        end
+      end
+
+      context 'when only a non-social field changes' do
+        it 'leaves social links untouched', :aggregate_failures do
+          user_detail = build(:user_detail, github: '<script>evil</script>')
+          user_detail.clear_changes_information
+
+          user_detail.location = '<script>evil</script>'
+          user_detail.valid?
+
+          expect(user_detail.location).to eq('')
+          expect(user_detail.github).to eq('<script>evil</script>')
+        end
       end
     end
   end
@@ -622,13 +694,36 @@ RSpec.describe UserDetail, feature_category: :system_access do
   describe 'provisioning source mutual exclusivity' do
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project) }
+    let_it_be(:owner) { create(:user) }
 
-    context 'when both provisioned_by_group_id and provisioned_by_project_id are set' do
-      subject(:user_detail) { build(:user_detail, provisioned_by_group: group, provisioned_by_project: project) }
+    where(:sources) do
+      [
+        [%i[group project]],
+        [%i[group user]],
+        [%i[project user]],
+        [%i[group project user]]
+      ]
+    end
+
+    with_them do
+      subject(:user_detail) { build(:user_detail, **provisioning_attributes) }
+
+      let(:provisioning_attributes) do
+        { group: group.id, project: project.id, user: owner.id }
+          .slice(*sources)
+          .transform_keys { |source| :"provisioned_by_#{source}_id" }
+      end
 
       it 'is invalid' do
         expect(user_detail).not_to be_valid
-        expect(user_detail.errors[:base]).to include('User cannot be provisioned by both group and project')
+        expect(user_detail.errors[:base]).to include('User can only be provisioned by one group, project, or user')
+      end
+
+      it 'is rejected by the database' do
+        user_detail = create(:user).user_detail
+
+        expect { user_detail.update_columns(provisioning_attributes) }
+          .to raise_error(ActiveRecord::StatementInvalid, /check_user_details_single_provisioning_source/)
       end
     end
 
@@ -644,10 +739,81 @@ RSpec.describe UserDetail, feature_category: :system_access do
       it { is_expected.to be_valid }
     end
 
-    context 'when neither is set' do
+    context 'when only provisioned_by_user_id is set' do
+      subject(:user_detail) { build(:user_detail, user: build(:user, :service_account), provisioned_by_user: owner) }
+
+      it { is_expected.to be_valid }
+    end
+
+    context 'when none is set' do
       subject(:user_detail) { build(:user_detail) }
 
       it { is_expected.to be_valid }
+    end
+  end
+
+  describe 'personal agent owner' do
+    let_it_be(:owner) { create(:user) }
+    let(:agent) { create(:user, :service_account) }
+
+    subject(:user_detail) { agent.user_detail.tap { |detail| detail.provisioned_by_user = owner } }
+
+    it { is_expected.to be_valid }
+
+    context 'when the account is not a service account' do
+      subject(:user_detail) { create(:user).user_detail.tap { |detail| detail.provisioned_by_user = owner } }
+
+      it 'is invalid' do
+        expect(user_detail).not_to be_valid
+        expect(user_detail.errors[:base]).to include('Only service accounts can be provisioned by a user')
+      end
+    end
+
+    context 'when the owner is not a human' do
+      let(:owner) { create(:user, :service_account) }
+
+      it 'is invalid' do
+        expect(user_detail).not_to be_valid
+        expect(user_detail.errors[:base]).to include('Service accounts can only be provisioned by a human user')
+      end
+    end
+
+    context 'when the account owns itself' do
+      subject(:user_detail) { agent.user_detail.tap { |detail| detail.provisioned_by_user = agent } }
+
+      it 'is invalid' do
+        expect(user_detail).not_to be_valid
+        expect(user_detail.errors[:base]).to include('User cannot be provisioned by themselves')
+      end
+    end
+
+    context 'when the owner does not exist' do
+      subject(:user_detail) do
+        agent.user_detail.tap { |detail| detail.provisioned_by_user_id = non_existing_record_id }
+      end
+
+      it 'is invalid' do
+        expect(user_detail).not_to be_valid
+        expect(user_detail.errors[:base]).to include('Service accounts can only be provisioned by a human user')
+      end
+    end
+
+    context 'when the owner is cleared' do
+      it 'is valid' do
+        agent.user_detail.update!(provisioned_by_user: owner)
+        agent.user_detail.provisioned_by_user = nil
+
+        expect(agent.user_detail).to be_valid
+      end
+    end
+  end
+
+  describe 'when the owner of a personal agent is deleted' do
+    it 'refuses while the agent still points at them' do
+      owner = create(:user)
+      create(:user, :service_account).user_detail.update!(provisioned_by_user: owner)
+
+      expect { owner.delete }.to raise_error(ActiveRecord::InvalidForeignKey)
     end
   end
 

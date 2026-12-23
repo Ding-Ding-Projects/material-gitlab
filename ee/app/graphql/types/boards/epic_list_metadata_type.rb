@@ -7,7 +7,10 @@ module Types
 
     class EpicListMetadataType < BaseObject
       graphql_name 'EpicListMetadata'
+      feature_category :planning_views
       description 'Represents epic board list metadata'
+
+      authorize_granular_token parent_authorizes: :read_epic_board_list
 
       field :epics_count, GraphQL::Types::Int, null: true,
         description: 'Count of epics in the list.'

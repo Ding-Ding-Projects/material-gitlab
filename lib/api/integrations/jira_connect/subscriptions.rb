@@ -8,7 +8,6 @@ module API
 
         before do
           authenticate!
-          set_current_organization
         end
 
         namespace :integrations do
@@ -26,8 +25,8 @@ module API
                 tags %w[jira_connect_subscriptions]
               end
               params do
-                requires :jwt, type: String, desc: 'JWT token for authorization with the Jira Connect installation'
-                requires :namespace_path, type: String, desc: 'Path for the namespace that should be subscribed'
+                requires :jwt, type: String, desc: 'JWT token for authorization with the Jira Connect installation.'
+                requires :namespace_path, type: String, desc: 'Path for the namespace that should be subscribed.'
               end
               route_setting :authorization,
                 permissions: :create_jira_connect_subscription, boundary_type: :group, boundary_param: :namespace_path
@@ -45,6 +44,11 @@ module API
                 )
 
                 if !installation || !jwt.valid?(installation.shared_secret) || !jwt.verify_context_qsh_claim
+                  unauthorized!('JWT authentication failed')
+                end
+
+                if jwt.gitlab_minted? &&
+                    Feature.disabled?(:jira_connect_accept_forge_invocation_tokens, Feature.current_request)
                   unauthorized!('JWT authentication failed')
                 end
 

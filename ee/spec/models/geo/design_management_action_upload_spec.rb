@@ -56,22 +56,22 @@ RSpec.describe Geo::DesignManagementActionUpload, feature_category: :geo_replica
       let_it_be(:design_2, freeze: true) { create(:design, issue: issue_2) }
       let_it_be(:design_3, freeze: true) { create(:design, issue: issue_3) }
 
-      let!(:first_replicable_and_in_selective_sync) do
+      let_it_be(:first_replicable_and_in_selective_sync) do
         parent_model = create(:design_action, design: design_1)
         create(:geo_design_management_action_upload, parent_model: parent_model)
       end
 
-      let!(:second_replicable_and_in_selective_sync) do
+      let_it_be(:second_replicable_and_in_selective_sync) do
         parent_model = create(:design_action, design: design_2)
         create(:geo_design_management_action_upload, parent_model: parent_model)
       end
 
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
         parent_model = create(:design_action, design: design_1)
         create(:geo_design_management_action_upload, :remote_store, parent_model: parent_model)
       end
 
-      let!(:last_replicable_and_not_in_selective_sync) do
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         parent_model = create(:design_action, design: design_3)
         create(:geo_design_management_action_upload, parent_model: parent_model)
       end

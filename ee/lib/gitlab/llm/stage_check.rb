@@ -9,8 +9,10 @@ module Gitlab
         ai_catalog_flows
         ai_catalog_third_party_flows
         ai_catalog_mcp_servers
+        ai_catalog_flow_agent_references
         duo_workflow
         foundational_flows
+        project_memory
       ].freeze
 
       class << self
@@ -77,9 +79,10 @@ module Gitlab
           case feature
           when :chat
             :ai_chat
-          when :agentic_chat
+          when :agentic_chat, :project_memory
             :agentic_chat
-          when :ai_catalog, :ai_catalog_flows, :ai_catalog_third_party_flows, :ai_catalog_mcp_servers
+          when :ai_catalog, :ai_catalog_flows, :ai_catalog_third_party_flows, :ai_catalog_mcp_servers,
+            :ai_catalog_flow_agent_references
             :ai_catalog
           when :duo_workflow, :foundational_flows
             :ai_workflows
@@ -103,11 +106,8 @@ module Gitlab
         end
 
         def instance_allows_experiment_and_beta_features
-          if ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only)
-            true
-          else
+          ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only) ||
             ::Gitlab::CurrentSettings.instance_level_ai_beta_features_enabled?
-          end
         end
 
         def gitlab_com_namespace_enables_experiment_and_beta_features(namespace)

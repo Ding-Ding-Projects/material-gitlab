@@ -15,11 +15,10 @@ RSpec.describe "User browses files history", :js, feature_category: :source_code
 
   describe "history navigation to commits page" do
     before do
-      stub_feature_flags(project_commits_refactor: false)
       visit(tree_path_root_ref)
     end
 
-    it "shows the `Browse Directory` link" do
+    it "shows the `Browse files` link in Actions dropdown for directory" do
       within_testid('file-tree-table') { click_link("files") }
 
       page.within('.repo-breadcrumb') do
@@ -30,10 +29,12 @@ RSpec.describe "User browses files history", :js, feature_category: :source_code
 
       history_path = project_commits_path(project, "master/files")
       expect(page).to have_current_path(history_path)
-      expect(page).to have_link("Browse Directory").and have_no_link("Browse Code")
+
+      click_button("Actions")
+      expect(page).to have_link("Browse files")
     end
 
-    it "shows the `Browse File` link" do
+    it "shows the `Browse files` link in Actions dropdown for file" do
       page.within(".tree-table") do
         click_link("README.md")
       end
@@ -48,68 +49,19 @@ RSpec.describe "User browses files history", :js, feature_category: :source_code
 
       history_path = project_commits_path(project, "master/README.md")
       expect(page).to have_current_path(history_path)
-      expect(page).to have_link("Browse File").and have_no_link("Browse Files")
+
+      click_button("Actions")
+      expect(page).to have_link("Browse files")
     end
 
-    it "shows the `Browse Files` link" do
+    it "shows the `Browse files` link in Actions dropdown for root" do
       click_link("History")
 
       history_path = project_commits_path(project, "master")
       expect(page).to have_current_path(history_path)
-      expect(page).to have_link("Browse Files").and have_no_link("Browse Directory")
-    end
 
-    context "when project_commits_refactor is enabled" do
-      before do
-        stub_feature_flags(project_commits_refactor: true)
-        visit(tree_path_root_ref)
-      end
-
-      it "shows the `Browse files` link in Actions dropdown for directory" do
-        within_testid('file-tree-table') { click_link("files") }
-
-        page.within('.repo-breadcrumb') do
-          expect(page).to have_link('files')
-        end
-
-        click_link("History")
-
-        history_path = project_commits_path(project, "master/files")
-        expect(page).to have_current_path(history_path)
-
-        click_button("Actions")
-        expect(page).to have_link("Browse files")
-      end
-
-      it "shows the `Browse files` link in Actions dropdown for file" do
-        page.within(".tree-table") do
-          click_link("README.md")
-        end
-
-        page.within('.repo-breadcrumb') do
-          expect(page).to have_link('README.md')
-        end
-
-        page.within(".commit-actions") do
-          click_link("History")
-        end
-
-        history_path = project_commits_path(project, "master/README.md")
-        expect(page).to have_current_path(history_path)
-
-        click_button("Actions")
-        expect(page).to have_link("Browse files")
-      end
-
-      it "shows the `Browse files` link in Actions dropdown for root" do
-        click_link("History")
-
-        history_path = project_commits_path(project, "master")
-        expect(page).to have_current_path(history_path)
-
-        click_button("Actions")
-        expect(page).to have_link("Browse files")
-      end
+      click_button("Actions")
+      expect(page).to have_link("Browse files")
     end
   end
 

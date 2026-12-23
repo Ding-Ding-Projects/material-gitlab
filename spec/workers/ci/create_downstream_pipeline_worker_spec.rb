@@ -25,6 +25,13 @@ RSpec.describe Ci::CreateDownstreamPipelineWorker, feature_category: :continuous
     )
   end
 
+  it_behaves_like 'an idempotent worker' do
+    let(:job_args) { [bridge.id] }
+  end
+
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :root_namespace, max_percentage: 0.4, feature_flag: :ci_pipeline_execution_concurrency_limit_scope_wave_one
+
   describe '#perform' do
     context 'when bridge exists' do
       let(:service) { double('pipeline creation service') }

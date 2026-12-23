@@ -24,16 +24,16 @@ RSpec.describe Tooling::FindTests, feature_category: :tooling do
   end
 
   describe '#execute' do
-    subject { instance.execute }
+    subject(:execute) { instance.execute }
 
     it 'returns matched files list' do
-      expect(subject).to match_array(new_matching_tests.uniq)
+      expect(execute).to match_array(new_matching_tests.uniq)
     end
 
     it 'loads the tests.yml file with a pattern matching mapping' do
       expect(TestFileFinder::MappingStrategies::PatternMatching).to receive(:load).with('tests.yml')
 
-      subject
+      execute
     end
 
     context 'when test mapping file is set' do
@@ -44,7 +44,7 @@ RSpec.describe Tooling::FindTests, feature_category: :tooling do
           .to receive(:load_json)
           .with(mappings_file, limit_min: 14, limit_percentage: 50)
 
-        subject
+        execute
       end
     end
 
@@ -58,7 +58,7 @@ RSpec.describe Tooling::FindTests, feature_category: :tooling do
       end
 
       it 'return only unique specs' do
-        expect(subject).to match_array(new_matching_tests.uniq)
+        expect(execute).to match_array(new_matching_tests.uniq)
       end
     end
   end

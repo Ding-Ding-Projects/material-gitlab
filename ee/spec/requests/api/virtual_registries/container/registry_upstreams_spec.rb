@@ -27,7 +27,7 @@ RSpec.describe API::VirtualRegistries::Container::RegistryUpstreams, :aggregate_
         api_request
 
         expect(response).to have_gitlab_http_status(:created)
-        expect(Gitlab::Json.parse(response.body)).to eq(
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to eq(
           upstream2.registry_upstreams.last.as_json.except('group_id', 'created_at', 'updated_at')
         )
       end

@@ -12,25 +12,102 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
   let_it_be(:author_1) { create(:user) }
   let_it_be(:author_2) { create(:user) }
   let_it_be(:john_doe) { create(:user, username: 'john_doe', developer_of: [project_1, project_2]) }
+  let_it_be(:john_doe_pat) { create(:personal_access_token, user: john_doe) }
+  let_it_be(:author_1_pat) { create(:personal_access_token, user: author_1) }
   let_it_be(:issue) { create(:issue, project: project_1) }
   let_it_be(:work_item) { create(:work_item, :task, project: project_1) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project_1) }
   let_it_be(:alert) { create(:alert_management_alert, project: project_1) }
-  let_it_be(:project_request_todo) { create(:todo, author: author_1, user: john_doe, target: project_2, action: Todo::MEMBER_ACCESS_REQUESTED) }
-  let_it_be(:group_request_todo) { create(:todo, author: author_1, user: john_doe, project: nil, group: group_2, target: group_2, action: Todo::MEMBER_ACCESS_REQUESTED) }
+  let_it_be(:project_request_todo) do
+    create(:todo, author: author_1, user: john_doe, target: project_2, action: Todo::MEMBER_ACCESS_REQUESTED)
+  end
+
+  let_it_be(:group_request_todo) do
+    create(
+      :todo, author: author_1, user: john_doe, project: nil, group: group_2, target: group_2,
+      action: Todo::MEMBER_ACCESS_REQUESTED
+    )
+  end
+
   let_it_be(:alert_todo) { create(:todo, project: project_1, author: john_doe, user: john_doe, target: alert) }
-  let_it_be(:merge_request_todo) { create(:todo, project: project_1, author: author_2, user: john_doe, target: merge_request) }
+  let_it_be(:merge_request_todo) do
+    create(:todo, project: project_1, author: author_2, user: john_doe, target: merge_request)
+  end
+
   let_it_be(:wiki_page_meta, freeze: false) { create(:wiki_page_meta, :for_wiki_page, container: project_1) }
-  let_it_be(:wiki_page_todo) { create(:todo, project: project_1, author: author_2, user: john_doe, target: wiki_page_meta, action: Todo::MENTIONED) }
-  let_it_be(:pending_1) { create(:todo, :mentioned, project: project_1, author: author_1, user: john_doe, target: issue) }
-  let_it_be(:pending_2) { create(:todo, project: project_2, author: author_2, user: john_doe, target: create(:issue, project: project_2)) }
+  let_it_be(:wiki_page_todo) do
+    create(:todo, project: project_1, author: author_2, user: john_doe, target: wiki_page_meta, action: Todo::MENTIONED)
+  end
+
+  let_it_be(:pending_1) do
+    create(:todo, :mentioned, project: project_1, author: author_1, user: john_doe, target: issue)
+  end
+
+  let_it_be(:pending_2) do
+    create(:todo, project: project_2, author: author_2, user: john_doe, target: create(:issue, project: project_2))
+  end
+
   let_it_be(:pending_3) { create(:on_commit_todo, project: project_1, author: author_2, user: john_doe) }
-  let_it_be(:pending_4) { create(:on_commit_todo, project: project_1, author: author_2, user: john_doe, commit_id: 'invalid_id') }
-  let_it_be(:pending_5) { create(:todo, :mentioned, project: project_1, author: author_1, user: john_doe, target: work_item, target_type: WorkItem.name) }
+  let_it_be(:pending_4) do
+    create(:on_commit_todo, project: project_1, author: author_2, user: john_doe, commit_id: 'invalid_id')
+  end
+
+  let_it_be(:pending_5) do
+    create(
+      :todo, :mentioned, project: project_1, author: author_1, user: john_doe, target: work_item,
+      target_type: WorkItem.name
+    )
+  end
+
   let_it_be(:done) { create(:todo, :done, project: project_1, author: author_1, user: john_doe, target: issue) }
-  let_it_be(:award_emoji_1) { create(:award_emoji, awardable: merge_request, user: author_1, name: AwardEmoji::THUMBS_UP) }
-  let_it_be(:award_emoji_2) { create(:award_emoji, awardable: pending_1.target, user: author_1, name: AwardEmoji::THUMBS_UP) }
-  let_it_be(:award_emoji_3) { create(:award_emoji, awardable: pending_2.target, user: author_2, name: AwardEmoji::THUMBS_DOWN) }
+  let_it_be(:award_emoji_1) do
+    create(:award_emoji, awardable: merge_request, user: author_1, name: AwardEmoji::THUMBS_UP)
+  end
+
+  let_it_be(:award_emoji_2) do
+    create(:award_emoji, awardable: pending_1.target, user: author_1, name: AwardEmoji::THUMBS_UP)
+  end
+
+  let_it_be(:award_emoji_3) do
+    create(:award_emoji, awardable: pending_2.target, user: author_2, name: AwardEmoji::THUMBS_DOWN)
+  end
+
+  describe 'GET /todos target milestone #security' do
+    it 'exposes private project milestones to the todo owner' do
+      issue_milestone = create(:milestone, project: project_2)
+      mr_milestone = create(:milestone, project: project_1)
+      Issue.find(pending_2.target_id).update!(milestone: issue_milestone)
+      MergeRequest.find(merge_request.id).update!(milestone: mr_milestone)
+
+      get api('/todos', john_doe)
+
+      targets = json_response.index_by { |todo| todo['id'] }.transform_values { |todo| todo['target'] }
+      expect(targets[pending_2.id]['milestone']).to include('id' => issue_milestone.id)
+      expect(targets[merge_request_todo.id]['milestone']).to include('id' => mr_milestone.id)
+    end
+
+    it 'hides a milestone from a group the todo owner cannot read' do
+      stale_milestone = create(:milestone, group: create(:group, :private))
+      Issue.find(pending_2.target_id).update_column(:milestone_id, stale_milestone.id)
+      MergeRequest.find(merge_request.id).update_column(:milestone_id, stale_milestone.id)
+
+      get api('/todos', john_doe)
+
+      targets = json_response.index_by { |todo| todo['id'] }.transform_values { |todo| todo['target'] }
+      expect(targets[pending_2.id]['milestone']).to be_nil
+      expect(targets[merge_request_todo.id]['milestone']).to be_nil
+    end
+
+    it 'does not compute can_merge for merge request targets' do
+      project_1.add_maintainer(john_doe)
+      expect(merge_request.can_be_merged_by?(john_doe)).to be(true)
+
+      get api('/todos', john_doe)
+
+      target = json_response.find { |todo| todo['id'] == merge_request_todo.id }['target']
+      expect(target['user']).to eq('can_merge' => false)
+    end
+  end
 
   describe 'GET /todos' do
     context 'when unauthenticated' do
@@ -43,30 +120,30 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
 
     context 'when authenticated' do
       context 'when invalid params' do
-        context "invalid action" do
+        context "with invalid action" do
           it 'returns 400' do
-            get api('/todos', john_doe), params: { action: 'InvalidAction' }
+            get api('/todos', personal_access_token: john_doe_pat), params: { action: 'InvalidAction' }
             expect(response).to have_gitlab_http_status(:bad_request)
           end
         end
 
-        context "invalid state" do
+        context "with invalid state" do
           it 'returns 400' do
-            get api('/todos', john_doe), params: { state: 'InvalidState' }
+            get api('/todos', personal_access_token: john_doe_pat), params: { state: 'InvalidState' }
             expect(response).to have_gitlab_http_status(:bad_request)
           end
         end
 
-        context "invalid type" do
+        context "with invalid type" do
           it 'returns 400' do
-            get api('/todos', john_doe), params: { type: 'InvalidType' }
+            get api('/todos', personal_access_token: john_doe_pat), params: { type: 'InvalidType' }
             expect(response).to have_gitlab_http_status(:bad_request)
           end
         end
       end
 
       it 'returns an array of pending todos for current user' do
-        get api('/todos', john_doe)
+        get api('/todos', personal_access_token: john_doe_pat)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to include_pagination_headers
@@ -172,20 +249,22 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
 
       context "when current user does not have access to one of the TODO's target" do
         it 'filters out unauthorized todos' do
-          no_access_project = create(:project, group: group)
+          no_access_project = create(:project, group: group, creator: author_1)
           no_access_merge_request = create(:merge_request, source_project: no_access_project)
-          no_access_todo = create(:todo, project: no_access_project, author: author_2, user: john_doe, target: no_access_merge_request)
+          no_access_todo = create(
+            :todo, project: no_access_project, author: author_2, user: john_doe, target: no_access_merge_request
+          )
 
-          get api('/todos', john_doe)
+          get api('/todos', personal_access_token: john_doe_pat)
 
           expect(json_response.count).to eq(9)
-          expect(json_response.map { |t| t['id'] }).not_to include(no_access_todo.id, pending_4.id)
+          expect(json_response.pluck('id')).not_to include(no_access_todo.id, pending_4.id)
         end
       end
 
       context 'and using the author filter' do
         it 'filters based on author_id param' do
-          get api('/todos', john_doe), params: { author_id: author_2.id }
+          get api('/todos', personal_access_token: john_doe_pat), params: { author_id: author_2.id }
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to include_pagination_headers
@@ -198,7 +277,7 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
         it 'filters based on type param' do
           create(:todo, project: project_1, author: author_2, user: john_doe, target: merge_request)
 
-          get api('/todos', john_doe), params: { type: 'MergeRequest' }
+          get api('/todos', personal_access_token: john_doe_pat), params: { type: 'MergeRequest' }
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to include_pagination_headers
@@ -209,7 +288,7 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
 
       context 'and using the state filter' do
         it 'filters based on state param' do
-          get api('/todos', john_doe), params: { state: 'done' }
+          get api('/todos', personal_access_token: john_doe_pat), params: { state: 'done' }
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to include_pagination_headers
@@ -220,7 +299,7 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
 
       context 'and using the project filter' do
         it 'filters based on project_id param' do
-          get api('/todos', john_doe), params: { project_id: project_2.id }
+          get api('/todos', personal_access_token: john_doe_pat), params: { project_id: project_2.id }
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to include_pagination_headers
@@ -231,24 +310,80 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
 
       context 'and using the group filter' do
         it 'filters based on project_id param' do
-          get api('/todos', john_doe), params: { group_id: group.id, sort: :target_id }
+          get api('/todos', personal_access_token: john_doe_pat), params: { group_id: group.id, sort: :target_id }
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to include_pagination_headers
           expect(json_response).to be_an Array
           expect(json_response.length).to eq(6)
         end
+
+        context 'when a group has the requested group ID as its path' do
+          before do
+            create(:group, path: non_existing_record_id.to_s)
+          end
+
+          it 'is handled by the API' do
+            get api('/todos', personal_access_token: john_doe_pat), params: { group_id: non_existing_record_id }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response).to be_empty
+          end
+        end
       end
 
       context 'and using the action filter' do
         it 'filters based on action param' do
-          get api('/todos', john_doe), params: { action: 'mentioned' }
+          get api('/todos', personal_access_token: john_doe_pat), params: { action: 'mentioned' }
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to include_pagination_headers
           expect(json_response).to be_an Array
           expect(json_response.length).to eq(3)
         end
+      end
+    end
+
+    context 'when the current Organization is isolated' do
+      include_context 'with to-dos in two organizations', isolated: true
+
+      before do
+        stub_current_organization(organization_a)
+      end
+
+      it 'returns only the to-dos of the current Organization' do
+        get api('/todos', todos_user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to match_array(organization_a_todos.map(&:id))
+      end
+
+      context 'when the current Organization is not the home Organization of the user' do
+        before do
+          stub_current_organization(organization_b)
+        end
+
+        it 'returns only the to-dos of the isolated home Organization' do
+          get api('/todos', todos_user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.pluck('id')).to match_array(organization_a_todos.map(&:id))
+        end
+      end
+    end
+
+    context 'when the current Organization is not isolated' do
+      include_context 'with to-dos in two organizations'
+
+      before do
+        stub_current_organization(organization_a)
+      end
+
+      it 'returns to-dos from all Organizations' do
+        get api('/todos', todos_user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to match_array((organization_a_todos + organization_b_todos).map(&:id))
       end
     end
 
@@ -269,6 +404,52 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
            'redis_hll_counters.count_distinct_user_id_from_request_todos_by_bot_user_weekly',
            'redis_hll_counters.count_distinct_user_id_from_request_todos_by_bot_user_monthly'
          )
+      end
+    end
+
+    context 'with rate limiting' do
+      let(:current_user) { john_doe }
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :todos_list_api do
+        def request
+          get api('/todos', personal_access_token: john_doe_pat)
+        end
+
+        def request_with_second_scope
+          get api('/todos', personal_access_token: author_1_pat)
+        end
+      end
+
+      context 'when the limit is reached', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(todos_list_api_limit: 2)
+        end
+
+        it 'blocks further requests for the same user only' do
+          2.times do
+            get api('/todos', personal_access_token: john_doe_pat)
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+
+          get api('/todos', personal_access_token: john_doe_pat)
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+
+          get api('/todos', personal_access_token: author_1_pat)
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when todos_list_api_rate_limit is disabled' do
+        before do
+          stub_feature_flags(todos_list_api_rate_limit: false)
+        end
+
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :todos_list_api do
+          def request
+            get api('/todos', personal_access_token: john_doe_pat)
+          end
+        end
       end
     end
 
@@ -309,7 +490,7 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
     end
 
     context 'when there is a Design Todo' do
-      let!(:design_todo) { create_todo_for_mentioned_in_design }
+      let_it_be(:design_todo) { create_todo_for_mentioned_in_design }
 
       def create_todo_for_mentioned_in_design
         issue = create(:issue, project: project_1)
@@ -325,7 +506,7 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
       end
 
       def api_request
-        get api('/todos', john_doe)
+        get api('/todos', personal_access_token: john_doe_pat)
       end
 
       before do
@@ -360,6 +541,13 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
       create(:todo, project: new_project, author: user, user: user, target: new_merge_request)
     end
 
+    it 'uses batched branch heads when rendering merge request targets' do
+      expect(MergeRequests::Mergeability::DetailedMergeStatusService).to receive(:new)
+        .with(merge_request: merge_request, batched_branch_heads: true).and_call_original
+
+      get api('/todos', personal_access_token: john_doe_pat)
+    end
+
     def create_issue_todo_for(user, project = nil)
       new_project = project || create(:project, group: create(:group))
       new_project.group.add_developer(user) if project.blank?
@@ -379,7 +567,7 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
 
     context 'when authenticated' do
       it 'marks a todo as done' do
-        post api("/todos/#{pending_1.id}/mark_as_done", john_doe)
+        post api("/todos/#{pending_1.id}/mark_as_done", personal_access_token: john_doe_pat)
 
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response['id']).to eq(pending_1.id)
@@ -395,16 +583,70 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
         end
       end
 
-      it 'updates todos cache' do
-        expect_any_instance_of(User).to receive(:update_todos_count_cache).and_call_original
-
-        post api("/todos/#{pending_1.id}/mark_as_done", john_doe)
+      it 'updates the cached pending to-do count', :use_clean_rails_memory_store_caching do
+        expect { post api("/todos/#{pending_1.id}/mark_as_done", personal_access_token: john_doe_pat) }
+          .to change { john_doe.todos_pending_count }.by(-1)
       end
 
-      it 'returns 404 if the todo does not belong to the current user' do
-        post api("/todos/#{pending_1.id}/mark_as_done", author_1)
+      shared_examples 'a to-do that cannot be marked as done' do
+        it 'returns 404 and keeps the to-do pending' do
+          post api("/todos/#{todo.id}/mark_as_done", personal_access_token: pat)
 
-        expect(response).to have_gitlab_http_status(:not_found)
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response['message']).to eq('404 Todo Not Found')
+          expect(todo.reload).to be_pending
+        end
+      end
+
+      context 'when the todo does not exist' do
+        it 'returns 404' do
+          post api("/todos/#{non_existing_record_id}/mark_as_done", personal_access_token: john_doe_pat)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response['message']).to eq('404 Todo Not Found')
+        end
+      end
+
+      context 'when the todo does not belong to the current user' do
+        let(:todo) { pending_1 }
+        let(:pat) { author_1_pat }
+
+        it_behaves_like 'a to-do that cannot be marked as done'
+      end
+
+      context 'when the current user cannot read the target of the todo' do
+        let_it_be(:guest) { create(:user, guest_of: project_1) }
+        let_it_be(:pat) { create(:personal_access_token, user: guest) }
+
+        context 'when the target is in a project the user is not a member of' do
+          let_it_be(:private_project) { create(:project, :private, group: group_2) }
+          let_it_be(:private_merge_request) { create(:merge_request, source_project: private_project) }
+          let_it_be(:todo) do
+            create(:todo, project: private_project, author: author_1, user: guest, target: private_merge_request)
+          end
+
+          it_behaves_like 'a to-do that cannot be marked as done'
+        end
+
+        context 'when the target is a confidential issue' do
+          let_it_be(:confidential_issue) { create(:issue, :confidential, project: project_1) }
+          let_it_be(:todo) do
+            create(:todo, :mentioned, project: project_1, author: author_1, user: guest, target: confidential_issue)
+          end
+
+          it_behaves_like 'a to-do that cannot be marked as done'
+        end
+
+        context 'when the todo was raised by an internal note' do
+          let_it_be(:public_issue) { create(:issue, project: project_1) }
+          let_it_be(:internal_note) { create(:note, :confidential, noteable: public_issue, project: project_1) }
+          let_it_be(:todo) do
+            create(:todo, :mentioned, project: project_1, author: author_1, user: guest, target: public_issue,
+              note: internal_note)
+          end
+
+          it_behaves_like 'a to-do that cannot be marked as done'
+        end
       end
     end
   end
@@ -420,7 +662,7 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
 
     context 'when authenticated' do
       it 'marks all todos as done' do
-        post api('/todos/mark_as_done', john_doe)
+        post api('/todos/mark_as_done', personal_access_token: john_doe_pat)
 
         expect(response).to have_gitlab_http_status(:no_content)
         expect(pending_1.reload).to be_done
@@ -436,18 +678,34 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
         end
       end
 
-      it 'updates todos cache' do
-        expect_any_instance_of(User).to receive(:update_todos_count_cache).and_call_original
+      it 'updates the cached pending to-do count', :use_clean_rails_memory_store_caching do
+        expect { post api("/todos/mark_as_done", personal_access_token: john_doe_pat) }
+          .to change { john_doe.todos_pending_count }.to(0)
+      end
 
-        post api("/todos/mark_as_done", john_doe)
+      context 'with organization isolation' do
+        include_context 'with to-dos in two organizations', isolated: true
+
+        before do
+          stub_current_organization(organization_a)
+        end
+
+        it 'marks only the to-dos of an isolated current Organization as done' do
+          post api('/todos/mark_as_done', todos_user)
+
+          expect(response).to have_gitlab_http_status(:no_content)
+          expect(Todo.id_in(organization_a_todos).map(&:state)).to all(eq('done'))
+          expect(Todo.id_in(organization_b_todos).map(&:state)).to all(eq('pending'))
+        end
       end
     end
   end
 
   shared_examples 'an issuable' do |param|
     let(:issuable_type) { param }
-    def create_todo_for_issuable(user, iid = issuable.iid)
-      post api("/projects/#{project_1.id}/#{issuable_type}/#{iid}/todo", user)
+
+    def create_todo_for_issuable(pat, iid = issuable.iid)
+      post api("/projects/#{project_1.id}/#{issuable_type}/#{iid}/todo", personal_access_token: pat)
     end
 
     it_behaves_like 'authorizing granular token permissions', :create_todo do
@@ -459,7 +717,7 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
     end
 
     it 'creates a todo on an issuable' do
-      create_todo_for_issuable(john_doe)
+      create_todo_for_issuable(john_doe_pat)
 
       expect(response).to have_gitlab_http_status(:created)
       expect(json_response['project']).to be_a Hash
@@ -475,9 +733,9 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
     end
 
     it 'returns 304 there already exist a todo on that issuable' do
-      create_todo_for_issuable(john_doe)
+      create_todo_for_issuable(john_doe_pat)
 
-      create_todo_for_issuable(john_doe)
+      create_todo_for_issuable(john_doe_pat)
 
       expect(response).to have_gitlab_http_status(:not_modified)
     end
@@ -485,16 +743,15 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
     it 'returns 404 if the issuable is not found' do
       unknown_id = 0
 
-      create_todo_for_issuable(john_doe, unknown_id)
+      create_todo_for_issuable(john_doe_pat, unknown_id)
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
 
     it 'returns an error if the issuable is not accessible' do
-      guest = create(:user)
-      project_1.add_guest(guest)
+      project_1.add_guest(author_1)
 
-      create_todo_for_issuable(guest)
+      create_todo_for_issuable(author_1_pat)
 
       if issuable_type == 'merge_requests'
         expect(response).to have_gitlab_http_status(:forbidden)
@@ -537,7 +794,10 @@ RSpec.describe API::Todos, feature_category: :source_code_management do
   end
 
   context 'when authenticated with a token that has the ai_workflows scope' do
-    let(:oauth_token) { create(:oauth_access_token, user: john_doe, scopes: [:ai_workflows]) }
+    let_it_be(:oauth_token) do
+      application = create(:oauth_application, owner: john_doe)
+      create(:oauth_access_token, user: john_doe, application: application, scopes: [:ai_workflows])
+    end
 
     it 'returns the list of todos' do
       get api('/todos', oauth_access_token: oauth_token)

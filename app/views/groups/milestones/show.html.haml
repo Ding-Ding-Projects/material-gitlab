@@ -1,5 +1,9 @@
+- @force_fluid_layout = true
+- page_title @milestone.title
+- @breadcrumb_link = milestone_path(@milestone)
 - add_page_specific_style 'page_bundles/milestone'
 = render "header_title"
-= render 'shared/milestones/top', milestone: @milestone, group: @group
-= render 'shared/milestones/tabs', milestone: @milestone, show_project_name: true
-= render 'shared/milestones/sidebar', milestone: @milestone, affix_offset: 102
+
+- alert = render 'shared/milestones/milestone_complete_alert', milestone: @milestone
+
+= render 'shared/milestones/detail_layout', milestone: @milestone, alert: alert, show_project_name: true

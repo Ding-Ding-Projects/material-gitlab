@@ -15,9 +15,9 @@ describe('SeverityModal', () => {
   };
 
   const findModal = () => wrapper.findComponent(GlModal);
-  const findSeverityFormGroup = () => wrapper.findByTestId('severity-form-group');
+  const findSeverityFormGroup = () => wrapper.findComponentByTestId('severity-form-group');
   const findSeverity = () => wrapper.findComponentByTestId('severity');
-  const findCommentFormGroup = () => wrapper.findByTestId('comment-form-group');
+  const findCommentFormGroup = () => wrapper.findComponentByTestId('comment-form-group');
   const findComment = () => wrapper.findComponentByTestId('comment');
   const validationStateOf = (formGroup) => Boolean(formGroup.attributes('state'));
   const saveChange = () => findModal().vm.$emit('primary', { preventDefault: () => {} });
@@ -68,7 +68,7 @@ describe('SeverityModal', () => {
       await nextTick();
 
       expect(validationStateOf(findSeverityFormGroup())).toBe(false);
-      expect(findSeverityFormGroup().attributes('invalid-feedback')).toBe('Severity is required.');
+      expect(findSeverityFormGroup().props('invalidFeedback')).toBe('Severity is required.');
       expect(wrapper.emitted('change')).toBeUndefined();
 
       findSeverity().vm.$emit('select', 'high');
@@ -85,7 +85,7 @@ describe('SeverityModal', () => {
       await nextTick();
 
       expect(validationStateOf(findCommentFormGroup())).toBe(false);
-      expect(findCommentFormGroup().attributes('invalid-feedback')).toBe('Comment is required.');
+      expect(findCommentFormGroup().props('invalidFeedback')).toBe('Comment is required.');
       expect(wrapper.emitted('change')).toBeUndefined();
 
       findComment().vm.$emit('input', 'comment');

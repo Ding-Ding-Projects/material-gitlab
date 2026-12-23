@@ -28,9 +28,9 @@ RSpec.describe 'User manages the group-level GitLab for Slack app integration', 
     within_testid 'integration-settings-form' do
       expect(page).to have_content('Workspace name')
       expect(page).to have_content(integration.slack_integration.team_name)
-      expect(page).not_to have_content('Project alias')
-      expect(page).not_to have_content(integration.slack_integration.alias)
-      expect(page).not_to have_content('Edit')
+      expect(page).to have_no_content('Project alias')
+      expect(page).to have_no_content(integration.slack_integration.alias)
+      expect(page).to have_no_content('Edit')
     end
   end
 
@@ -78,7 +78,7 @@ RSpec.describe 'User manages the group-level GitLab for Slack app integration', 
   it 'shows the trigger form fields' do
     visit_slack_application_form
 
-    expect(page).to have_selector('[data-testid="trigger-fields-group"]')
+    expect(page).to have_css('[data-testid="trigger-fields-group"]')
   end
 
   context 'when the integration is disabled' do
@@ -89,7 +89,7 @@ RSpec.describe 'User manages the group-level GitLab for Slack app integration', 
     it 'does not show the trigger form fields' do
       visit_slack_application_form
 
-      expect(page).not_to have_selector('[data-testid="trigger-fields-group"]')
+      expect(page).to have_no_css('[data-testid="trigger-fields-group"]')
     end
   end
 end

@@ -14,6 +14,11 @@ module EE
         return unless issuable.is_a?(MergeRequest)
 
         ::MergeRequests::MergeRequestBeforeDestroyAuditor.new(issuable, current_user).execute
+        delete_code_owner_rule_sync(issuable)
+      end
+
+      def delete_code_owner_rule_sync(merge_request)
+        ::MergeRequests::CodeOwnerRuleSync.delete(merge_request.id)
       end
 
       override :after_destroy

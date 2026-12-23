@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: CI/CDジョブ
 description: 設定、ルール、キャッシュ、アーティファクト、ログ。
 ---
@@ -344,7 +344,7 @@ build ruby 3/3:
 
 ### ジョブを再試行する {#retry-a-job}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのデベロッパーロール以上を持っている必要があります。
 - ジョブが[アーカイブ](../../administration/settings/continuous_integration.md#archive-pipelines)されていない必要があります。
@@ -397,7 +397,7 @@ build ruby 3/3:
 
 ### ジョブをキャンセルする {#cancel-a-job}
 
-前提要件: 
+前提条件: 
 
 - 少なくともプロジェクトのデベロッパーロール、あるいは[パイプラインまたはジョブをキャンセルするために必要な最小のロール](../pipelines/settings.md#restrict-roles-that-can-cancel-pipelines-or-jobs)を持っている必要があります。
 
@@ -443,7 +443,7 @@ build ruby 3/3:
 
 ジョブを強制的にキャンセルすると、[ジョブトークン](ci_job_token.md)が即座に失効します。Runnerがまだジョブの実行中でも、GitLabへのアクセス権を失います。Runnerは`after_script`の完了を待たずにジョブを中断します。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのメンテナーロール以上が必要です。
 - ジョブは`canceling`ステータスである必要があります。そのためには以下が必要です:

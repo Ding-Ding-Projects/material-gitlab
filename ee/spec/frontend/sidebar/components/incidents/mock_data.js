@@ -29,7 +29,7 @@ export const noParentUpdatedResponse = {
   data: {
     workItem: {
       id: 'gid://gitlab/Issue/1',
-      widgets: [{}],
+      features: { hierarchy: { parent: null } },
       __typename: 'Project',
     },
   },

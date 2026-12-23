@@ -26,17 +26,17 @@ RSpec.describe ::WorkItems::ParentLink, feature_category: :portfolio_management 
       let_it_be(:legacy_epic) { create(:epic, group: group) }
       let_it_be(:epic) { create(:work_item, :epic, project: project) }
 
-      subject { described_class.new(work_item: issue, work_item_parent: epic) }
+      subject(:parent_link) { described_class.new(work_item: issue, work_item_parent: epic) }
 
       it 'is valid for child with no legacy epic' do
-        expect(subject).to be_valid
+        expect(parent_link).to be_valid
       end
 
       it 'is invalid for child with existing legacy epic', :aggregate_failures do
         create(:epic_issue, epic: legacy_epic, issue: issue)
 
-        expect(subject).to be_invalid
-        expect(subject.errors.full_messages).to include('Work item already assigned to an epic')
+        expect(parent_link).to be_invalid
+        expect(parent_link.errors.full_messages).to include('Work item already assigned to an epic')
       end
     end
   end
@@ -87,6 +87,55 @@ RSpec.describe ::WorkItems::ParentLink, feature_category: :portfolio_management 
             parent_work_item.work_item_type = converted_type.converted_from_system_defined_type_identifier
 
             link = build(:parent_link, work_item_parent: parent_work_item, work_item: task1)
+
+            expect(link).to be_valid
+          end
+        end
+      end
+
+      describe '#validate_legacy_test_case' do
+        let_it_be(:test_case) { create(:work_item, :test_case, project: project) }
+        let_it_be(:epic) { create(:work_item, :epic, namespace: group) }
+
+        it 'allows an epic as a parent of a test case' do
+          link = build(:parent_link, work_item_parent: epic, work_item: test_case)
+
+          expect(link).to be_valid
+        end
+
+        it 'allows a task as a child of a test case' do
+          link = build(:parent_link, work_item_parent: test_case, work_item: task1)
+
+          expect(link).to be_valid
+        end
+
+        context 'when work_item_test_case_migration is disabled' do
+          before do
+            stub_feature_flags(work_item_test_case_migration: false)
+          end
+
+          it 'does not allow a task as a child of a test case', :aggregate_failures do
+            link = build(:parent_link, work_item_parent: test_case, work_item: task1)
+
+            expect(link).not_to be_valid
+            expect(link.errors[:work_item]).to include('Test Case items cannot have Task items as children')
+          end
+
+          it 'does not allow an epic as a parent of a test case', :aggregate_failures do
+            link = build(:parent_link, work_item_parent: epic, work_item: test_case)
+
+            expect(link).not_to be_valid
+            expect(link.errors[:work_item]).to include('Epic items cannot have Test Case items as children')
+          end
+
+          it 'still allows an epic as a parent of an issue' do
+            link = build(:parent_link, work_item_parent: epic, work_item: issue)
+
+            expect(link).to be_valid
+          end
+
+          it 'still allows a task as a child of an issue' do
+            link = build(:parent_link, work_item_parent: issue, work_item: task1)
 
             expect(link).to be_valid
           end

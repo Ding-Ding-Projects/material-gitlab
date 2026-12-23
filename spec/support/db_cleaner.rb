@@ -1,17 +1,8 @@
 # frozen_string_literal: true
 
 module DbCleaner
-  def base_class_for(pool)
-    if pool.respond_to?(:connection_class)
-      pool.connection_class
-    else
-      pool.connection_descriptor.name.constantize
-    end
-  end
-
   def all_connection_classes
-    # In Rails 8, connection_pool_list(:writing) is no longer available.
-    # Use GitLab's database_base_models instead, which returns the model
+    # Use GitLab's database_base_models, which returns the model
     # classes (ActiveRecord::Base, Ci::ApplicationRecord, etc.) directly.
     Gitlab::Database.database_base_models.values
   end
@@ -145,13 +136,32 @@ ActiveRecord::Tasks::PostgreSQLDatabaseTasks.prepend(PostgreSQLDatabaseTasksPatc
 
 # Batches per-table DELETEs into a single execute() to cut round-trips during
 # suite/migration cleanup. GitLab only calls the :deletion strategy without
-# :reset_ids, so we deliberately omit the base gem's sequence-reset path.
+# :reset_ids or :pre_count, so we deliberately omit the base gem's
+# sequence-reset and pre-count paths.
+#
+# The gem wraps the deletes in disable_referential_integrity, which runs ALTER
+# TABLE ... DISABLE/ENABLE TRIGGER ALL on every table on each clean and
+# resets ENABLE ALWAYS triggers to ENABLE. session_replication_role = replica
+# skips FK and ordinary triggers without touching pg_trigger. It needs the same
+# superuser rights, and raises InsufficientPrivilege without them.
 #
 # The batched statement spans tables from multiple gitlab_schemas, which trips
 # both GitlabSchemasValidateConnection and the PreventCrossJoins spec guard.
 # We suppress both for the cleanup query only.
 # Upstream: https://github.com/DatabaseCleaner/database_cleaner-active_record/pull/113
 module DatabaseCleanerDeletionBatchPatch
+  AUTO_EXPLAIN_SETTING = 'auto_explain.log_min_duration'
+
+  def clean
+    connection.transaction do
+      connection.execute('SET LOCAL session_replication_role = replica')
+
+      delete_tables(connection, tables_to_clean(connection))
+    end
+
+    connection_class.connection_pool.release_connection
+  end
+
   private
 
   def delete_tables(connection, table_names)
@@ -163,9 +173,27 @@ module DatabaseCleanerDeletionBatchPatch
 
     Gitlab::Database::QueryAnalyzers::GitlabSchemasValidateConnection.with_suppressed do
       Gitlab::Database.allow_cross_joins_across_databases(url: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/589022') do
+        suppress_auto_explain(connection)
+
         connection.execute(statements.join)
       end
     end
+  end
+
+  # auto_explain takes "Query Text" from debug_query_string, which for a simple
+  # query message is the entire message rather than the statement being planned.
+  # Batching N deletes into one message therefore logs the whole batch N times,
+  # so log volume grows with N squared. CI runs auto_explain.log_min_duration=0,
+  # which turned this sweep into ~57MB of plan text per clean.
+  # https://gitlab.com/gitlab-org/gitlab/-/work_items/608175
+  #
+  # These plans are noise anyway: full-table cleanup has no partition key to
+  # prune on, so scripts/database/query_analyzers already discards them.
+  def suppress_auto_explain(connection)
+    # nil means the extension was never loaded, so there is nothing to suppress.
+    return if connection.select_value("SELECT current_setting('#{AUTO_EXPLAIN_SETTING}', true)").nil?
+
+    connection.execute("SET LOCAL #{AUTO_EXPLAIN_SETTING} = -1")
   end
 end
 

@@ -3,7 +3,7 @@
 namespace :gitlab do
   namespace :shell do
     desc "GitLab | Shell | Install or upgrade gitlab-shell"
-    task :install, [:repo] => :gitlab_environment do |t, args|
+    task :install, [:repo] => :gitlab_environment do |_t, args|
       warn_user_is_not_gitlab
 
       default_version = Gitlab::Shell.version_required
@@ -32,9 +32,7 @@ namespace :gitlab do
         [
           %w[make make_necessary_dirs build]
         ].each do |cmd|
-          unless Kernel.system(*cmd)
-            raise "command failed: #{cmd.join(' ')}"
-          end
+          raise "command failed: #{cmd.join(' ')}" unless Kernel.system(*cmd)
         end
       end
 

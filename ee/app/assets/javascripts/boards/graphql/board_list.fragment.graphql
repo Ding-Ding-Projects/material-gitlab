@@ -11,7 +11,7 @@ fragment BoardListFragment on BoardList {
     name
     username
     avatarUrl
-    webUrl
+    webPath
   }
   milestone {
     id

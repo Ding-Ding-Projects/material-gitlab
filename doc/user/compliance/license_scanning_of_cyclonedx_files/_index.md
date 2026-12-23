@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: License scanning of CycloneDX files
 ---
 
@@ -43,7 +43,7 @@ To enable License scanning of CycloneDX files:
 - Using the dependency scanning template
   - Turn on [dependency scanning](../../application_security/dependency_scanning/dependency_scanning_sbom/_index.md#turn-on-dependency-scanning)
     and ensure that its prerequisites are met.
-  - On GitLab Self-Managed, you can [choose package registry metadata to synchronize](../../../administration/settings/security_and_compliance.md#choose-package-registry-metadata-to-sync) in the **Admin** area for the GitLab instance. For this data synchronization to work, you must allow outbound network traffic from your GitLab instance to the domain `storage.googleapis.com`. If you have limited or no network connectivity then refer to the documentation section [running in an offline environment](#running-in-an-offline-environment) for further guidance.
+  - On GitLab Self-Managed, you can [choose package registry metadata to synchronize](../../../administration/settings/security_and_compliance.md#choose-package-registry-metadata-to-sync) in the {{< ui text="Admin" >}} area for the GitLab instance. For this data synchronization to work, you must allow outbound network traffic from your GitLab instance to the domains `storage.googleapis.com`, `pmdb-dist-svc.runway.gitlab.net`, and `852e9d53d0f8adbd9205389356f2303d.r2.cloudflarestorage.com`. If you have limited or no network connectivity then refer to the documentation section [running in an offline environment](#running-in-an-offline-environment) for further guidance.
 - Or use the [CI/CD component](../../../ci/components/_index.md) for applicable package registries.
 
 ## Supported languages and package managers
@@ -57,7 +57,6 @@ To enable License scanning of CycloneDX files:
 
 License scanning is supported for the following languages and package managers:
 
-<!-- markdownlint-disable MD044 -->
 <table class="supported-languages">
   <thead>
     <tr>
@@ -142,7 +141,7 @@ License scanning is supported for the following languages and package managers:
     </tr>
     <tr>
       <td rowspan="4">Python</td>
-      <td><a href="https://setuptools.readthedocs.io/en/latest/">setuptools</a></td>
+      <td><a href="https://setuptools.pypa.io/en/latest/">setuptools</a></td>
       <td>Yes</td>
       <td>No</td>
     </tr>
@@ -187,7 +186,6 @@ License scanning is supported for the following languages and package managers:
     </tr>
   </tbody>
 </table>
-<!-- markdownlint-enable MD044 -->
 
 **Footnotes**:
 
@@ -212,13 +210,36 @@ license names.
 | NuGet           | <https://api.nuget.org/v3/catalog0/index.json>                   |
 | Packagist       | <https://packagist.org/packages/list.json>                       |
 | pub             | <https://pub.dev/>                                               |
-| PyPI            | <https://warehouse.pypa.io/api-reference/bigquery-datasets.html> |
+| PyPI            | <https://docs.pypi.org/api/bigquery/>                            |
 | RubyGems        | <https://rubygems.org/versions>                                  |
 
 ## License expressions
 
-The License Scanning of CycloneDX files does not support [composite licenses](https://spdx.github.io/spdx-spec/v2-draft/SPDX-license-expressions/).
-Adding this capability is tracked in issue [336878](https://gitlab.com/gitlab-org/gitlab/-/issues/336878).
+{{< history >}}
+
+- Support for SPDX license expressions in CycloneDX SBOMs [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606225) in GitLab 19.3.
+- Support for SPDX license expressions in PMDB [introduced](https://gitlab.com/groups/gitlab-org/-/work_items/22880) in GitLab 19.4.
+
+{{< /history >}}
+
+GitLab reads SPDX [license expressions](https://spdx.github.io/spdx-spec/v2-draft/SPDX-license-expressions/)
+from the `expression` field in CycloneDX SBOMs, including `LicenseRef-[NAME]` syntax for custom non-SPDX licenses.
+When a component's SBOM entry includes an `expression`, GitLab stores and evaluates the full expression.
+When a CycloneDX SBOM doesn't contain license information, GitLab matches components against PMDB license data, which supports license expressions.
+
+License expressions are supported in [license approval policies](../license_approval_policies.md).
+When a policy's `licenses` key targets a license that appears as a term in a component's `AND` expression,
+the policy evaluates correctly against the full expression.
+Operands of an `OR` expression are not matched individually.
+The `license_types` key does not match an expression-licensed component, by whole expression string or by individual term.
+
+For an expression-licensed component, the dependency list shows the raw expression built from
+SPDX identifiers, such as `Apache-2.0 AND CNRI-Python`, rather than the canonical names shown
+elsewhere (such as `Apache License 2.0`).
+A single identifier from the expression, used on its own in a policy rule, matches nothing
+under either key, and the policy shows no warning.
+Under the `licenses` key, use the SPDX license name, such as `CNRI Python License`.
+A `LicenseRef-` value has no canonical name and is matched by the token itself.
 
 ## Blocking merge requests based on detected licenses
 
@@ -234,7 +255,7 @@ Users can require approval for merge requests based on the licenses that are det
 {{< /details >}}
 
 For instances in an environment with limited, restricted, or intermittent access to external resources through the internet, some adjustments are required to successfully scan
-CycloneDX reports for licenses. For more information, see the offline [quick start guide](../../../topics/offline/quick_start_guide.md#enabling-the-package-metadata-database).
+CycloneDX reports for licenses. For more information, see [Package Metadata Database for offline instances](../../../topics/offline/package-metadata-database.md).
 
 ## Use CycloneDX report as a source of license information
 
@@ -243,16 +264,15 @@ CycloneDX reports for licenses. For more information, see the offline [quick sta
 - Introduced in GitLab 17.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `license_scanning_with_sbom_licenses`. Disabled by default.
 - Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated in GitLab 17.6.
 - Generally available in GitLab 17.8. Feature flag `license_scanning_with_sbom_licenses` removed.
+- Support for SPDX license expressions [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606225) in GitLab 19.3.
 
 {{< /history >}}
 
-The License Scanning uses the [licenses](https://cyclonedx.org/use-cases/#license-compliance) field of the CycloneDX JSON SBOM when available. If the license information is unavailable, the license information imported from the external license database will be used(current behavior).
-License information can be provided using a valid SPDX identifier or a license name. However, providing a license using an SPDX License Expression is not supported.
+The License Scanning uses the [licenses](https://cyclonedx.org/use-cases/#license-compliance) field of the CycloneDX JSON SBOM when available. If the license information is unavailable, the license information imported from the external license database is used.
+License information can be provided using a valid SPDX identifier, a license name, or an SPDX license expression.
 More information about the license field format can be found on the [CycloneDX](https://cyclonedx.org/use-cases/#license-compliance) specification.
 
 Compatible CycloneDX SBOM generators that provide the licenses field can be found in the [CycloneDX Tool Center](https://cyclonedx.org/tool-center/).
-
-Only licenses providing an SPDX identifier are currently supported. Extending this feature beyond SDPX licenses is tracked in [issue 505677](https://gitlab.com/gitlab-org/gitlab/-/issues/505677).
 
 ### Configure license information source
 
@@ -301,7 +321,7 @@ To enable or disable license scanning for CycloneDX files:
 
 ### A CycloneDX file is not being scanned and appears to provide no results
 
-Ensure that the CycloneDX file adheres to the [CycloneDX JSON specification](https://cyclonedx.org/docs/latest/json). This specification does [not permit duplicate entries](https://cyclonedx.org/docs/latest/json/#components). Projects that contain multiple SBOM files should either report each SBOM file up as individual CI report artifacts or they should ensure that duplicates are removed if the SBOMs are merged as part of the CI pipeline.
+Ensure that the CycloneDX file adheres to the [CycloneDX JSON specification](https://cyclonedx.org/docs/1.7/json/). This specification does [not permit duplicate entries](https://cyclonedx.org/docs/1.7/json/#components). Projects that contain multiple SBOM files should either report each SBOM file up as individual CI report artifacts or they should ensure that duplicates are removed if the SBOMs are merged as part of the CI pipeline.
 
 You can validate CycloneDX SBOM files against the `CycloneDX JSON specification` as follows:
 
@@ -319,7 +339,7 @@ Validation failed: Found duplicates at the following index pairs: "(A, B), (C, D
 #/properties/components/uniqueItems
 ```
 
-This issue can be fixed by updating the CI template to use [jq](https://jqlang.github.io/jq/) to remove the duplicate components from the `gl-sbom-*.cdx.json` report by overriding the job definition that produces the duplicate components. For example, the following removes duplicate components from the `gl-sbom-gem-bundler.cdx.json` report file produced by the `gemnasium-dependency_scanning` job:
+This issue can be fixed by updating the CI template to use [jq](https://jqlang.org/) to remove the duplicate components from the `gl-sbom-*.cdx.json` report by overriding the job definition that produces the duplicate components. For example, the following removes duplicate components from the `gl-sbom-gem-bundler.cdx.json` report file produced by the `gemnasium-dependency_scanning` job:
 
 ```yaml
 include:
@@ -330,33 +350,6 @@ gemnasium-dependency_scanning:
     - apk update && apk add jq
     - jq '.components |= unique' gl-sbom-gem-bundler.cdx.json > tmp.json && mv tmp.json gl-sbom-gem-bundler.cdx.json
 ```
-
-### Remove unused license data
-
-License scanning changes (released in GitLab 15.9) required a significant amount of additional disk space to be available on the instances. This issue was resolved in GitLab 16.3 by the [Reduce package metadata table on-disk footprint](https://gitlab.com/groups/gitlab-org/-/epics/10415) epic. But if your instance was running license scanning between GitLab 15.9 and 16.3, you may want to remove the unneeded data.
-
-To remove the unneeded data:
-
-1. Check if the [`package_metadata_synchronization`](https://about.gitlab.com/releases/2023/02/22/gitlab-15-9-released/#new-license-compliance-scanner) feature flag is currently, or was previously enabled, and if so, disable it. Use [Rails console](../../../administration/operations/rails_console.md) to execute the following commands.
-
-   ```ruby
-   Feature.enabled?(:package_metadata_synchronization) && Feature.disable(:package_metadata_synchronization)
-   ```
-
-1. Check if there is deprecated data in the database:
-
-   ```ruby
-   PackageMetadata::PackageVersionLicense.count
-   PackageMetadata::PackageVersion.count
-   ```
-
-1. If there is deprecated data in the database, remove it by running the following commands in order:
-
-   ```ruby
-   ActiveRecord::Base.connection.execute('SET statement_timeout TO 0')
-   PackageMetadata::PackageVersionLicense.delete_all
-   PackageMetadata::PackageVersion.delete_all
-   ```
 
 ### Vulnerability scanning produces no results for a CycloneDX SBOM
 

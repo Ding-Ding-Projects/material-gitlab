@@ -8,57 +8,56 @@ RSpec.describe IssueEntity, feature_category: :team_planning do
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be_with_reload(:project) { create(:project, namespace: group) }
   let_it_be_with_reload(:user) { create(:user) }
-  let(:resource) { create(:issue, project: project) }
+  let_it_be(:member) { create(:user) }
+  let(:resource) { build_stubbed(:issue, project: project) }
+  let(:non_member) { build_stubbed(:user) }
 
   let(:request) { double('request', current_user: user) }
 
-  subject { described_class.new(resource, request: request).as_json }
+  subject(:entity) { described_class.new(resource, request: request).as_json }
 
   describe 'web_url' do
     context 'when issue is of type task' do
-      let(:resource) { create(:issue, :task, project: project) }
+      let(:resource) { build_stubbed(:issue, :task, project: project) }
 
       # This was already a path and not a url when the work items change was introduced
       it 'has a work item path with iid' do
-        expect(subject[:web_url]).to eq(project_work_item_path(project, resource.iid))
+        expect(entity[:web_url]).to eq(project_work_item_path(project, resource.iid))
       end
     end
   end
 
   describe 'type' do
     it 'has an issue type' do
-      expect(subject[:type]).to eq('ISSUE')
+      expect(entity[:type]).to eq('ISSUE')
     end
   end
 
   it 'has Issuable attributes' do
-    expect(subject).to include(
+    expect(entity).to include(
       :id, :iid, :author_id, :description, :lock_version, :milestone_id,
       :title, :updated_by_id, :created_at, :updated_at, :milestone, :labels
     )
   end
 
   it 'has time estimation attributes' do
-    expect(subject).to include(:time_estimate, :total_time_spent, :human_time_estimate, :human_total_time_spent)
+    expect(entity).to include(:time_estimate, :total_time_spent, :human_time_estimate, :human_total_time_spent)
   end
 
   describe 'current_user' do
     it 'has the expected permissions' do
-      expect(subject[:current_user]).to include(
+      expect(entity[:current_user]).to include(
         :can_create_note, :can_update, :can_set_issue_metadata, :can_award_emoji
       )
     end
   end
 
   context 'when issue got moved' do
-    let_it_be(:public_project) { create(:project, :public) }
-    let_it_be(:member) { create(:user) }
-    let_it_be(:non_member) { create(:user) }
-    let_it_be(:issue) { create(:issue, project: public_project) }
+    let_it_be(:public_project) { create(:project, :public, developers: member) }
+    let_it_be_with_reload(:issue) { create(:issue, project: public_project) }
 
     before_all do
       project.add_developer(member)
-      public_project.add_developer(member)
       ::WorkItems::DataSync::MoveService.new(
         work_item: issue, current_user: member, target_namespace: project.project_namespace
       ).execute
@@ -80,26 +79,17 @@ RSpec.describe IssueEntity, feature_category: :team_planning do
 
         response = described_class.new(issue, request: request).as_json
 
-        expect(response[:moved_to_id]).to eq(issue.moved_to_id)
+        expect(response[:moved_to_id]).to eq(issue.moved_to_id).and be_present
       end
     end
   end
 
   context 'when issue got duplicated' do
     let_it_be(:private_project) { create(:project, :private) }
-    let_it_be(:member) { create(:user) }
-    let_it_be(:issue) { create(:issue, project: project) }
     let_it_be(:new_issue) { create(:issue, project: private_project) }
-
-    before_all do
-      Issues::DuplicateService
-        .new(container: project, current_user: member)
-        .execute(issue, new_issue)
-    end
+    let_it_be(:issue) { create(:issue, project: project, duplicated_to: new_issue) }
 
     context 'when user cannot read new issue' do
-      let(:non_member) { create(:user) }
-
       it 'does not return duplicated_to_id' do
         request = double('request', current_user: non_member)
 
@@ -120,7 +110,7 @@ RSpec.describe IssueEntity, feature_category: :team_planning do
 
         response = described_class.new(issue, request: request).as_json
 
-        expect(response[:duplicated_to_id]).to eq(issue.duplicated_to_id)
+        expect(response[:duplicated_to_id]).to eq(new_issue.id)
       end
     end
   end
@@ -132,7 +122,7 @@ RSpec.describe IssueEntity, feature_category: :team_planning do
 
     context 'when project is active' do
       it 'returns archived false' do
-        expect(subject[:is_project_archived]).to be(false)
+        expect(entity[:is_project_archived]).to be(false)
       end
 
       it 'returns nil for archived project doc' do
@@ -148,11 +138,11 @@ RSpec.describe IssueEntity, feature_category: :team_planning do
       end
 
       it 'returns archived true' do
-        expect(subject[:is_project_archived]).to be(true)
+        expect(entity[:is_project_archived]).to be(true)
       end
 
       it 'returns archived project doc' do
-        expect(subject[:archived_project_docs_path]).to eq(
+        expect(entity[:archived_project_docs_path]).to eq(
           '/help/user/project/working_with_projects.md#delete-a-project'
         )
       end
@@ -164,24 +154,29 @@ RSpec.describe IssueEntity, feature_category: :team_planning do
       end
 
       it 'returns archived true' do
-        expect(subject[:is_project_archived]).to be(true)
+        expect(entity[:is_project_archived]).to be(true)
       end
 
       it 'returns archived project doc' do
-        expect(subject[:archived_project_docs_path]).to eq(
+        expect(entity[:archived_project_docs_path]).to eq(
           '/help/user/project/working_with_projects.md#delete-a-project'
         )
       end
     end
   end
 
-  it_behaves_like 'issuable entity current_user properties'
+  context 'with a persisted issue' do
+    let_it_be_with_reload(:resource) { create(:issue, project: project) }
+
+    it_behaves_like 'issuable entity current_user properties'
+  end
 
   context 'when issue has email participants' do
-    let(:obfuscated_email) { 'an*****@e*****.c**' }
-    let(:email) { 'any@email.com' }
+    let_it_be_with_reload(:resource) { create(:issue, project: project) }
+    let_it_be(:obfuscated_email) { 'an*****@e*****.c**' }
+    let_it_be(:email) { 'any@email.com' }
 
-    before do
+    before_all do
       resource.issue_email_participants.create!(email: email)
     end
 
@@ -197,13 +192,11 @@ RSpec.describe IssueEntity, feature_category: :team_planning do
     context 'with signed in user' do
       context 'when user has no role in project' do
         it 'returns obfuscated email participants email' do
-          expect(subject[:issue_email_participants]).to eq([{ email: obfuscated_email }])
+          expect(entity[:issue_email_participants]).to eq([{ email: obfuscated_email }])
         end
       end
 
       context 'when user has guest role in project' do
-        let_it_be(:member) { create(:user) }
-
         before_all do
           project.add_guest(member)
         end
@@ -217,8 +210,6 @@ RSpec.describe IssueEntity, feature_category: :team_planning do
       end
 
       context 'when user has (at least) reporter role in project' do
-        let_it_be(:member) { create(:user) }
-
         before_all do
           project.add_reporter(member)
         end
@@ -231,5 +222,13 @@ RSpec.describe IssueEntity, feature_category: :team_planning do
         end
       end
     end
+  end
+
+  describe 'milestone' do
+    let(:represent) do
+      ->(issue, user) { described_class.new(issue, request: EntityRequest.new(current_user: user)).as_json }
+    end
+
+    it_behaves_like 'exposes the issuable milestone only when readable #security', :issue, :project
   end
 end

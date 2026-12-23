@@ -69,8 +69,10 @@ describe('DuoSeatUtilizationInfoCard', () => {
   });
 
   describe('general rendering', () => {
-    it('renders GlCard when total value and percentage are available', () => {
-      expect(findCard().exists()).toBe(true);
+    describe('when total value and percentage are available', () => {
+      it('renders GlCard', () => {
+        expect(findCard().exists()).toBe(true);
+      });
     });
 
     it('renders UsageStatistics with correct props', () => {

@@ -9,11 +9,12 @@ class SyncSeatLinkRequestWorker
 
   # Retry for up to approximately 2 days
   sidekiq_options retry: 20
-  sidekiq_retry_in do |count, _exception|
+  sidekiq_retry_in do |_count, _exception|
     1.hour + rand(20.minutes)
   end
 
   idempotent!
+  # Runs on self-managed instances, where CustomersDot is reached over the customer's network
   worker_has_external_dependencies!
 
   RequestError = Class.new(StandardError)

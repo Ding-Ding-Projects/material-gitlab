@@ -29,17 +29,17 @@ module Import
         #       path_style: false
         #     }
         #   }
-        def initialize(current_user, portable_params, storage_config, organization_id)
+        def initialize(current_user, portable_params, storage_config)
           @current_user = current_user
           @portable_params = portable_params
           @storage_config = storage_config
-          @organization_id = organization_id
         end
 
         def execute
-          return adc_admin_required_error if adc_without_admin?
           return invalid_params_error unless portable_params_valid?
+          return adc_admin_required_error if adc_without_admin?
           return insufficient_permissions_error unless user_can_export_all_portables?
+          return cross_organization_error unless portables_in_one_organization?
 
           validate_object_storage!
           offline_export.save!
@@ -56,7 +56,7 @@ module Import
 
         private
 
-        attr_reader :current_user, :portable_params, :storage_config, :invalid_paths, :organization_id
+        attr_reader :current_user, :portable_params, :storage_config, :invalid_paths
 
         def user_can_export_all_portables?
           found_portable_full_paths = portables.map(&:full_path)
@@ -68,6 +68,14 @@ module Import
           end
 
           @invalid_paths.blank?
+        end
+
+        def portables_in_one_organization?
+          portables.map(&:organization_id).uniq.one?
+        end
+
+        def organization_id
+          portables.first&.organization_id
         end
 
         def portable_params_valid?
@@ -149,7 +157,7 @@ module Import
         def user_can_admin_portable?(portable)
           ability = "admin_#{portable.to_ability_name}"
 
-          current_user.can?(ability, portable)
+          Ability.allowed?(current_user, ability, portable)
         end
 
         def groups
@@ -186,6 +194,11 @@ module Import
               'export the following resources or they do not exist: %{paths}'),
             paths: invalid_paths.join(', ')
           ))
+        end
+
+        def cross_organization_error
+          service_error(s_('OfflineTransfer|Export failed. All exported resources must belong ' \
+            'to the same organization.'))
         end
 
         def adc_admin_required_error

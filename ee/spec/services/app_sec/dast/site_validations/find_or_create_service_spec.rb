@@ -21,7 +21,7 @@ RSpec.describe AppSec::Dast::SiteValidations::FindOrCreateService do
   end
 
   describe 'execute', :clean_gitlab_redis_shared_state do
-    context 'when the licensed feature is available' do
+    context 'when the licensed feature is not available' do
       it 'communicates failure' do
         stub_licensed_features(security_on_demand_scans: false)
 

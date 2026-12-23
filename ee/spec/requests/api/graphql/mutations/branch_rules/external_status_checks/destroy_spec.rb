@@ -97,9 +97,23 @@ RSpec.describe 'Destroy an external status check', feature_category: :source_cod
         it 'returns an error' do
           mutation_request
 
-          expect(mutation_response['errors']).to include('All protected branches not allowed')
+          expect(mutation_response['errors']).to include(
+            _('Cannot configure external status checks with this rule type.')
+          )
           expect { external_status_check.reload }.not_to raise_error
           expect(graphql_errors).to be_nil
+        end
+      end
+
+      context 'when the external status check does not belong to the project' do
+        let!(:external_status_check) { create(:external_status_check) }
+
+        it 'returns a resource not available error and does not destroy the check' do
+          expect { mutation_request }.to not_change { MergeRequests::ExternalStatusCheck.count }
+
+          expect(graphql_errors).to include(
+            a_hash_including('message' => a_string_including("you don't have permission to perform this action"))
+          )
         end
       end
 

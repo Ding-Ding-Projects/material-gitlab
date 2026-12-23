@@ -36,28 +36,42 @@ describe('ResourceLinkItem', () => {
       expect(findRemoveButton().exists()).toBe(false);
     });
 
-    it('triggers a delete event when the delete button is clicked', async () => {
-      mountComponent();
+    describe('when the delete button is clicked', () => {
+      beforeEach(async () => {
+        mountComponent();
 
-      findRemoveButton().trigger('click');
+        findRemoveButton().trigger('click');
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('remove-request')).toHaveLength(1);
+      it('triggers a delete event', () => {
+        expect(wrapper.emitted('remove-request')).toHaveLength(1);
+      });
     });
 
-    it('calls tracking method when link is clicked', () => {
+    it('does not call tracking method on mount', () => {
       jest.spyOn(API, 'trackRedisHllUserEvent');
 
       mountComponent();
 
       expect(API.trackRedisHllUserEvent).not.toHaveBeenCalled();
+    });
 
-      findLinkItem().trigger('click');
+    describe('when link is clicked', () => {
+      beforeEach(() => {
+        jest.spyOn(API, 'trackRedisHllUserEvent');
 
-      expect(API.trackRedisHllUserEvent).toHaveBeenCalledWith(
-        'incident_management_issuable_resource_link_visited',
-      );
+        mountComponent();
+
+        findLinkItem().trigger('click');
+      });
+
+      it('calls tracking method', () => {
+        expect(API.trackRedisHllUserEvent).toHaveBeenCalledWith(
+          'incident_management_issuable_resource_link_visited',
+        );
+      });
     });
   });
 });

@@ -10,7 +10,7 @@ RSpec.describe Clusters::Agent, feature_category: :deployment_management do
   it { is_expected.to include_module(EE::Clusters::Agent) }
   it { is_expected.to have_many(:vulnerability_reads) }
 
-  it do
+  it 'has one agent_url_configuration with inverse_of agent' do
     is_expected.to have_one(:agent_url_configuration)
       .class_name('Clusters::Agents::UrlConfiguration')
       .inverse_of(:agent)
@@ -74,6 +74,37 @@ RSpec.describe Clusters::Agent, feature_category: :deployment_management do
 
         it { is_expected.to be_truthy }
       end
+    end
+  end
+
+  describe '.ids_for_organizations' do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:agent_in_organization) do
+      create(:ee_cluster_agent, project: create(:project, organization: organization))
+    end
+
+    let_it_be(:other_agent_in_organization) do
+      create(:ee_cluster_agent, project: create(:project, organization: organization))
+    end
+
+    it 'returns only the given ids that exist within one of the given organizations' do
+      ids = [agent_in_organization.id, other_agent_in_organization.id, agent_1.id, non_existing_record_id]
+
+      expect(described_class.ids_for_organizations(ids, [organization.id])).to contain_exactly(
+        agent_in_organization.id, other_agent_in_organization.id
+      )
+    end
+
+    it 'returns an empty array when none of the ids exist within the given organizations' do
+      expect(described_class.ids_for_organizations([agent_1.id, non_existing_record_id], [organization.id]))
+        .to be_empty
+    end
+
+    it 'issues a single query regardless of how many ids are given' do
+      ids = [agent_in_organization.id, other_agent_in_organization.id]
+
+      expect { described_class.ids_for_organizations(ids, [organization.id]) }
+        .not_to exceed_query_limit(1)
     end
   end
 end

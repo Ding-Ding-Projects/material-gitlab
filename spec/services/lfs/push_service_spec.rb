@@ -68,7 +68,7 @@ RSpec.describe Lfs::PushService, feature_category: :source_code_management do
       expect(service.execute).to eq(status: :error, message: 'failed')
     end
 
-    context 'non-project-repository LFS objects' do
+    context 'with non-project-repository LFS objects' do
       let_it_be(:nil_lfs_object) { create_linked_lfs_object(project, nil) }
       let_it_be(:wiki_lfs_object) { create_linked_lfs_object(project, :wiki) }
       let_it_be(:design_lfs_object) { create_linked_lfs_object(project, :design) }
@@ -94,10 +94,13 @@ RSpec.describe Lfs::PushService, feature_category: :source_code_management do
   def stub_lfs_batch(*objects, upload: true, verify: false)
     expect(lfs_client)
       .to receive(:batch!).with('upload', containing_exactly(*objects))
-      .and_return('transfer' => 'basic', 'objects' => objects.map { |o| object_spec(o, upload: upload, verify: verify) })
+      .and_return(
+        'transfer' => 'basic',
+        'objects' => objects.map { |o| object_spec(o, upload: upload, verify: verify) }
+      )
   end
 
-  def batch_spec(*objects, upload: true, verify: false)
+  def batch_spec(*objects, upload: true)
     { 'transfer' => 'basic', 'objects' => objects.map { |o| object_spec(o, upload: upload) } }
   end
 

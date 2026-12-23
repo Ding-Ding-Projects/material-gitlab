@@ -10,8 +10,11 @@ module EE
     extend ::Gitlab::Utils::Override
 
     MIRROR_REMOTE = "upstream"
-    CODE_REVIEW_CUSTOM_INSTRUCTIONS_FILE_PATH = ".gitlab/duo/mr-review-instructions.yaml"
-    CODE_REVIEW_AUTOMATED_RULES_FILE_PATH = ".gitlab/duo/mr-review-automated-rules.yaml"
+
+    # Staged upstream tags sit outside refs/tags/, so a mirror fetch cannot move a
+    # local tag, and inside refs/remotes/, which Gitaly hides from both fetch and
+    # receive-pack. The -tags sibling stays clear of the #upstream_branches glob.
+    MIRROR_TAG_REF_PREFIX = "refs/remotes/#{MIRROR_REMOTE}-tags/".freeze
 
     prepended do
       include Elastic::RepositoriesSearch
@@ -30,11 +33,23 @@ module EE
     def fetch_upstream(url, forced: false, resolved_address: '')
       fetch_remote(
         url,
-        refmap: ["+refs/heads/*:refs/remotes/#{MIRROR_REMOTE}/*"],
+        refmap: [
+          "+refs/heads/*:refs/remotes/#{MIRROR_REMOTE}/*",
+          "+refs/tags/*:#{MIRROR_TAG_REF_PREFIX}*"
+        ],
+        no_tags: true,
         ssh_auth: project&.import_data,
         forced: forced,
         resolved_address: resolved_address
       )
+    end
+
+    def staged_mirror_tags
+      raw_repository.list_refs([MIRROR_TAG_REF_PREFIX], peel_tags: false)
+    end
+
+    def local_tag_refs
+      raw_repository.list_refs([::Gitlab::Git::TAG_REF_PREFIX], peel_tags: false)
     end
 
     def upstream_branches
@@ -54,7 +69,7 @@ module EE
     end
 
     override :keep_around
-    def keep_around(*shas, source:, retry_failed_writes: nil)
+    def keep_around(*shas, source:)
       super
     ensure
       # If there are no SHAs received then there is no write_ref executed.
@@ -135,14 +150,6 @@ module EE
 
     def group
       container.try(:group)
-    end
-
-    def code_review_custom_instructions_for(sha)
-      blob_data_at(sha, CODE_REVIEW_CUSTOM_INSTRUCTIONS_FILE_PATH)
-    end
-
-    def code_review_automated_rules_for(sha)
-      blob_data_at(sha, CODE_REVIEW_AUTOMATED_RULES_FILE_PATH)
     end
 
     private

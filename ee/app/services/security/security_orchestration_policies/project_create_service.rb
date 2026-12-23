@@ -3,12 +3,20 @@
 module Security
   module SecurityOrchestrationPolicies
     class ProjectCreateService < ::BaseContainerService
+      include Gitlab::Loggable
+
       ACCESS_LEVELS_TO_ADD = [Gitlab::Access::MAINTAINER, Gitlab::Access::DEVELOPER].freeze
-      README_TEMPLATE_PATH = Rails.root.join('ee', 'app', 'views', 'projects', 'security', 'policies', 'readme.md.tt')
+      README_TEMPLATE_PATH = Rails.root.join('ee/app/views/projects/security/policies/readme.md.tt')
 
       def execute
-        return error(_('User does not have permission to create a Security Policy project.')) unless can_create_projects_in_container?
-        return error(_('Security Policy project already exists.')) if container.security_orchestration_policy_configuration.present?
+        unless can_create_projects_in_container?
+          return error(_('User does not have permission to create a Security Policy project.'))
+        end
+
+        if container.security_orchestration_policy_configuration.present?
+          return error(_('Security Policy project already exists.'))
+        end
+
         return error(_('Security Policy project already exists, but is not linked.')) if unlinked_project_exists?
 
         policy_project = ::Projects::CreateService.new(current_user, create_project_params).execute
@@ -17,9 +25,19 @@ module Security
 
         if project_container?
           members = add_members(policy_project)
-          errors = members.flat_map { |member| member.errors.full_messages }
+          # EE ProjectTeam#add_members returns false instead of members when the group has membership lock enabled.
+          membership_locked = members == false
+          failed_members = membership_locked ? [] : members.select { |member| member.errors.any? }
 
-          return error(_('Project was created and assigned as security policy project, but failed adding users to the project.')) if errors.any?
+          if membership_locked || failed_members.any?
+            log_failed_members(policy_project, failed_members, membership_locked)
+
+            # The project is already created and linked, so pass it back to let the caller continue.
+            return error(
+              _('Project was created and assigned as security policy project, but failed adding users to the project.'),
+              pass_back: { policy_project: policy_project }
+            )
+          end
         end
 
         success(policy_project: policy_project)
@@ -36,6 +54,19 @@ module Security
       def add_members(policy_project)
         members_to_add = developers_and_maintainers_without_group_access(policy_project)
         policy_project.add_members(members_to_add, :developer)
+      end
+
+      def log_failed_members(policy_project, failed_members, membership_locked)
+        Gitlab::AppJsonLogger.warn(
+          build_structured_payload_labkit(
+            message: 'Failed to add users to security policy project',
+            Labkit::Fields::GL_PROJECT_ID => container.id,
+            security_policy_management_project_id: policy_project.id,
+            membership_locked: membership_locked,
+            failed_user_ids: failed_members.map(&:user_id),
+            errors: failed_members.flat_map { |member| member.errors.full_messages }.uniq
+          )
+        )
       end
 
       def developers_and_maintainers_without_group_access(policy_project)
@@ -113,7 +144,7 @@ module Security
       end
 
       def can_create_projects_in_container?
-        current_user.can?(:create_projects, namespace)
+        Ability.allowed?(current_user, :create_projects, namespace)
       end
 
       def sanitized_container_name

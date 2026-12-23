@@ -11,11 +11,7 @@ module GitlabSubscriptions
       end
 
       def execute
-        assignments = add_on_purchase.assigned_users.for_user_ids(user_ids)
-
-        return handle_error(NO_ASSIGNMENTS_FOUND) unless assignments.any?
-
-        delete_assignments!(assignments)
+        return handle_error(NO_ASSIGNMENTS_FOUND) unless delete_assignments!
 
         handle_success(User.id_in(user_ids))
       end
@@ -24,8 +20,25 @@ module GitlabSubscriptions
 
       attr_reader :add_on_purchase, :user_ids
 
-      def delete_assignments!(assignments)
-        assignments.delete_all
+      def delete_assignments!
+        UserAddOnAssignment.transaction do
+          deleted = add_on_purchase.assigned_users.for_user_ids(user_ids).delete_all_returning
+          deleted.each { |attributes| record_removal!(attributes) } if versioning_enabled?
+          deleted.any?
+        end
+      end
+
+      def versioning_enabled?
+        PaperTrail.enabled? && PaperTrail.request.enabled? && PaperTrail.request.enabled_for_model?(UserAddOnAssignment)
+      end
+
+      def record_removal!(attributes)
+        assignment = UserAddOnAssignment.instantiate(attributes)
+        assignment.add_on_purchase = add_on_purchase
+
+        # DELETE RETURNING provides the same snapshot as PaperTrail's before_destroy callback.
+        event = PaperTrail::Events::Destroy.new(assignment, false)
+        UserAddOnAssignmentVersion.create!(event.data.merge(item: assignment))
       end
 
       def handle_error(error_message)

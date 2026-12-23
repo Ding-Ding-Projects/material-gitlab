@@ -98,7 +98,7 @@ export default {
     </gl-avatar-link>
 
     <div
-      class="contribution-event-title"
+      class="contribution-event-title gl-break-words"
       :class="{ 'gl-text-subtle': !isDefaultVariant }"
       data-testid="event-title"
     >
@@ -115,7 +115,7 @@ export default {
             </span>
           </template>
         </gl-sprintf>
-        <slot v-else></slot>
+        <slot v-else />
       </span>
     </div>
 
@@ -125,7 +125,7 @@ export default {
     />
 
     <div v-if="glSlots()['additional-info']" class="contribution-event-description">
-      <slot name="additional-info"></slot>
+      <slot name="additional-info" />
     </div>
   </li>
 </template>

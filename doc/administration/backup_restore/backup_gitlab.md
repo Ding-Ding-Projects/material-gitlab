@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Back up GitLab
 description: Back up your GitLab Self-Managed instance.
 ---
@@ -66,7 +66,8 @@ This file includes:
 
 ## Simple backup procedure
 
-As a rough guideline, if you are using a 1k reference architecture with less than 100 GB of data, then follow these steps:
+For GitLab environments with a PostgreSQL database smaller than 100 GB and where the backup command
+remains practical for your repository data, follow these steps:
 
 1. Run the backup command.
 1. Back up object storage, if applicable.
@@ -74,7 +75,6 @@ As a rough guideline, if you are using a 1k reference architecture with less tha
 
 See also:
 
-- [1k reference architecture](../reference_architectures/1k_users.md)
 - [Backup command details](#backup-command)
 - [Object storage configuration](#object-storage)
 - [Configuration files guide](#storing-configuration-files)
@@ -91,7 +91,7 @@ Further reading:
 
 - [Incremental repository backups](#incremental-repository-backups).
 - [Back up Git repositories concurrently](#back-up-git-repositories-concurrently).
-- [Back up and restore large reference architectures](backup_large_reference_architectures.md).
+- [Back up and restore large GitLab environments](backup_large_reference_architectures.md).
 - [Alternative backup strategies](#alternative-backup-strategies).
 - [Blog post about decreasing GitLab repository backup times](https://about.gitlab.com/blog/how-we-decreased-gitlab-repo-backup-times-from-48-hours-to-41-minutes/).
 
@@ -176,7 +176,7 @@ GitLab container registry storage can be configured in either:
   - Self-hosted S3-compatible object storage.
   - A Storage Appliance that exposes an Object Storage-compatible API.
 
-The backup command does not back up registry data when they are stored in Object Storage.
+The backup command does not back up registry data when it is stored in Object Storage.
 
 #### Metadata database
 
@@ -250,7 +250,7 @@ In the unlikely event that the secrets file is lost, see
 
 GitLab uses Redis both as a cache store and to hold persistent data for our background jobs system, Sidekiq. The provided backup command does not back up Redis data. This means that in order to take a consistent backup with the backup command, there must be no pending or running background jobs.
 
-Elasticsearch is an optional database for advanced search. It can improve search in both source-code level, and user generated content in issues, merge requests, and discussions. The backup command does not back up Elasticsearch data. Elasticsearch data can be regenerated from PostgreSQL data after a restore.
+Elasticsearch is an optional database for advanced search. It can improve search at both the source-code level and in user-generated content in issues, merge requests, and discussions. The backup command does not back up Elasticsearch data. Elasticsearch data can be regenerated from PostgreSQL data after a restore.
 
 Manual backup options:
 
@@ -535,13 +535,14 @@ Depending on your installation type, slightly different components can be skippe
 - `packages` (Packages)
 - `ci_secure_files` (Project-level secure files)
 - `agent_plan_content` (Agent plan content for work items)
+- `ci_catalog_bundles` (CI catalog component bundles)
 - `external_diffs` (External merge request diffs)
 
 {{< /tab >}}
 
 {{< tab title="Helm chart (Kubernetes)" >}}
 
-<!-- source: <https://gitlab.com/gitlab-org/build/CNG/-/blob/068e146db915efcd875414e04403410b71a2e70c/gitlab-toolbox/scripts/bin/backup-utility#L19> -->
+<!-- source: <https://gitlab.com/gitlab-org/build/CNG/-/blob/f65c53cbadfd5d123a4ddeaed297eb2a2034a5cd/gitlab-toolbox/scripts/bin/backup-utility#L19> -->
 
 - `db` (database)
 - `repositories` (Git repositories data, including wikis)
@@ -554,6 +555,7 @@ Depending on your installation type, slightly different components can be skippe
 - `packages` (Package registry)
 - `ci_secure_files` (Project-level Secure Files)
 - `agent_plan_content` (Agent plan content for work items)
+- `ci_catalog_bundles` (CI catalog component bundles)
 - `external_diffs` (Merge request diffs)
 
 {{< /tab >}}
@@ -754,10 +756,11 @@ To create an incremental backup, run:
 sudo gitlab-backup create INCREMENTAL=yes PREVIOUS_BACKUP=<backup-id>
 ```
 
-To create an [untarred](#skipping-tar-creation) incremental backup from a tarred backup, use `SKIP=tar`:
+To create an [untarred](#skipping-tar-creation) incremental backup from a tarred backup, use `SKIP=tar`
+and specify the tarred backup with `PREVIOUS_BACKUP`:
 
 ```shell
-sudo gitlab-backup create INCREMENTAL=yes SKIP=tar
+sudo gitlab-backup create INCREMENTAL=yes SKIP=tar PREVIOUS_BACKUP=<backup-id>
 ```
 
 #### Back up specific repository storages
@@ -822,7 +825,7 @@ sudo -u git -H bundle exec rake gitlab:backup:create REPOSITORIES_PATHS=group-a,
 {{< tab title="Helm chart (Kubernetes)" >}}
 
 ```shell
-REPOSITORIES_PATHS=group-a SKIP_REPOSITORIES_PATHS=group-a/project_a2 backup-utility --skip db,registry,uploads,artifacts,lfs,packages,external_diffs,terraform_state,ci_secure_files,agent_plan_content,pages
+REPOSITORIES_PATHS=group-a SKIP_REPOSITORIES_PATHS=group-a/project_a2 backup-utility --skip db,registry,uploads,artifacts,lfs,packages,external_diffs,terraform_state,ci_secure_files,agent_plan_content,ci_catalog_bundles,pages
 ```
 
 {{< /tab >}}
@@ -858,7 +861,7 @@ For Linux package (Omnibus):
      'region' => 'eu-west-1',
      # Choose one authentication method
      # IAM Profile
-     'use_iam_profile' => true
+     'use_iam_profile' => true,
      # OR AWS Access and Secret key
      'aws_access_key_id' => 'AKIAKIAKI',
      'aws_secret_access_key' => 'secret123'
@@ -1017,7 +1020,7 @@ For self-compiled installations:
          # Turns on AWS Server-Side Encryption with Amazon S3-Managed keys (optional)
          # https://docs.aws.amazon.com/AmazonS3/latest/userguide/serv-side-encryption.html
          # For SSE-S3, set 'server_side_encryption' to 'AES256'.
-         # For SS3-KMS, set 'server_side_encryption' to 'aws:kms'. Set
+         # For SSE-KMS, set 'server_side_encryption' to 'aws:kms'. Set
          # 'server_side_encryption_kms_key_id' to the ARN of customer master key.
          # storage_options:
          #   server_side_encryption: 'aws:kms'
@@ -1306,6 +1309,23 @@ You can schedule a cron job that backs up your repositories and GitLab metadata.
 
 {{< tab title="Linux package (Omnibus)" >}}
 
+1. If the `crontab` command is not installed, install the cron package for your operating system
+   and start the cron service.
+   For example:
+
+   - Amazon Linux 2023:
+
+     ```shell
+     sudo dnf install cronie
+     sudo systemctl enable --now crond
+     ```
+
+   - Debian:
+
+     ```shell
+     sudo apt-get install cron
+     ```
+
 1. Edit the crontab for the `root` user:
 
    ```shell
@@ -1406,7 +1426,7 @@ or they cause a GitLab outage.
 When the GitLab backup or restore task is used with PgBouncer, the
 following error message is shown:
 
-```ruby
+```plaintext
 ActiveRecord::StatementInvalid: PG::UndefinedTable
 ```
 
@@ -1647,7 +1667,7 @@ There are a few possible downsides to this:
 
 - Repositories are read-only for a period of time that scales with the size of the repository.
 - Backups take a longer time to complete due to marking each project as read-only, potentially leading to inconsistencies. For example,
-  a possible date discrepancy between the last data available for the first project that gets backed up compared to
+  there could be a date discrepancy between the last data available for the first project that gets backed up compared to
   the last project that gets backed up.
 - Fork networks should be entirely read-only while the projects inside get backed up to prevent potential changes to the pool repository.
 

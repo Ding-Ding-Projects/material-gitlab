@@ -21,7 +21,7 @@ RSpec.describe Sidebars::Groups::Menus::PackagesRegistriesMenu, feature_category
   describe '#render?' do
     context 'when menu has menu items to show' do
       it 'returns true' do
-        expect(menu.render?).to eq true
+        expect(menu.render?).to be true
       end
     end
   end
@@ -36,11 +36,11 @@ RSpec.describe Sidebars::Groups::Menus::PackagesRegistriesMenu, feature_category
       stub_config(dependency_proxy: { enabled: true })
     end
 
-    subject { menu.link }
+    subject(:link) { menu.link }
 
     context 'when Packages Registry is visible' do
       it 'menu link points to Packages Registry page' do
-        expect(subject).to eq find_menu(menu, :packages_registry).link
+        expect(link).to eq find_menu(menu, :packages_registry).link
       end
     end
 
@@ -48,14 +48,14 @@ RSpec.describe Sidebars::Groups::Menus::PackagesRegistriesMenu, feature_category
       let(:packages_enabled) { false }
 
       it 'menu link points to Container Registry page' do
-        expect(subject).to eq find_menu(menu, :container_registry).link
+        expect(link).to eq find_menu(menu, :container_registry).link
       end
 
       context 'when Container Registry is not visible' do
         let(:registry_enabled) { false }
 
         it 'menu link points to Harbor Registry page' do
-          expect(subject).to eq find_menu(menu, :harbor_registry).link
+          expect(link).to eq find_menu(menu, :harbor_registry).link
         end
       end
     end

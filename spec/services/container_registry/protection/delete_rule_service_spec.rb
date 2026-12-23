@@ -15,7 +15,7 @@ RSpec.describe ContainerRegistry::Protection::DeleteRuleService, '#execute', fea
 
   shared_examples 'a successful service response with side effect' do
     it_behaves_like 'returning a success service response' do
-      it do
+      it 'returns no errors or message and the protection rule in the payload' do
         is_expected.to have_attributes(
           errors: be_blank,
           message: be_blank,
@@ -24,7 +24,7 @@ RSpec.describe ContainerRegistry::Protection::DeleteRuleService, '#execute', fea
       end
     end
 
-    it do
+    it 'removes the protection rule from the database' do
       service_execute
 
       expect { container_registry_protection_rule.reload }.to raise_error ActiveRecord::RecordNotFound
@@ -33,12 +33,12 @@ RSpec.describe ContainerRegistry::Protection::DeleteRuleService, '#execute', fea
 
   shared_examples 'an erroneous service response with side effect'  do |message: nil|
     it_behaves_like 'returning an error service response', message: message do
-      it do
+      it 'returns an error message and no protection rule in the payload' do
         is_expected.to have_attributes(message: be_present, payload: { container_registry_protection_rule: be_blank })
       end
     end
 
-    it do
+    it 'keeps the protection rule in the database' do
       expect { service_execute }.not_to change { ContainerRegistry::Protection::Rule.count }
 
       expect { container_registry_protection_rule.reload }.not_to raise_error

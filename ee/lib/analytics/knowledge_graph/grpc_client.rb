@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'gkg'
+require 'orbit'
 require 'resolv'
 
 module Analytics
@@ -10,7 +10,8 @@ module Analytics
 
       MUTEX = Mutex.new
       DEFAULT_TIMEOUT = 10
-      STREAMING_TIMEOUT = 30
+      QUERY_LANGUAGES = { 'gql' => :QUERY_LANGUAGE_GQL }.freeze
+      DEFAULT_QUERY_LANGUAGE = 'gql'
       DNS_RESOLUTION_TIMEOUT = 2
       DEFAULT_GRPC_ENDPOINT = 'localhost:50054'
       CHANNEL_ARGS = {
@@ -21,20 +22,35 @@ module Analytics
         'grpc.max_send_message_length' => 8 * 1024 * 1024
       }.freeze
 
-      ExecutionError = Class.new(StandardError)
-      StreamError = Class.new(StandardError)
       AuthorizationError = Class.new(StandardError)
 
       class ConnectionError < StandardError
-        attr_reader :grpc_code
+        GENERIC_MESSAGE = 'Orbit request failed'
+        CLIENT_ERROR_CODES = [
+          GRPC::Core::StatusCodes::INVALID_ARGUMENT,
+          GRPC::Core::StatusCodes::NOT_FOUND,
+          GRPC::Core::StatusCodes::FAILED_PRECONDITION
+        ].freeze
 
-        def initialize(message, grpc_code: nil)
+        attr_reader :grpc_code, :grpc_details
+
+        def initialize(message, grpc_code: nil, grpc_details: nil)
           super(message)
           @grpc_code = grpc_code
+          @grpc_details = grpc_details
+        end
+
+        def client_error?
+          CLIENT_ERROR_CODES.include?(grpc_code)
         end
       end
 
       class << self
+        def query_language(name = DEFAULT_QUERY_LANGUAGE)
+          name = name.presence || DEFAULT_QUERY_LANGUAGE
+          QUERY_LANGUAGES.fetch(name.to_s) { raise ArgumentError, "Unknown Orbit query language: #{name}" }
+        end
+
         def stub(endpoint = nil)
           target = endpoint || configured_endpoint
 
@@ -42,7 +58,7 @@ module Analytics
             @stubs ||= {}
             @stubs[target] ||= begin
               channel = create_channel(target)
-              Gkg::V1::KnowledgeGraphService::Stub.new(
+              ::Orbit::V1::OrbitService::Stub.new(
                 channel.target,
                 nil,
                 interceptors: client_interceptors,
@@ -50,6 +66,19 @@ module Analytics
               )
             end
           end
+        end
+
+        def base_metadata
+          metadata = { 'client_name' => Gitlab::Runtime.sidekiq? ? 'gitlab-sidekiq' : 'gitlab-web' }
+          correlation_id = Labkit::Correlation::CorrelationId.current_id
+          metadata['x-gitlab-correlation-id'] = correlation_id if correlation_id.present?
+          metadata
+        end
+
+        def channel(endpoint = nil)
+          target = endpoint || configured_endpoint
+
+          MUTEX.synchronize { create_channel(target) }
         end
 
         def clear_stubs!
@@ -86,15 +115,14 @@ module Analytics
           ips.any? && ips.all? { |ip| private_ip?(ip) }
         end
 
-        # Returns a hash of gRPC metadata headers to be forwarded to the GKG
+        # Returns a hash of gRPC metadata headers to be forwarded to the Orbit
         # service. This generic map is the single source of truth for all
         # per-call metadata other than the keys listed below, which are
-        # managed per-call by `auth_metadata` / `send_orbit_query`:
+        # managed per-call by `auth_metadata` / `QueryRunner.params_for`:
         #
         #   RESERVED (do not add here):
         #     - `authorization`            (per-call JWT)
-        #     - `client_name`              (per-call runtime identifier)
-        #     - `x-gitlab-correlation-id`  (per-call Labkit correlation)
+        #     - `client_name`, `x-gitlab-correlation-id` (`base_metadata`)
         #
         # Currently includes:
         # - `x-gitlab-enabled-feature-flags` (SaaS only) - comma-separated list
@@ -102,13 +130,12 @@ module Analytics
         # - `x-gitlab-enabled-instance-verbose-ai-logs` (self-hosted) - boolean
         #   string sourced from `ApplicationSetting#enabled_instance_verbose_ai_logs`.
         #
-        # Called from `auth_metadata` (Ruby gRPC path) and from
-        # `Gitlab::Workhorse.send_orbit_query` (Workhorse streaming path) so
-        # that both paths receive the same metadata.
+        # Called from `auth_metadata` and `QueryRunner.params_for`
+        # so that every Orbit call receives the same metadata.
         def outgoing_headers
           headers = {}
 
-          flags = enabled_feature_flags_for_gkg
+          flags = enabled_feature_flags_for_orbit
           headers['x-gitlab-enabled-feature-flags'] = flags.join(',') if flags.any?
 
           verbose_ai_logs = ::Gitlab::CurrentSettings.enabled_instance_verbose_ai_logs&.to_s
@@ -123,7 +150,7 @@ module Analytics
         # behaviour: the `x-gitlab-enabled-feature-flags` header is only
         # populated on gitlab.com. Self-managed instances rely on the instance
         # setting (`x-gitlab-enabled-instance-verbose-ai-logs`) instead.
-        def enabled_feature_flags_for_gkg
+        def enabled_feature_flags_for_orbit
           return [] unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
 
           flags = []
@@ -153,7 +180,7 @@ module Analytics
           end
         end
 
-        # Not thread-safe on its own. Called from within `stub` which holds MUTEX.
+        # Not thread-safe on its own. Callers hold MUTEX.
         def create_channel(target)
           @channels ||= {}
           @channels[target] ||= GRPC::ClientStub.setup_channel(
@@ -191,15 +218,17 @@ module Analytics
         end
       end
 
-      def initialize(endpoint: nil)
+      def initialize(user:, request_context: RequestContext.new, endpoint: nil)
+        raise ArgumentError, 'user is required' unless user
+
+        @user = user
+        @request_context = request_context
         @endpoint = endpoint
       end
 
-      def list_tools(user:, timeout: DEFAULT_TIMEOUT, request_context: RequestContext.new)
-        raise ArgumentError, 'user is required' unless user
-
-        request = Gkg::V1::ListToolsRequest.new
-        kwargs = request_kwargs(user: user, timeout: timeout, request_context: request_context)
+      def list_tools(timeout: DEFAULT_TIMEOUT, language: DEFAULT_QUERY_LANGUAGE)
+        request = ::Orbit::V1::ListToolsRequest.new(language: self.class.query_language(language))
+        kwargs = request_kwargs(timeout: timeout)
 
         measure_grpc('list_tools') do
           response = stub.list_tools(request, **kwargs)
@@ -217,14 +246,14 @@ module Analytics
       end
 
       def list_agent_commands(
-        user:, command_names: [], format: :raw, timeout: DEFAULT_TIMEOUT,
-        request_context: RequestContext.new
+        command_names: [], format: :raw, timeout: DEFAULT_TIMEOUT,
+        language: DEFAULT_QUERY_LANGUAGE
       )
-        raise ArgumentError, 'user is required' unless user
-
         proto_format = format == :llm ? :RESPONSE_FORMAT_LLM : :RESPONSE_FORMAT_RAW
-        request = Gkg::V1::ListAgentCommandsRequest.new(command_names: command_names, format: proto_format)
-        kwargs = request_kwargs(user: user, timeout: timeout, request_context: request_context)
+        request = ::Orbit::V1::ListAgentCommandsRequest.new(
+          command_names: command_names, format: proto_format, language: self.class.query_language(language)
+        )
+        kwargs = request_kwargs(timeout: timeout)
 
         measure_grpc('list_agent_commands') do
           response = stub.list_agent_commands(request, **kwargs)
@@ -246,16 +275,15 @@ module Analytics
       end
 
       def invoke_agent_command(
-        command_name:, parameters:, user:, timeout: DEFAULT_TIMEOUT,
-        request_context: RequestContext.new
+        command_name:, parameters:, timeout: DEFAULT_TIMEOUT,
+        language: DEFAULT_QUERY_LANGUAGE
       )
-        raise ArgumentError, 'user is required' unless user
-
-        request = Gkg::V1::InvokeAgentCommandRequest.new(
+        request = ::Orbit::V1::InvokeAgentCommandRequest.new(
           command_name: command_name,
-          parameters_json: parameters.to_json
+          parameters_json: parameters.to_json,
+          language: self.class.query_language(language)
         )
-        kwargs = request_kwargs(user: user, timeout: timeout, request_context: request_context)
+        kwargs = request_kwargs(timeout: timeout)
 
         measure_grpc('invoke_agent_command') do
           response = stub.invoke_agent_command(request, **kwargs)
@@ -273,50 +301,12 @@ module Analytics
         handle_grpc_error('invoke_agent_command', e)
       end
 
-      def execute_query(
-        query:, user:,
-        format: :raw, query_type: :json, timeout: STREAMING_TIMEOUT, # rubocop:disable Lint/UnusedMethodArgument -- query_type reserved for future query languages
-        request_context: RequestContext.new
-      )
-        raise ArgumentError, 'user is required' unless user
-
-        metadata = auth_metadata(user: user, request_context: request_context)
-        request_queue = Queue.new
-
-        proto_format = format == :llm ? :RESPONSE_FORMAT_LLM : :RESPONSE_FORMAT_RAW
-
-        initial_request = Gkg::V1::ExecuteQueryMessage.new(
-          request: Gkg::V1::ExecuteQueryRequest.new(
-            query: query.is_a?(String) ? query : query.to_json,
-            format: proto_format,
-            query_type: :QUERY_TYPE_JSON
-          )
-        )
-        request_queue.push(initial_request)
-
-        requests = build_request_enumerator(request_queue)
-        responses = stub.execute_query(requests, metadata: metadata, deadline: build_deadline(timeout))
-
-        measure_grpc('execute_query') do
-          handle_query_stream(responses, request_queue, user: user)
-        end
-      rescue GRPC::BadStatus => e
-        handle_grpc_error('execute_query', e)
-      end
-
-      def get_graph_schema(
-        user:, expand_nodes: [], format: :raw, timeout: DEFAULT_TIMEOUT,
-        request_context: RequestContext.new
-      )
-        raise ArgumentError, 'user is required' unless user
-
-        proto_format = format == :llm ? :RESPONSE_FORMAT_LLM : :RESPONSE_FORMAT_RAW
-
-        request = Gkg::V1::GetGraphSchemaRequest.new(
+      def get_graph_schema(expand_nodes: [], timeout: DEFAULT_TIMEOUT)
+        request = ::Orbit::V1::GetGraphSchemaRequest.new(
           expand_nodes: expand_nodes,
-          format: proto_format
+          format: :RESPONSE_FORMAT_RAW
         )
-        kwargs = request_kwargs(user: user, timeout: timeout, request_context: request_context)
+        kwargs = request_kwargs(timeout: timeout)
 
         measure_grpc('get_graph_schema') do
           response = stub.get_graph_schema(request, **kwargs)
@@ -324,8 +314,6 @@ module Analytics
           case response.content
           when :structured
             map_structured_schema(response.structured)
-          when :formatted_text
-            { formatted_text: response.formatted_text }
           else
             {}
           end
@@ -334,42 +322,62 @@ module Analytics
         handle_grpc_error('get_graph_schema', e)
       end
 
-      def get_query_dsl(
-        user:, format: :raw, timeout: DEFAULT_TIMEOUT,
-        request_context: RequestContext.new
-      )
-        raise ArgumentError, 'user is required' unless user
+      def list_skills(timeout: DEFAULT_TIMEOUT, language: DEFAULT_QUERY_LANGUAGE)
+        request = ::Orbit::V1::ListSkillsRequest.new(language: self.class.query_language(language))
+        kwargs = request_kwargs(timeout: timeout)
 
-        proto_format = format == :llm ? :RESPONSE_FORMAT_LLM : :RESPONSE_FORMAT_RAW
+        measure_grpc('list_skills') do
+          response = stub.list_skills(request, **kwargs)
 
-        request = Gkg::V1::GetQueryDslRequest.new(format: proto_format)
-        kwargs = request_kwargs(user: user, timeout: timeout, request_context: request_context)
-
-        measure_grpc('get_query_dsl') do
-          response = stub.get_query_dsl(request, **kwargs)
-
-          case response.content
-          when :raw_json_schema
-            schema = safe_json_parse(response.raw_json_schema)
-            schema.is_a?(Hash) ? schema.merge('version' => response.version) : schema
-          when :formatted_text
-            response.formatted_text
-          else
-            {}
-          end
+          {
+            'skills' => response.skills.map do |skill|
+              {
+                'name' => skill.name,
+                'version' => skill.version,
+                'description' => skill.description,
+                'compatibility' => skill.compatibility
+              }
+            end,
+            'server_version' => response.server_version
+          }
         end
       rescue GRPC::BadStatus => e
-        handle_grpc_error('get_query_dsl', e)
+        handle_grpc_error('list_skills', e)
       end
 
-      def list_named_queries(
-        user:, timeout: DEFAULT_TIMEOUT,
-        request_context: RequestContext.new
+      def get_skill(
+        name:, metadata_only: false, timeout: DEFAULT_TIMEOUT,
+        language: DEFAULT_QUERY_LANGUAGE
       )
-        raise ArgumentError, 'user is required' unless user
+        request = ::Orbit::V1::GetSkillRequest.new(
+          name: name, metadata_only: metadata_only, language: self.class.query_language(language)
+        )
+        kwargs = request_kwargs(timeout: timeout)
 
-        request = Gkg::V1::ListNamedQueriesRequest.new
-        kwargs = request_kwargs(user: user, timeout: timeout, request_context: request_context)
+        measure_grpc('get_skill') do
+          response = stub.get_skill(request, **kwargs)
+
+          {
+            'name' => response.name,
+            'version' => response.version,
+            'compatibility' => response.compatibility,
+            'server_version' => response.server_version,
+            'files' => response.files.map do |file|
+              {
+                'path' => file.path,
+                'sha256' => file.sha256,
+                'content' => file.content
+              }
+            end
+          }
+        end
+      rescue GRPC::BadStatus => e
+        handle_grpc_error('get_skill', e)
+      end
+
+      def list_named_queries(timeout: DEFAULT_TIMEOUT, language: DEFAULT_QUERY_LANGUAGE)
+        request = ::Orbit::V1::ListNamedQueriesRequest.new(language: self.class.query_language(language))
+        kwargs = request_kwargs(timeout: timeout)
 
         measure_grpc('list_named_queries') do
           response = stub.list_named_queries(request, **kwargs)
@@ -378,7 +386,7 @@ module Analytics
             {
               name: query.name,
               description: query.description,
-              raw_query: safe_json_parse(query.raw_query)
+              raw_query: query.raw_query
             }
           end
         end
@@ -386,16 +394,9 @@ module Analytics
         handle_grpc_error('list_named_queries', e)
       end
 
-      def get_cluster_health(
-        user:, format: :raw, timeout: DEFAULT_TIMEOUT,
-        request_context: RequestContext.new
-      )
-        raise ArgumentError, 'user is required' unless user
-
-        proto_format = format == :llm ? :RESPONSE_FORMAT_LLM : :RESPONSE_FORMAT_RAW
-
-        request = Gkg::V1::GetClusterHealthRequest.new(format: proto_format)
-        kwargs = request_kwargs(user: user, timeout: timeout, request_context: request_context)
+      def get_cluster_health(timeout: DEFAULT_TIMEOUT)
+        request = ::Orbit::V1::GetClusterHealthRequest.new(format: :RESPONSE_FORMAT_RAW)
+        kwargs = request_kwargs(timeout: timeout)
 
         response = measure_grpc('get_cluster_health') { stub.get_cluster_health(request, **kwargs) }
 
@@ -408,8 +409,6 @@ module Analytics
             version: structured.version,
             components: structured.components.map { |c| component_to_hash(c) }
           }
-        when :formatted_text
-          { formatted_text: response.formatted_text }
         else
           { status: 'unknown' }
         end
@@ -418,34 +417,61 @@ module Analytics
         { status: 'unknown', error: 'Service unreachable' }
       end
 
-      def get_graph_status(
-        user:, traversal_path:, target_type: nil, format: :raw,
-        timeout: DEFAULT_TIMEOUT, request_context: RequestContext.new
-      )
-        raise ArgumentError, 'user is required' unless user
+      def get_indexing_status(traversal_paths:, timeout: DEFAULT_TIMEOUT)
+        request = ::Orbit::V1::GetIndexingStatusRequest.new(traversal_paths: traversal_paths)
+        kwargs = request_kwargs(timeout: timeout)
 
-        proto_format = format == :llm ? :RESPONSE_FORMAT_LLM : :RESPONSE_FORMAT_RAW
+        measure_grpc('get_indexing_status') do
+          response = stub.get_indexing_status(request, **kwargs)
 
-        request_attrs = { traversal_path: traversal_path, format: proto_format }
-        request_attrs[:source_type] = target_type == :project ? :SOURCE_TYPE_PROJECT : :SOURCE_TYPE_GROUP
+          {
+            statuses: response.statuses.map do |status|
+              projects = status.domains.find(&:projects)&.projects
 
-        request = Gkg::V1::GetGraphStatusRequest.new(**request_attrs)
-        kwargs = request_kwargs(user: user, timeout: timeout, request_context: request_context)
-
-        measure_grpc('get_graph_status') do
-          response = stub.get_graph_status(request, **kwargs)
-
-          case response.content
-          when :structured
-            map_graph_status_response(response.structured)
-          when :formatted_text
-            { formatted_text: response.formatted_text }
-          else
-            {}
-          end
+              {
+                traversal_path: status.traversal_path,
+                phase: indexing_phase_to_string(status.phase),
+                last_completed_at: parse_time(status.last_completed_at),
+                projects: projects && map_projects_status(projects),
+                domains: status.domains.map do |domain|
+                  { name: domain.name, phase: indexing_phase_to_string(domain.phase) }
+                end
+              }
+            end
+          }
         end
       rescue GRPC::BadStatus => e
-        handle_grpc_error('get_graph_status', e)
+        handle_grpc_error('get_indexing_status', e)
+      end
+
+      def get_item_counts(traversal_paths:, timeout: DEFAULT_TIMEOUT)
+        single_path = traversal_paths.first if traversal_paths.one?
+        request = ::Orbit::V1::GetItemCountsRequest.new(
+          **(single_path ? { traversal_path: single_path } : { traversal_paths: traversal_paths })
+        )
+        kwargs = request_kwargs(timeout: timeout)
+
+        measure_grpc('get_item_counts') do
+          response = stub.get_item_counts(request, **kwargs)
+          namespaces = response.namespaces.map { |namespace| [namespace.traversal_path, namespace.domains] }
+          namespaces = [[single_path, response.domains]] if single_path
+
+          {
+            namespaces: namespaces.map do |traversal_path, domains|
+              {
+                traversal_path: traversal_path,
+                domains: domains.map do |domain|
+                  {
+                    name: domain.name,
+                    entities: domain.entities.map { |entity| { name: entity.name, count: entity.count } }
+                  }
+                end
+              }
+            end
+          }
+        end
+      rescue GRPC::BadStatus => e
+        handle_grpc_error('get_item_counts', e)
       end
 
       private
@@ -454,20 +480,18 @@ module Analytics
         self.class.stub(@endpoint)
       end
 
-      def request_kwargs(user:, timeout: DEFAULT_TIMEOUT, request_context: RequestContext.new)
+      def request_kwargs(timeout: DEFAULT_TIMEOUT)
         {
-          metadata: auth_metadata(user: user, request_context: request_context),
+          metadata: auth_metadata,
           deadline: build_deadline(timeout)
         }
       end
 
-      def auth_metadata(user:, request_context: RequestContext.new)
+      def auth_metadata
         target = @endpoint || self.class.configured_endpoint
-        metadata = { 'client_name' => client_name }
+        metadata = self.class.base_metadata
 
-        auth_header = JwtAuth.authorization_header(
-          user: user, source_type: request_context.source_type, session_id: request_context.session_id
-        )
+        auth_header = JwtAuth.authorization_header(user: @user, request_context: @request_context)
         raise AuthorizationError, 'Failed to generate authorization header' unless auth_header
 
         if self.class.secure_channel?(target) || self.class.private_address?(target)
@@ -477,118 +501,15 @@ module Analytics
             target: target)
         end
 
-        correlation_id = Labkit::Correlation::CorrelationId.current_id
-        metadata['x-gitlab-correlation-id'] = correlation_id if correlation_id.present?
-
-        metadata['x-client-user-agent'] = request_context.user_agent if request_context.user_agent.present?
+        metadata['x-client-user-agent'] = @request_context.user_agent if @request_context.user_agent.present?
 
         metadata.merge!(self.class.outgoing_headers)
 
         metadata
       end
 
-      def client_name
-        Gitlab::Runtime.sidekiq? ? 'gitlab-sidekiq' : 'gitlab-web'
-      end
-
       def build_deadline(timeout)
         GRPC::Core::TimeConsts.from_relative_time(timeout)
-      end
-
-      def build_request_enumerator(queue)
-        Enumerator.new do |yielder|
-          loop do
-            msg = queue.pop
-            break if msg == :done
-
-            yielder << msg
-          end
-        end
-      end
-
-      def handle_query_stream(responses, request_queue, user:)
-        responses.each do |msg|
-          case msg.content
-          when :redaction
-            handle_redaction(msg.redaction, request_queue, user: user)
-          when :result
-            content = case msg.result.content
-                      when :result_json
-                        msg.result.result_json
-                      when :formatted_text
-                        msg.result.formatted_text
-                      end
-            metadata = msg.result.metadata
-            return {
-              result: content,
-              query_type: metadata&.query_type,
-              raw_query_strings: metadata&.raw_query_strings&.to_a,
-              row_count: metadata&.row_count || 0
-            }
-          when :error
-            raise ExecutionError, "#{msg.error.code}: #{msg.error.message}"
-          end
-        end
-
-        raise StreamError, "Stream ended without result"
-      ensure
-        request_queue.push(:done)
-      end
-
-      def handle_redaction(redaction_exchange, request_queue, user:)
-        redaction_req = redaction_exchange.required
-
-        auth_results = authorize_resources(user, redaction_req.resources)
-
-        response_exchange = Gkg::V1::RedactionExchange.new(
-          response: Gkg::V1::RedactionResponse.new(
-            result_id: redaction_req.result_id,
-            authorizations: build_authorizations(auth_results)
-          )
-        )
-
-        request_queue.push(Gkg::V1::ExecuteQueryMessage.new(redaction: response_exchange))
-      end
-
-      def authorize_resources(user, resources)
-        resources_by_type = build_resources_by_type(resources)
-        return {} if resources_by_type.empty?
-
-        ::Authz::RedactionService.new(
-          user: user,
-          resources_by_type: resources_by_type,
-          source: 'knowledge_graph',
-          metrics_observer: redaction_metrics_observer
-        ).execute
-      rescue StandardError => e
-        log_error('authorize_resources', error: e.message)
-        {}
-      end
-
-      def build_resources_by_type(resources)
-        resources.each_with_object({}) do |resource, hash|
-          ids = resource.resource_ids.to_a
-          abilities = resource.abilities.to_a
-
-          next unless abilities.present? && ids.present?
-
-          ability = abilities.first
-
-          if hash.key?(resource.resource_type)
-            hash[resource.resource_type]['ids'] |= ids
-          else
-            hash[resource.resource_type] = { 'ids' => ids, 'ability' => ability }
-          end
-        end
-      end
-
-      def build_authorizations(auth_results)
-        auth_results.map do |resource_type, id_authorizations|
-          Gkg::V1::ResourceAuthorization.new(
-            resource_type: resource_type,
-            authorized: id_authorizations.transform_keys(&:to_i)
-          )
-        end
       end
 
       def measure_grpc(method)
@@ -604,14 +525,6 @@ module Analytics
         request_metrics.observe_grpc_duration(method, status || 'error', duration)
       end
 
-      def redaction_metrics_observer
-        ->(total:, filtered:, duration:) {
-          request_metrics.observe_redaction_duration(duration)
-          request_metrics.observe_redaction_batch_size(total) if total > 0
-          request_metrics.observe_redaction_filtered(filtered) if filtered > 0
-        }
-      end
-
       def request_metrics
         ::Gitlab::Metrics::KnowledgeGraph::Request
       end
@@ -619,7 +532,11 @@ module Analytics
       def handle_grpc_error(rpc_name, error, extra = {})
         request_metrics.increment_grpc_error(rpc_name, error.code.to_s)
         log_error(rpc_name, **extra.merge(error: error.message, grpc_code: error.code))
-        raise ConnectionError.new("#{rpc_name} failed: #{error.message} (#{error.code})", grpc_code: error.code)
+        raise ConnectionError.new(
+          "#{rpc_name} failed: #{error.message} (#{error.code})",
+          grpc_code: error.code,
+          grpc_details: error.details
+        )
       end
 
       def safe_json_parse(json_string)
@@ -695,7 +612,9 @@ module Analytics
           name: property.name,
           data_type: property.data_type,
           nullable: property.nullable,
-          enum_values: property.enum_values.to_a
+          enum_values: property.enum_values.to_a,
+          text_searchable: property.has_text_searchable? ? property.text_searchable : nil,
+          default_column: property.has_default_column? ? property.default_column : nil
         }
       end
 
@@ -707,52 +626,26 @@ module Analytics
         }
       end
 
-      def map_graph_status_response(response)
-        {
-          projects: map_projects_status(response.projects),
-          domains: response.domains.map { |d| graph_status_domain_to_hash(d) },
-          indexing: response.indexing ? map_indexing_status(response.indexing) : nil
-        }
+      def parse_time(value)
+        Time.iso8601(value) if value.present?
+      rescue ArgumentError
+        nil
       end
 
       def map_projects_status(projects)
-        return { indexed: 0, total_known: 0 } unless projects
-
         {
           indexed: projects.indexed,
-          total_known: projects.total_known
+          total_known: projects.total_known,
+          gaps: projects.gaps
         }
       end
 
-      def graph_status_domain_to_hash(domain)
-        {
-          name: domain.name,
-          items: domain.items.map do |item|
-            {
-              name: item.name,
-              count: item.count
-            }
-          end
-        }
-      end
-
-      def map_indexing_status(indexing)
-        {
-          state: indexing_state_to_string(indexing.state),
-          last_started_at: indexing.last_started_at.presence,
-          last_completed_at: indexing.last_completed_at.presence,
-          last_duration_ms: indexing.last_duration_ms > 0 ? indexing.last_duration_ms : nil,
-          last_error: indexing.last_error.presence
-        }
-      end
-
-      def indexing_state_to_string(state)
-        case state
-        when :INDEXING_STATE_NOT_INDEXED then 'not_indexed'
-        when :INDEXING_STATE_BACKFILLING then 'backfilling'
-        when :INDEXING_STATE_INDEXED then 'indexed'
-        when :INDEXING_STATE_ERROR then 'error'
-        when :INDEXING_STATE_INDEXING then 'indexing'
+      def indexing_phase_to_string(phase)
+        case phase
+        when :INDEXING_PHASE_NOT_STARTED then 'not_started'
+        when :INDEXING_PHASE_SYNCING then 'syncing'
+        when :INDEXING_PHASE_READY then 'ready'
+        when :INDEXING_PHASE_ERROR then 'error'
         else 'unknown'
         end
       end

@@ -12,7 +12,7 @@ RSpec.describe JiraImport::UsersImporter, feature_category: :integrations do
 
   let(:importer) { described_class.new(user, project, start_at) }
 
-  subject { importer.execute }
+  subject(:execute) { importer.execute }
 
   describe '#execute' do
     let(:mapped_users) do
@@ -38,7 +38,7 @@ RSpec.describe JiraImport::UsersImporter, feature_category: :integrations do
 
     context 'when Jira import is not configured properly' do
       it 'returns an error' do
-        expect(subject.errors).to eq(['Jira integration not configured.'])
+        expect(execute.errors).to eq(['Jira integration not configured.'])
       end
     end
 
@@ -55,8 +55,8 @@ RSpec.describe JiraImport::UsersImporter, feature_category: :integrations do
             end
 
             expect(Gitlab::ErrorTracking).to receive(:log_exception).with(error, project_id: project.id)
-            expect(subject.error?).to be_truthy
-            expect(subject.message).to include('There was an error when communicating to Jira')
+            expect(execute.error?).to be_truthy
+            expect(execute.message).to include('There was an error when communicating to Jira')
           end
         end
 
@@ -67,28 +67,23 @@ RSpec.describe JiraImport::UsersImporter, feature_category: :integrations do
                 expect(instance).to receive(:execute).and_return([])
               end
 
-              expect(subject.success?).to be_truthy
-              expect(subject.payload).to be_empty
+              expect(execute.success?).to be_truthy
+              expect(execute.payload).to be_empty
             end
           end
 
           context 'when Jira client returns any users' do
-            let_it_be(:project_member) { create(:user, email: 'sample@jira.com') }
-            let_it_be(:group_member) { create(:user, name: 'user-name2') }
+            let_it_be(:project_member) { create(:user, email: 'sample@jira.com', developer_of: project) }
+            let_it_be(:group_member) { create(:user, name: 'user-name2', developer_of: group) }
             let_it_be(:other_user) { create(:user) }
-
-            before do
-              project.add_developer(project_member)
-              group.add_developer(group_member)
-            end
 
             it 'returns the mapped users' do
               expect_next_instance_of(users_mapper_service) do |instance|
                 expect(instance).to receive(:execute).and_return(mapped_users)
               end
 
-              expect(subject.success?).to be_truthy
-              expect(subject.payload).to eq(mapped_users)
+              expect(execute.success?).to be_truthy
+              expect(execute.payload).to eq(mapped_users)
             end
           end
         end

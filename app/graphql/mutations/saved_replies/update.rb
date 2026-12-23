@@ -3,7 +3,7 @@
 module Mutations
   module SavedReplies
     class Update < Base
-      authorize :update_saved_replies
+      authorize :update_saved_reply
 
       argument :name, GraphQL::Types::String,
         required: true,

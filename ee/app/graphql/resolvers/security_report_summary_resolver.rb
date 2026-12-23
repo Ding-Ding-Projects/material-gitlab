@@ -15,7 +15,8 @@ module Resolvers
 
       ::Security::ReportSummaryService.new(
         pipeline,
-        selection_information(lookahead)
+        selection_information(lookahead),
+        current_user: current_user
       ).execute
     end
 

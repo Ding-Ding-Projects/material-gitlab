@@ -23,16 +23,16 @@ RSpec.describe 'Group Issue Boards', :js, feature_category: :planning_views do
     visit group_board_path(group, board)
   end
 
-  context 'labels' do
+  context 'with labels' do
     it 'only shows valid labels for the issue project and group' do
       click_card(card)
 
       within_testid('work-item-labels') do
         click_button 'Edit'
 
-        expect(page).to have_content(project_1_label.title)
-        expect(page).to have_content(group_label.title)
-        expect(page).not_to have_content(project_2_label.title)
+        expect(page).to have_text(project_1_label.title)
+        expect(page).to have_text(group_label.title)
+        expect(page).to have_no_text(project_2_label.title)
       end
     end
   end

@@ -68,7 +68,7 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces::Provision, :aggre
             quantity: 1,
             trial: false
           }],
-          product_analytics: [{
+          secrets_manager: [{
             started_on: start_date,
             expires_on: end_date,
             purchase_xid: 'A-S00002',
@@ -78,6 +78,68 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces::Provision, :aggre
         }
       }
     }
+  end
+
+  describe 'Current.organization resolution' do
+    let(:organization) { create(:organization) }
+    let(:organization_namespace) { create(:group, organization: organization) }
+
+    before do
+      stub_internal_api_authentication
+    end
+
+    it 'assigns the organization of the namespace' do
+      expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+        expect(data.stringify_keys).to include('meta.organization_id' => organization.id)
+      end
+
+      post internal_api("namespaces/#{organization_namespace.id}/provision"),
+        headers: internal_api_headers,
+        params: params
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'when the namespace organization cannot be found' do
+      it 'returns not found' do
+        allow(::Organizations::Organization).to receive(:find_by_id_with_isolation_record)
+          .with(organization_namespace.organization_id).and_return(nil)
+
+        post internal_api("namespaces/#{organization_namespace.id}/provision"),
+          headers: internal_api_headers,
+          params: params
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when an organization is already assigned' do
+      let(:other_organization) { create(:organization) }
+
+      before do
+        allow(::Current).to receive_messages(organization_assigned: true, organization: other_organization)
+      end
+
+      it 'does not overwrite the assigned organization' do
+        expect(::Current).not_to receive(:organization=)
+
+        post internal_api("namespaces/#{organization_namespace.id}/provision"),
+          headers: internal_api_headers,
+          params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when the namespace organization is in maintenance mode' do
+      def request
+        post internal_api("namespaces/#{organization_namespace.id}/provision"),
+          headers: internal_api_headers,
+          params: params
+      end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode'
+    end
   end
 
   describe 'POST /internal/gitlab_subscriptions/namespaces/:id/provision' do
@@ -121,7 +183,7 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces::Provision, :aggre
         expect(namespace.shared_runners_minutes_limit).to eq(100)
 
         expect(namespace.subscription_add_on_purchases.uniq_add_on_names)
-          .to match_array(%w[duo_core duo_enterprise gitlab_credits product_analytics])
+          .to match_array(%w[duo_core duo_enterprise gitlab_credits secrets_manager])
         # duo_enterprise gets priority over duo_pro with bulk_sync
         expect(namespace.subscription_add_on_purchases.for_duo_enterprise.last).to have_attributes(
           started_at: Date.parse(start_date),
@@ -235,9 +297,9 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces::Provision, :aggre
             expect(namespace.gitlab_subscription).to be_nil
             expect(namespace.additional_purchased_storage_size).to eq(0)
 
-            duo_core_add_on_id = GitlabSubscriptions::AddOn.duo_core.pick(:id)
+            duo_core_add_on_uid = GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'duo_core').id
             duo_core_add_on_purchase = namespace.subscription_add_on_purchases
-              .where(subscription_add_on_id: duo_core_add_on_id)
+              .where(subscription_add_on_uid: duo_core_add_on_uid)
               .first
 
             expect(namespace.subscription_add_on_purchases.uniq_add_on_names).to match_array(%w[duo_core])
@@ -269,7 +331,11 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces::Provision, :aggre
       context 'when the namespace ID is not a root namespace' do
         let(:namespace_id) { create(:group, :nested).id }
 
-        it { is_expected.to have_gitlab_http_status(:bad_request) }
+        it 'returns bad request without looking up its organization' do
+          expect(::Organizations::Organization).not_to receive(:find_by_id_with_isolation_record)
+
+          expect(result).to have_gitlab_http_status(:bad_request)
+        end
       end
 
       context 'when provision params are missing' do
@@ -296,7 +362,7 @@ RSpec.describe GitlabSubscriptions::API::Internal::Namespaces::Provision, :aggre
           expect(namespace.shared_runners_minutes_limit).to eq(100)
 
           expect(namespace.subscription_add_on_purchases.uniq_add_on_names)
-            .to match_array(%w[duo_core duo_enterprise gitlab_credits product_analytics])
+            .to match_array(%w[duo_core duo_enterprise gitlab_credits secrets_manager])
         end
       end
 

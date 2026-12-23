@@ -16,7 +16,7 @@ This document gives a high-level overview of how to develop features using Click
 
 1. Install ClickHouse locally as described in [ClickHouse installation documentation](https://clickhouse.com/docs/en/install). If you use QuickInstall it will be installed in current directory, if you use Homebrew it will be installed to `/opt/homebrew/bin/clickhouse`
 1. Add ClickHouse section to your `gdk.yml`. See [`gdk.example.yml`](https://gitlab.com/gitlab-org/gitlab-development-kit/-/blob/main/gdk.example.yml)
-1. Adjust the `gdk.yml` ClickHouse configuration file to point to your local ClickHouse installation and local data storage. E.g.
+1. Adjust the `gdk.yml` ClickHouse configuration file to point to your local ClickHouse installation and local data storage. For example:
 
    ```yaml
    clickhouse:
@@ -94,6 +94,21 @@ Or use the following command to rollback all migrations:
 bundle exec rake gitlab:clickhouse:rollback:main VERSION=0
 ```
 
+To mark a migration as complete without running it, execute:
+
+```shell
+bundle exec rake "gitlab:clickhouse:mark_migration_complete:main[<version>]"
+```
+
+Use this command when you must skip a migration that fails, for example a post-deployment migration
+that is disabled in a later change.
+The task records `<version>` in the `schema_migrations` table, so `gitlab:clickhouse:migrate` skips it.
+The version must match an existing migration file.
+Rolling back past this version runs the migration's `down` method, even though `up` never ran.
+The task fails while `gitlab:clickhouse:migrate` is running, because `migrate` might still run the migration.
+Administrators can do the same with the
+[database migrations API](../../../api/database_migrations.md#mark-a-clickhouse-migration-as-successful).
+
 You can create a migration by creating a Ruby migration file in `db/click_house/migrate` folder. It should be prefixed with a timestamp in the format `YYYYMMDDHHMMSS_description_of_migration.rb`
 
 ```ruby
@@ -103,7 +118,7 @@ You can create a migration by creating a Ruby migration file in `db/click_house/
 class CreateIssues < ClickHouse::Migration
   def up
     execute <<~SQL
-      CREATE TABLE issues
+      CREATE TABLE IF NOT EXISTS issues
       (
         id UInt64 DEFAULT 0,
         title String DEFAULT ''
@@ -115,7 +130,105 @@ class CreateIssues < ClickHouse::Migration
 
   def down
     execute <<~SQL
-      DROP TABLE sync_cursors
+      DROP TABLE IF EXISTS issues
+    SQL
+  end
+end
+```
+
+### Order `ALTER` statements around background mutations
+
+Some `ALTER TABLE` statements start a mutation, a background job that rewrites table data parts.
+In GitLab migrations, the common ones are `MATERIALIZE PROJECTION` and `DROP PROJECTION`, sent with
+`SETTINGS mutations_sync = 0`.
+The statement returns before the mutation finishes, and the migration moves on.
+
+On GitLab.com, which uses ClickHouse Cloud, ClickHouse can reject a later `ALTER` on the same table
+while an earlier mutation on that table is unfinished:
+
+```plaintext
+Code: 517. DB::Exception: Previous 3 mutation queries are not finished yet. ... (CANNOT_ASSIGN_ALTER)
+```
+
+The ClickHouse migrator runs a failed migration up to three times in total, about five seconds and
+then about 10 seconds apart.
+Each retry reruns the whole `up` method, and the migrator does not wait for mutations.
+A mutation on a large table can outlast the retries, so every attempt fails and the deployment is
+blocked.
+CI/CD and the GDK run a single ClickHouse server, not ClickHouse Cloud.
+That server does not reliably reject these `ALTER` statements, so a migration can pass CI/CD and
+still fail on GitLab.com.
+
+Do not set `mutations_sync` to `1` or `2` to wait for a mutation on a large table.
+Outside the test environment, the ClickHouse HTTP client has a 20-second read timeout, so a long
+wait fails the migration.
+A migration also cannot check `system.mutations`.
+The documented grants for the `gitlab` user do not include `system` tables, so the query fails with
+`ACCESS_DENIED`.
+For more information, see [Database users in CI/CD](#database-users-in-cicd).
+
+Instead, follow these rules:
+
+- When you can, make the statement that starts a background mutation the last statement in `up`
+  or `down`.
+  Add every column and projection first, then run `MATERIALIZE PROJECTION` at the end.
+  Prefer this order for a large table, because the mutation can run longer than
+  `execute_when_idle` waits.
+- When any statement must run after a background mutation, run every `ALTER` in that method, and
+  in the helper methods it calls, with `execute_when_idle` instead of `execute`.
+  This includes the mutation itself and the `ALTER` statements before it.
+  A common case is a migration that must drop a projection before it adds a column.
+  Any later statement can fail, even one on another table.
+  The retry then reruns the migration while the mutation from the failed attempt might still be
+  running.
+  Only `ALTER` statements on the mutated table can collide with it, but `execute_when_idle` runs
+  an `ALTER` on an idle table once, so using it for every `ALTER` costs nothing.
+  The method waits five seconds and tries again, for up to two minutes by default.
+  If the mutation is still running after that, the method raises
+  `ClickHouse::MigrationSupport::Errors::TableBusyError`.
+  The migrator retries this error like any other failure, so the total wait is up to about three
+  times the timeout.
+  ClickHouse Sidekiq workers stay paused for the whole wait, so keep the default `timeout:`.
+  If the mutation outlasts every attempt, wait for it to finish, then rerun the migration.
+  The method also retries the `affected by mutation ... which is not finished yet` error that a
+  single ClickHouse server returns, so it behaves the same in the GDK and in CI/CD.
+- Apply the same rules across migrations.
+  A later migration can fail if it alters a table while a background mutation from an earlier
+  migration is still running.
+  This can happen when both migrations ship in the same deployment.
+  Use `execute_when_idle` in the later migration.
+- Use `IF EXISTS` and `IF NOT EXISTS` on every `ADD` and `DROP` statement, because each retry
+  reruns the earlier statements.
+
+The `Migration/ClickHouseAlterDuringMutation` RuboCop cop checks the order of these statements in
+each migration.
+When you run RuboCop with `--autocorrect-all`, the cop replaces `execute` with `execute_when_idle`.
+Check the order first, because moving the mutation to the end of the migration is often the
+better fix.
+The cop reads one migration at a time, so it cannot detect a mutation from an earlier migration.
+
+This migration drops a projection, adds a column and a new projection, and materializes the new
+projection last:
+
+```ruby
+class ReplaceIdProjectionOnMyTable < ClickHouse::Migration
+  def up
+    execute_when_idle <<~SQL
+      ALTER TABLE my_table DROP PROJECTION IF EXISTS by_id SETTINGS mutations_sync = 0
+    SQL
+
+    execute_when_idle <<~SQL
+      ALTER TABLE my_table ADD COLUMN IF NOT EXISTS new_id UInt64 DEFAULT 0
+    SQL
+
+    execute_when_idle <<~SQL
+      ALTER TABLE my_table
+      ADD PROJECTION IF NOT EXISTS by_new_id (SELECT id, new_id ORDER BY new_id, id)
+    SQL
+
+    # Keep this statement last. The mutation runs in the background.
+    execute_when_idle <<~SQL
+      ALTER TABLE my_table MATERIALIZE PROJECTION by_new_id SETTINGS mutations_sync = 0
     SQL
   end
 end
@@ -207,16 +320,16 @@ bundle exec rake gitlab:clickhouse:migrate
 
 ## Column Compression Guidelines
 
-When creating new tables, consider adjusting the compression settings for specific columns to improve storage efficiency. By default, ClickHouse compresses data using **LZ4** on self-managed instances and ClickHouse Cloud uses [`ZSTD`](https://clickhouse.com/docs/data-compression/compression-in-clickhouse#compression-in-clickhouse-cloud). Depending on the column type and its content, you can achieve significantly better compression ratios using specific codecs.
+When creating new tables, consider adjusting the compression settings for specific columns to improve storage efficiency. By default, ClickHouse compresses data using `LZ4` on GitLab Self-Managed instances and ClickHouse Cloud uses [`ZSTD`](https://clickhouse.com/docs/data-compression/compression-in-clickhouse#compression-in-clickhouse-cloud). Depending on the column type and its content, you can achieve significantly better compression ratios using specific codecs.
 
 ### Recommended Codecs by Data Type
 
-#### **Primary Keys (or Sorted Columns)**
+#### Primary Keys (or Sorted Columns)
 
 - **Integers / Timestamps:** `CODEC(DoubleDelta, ZSTD)` - Optimized for monotonically increasing sequences.
 - **Strings:** `CODEC(ZSTD(3))` - Provides a higher compression ratio for high-entropy strings.
 
-#### **Standard Columns**
+#### Standard Columns
 
 - **Booleans:** `CODEC(ZSTD(1))`
 - **Incremental Timestamps** (`created_at`, `updated_at`): `CODEC(Delta, ZSTD(1))` - Delta encoding makes incremental values much smaller before ZSTD compresses them.
@@ -384,6 +497,9 @@ Prerequisites:
 - No huge gaps between the column values, the ideal columns would be auto-incrementing PostgreSQL primary keys.
 - Duplicated values are not a problem if the data duplication is minimal.
 
+For composite, non-integer, or non-incrementing primary keys, use
+[`ClickHouse::TableIterator`](#iterate-by-primary-key-ranges) instead.
+
 Usage:
 
 ```ruby
@@ -436,6 +552,68 @@ Example query:
 ```sql
 SELECT (SELECT id FROM events ORDER BY id ASC LIMIT 1) AS min, (SELECT id FROM events ORDER BY id DESC LIMIT 1) AS max;
 ```
+
+### Iterate by primary key ranges
+
+The `ClickHouse::TableIterator` class batches over a `MergeTree` table by primary key ranges.
+The class reads every batch boundary from the primary key index (`mergeTreeIndex`) in one query.
+Batches follow the stored rows rather than a fixed numeric range.
+
+Use `ClickHouse::TableIterator` when the primary key:
+
+- Has more than one column.
+- Has non-integer columns, such as `String`, `DateTime64`, or `UUID`.
+- Is not incrementing or has large gaps between values.
+
+Prerequisites:
+
+- The table uses an engine from the `MergeTree` family.
+- The primary key columns are `NOT NULL`.
+- Timestamp primary key columns (`DateTime` or `DateTime64`) use the UTC time zone, for example
+  `DateTime64(6, 'UTC')`.
+  Otherwise, the iterator raises an `ArgumentError`.
+- You pass the `PRIMARY KEY` columns of the table, in order.
+
+Usage:
+
+```ruby
+connection = ClickHouse::Connection.new(:main)
+iterator = ClickHouse::TableIterator.new('siphon_projects', primary_keys: [:id], connection: connection)
+
+iterator.each_range(of: 10_000) do |scope, min_keys, max_keys|
+  records = connection.select(scope)
+end
+```
+
+- `scope` is a `ClickHouse::Client::QueryBuilder` object with the range condition added.
+  The condition is written so that ClickHouse uses the primary key index.
+- `min_keys` and `max_keys` are hashes of primary key column names and values.
+  `min_keys` is inclusive and `max_keys` is exclusive.
+- The first range starts at the smallest primary key in the table.
+- The last range ends at the largest primary key in the table, and `max_keys` is inclusive for
+  this range only.
+- Batch sizes are approximate, because boundaries are aligned to index granules.
+- If the table is empty, the block is not called.
+
+Without a block, `each_range` returns an `Enumerator`.
+
+Before the first batch, the iterator reads the smallest and largest keys with two extra queries.
+
+The iterator does not guarantee that rows inserted during the iteration are processed.
+To copy a table, first create a materialized view that writes new rows to the target table.
+The materialized view captures rows inserted during the copy, and the iterator copies the
+existing rows.
+Rows inserted after the view is created but before the iteration starts can be copied twice.
+Use a target table that deduplicates rows, for example with `ReplacingMergeTree`.
+
+The iterator always covers the whole table, so filters are not supported.
+To process a subset of rows, add conditions to `scope` inside the block.
+Every batch query still reads the full range from the primary key index.
+
+The `min_keys` of the first range and the `max_keys` of the last range are keys of stored rows.
+The other range boundaries come from the index, and ClickHouse can omit trailing primary key
+columns from the index.
+For those columns, the iterator returns the default value, such as an empty string.
 
 ## Implementing Sidekiq workers
 
@@ -650,6 +828,41 @@ RSpec.describe MyClickHouseFeature, :click_house do
 end
 ```
 
+### Database users in CI/CD
+
+In CI/CD, the `:main` connection runs as a least-privilege user named `gitlab`.
+That user holds only the grants that GitLab Self-Managed administrators create for production.
+For more information, see [ClickHouse integration](../../../integration/clickhouse.md).
+
+A query or a migration that needs a privilege production does not grant therefore fails in CI/CD
+rather than in production.
+To add a privilege, add it to the documented grant block. This needs to be carefully planned as
+the new grants need to be adjusted for GitLab Self-Managed, SaaS, and GitLab Dedicated environments
+as well.
+
+Locally, and in the GDK, `main` uses the ClickHouse `default` user, which is an administrator with
+full privileges.
+A test that needs an elevated privilege therefore passes locally and fails in CI/CD with an
+`ACCESS_DENIED` error.
+
+### Statements that need administrator access
+
+CI/CD also configures a second connection, `main_admin`, that points at the same database but uses
+the `default` administrator credentials.
+Use it for tests that must run a statement production is not granted.
+
+Do not reference `:main_admin` directly, because it does not exist locally.
+Use the `click_house_admin_database` helper from `ClickHouseHelpers`, which is available in any
+test tagged `:click_house`.
+The helper returns `:main_admin` in CI/CD and falls back to `:main` locally.
+
+```ruby
+ClickHouse::Client.execute('SYSTEM RELOAD DICTIONARY my_dictionary', click_house_admin_database)
+```
+
+Use the admin connection only when the statement is test scaffolding rather than the behavior
+under test.
+
 ## Multiple databases
 
 By design, the `ClickHouse::Client` library supports configuring multiple databases. Because we're still at a very early stage of development, we only have one database called `main`.
@@ -683,6 +896,80 @@ end
 
 Additionally, to view the executed ClickHouse queries in web interactions, on the performance bar, next to the `ch` label select the count.
 
+### Query attribution with `log_comment`
+
+Every query GitLab sends to ClickHouse carries a `log_comment` setting, appended to the request URL
+in `ClickHouse::HttpClient.build_post_proc`. ClickHouse stores this value in the `log_comment`
+column of `system.query_log`, so a recorded query can be traced back to the GitLab request that
+issued it.
+
+The value is a JSON object. A key is omitted when its value is not available:
+
+| Key | Meaning |
+|---|---|
+| `correlation_id` | The request correlation ID. This is the same value used in other GitLab logs. |
+| `user_id` | Numeric ID of the current user. |
+| `root_namespace_id` | Numeric ID of the root namespace. |
+| `organization_id` | Numeric ID of the current organization. |
+| `application` | `web`, `sidekiq`, `console`, or `test`. |
+| `feature_category` | The feature category of the request. |
+
+For example, a web request produces:
+
+```json
+{
+  "correlation_id":"4b809c12c639dbec87b37274337aae0d",
+  "user_id":1,
+  "root_namespace_id":22,
+  "organization_id":1,
+  "application":"web",
+  "feature_category":"database"
+}
+```
+
+#### Namespace attribution for user-facing queries
+
+`root_namespace_id` is filled in automatically only when a namespace already exists in the
+application context. This is the case for group-scoped controller requests, where
+`ApplicationController#set_current_context` pushes the namespace from the `@group` instance
+variable, and for REST API requests that push a group.
+
+GraphQL requests are different: the GraphQL endpoint never sets `@group` or `@project`, so nothing
+gets attributed automatically there. Project-scoped requests are also inconsistent: the namespace
+is filled in only when the project's `namespace` association is already loaded, which is often not
+the case.
+
+When you add a user-facing ClickHouse query, wrap it so the namespace gets published. Use
+`Gitlab::ApplicationContext.with_context`, which is scoped to the block, instead of `push`, which
+applies to the rest of the request.
+
+For example, `ee/lib/gitlab/contribution_analytics/click_house_data_collector.rb` wraps its query
+this way:
+
+```ruby
+def totals_by_author_target_type_action
+  ::Gitlab::ApplicationContext.with_context(namespace: group) do
+    query = ::ClickHouse::Client::Query.new(raw_query: clickhouse_query, placeholders: placeholders)
+    ::ClickHouse::Client.select(query, :main)
+  end
+end
+```
+
+A namespace is not always available. Queries from background sync and ingest workers are
+instance-wide and have no namespace to attribute.
+
+To read the annotation back, you can run this query:
+
+```sql
+SELECT JSONExtractString(log_comment, 'correlation_id') AS correlation_id,
+       query_duration_ms,
+       query
+FROM system.query_log
+WHERE type = 'QueryFinish' AND log_comment != ''
+ORDER BY query_duration_ms DESC
+LIMIT 20
+```
+
 ## Data synchronization with Siphon
 
 GitLab uses [Siphon](https://gitlab.com/gitlab-org/analytics-section/siphon), a change data capture (CDC) tool,
@@ -694,6 +981,51 @@ Each replicated table has a configuration file in
 [`db/siphon/tables`](https://gitlab.com/gitlab-org/gitlab/-/tree/master/db/siphon/tables).
 To replicate a table and design its ClickHouse schema, see
 [ClickHouse table design with Siphon](clickhouse_table_design_with_siphon.md).
+
+### Check whether Siphon replication is available
+
+`Gitlab::ClickHouse.enabled_for_analytics?` tells you whether ClickHouse is configured and turned
+on for analytics. It does not tell you whether the Siphon-replicated data your feature reads is
+actually present. ClickHouse can be reachable while Siphon is misconfigured or paused for a
+given table.
+
+Use `Gitlab::ClickHouse.siphon_enabled?` to answer that second question. It checks Siphon's own
+replication metadata table, `siphon_internal_events`, instead of inspecting the replicated
+`siphon_*` tables directly:
+
+- `Gitlab::ClickHouse.siphon_enabled?` checks whether Siphon has replicated anything at all.
+- `Gitlab::ClickHouse.siphon_enabled?('duo_workflows_workflows')` checks whether Siphon has
+  replicated that specific PostgreSQL table. The argument is the PostgreSQL table name, the same
+  name used in `db/siphon/tables/<table>.yml`, not the `siphon_`-prefixed ClickHouse table name.
+
+The method returns `false` when ClickHouse is not configured. When the ClickHouse query fails,
+the method raises `ClickHouse::Client::Error` or one of `Gitlab::HTTP::HTTP_ERRORS`, so each caller
+decides what an unknown Siphon state means for its feature.
+
+A `true` result is cached for the lifetime of the Ruby process. A `false` result is not cached,
+so a table that starts replicating later is picked up on the next call. A `true` result for any
+single table also satisfies the no-argument global check, without issuing another query.
+
+The check has three limitations:
+
+- It does not detect replication lag. A `true` result means Siphon has replicated the table at
+  some point, not that the data is fresh.
+- It does not detect that replication stopped. Once a table has replicated, the check keeps
+  returning `true`.
+- It does not handle partitioned tables. Siphon tracks each partition separately, so passing a
+  routing table name like `p_ci_builds` never matches.
+
+Use it as a guard at the start of a feature that reads a Siphon-replicated table. Rescue the
+probe errors and choose a fallback, for example reading PostgreSQL instead:
+
+```ruby
+def siphon_replicated?
+  Gitlab::ClickHouse.siphon_enabled?('duo_workflows_workflows')
+rescue ClickHouse::Client::Error, *Gitlab::HTTP::HTTP_ERRORS => e
+  Gitlab::ErrorTracking.log_exception(e)
+  false
+end
+```
 
 ### Database migrations
 
@@ -719,6 +1051,62 @@ ignored_columns:
 Columns that look sensitive, such as tokens and encrypted attributes, must always be listed in
 `ignored_columns`. The tests fail when such a column is missing from the configuration file.
 
+### Remove a column from a replicated table
+
+Remove a column from a replicated PostgreSQL table with the usual three-release process.
+ClickHouse adds work to the first two releases.
+
+After you [ignore the column in the model](../avoiding_downtime_in_migrations.md#ignoring-the-column-release-m)
+with `ignore_column`, the application no longer writes it.
+Siphon still replicates it, so new rows get the column default and existing rows keep their last value.
+Any ClickHouse query that reads the column returns data that is no longer maintained.
+
+Before you ignore the column, remove all ClickHouse references to it, the same way you remove
+its ActiveRecord references.
+Search the GitLab repository for the column name, and change each ClickHouse reader to stop
+using the column in the same release or earlier.
+
+When you [drop the column](../avoiding_downtime_in_migrations.md#dropping-the-column-release-m1),
+the Siphon tests in `spec/db/clickhouse_siphon_tables_spec.rb` do not fail if the ClickHouse
+column remains.
+The tests only require every PostgreSQL column to exist in ClickHouse, not the reverse.
+To keep the schemas in sync, remove the column from the `siphon_<table>` table in the same merge request:
+
+1. Generate a ClickHouse [post deployment migration](#post-deployment-migrations):
+
+   ```shell
+   bundle exec rails generate gitlab:click_house:post_deployment_migration remove_execution_config_id_from_siphon_p_ci_builds
+   ```
+
+1. In the generated file, drop the column in `up` and add it back in `down`:
+
+   ```ruby
+   class RemoveExecutionConfigIdFromSiphonPCiBuilds < ClickHouse::Migration
+     def up
+       execute <<~SQL
+         ALTER TABLE siphon_p_ci_builds DROP COLUMN IF EXISTS execution_config_id;
+       SQL
+     end
+
+     def down
+       execute <<~SQL
+         ALTER TABLE siphon_p_ci_builds ADD COLUMN IF NOT EXISTS execution_config_id Nullable(Int64);
+       SQL
+     end
+   end
+   ```
+
+1. Run `bundle exec rake gitlab:clickhouse:migrate`, then commit the migration with the regenerated
+   `db/click_house/main.sql`, `db/click_house/schema_cache/main/siphon_<table>.yml`, and
+   `db/click_house/schema_migrations/main/<version>` files.
+
+If `db/siphon/tables/<table>.yml` lists the column, update that file in the same merge request.
+Otherwise, the Siphon tests fail after the PostgreSQL column is dropped:
+
+- If the column is in `ignored_columns`, remove it from the list.
+  If the `siphon_<table>` table has no such column, skip the ClickHouse migration.
+- If the column is in a `consistency_checks` or `refresh_on_change` entry, remove it from the entry.
+
 ### Handling Siphon errors in tests
 
 During GitLab development, if you add a new column to PostgreSQL without adding a matching column in ClickHouse, the tests fail with an error:
@@ -731,7 +1119,7 @@ To resolve this, you should add a migration to add the column to ClickHouse too.
 
 #### Example
 
-1. Add a new column `new_int` of type `int4` to a table that is being synchronised to ClickHouse, such as `milestones`.
+1. Add a new column `new_int` of type `int4` to a table that is being synchronized to ClickHouse, such as `milestones`.
 1. Note that CI will fail with the error:
 
    ```plaintext

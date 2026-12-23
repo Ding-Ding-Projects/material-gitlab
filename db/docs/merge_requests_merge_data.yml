@@ -1,7 +1,6 @@
 ---
 table_name: merge_requests_merge_data
-classes:
-- MergeRequests::MergeData
+classes: []
 feature_categories:
 - code_review_workflow
 description: |

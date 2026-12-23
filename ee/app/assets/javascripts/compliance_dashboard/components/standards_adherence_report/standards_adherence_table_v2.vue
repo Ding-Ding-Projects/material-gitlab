@@ -2,6 +2,7 @@
 import { nextTick } from 'vue';
 import { GlAlert, GlLink, GlSprintf, GlLoadingIcon, GlKeysetPagination } from '@gitlab/ui';
 import { s__ } from '~/locale';
+import { helpPagePath } from '~/helpers/help_page_helper';
 import PageSizeSelector from '~/vue_shared/components/page_size_selector.vue';
 
 import { GRAPHQL_PAGE_SIZE, GRAPHQL_FIELD_MISSING_ERROR_MESSAGE } from '../../constants';
@@ -110,7 +111,7 @@ export default {
         if (isGraphqlFieldMissingError(error, 'projectComplianceRequirementsStatus')) {
           this.errorMessage = GRAPHQL_FIELD_MISSING_ERROR_MESSAGE;
         } else {
-          this.errorMessage = this.$options.i18n.errorMessage;
+          this.errorMessage = s__('AdherenceReport|There was an error loading adherence report.');
         }
       } finally {
         this.isInitiallyLoading = false;
@@ -133,13 +134,9 @@ export default {
       this.invokeLoader('loadNextPage');
     },
   },
-  i18n: {
-    errorMessage: s__('AdherenceReport|There was an error loading adherence report.'),
-    emptyReport: s__('AdherenceReport|No statuses found.'),
-    emptyReportHelp: s__(
-      'AdherenceReport|To show a status here, you must %{linkStart}create a compliance framework with requirements and controls%{linkEnd} and apply it to projects in this group. New frameworks can take a few minutes to appear.',
-    ),
-  },
+  frameworksHelpPath: helpPagePath('user/compliance/compliance_frameworks/_index', {
+    anchor: 'requirements',
+  }),
 };
 </script>
 
@@ -151,10 +148,11 @@ export default {
     </gl-alert>
     <filters-bar
       :group-path="groupPath"
-      :filters.sync="filters"
-      :group-by.sync="groupBy"
+      :group-by="groupBy"
       :with-projects="!projectPath"
       with-group-by
+      @update:filters="filters = $event"
+      @update:group-by="groupBy = $event"
       @load="isInitiallyLoading = false"
     />
     <template v-if="isInitiallyLoading">
@@ -184,17 +182,18 @@ export default {
       </template>
       <template v-else>
         <div class="gl-my-5 gl-text-center">
-          {{ $options.i18n.emptyReport }}
+          {{ s__('AdherenceReport|No statuses found.') }}
         </div>
         <div class="gl-my-5 gl-text-center">
-          <gl-sprintf :message="$options.i18n.emptyReportHelp">
+          <gl-sprintf
+            :message="
+              s__(
+                'AdherenceReport|To show a status here, you must %{linkStart}create a compliance framework with requirements and controls%{linkEnd} and apply it to projects in this group. New frameworks can take a few minutes to appear.',
+              )
+            "
+          >
             <template #link="{ content }">
-              <gl-link
-                href="/user/compliance/compliance_frameworks/_index"
-                anchor="requirements"
-                target="_blank"
-                >{{ content }}</gl-link
-              >
+              <gl-link :href="$options.frameworksHelpPath" target="_blank">{{ content }}</gl-link>
             </template>
           </gl-sprintf>
         </div>

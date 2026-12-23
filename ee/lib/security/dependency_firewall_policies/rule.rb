@@ -8,17 +8,44 @@ module Security
       ACTION_WARNED = :warned
 
       REASON_EXCEPTION = :exception
+      REASON_ALLOW_LISTED = :allow_listed
       REASON_EVALUATION = :evaluation
       REASON_NO_MATCHES = :no_matches
+      # Nothing was evaluated, as distinct from REASON_NO_MATCHES, where rules ran and none matched.
+      REASON_NO_POLICIES = :no_policies
+      REASON_NO_RULES = :no_rules
+      REASON_PACKAGE_UNKNOWN = :package_unknown
+      REASON_VERSION_UNKNOWN = :version_unknown
+      REASON_LICENSE_UNKNOWN = :license_unknown
+      REASON_AGE_UNKNOWN = :age_unknown
+      FALLBACK_REASONS = [
+        REASON_PACKAGE_UNKNOWN, REASON_VERSION_UNKNOWN, REASON_LICENSE_UNKNOWN, REASON_AGE_UNKNOWN
+      ].freeze
+
+      FALLBACK_ACTIONS = { 'allow' => ACTION_ALLOWED, 'warn' => ACTION_WARNED, 'block' => ACTION_DENIED }.freeze
+
+      NON_EVALUATION_REASONS = [REASON_NO_POLICIES, REASON_NO_RULES].freeze
+
+      def self.non_evaluation_reason?(reason)
+        NON_EVALUATION_REASONS.include?(reason)
+      end
+
+      def self.fallback_reason?(reason)
+        FALLBACK_REASONS.include?(reason)
+      end
 
       def self.by_type(rule_hash)
         case rule_hash[:type]
         when "license"
           Security::DependencyFirewallPolicies::LicenseRule.new(rule_hash)
-        when "vulnerability"
-          Security::DependencyFirewallPolicies::VulnerabilityRule.new(rule_hash)
         when "malicious"
           Security::DependencyFirewallPolicies::MaliciousRule.new(rule_hash)
+        when "risk_severity"
+          Security::DependencyFirewallPolicies::RiskSeverityRule.new(rule_hash)
+        when "package_version"
+          Security::DependencyFirewallPolicies::PackageVersionRule.new(rule_hash)
+        when "age"
+          Security::DependencyFirewallPolicies::AgeRule.new(rule_hash)
         else
           Security::DependencyFirewallPolicies::Rule.new(rule_hash)
         end
@@ -32,12 +59,20 @@ module Security
         type == "license"
       end
 
-      def vulnerability_rule?
-        type == "vulnerability"
-      end
-
       def malicious_rule?
         type == "malicious"
+      end
+
+      def risk_severity_rule?
+        type == "risk_severity"
+      end
+
+      def package_version_rule?
+        type == "package_version"
+      end
+
+      def age_rule?
+        type == "age"
       end
 
       def purl_excepted?(package)
@@ -53,6 +88,14 @@ module Security
 
       def type
         rule[:type]
+      end
+
+      # Advisories this rule actually weighs: its id-based exceptions removed. Shared by the
+      # risk severity rule and the prevented-entities ledger's severity attribution.
+      def non_excepted_vulnerabilities(vulnerabilities)
+        return vulnerabilities if exception_ids.empty?
+
+        vulnerabilities.reject { |vuln| exception_ids.include?(vuln[:id]) }
       end
 
       # The persisted dependency_firewall_policy_rules.id, when threaded in by
@@ -71,10 +114,10 @@ module Security
       def evaluate(package, metadata: {})
         return result(ACTION_ALLOWED, REASON_EXCEPTION) if purl_excepted?(package)
 
-        apply(metadata: metadata)
+        apply(package, metadata: metadata)
       end
 
-      def apply(metadata: {})
+      def apply(_package, metadata: {})
         # no-op, override in each subclass
       end
 
@@ -82,12 +125,33 @@ module Security
 
       attr_reader :rule
 
-      def result(action, reason = REASON_EVALUATION)
-        { action: action, reason: reason }
+      # `details` carries evaluation output that cannot be re-derived from rule config, such as an
+      # observed per-severity tally. Merged only when present, so rules that produce none return
+      # the same two-key hash they always have.
+      def result(action, reason = REASON_EVALUATION, details: nil)
+        result = { action: action, reason: reason }
+        result[:details] = details if details
+        result
+      end
+
+      def fallback_result(known_result, metadata, fallback_cases)
+        fallbacks = metadata.fetch(:fallbacks, {}).slice(*fallback_cases)
+        return known_result if fallbacks.empty? || known_result[:action] == ACTION_DENIED
+
+        fallback_case, setting = fallbacks.first
+        if fallback_case == REASON_VERSION_UNKNOWN && metadata[:version_unparseable]
+          details = { reason: 'version could not be parsed' }
+        end
+
+        result(FALLBACK_ACTIONS.fetch(setting), fallback_case, details: details)
       end
 
       def exception_purls
         exceptions.filter_map { |exception| exception[:purl] }
+      end
+
+      def exception_ids
+        @exception_ids ||= exceptions.filter_map { |exception| exception[:id] }.to_set
       end
 
       def purl_string(package, include_version: true)

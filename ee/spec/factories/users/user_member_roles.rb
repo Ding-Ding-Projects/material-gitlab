@@ -13,7 +13,7 @@ FactoryBot.define do
     #
     # By providing a user to the factory we can create the MemberRole record and
     # Users::UserMemberRole with one method call.
-    MemberRole.all_customizable_admin_permission_keys.each do |permission|
+    ::Gitlab::CustomRoles::Definition.admin.each_key do |permission|
       # This relies on :member_role factory traits dynamically defined for each
       # custom admin permission.
       trait permission do

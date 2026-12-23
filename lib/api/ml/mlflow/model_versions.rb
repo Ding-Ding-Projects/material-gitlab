@@ -15,7 +15,7 @@ module API
 
         resource 'model-versions' do
           desc 'Creates a Model Version.' do
-            success Entities::Ml::Mlflow::ModelVersion
+            success Entities::Ml::Mlflow::GetModelVersion
             detail 'MLFlow Model Versions map to GitLab Model Versions. https://mlflow.org/docs/2.19.0/rest-api.html#create-modelversion'
             tags ['mlops']
           end
@@ -25,14 +25,20 @@ module API
             # The name param is actually required, however it is listed as optional here
             # we can send a custom error response required by MLFlow
             optional :name, type: String,
-              desc: 'Register model under this name This field is required.'
+              desc: 'Name of the registered model to create the version for. Required.'
             optional :description, type: String,
-              desc: 'Optional description for model version.'
-            optional :tags, type: Array, desc: 'Additional metadata for a model version.'
-            optional :run_id, type: String, desc: 'Run ID of the candidate to be promoted to a model version'
+              desc: 'Description of the model version.'
+            optional :tags, type: Array, object_elements: true,
+              desc: 'Additional metadata for a model version.' do
+              requires :key, type: String, not_empty: true, desc: 'Name of the tag.'
+              optional :value, type: String, desc: 'Value of the tag.'
+            end
+            optional :run_id, type: String, desc: 'Run ID of the candidate to be promoted to a model version.'
           end
           route_setting :authorization, permissions: :create_model_version, boundary_type: :project
           post 'create', urgency: :low do
+            check_tags_limit!
+
             result = ::Ml::CreateModelVersionService.new(
               model,
               {
@@ -47,7 +53,7 @@ module API
 
             invalid_parameter!(result.message) if result.error?
 
-            present result.payload[:model_version], with: Entities::Ml::Mlflow::ModelVersion, root: :model_version
+            present result.payload[:model_version], with: Entities::Ml::Mlflow::GetModelVersion
           end
 
           desc 'Fetch the download URI for the model version.' do
@@ -56,31 +62,31 @@ module API
             tags ['mlops']
           end
           params do
-            requires :name, type: String, desc: 'Model version name'
-            requires :version, type: Integer, desc: 'Model version ID'
+            requires :name, type: String, desc: 'Name of the registered model.'
+            requires :version, type: Integer, desc: 'ID of the model version.'
           end
           route_setting :authorization, permissions: :read_model_version, boundary_type: :project
-          get 'get-download-uri' do
+          get 'get-download-uri', urgency: :low do
             present params[:version], with: Entities::Ml::Mlflow::GetDownload
           end
 
           desc 'Fetch model version by name and version' do
-            success Entities::Ml::Mlflow::ModelVersion
+            success Entities::Ml::Mlflow::GetModelVersion
             detail 'https://mlflow.org/docs/2.19.0/rest-api.html#get-modelversion'
             tags ['mlops']
           end
           params do
-            requires :name, type: String, desc: 'Model version name'
-            requires :version, type: String, desc: 'Model version number'
+            requires :name, type: String, desc: 'Name of the registered model.'
+            requires :version, type: String, desc: 'Version of the model.'
           end
           route_setting :authorization, permissions: :read_model_version, boundary_type: :project
           get 'get', urgency: :low do
             present find_model_version(user_project, params[:name], params[:version]),
-              with: Entities::Ml::Mlflow::ModelVersion, root: :model_version
+              with: Entities::Ml::Mlflow::GetModelVersion
           end
 
           desc 'Updates a Model Version.' do
-            success Entities::Ml::Mlflow::ModelVersion
+            success Entities::Ml::Mlflow::GetModelVersion
             detail 'https://mlflow.org/docs/2.19.0/rest-api.html#update-modelversion'
             tags ['mlops']
           end
@@ -89,9 +95,9 @@ module API
           params do
             # These params are actually required, however it is listed as optional here
             # we can send a custom error response required by MLFlow
-            optional :name, type: String, desc: 'Model version name'
-            optional :version, type: String, desc: 'Model version number'
-            optional :description, type: String, desc: 'Model version description'
+            optional :name, type: String, desc: 'Name of the registered model.'
+            optional :version, type: String, desc: 'Version of the model.'
+            optional :description, type: String, desc: 'Description of the model version.'
           end
           route_setting :authorization, permissions: :update_model_version, boundary_type: :project
           patch 'update', urgency: :low do
@@ -101,7 +107,7 @@ module API
             ).execute
             update_failed! unless result.success?
 
-            present result.payload, with: Entities::Ml::Mlflow::ModelVersion, root: :model_version
+            present result.payload, with: Entities::Ml::Mlflow::GetModelVersion
           end
         end
       end

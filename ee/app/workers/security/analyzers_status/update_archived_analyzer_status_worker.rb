@@ -13,8 +13,20 @@ module Security
       sidekiq_retry_in { 2.minutes.seconds.to_i }
       deduplicate :until_executing, including_scheduled: true
 
-      def perform(project_id)
-        UpdateArchivedService.execute(Project.find_by_id(project_id))
+      BATCH_SIZE = 100
+
+      def perform(project_ids)
+        project_ids = Array(project_ids) # For backwards compatibility with a single project_id
+
+        project_ids.each_slice(BATCH_SIZE) do |ids|
+          projects = Project.id_in(ids).to_a
+          ActiveRecord::Associations::Preloader.new(
+            records: projects,
+            associations: [:project_namespace, { namespace: :namespace_settings_with_ancestors_inherited_settings }]
+          ).call
+
+          UpdateArchivedService.execute(projects)
+        end
       end
     end
   end

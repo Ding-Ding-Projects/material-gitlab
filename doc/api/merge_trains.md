@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for merge trains in GitLab.
 title: Merge trains API
 ---
@@ -31,10 +31,10 @@ The REST API response does not include an explicit queue position for each merge
 returns merge requests as a flat list rather than grouped by train:
 
 - For an exact queue position, sort by `id` in ascending order, or use the GraphQL API
-  [`MergeTrainCar.index`](graphql/reference/_index.md#mergetraincar-index) field.
+  [`MergeTrainCar.index`](graphql/reference/objects.md#mergetraincar) field.
 - To group merge requests by train, use the `target_branch` attribute, or query the GraphQL API
-  [`Project.mergeTrains`](graphql/reference/_index.md#projectmergetrains) and
-  [`MergeTrain.cars`](graphql/reference/_index.md#mergetraincars) fields.
+  [`Project.mergeTrains`](graphql/reference/objects.md#project) and
+  [`MergeTrain.cars`](graphql/reference/objects.md#mergetrain) fields.
 
 ## List all merge trains for a project
 
@@ -490,5 +490,5 @@ Example response:
 ## Remove a merge request from a merge train
 
 To remove a merge request from a merge train, use the
-[Cancel merge when pipeline succeeds](merge_requests.md#cancel-merge-when-pipeline-succeeds)
+[Cancel auto merge](merge_requests.md#cancel-auto-merge)
 endpoint in the merge requests API.

@@ -1,5 +1,5 @@
 ---
-stage: Runtime
+stage: Tenant Scale
 group: Cells Infrastructure
 info: Any user with at least the Maintainer role can merge updates to this content.
   For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
@@ -139,3 +139,209 @@ Coming soon
 ## Routing based on resource ID
 
 Coming soon
+
+## Route snapshot
+
+GitLab is the source of truth for the list of routes the HTTP Router must be able to classify.
+The file `config/routing/gitlab_routes.json` holds every Rails and Grape route as a `template`
+paired with a concrete `example` URL. The HTTP Router downloads this file and replays each example
+against its own routing table in a
+[snapshot test](https://gitlab.com/gitlab-org/cells/http-router/-/blob/main/test/routes/routes.spec.ts)
+to detect when a GitLab route change affects routing.
+
+Each entry can also carry two optional fields.
+The router replays these the same way and must classify them identically to `example`.
+
+- `acceptsFormat`: present and set to `true` only for routes that accept a Rails format segment
+  (`.:format`). The snapshot does not materialize a `.json` example; the consumer composes it
+  itself as `example` + `.json`.
+- `dottedExample`: present only for templates that contain a parameter or a wildcard.
+  The value is `example` rebuilt with `john.doe` in place of each parameter value.
+  Dots are legal in usernames and namespace paths, so this catches code that reads a dot as a
+  suffix separator and truncates the value.
+
+When both fields are present, the consumer also composes `dottedExample` + `.json`
+(for example `/users/john.doe.json`). That combination is the closest input to a bug that routes
+a request to the wrong cell: a dotted identifier followed by a real format suffix.
+Claim extraction has to strip exactly one suffix, at the last dot.
+A parser that handles the two fields on their own can still get this combination wrong.
+
+Both fields are omitted when they do not apply.
+
+To keep GitLab and the HTTP Router in sync, the routes are generated and committed in GitLab instead
+of the HTTP Router repository. This prevents the two from drifting apart, which could route requests
+to the wrong cell.
+
+### Regenerate the snapshot
+
+When you add, change, or remove a route, regenerate the file and commit it in the same merge request:
+
+```shell
+bundle exec rake gitlab:cells:routes:generate
+```
+
+The `cells-routes:up-to-date` CI job regenerates the file and fails when it differs from the
+committed copy, so a route change cannot merge without a refreshed snapshot. A `pre-push` Git
+hook runs the same check against your own changes, so most drift is caught before you push.
+
+The CI job runs on the merged result, so it can also fail on a merge request that does not
+touch routes at all, when someone else adds a route after you generated the snapshot. In that
+case regenerating alone reports no change, and you need to rebase first:
+
+```shell
+git fetch origin master && git rebase origin/master
+bundle exec rake gitlab:cells:routes:generate
+```
+
+When a merge request changes the snapshot or its generator, the merge train pipeline runs the
+`cells-routes:up-to-date-merge-train` job. This job checks the snapshot again on the merge train
+ref, which includes every merge request ahead of yours in the merge train. If this job fails,
+your merge request leaves the merge train. After the merge requests ahead of yours merge, rebase,
+regenerate the snapshot with the previous commands, and add the merge request to the merge train
+again.
+
+### Generation environment
+
+The Rails route table is not fixed. It depends on the Rails environment and on local
+configuration, so generating the snapshot on two different machines can produce two different
+files. To keep the output reproducible, the Rake task pins its environment and re-executes itself
+if the environment does not already match:
+
+- `RAILS_ENV=test` - the development and test environments each mount their own routes.
+- `CI=true` - `config/environments/test.rb` skips the Sprockets `/assets` mount when `CI` is set.
+- `GITLAB_CONFIG=config/gitlab.yml.example` - some routes are drawn from local configuration.
+  OmniAuth and LDAP provider callback routes under `/users/auth/` come from `config/gitlab.yml`,
+  so a GDK with an extra provider configured would generate extra entries. CI uses
+  `config/gitlab.yml.example`, set up by `scripts/prepare_build.sh`, so the task uses it too.
+
+The task also aborts when `FOSS_ONLY` is set. Under `FOSS_ONLY` the `ee/` routes are not drawn,
+and the snapshot would be written without any EE route. This mirrors what
+`Gitlab::JsRoutes.match_ci_env!` does for the generated JavaScript path helpers.
+
+Because the snapshot is generated under `RAILS_ENV=test`, it is close to but not exactly the
+production route table. Extra templates are harmless: they only ever add a reserved-word guard on
+the router side. A missing template is the dangerous direction, because a real route would then
+fall through to a broader classification rule. Routes that exist only in the test environment are
+excluded explicitly by the generator, in
+`Gitlab::Cells::HttpRouter::RoutesSnapshot::TEST_ONLY_TEMPLATES`.
+
+### Update the HTTP Router
+
+The HTTP Router downloads `config/routing/gitlab_routes.json` from GitLab. When a GitLab merge
+request changes routes, update the HTTP Router snapshot in a paired merge request that downloads
+the file from that GitLab branch. For the commands, the decision on whether the new routes need
+a routing change, and two worked examples, see
+[Adding GitLab routes to the HTTP Router](https://gitlab.com/gitlab-org/cells/http-router/-/blob/main/docs/adding-gitlab-routes.md).
+A separate CI job checks that this download stays current. For details, see
+[Check the HTTP Router is in sync](#check-the-http-router-is-in-sync).
+
+The HTTP Router derives its reserved-word route guards, in `src/generated_route_guards.ts`, from
+this snapshot file. Because the snapshot is generated with `RAILS_ENV=test`, development-only
+`/rails/*` routes, such as Lookbook, letter_opener, and mailer previews, are absent from it, so
+regenerating the guards drops the `/rails/*` guard. That's fine: those routes only exist in
+development, so a production guard for them serves no purpose, and no change is needed in the
+router. GDK behavior is unchanged either way. With the guard, `/rails/*` goes straight to the
+JSON rule engine; without it, the request falls through the top-level `/:ROUTE/*` classify rule,
+fails to classify `rails` as a namespace route, and the handler catches that failure and falls
+back to the same JSON rule engine, at the cost of one extra Topology Service call in development.
+
+### Check the HTTP Router is in sync
+
+The `cells-routes:router-in-sync` CI job checks that the HTTP Router has every route that your
+merge request adds or changes. Where `cells-routes:up-to-date` checks the file in GitLab against
+the Rails route table, `cells-routes:router-in-sync` checks the copy in the HTTP Router against
+the route changes in your merge request.
+
+The job downloads two files through the Repository Files API:
+
+- The HTTP Router snapshot: `test/routes/gitlab_routes.json` from the `main` branch of the
+  HTTP Router repository.
+- The base snapshot: `config/routing/gitlab_routes.json` from the target of your merge request.
+
+The job compares `config/routing/gitlab_routes.json` on your branch with the base snapshot to find
+the routes that your merge request adds or changes. A route entry counts as added or changed when
+one of these is true:
+
+- Its template is not in the base snapshot.
+- One of its fields differs from the base entry. The fields are `template`, `example`,
+  `acceptsFormat`, and `dottedExample`.
+
+The job passes when the HTTP Router snapshot has every added or changed entry, with the same fields.
+The job ignores these routes:
+
+- Routes that only the HTTP Router has. Other open merge requests add their routes to the
+  HTTP Router too, and an extra route is the safe direction.
+- Routes that your merge request removes.
+- Routes that the target branch has and the HTTP Router does not have. Your merge request did not
+  cause this gap.
+
+File formatting and key order do not matter. Because the job does not require identical files,
+merge requests that change routes do not have to merge one at a time.
+
+#### Base snapshot ref
+
+The job downloads the base snapshot at the first of these refs that has a value:
+
+1. `CELLS_ROUTES_BASE_REF`, a variable that overrides the ref.
+1. `CI_MERGE_REQUEST_TARGET_BRANCH_SHA`, which has a value in merged results pipelines.
+1. `CI_MERGE_REQUEST_DIFF_BASE_SHA`.
+1. `master`.
+
+A merged results pipeline already includes newer commits from the target branch. The merge base
+would count the routes that merged after it as routes of your merge request. For this reason,
+the job uses the SHA of the target branch.
+
+The job reads the project from `CI_MERGE_REQUEST_PROJECT_PATH`. The default is `gitlab-org/gitlab`.
+To override the full download URL, set `CELLS_ROUTES_BASE_URL`.
+
+In a merge request pipeline, CI sets the `CI_MERGE_REQUEST_*` variables. A local run of
+`scripts/cells/check_router_routes_sync.rb` without a base ref compares against the tip of `master`,
+so an old branch can get false missing or outdated results. For a local run, set
+`CELLS_ROUTES_BASE_REF`:
+
+```shell
+CELLS_ROUTES_BASE_REF=$(git merge-base HEAD origin/master) scripts/cells/check_router_routes_sync.rb
+```
+
+#### Job result
+
+The job runs only in merge request pipelines, and only when the merge request changes
+`config/routing/gitlab_routes.json`. A failed job blocks the merge request.
+
+In `gitlab-org/security/gitlab`, the job can fail and the merge request can still merge. The
+HTTP Router project is public, so a merge request there would disclose the routes of a security
+fix before the release.
+
+When the HTTP Router does not have every route, the job lists two groups of route templates:
+
+- Missing: templates that are not in the HTTP Router.
+- Outdated: templates that are in the HTTP Router with different fields.
+
+The job uses these exit codes:
+
+- `0`: the HTTP Router is in sync.
+- `1`: route drift.
+- `2`: a snapshot could not be downloaded, or the download was not a snapshot. This applies to
+  both files. A download failure is not route drift.
+
+No label skips the job. If exit code `2` continues after a retry, the HTTP Router side is broken,
+for example a snapshot that moved or is not valid. Open an issue in the
+[HTTP Router project](https://gitlab.com/gitlab-org/cells/http-router/-/issues) and ask the
+Cells Infrastructure team for help.
+
+The Danger rule `tooling/danger/cells_routes.rb` uses the same verdict. It warns only when the job
+would fail.
+
+#### Fix route drift
+
+When the job fails because of route drift, open a paired merge request in the HTTP Router that
+downloads the routes from your GitLab branch:
+
+```shell
+npm run download-gitlab-routes -- <your-gitlab-branch-name>
+```
+
+Update the vitest snapshot, and the routing rules if a new route does not match correctly, then
+merge that merge request and re-run the GitLab pipeline. Most new routes match an existing rule
+and need only a refreshed snapshot. To tell the two apart, and for the full procedure, see
+[Adding GitLab routes to the HTTP Router](https://gitlab.com/gitlab-org/cells/http-router/-/blob/main/docs/adding-gitlab-routes.md).

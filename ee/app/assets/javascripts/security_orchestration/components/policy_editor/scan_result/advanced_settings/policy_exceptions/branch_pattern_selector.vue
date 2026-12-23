@@ -1,7 +1,6 @@
 <script>
 import { get } from 'lodash-es';
 import { GlButton, GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import {
   createSourceBranchPatternObject,
@@ -11,12 +10,6 @@ import BranchPatternItem from './branch_pattern_item.vue';
 
 export default {
   BRANCHES_PATTERN_LINK: helpPagePath('user/project/repository/branches/protected'),
-  i18n: {
-    addPatternButton: s__('ScanResultPolicy|Add new criteria'),
-    description: s__(
-      'ScanResultPolicy|Define branch patterns that can bypass policy requirements. Use an asterisk (*) as a wildcard to match any combination of characters. %{linkStart}Learn more%{linkEnd}.',
-    ),
-  },
   name: 'BranchPatternSelector',
   components: {
     BranchPatternItem,
@@ -90,7 +83,13 @@ export default {
 <template>
   <div class="gl-p-5">
     <p class="gl-text-neutral-300" data-testid="pattern-header">
-      <gl-sprintf :message="$options.i18n.description">
+      <gl-sprintf
+        :message="
+          s__(
+            'ScanResultPolicy|Define branch patterns that can bypass policy requirements. Use an asterisk (*) as a wildcard to match any combination of characters. %{linkStart}Learn more%{linkEnd}.',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="$options.BRANCHES_PATTERN_LINK" target="_blank">{{ content }}</gl-link>
         </template>
@@ -116,7 +115,7 @@ export default {
       size="small"
       @click="addBranchPattern"
     >
-      {{ $options.i18n.addPatternButton }}
+      {{ s__('ScanResultPolicy|Add new criteria') }}
     </gl-button>
   </div>
 </template>

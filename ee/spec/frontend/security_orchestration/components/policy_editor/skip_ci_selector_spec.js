@@ -1,4 +1,4 @@
-import { GlToggle } from '@gitlab/ui';
+import { GlLink, GlSprintf, GlToggle } from '@gitlab/ui';
 import SkipCiSelector from 'ee/security_orchestration/components/policy_editor/skip_ci_selector.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import UserSelect from 'ee/security_orchestration/components/shared/user_select.vue';
@@ -74,12 +74,30 @@ describe('SkipCiSelector', () => {
     ]);
   });
 
-  it('renders user exceptions dropdown when skip ci is true', () => {
-    createComponent({
-      skipCiConfiguration: { allowed: true },
+  describe('when skip ci is true', () => {
+    beforeEach(() => {
+      createComponent({
+        skipCiConfiguration: { allowed: true },
+      });
     });
 
-    expect(findUserSelect().exists()).toBe(true);
-    expect(findUserSelect().props('disabled')).toBe(true);
+    it('renders user exceptions dropdown', () => {
+      expect(findUserSelect().exists()).toBe(true);
+      expect(findUserSelect().props('disabled')).toBe(true);
+    });
+  });
+
+  describe('help link', () => {
+    beforeEach(() => {
+      wrapper = shallowMountExtended(SkipCiSelector, {
+        stubs: { GlSprintf },
+      });
+    });
+
+    it('links to the skip a pipeline documentation', () => {
+      expect(wrapper.findComponent(GlLink).attributes('href')).toBe(
+        '/help/ci/pipelines/_index.md#skip-a-pipeline',
+      );
+    });
   });
 });

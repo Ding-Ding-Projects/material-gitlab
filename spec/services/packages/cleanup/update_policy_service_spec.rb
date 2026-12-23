@@ -102,5 +102,33 @@ RSpec.describe Packages::Cleanup::UpdatePolicyService, feature_category: :packag
         it_behaves_like params[:shared_examples_name]
       end
     end
+
+    context 'with delete_generic_packages_not_downloaded_in_days' do
+      subject(:execute) { described_class.new(project: project, current_user: current_user, params: params).execute }
+
+      let_it_be_with_reload(:policy) { create(:packages_cleanup_policy, project: project) }
+
+      let(:params) { { delete_generic_packages_not_downloaded_in_days: 30 } }
+
+      before_all do
+        project.add_maintainer(current_user)
+      end
+
+      it 'updates the policy' do
+        expect(execute).to be_success
+        expect(policy.reload.delete_generic_packages_not_downloaded_in_days).to eq(30)
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(packages_cleanup_delete_generic_not_downloaded: false)
+        end
+
+        it 'ignores the parameter' do
+          expect(execute).to be_success
+          expect(policy.reload.delete_generic_packages_not_downloaded_in_days).to be_nil
+        end
+      end
+    end
   end
 end

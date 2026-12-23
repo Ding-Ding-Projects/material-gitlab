@@ -14,15 +14,15 @@ Vue.use(PiniaVuePlugin);
 describe('IntegrationSectionCoonfiguration', () => {
   let wrapper;
 
-  const createComponent = ({ customStateProps = {}, props = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     const pinia = createTestingPinia({ stubActions: false });
     const store = useIntegrationForm();
     Object.assign(store, {
-      customState: { ...mockIntegrationProps, ...customStateProps },
+      customState: { ...mockIntegrationProps },
     });
     wrapper = shallowMount(IntegrationSectionCoonfiguration, {
       propsData: { ...props },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -68,28 +68,36 @@ describe('IntegrationSectionCoonfiguration', () => {
         });
       });
 
-      it('emits update event with field when Dynamic text field emits event', () => {
+      describe('when Dynamic text field emits event', () => {
         const fields = [{ name: 'username', type: 'text' }];
 
-        createComponent({
-          props: {
-            fields,
-          },
+        beforeEach(() => {
+          createComponent({
+            props: {
+              fields,
+            },
+          });
+
+          const dynamicFields = findAllDynamicFields();
+
+          const [dynamicField] = dynamicFields.wrappers;
+
+          dynamicField.vm.$emit('update', 'example');
         });
 
-        const dynamicFields = findAllDynamicFields();
-
-        const [dynamicField] = dynamicFields.wrappers;
-
-        dynamicField.vm.$emit('update', 'example');
-
-        expect(wrapper.emitted('update')).toEqual([[{ value: 'example', field: fields[0] }]]);
+        it('emits update event with field', () => {
+          expect(wrapper.emitted('update')).toEqual([[{ value: 'example', field: fields[0] }]]);
+        });
       });
 
-      it('does not render DynamicField when field is empty', () => {
-        createComponent();
+      describe('when field is empty', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findAllDynamicFields()).toHaveLength(0);
+        it('does not render DynamicField', () => {
+          expect(findAllDynamicFields()).toHaveLength(0);
+        });
       });
     });
   });

@@ -8,6 +8,8 @@ module Types
         graphql_name 'WorkItemWidgetDefinitionLabels'
         description 'Represents a labels widget definition'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         implements ::Types::WorkItems::WidgetDefinitionInterface
 
         field :allows_scoped_labels, GraphQL::Types::Boolean,

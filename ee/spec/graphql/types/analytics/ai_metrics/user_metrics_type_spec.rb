@@ -7,6 +7,13 @@ RSpec.describe Types::Analytics::AiMetrics::UserMetricsType, feature_category: :
 
   specify { expect(described_class.graphql_name).to eq('AiUserMetrics') }
 
+  it 'skips granular token authorization because the parent authorizes', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_enterprise_ai_analytics])
+  end
+
   describe 'fields' do
     it 'has base fields' do
       expect(described_class).to have_graphql_field(:user)
@@ -111,6 +118,31 @@ RSpec.describe Types::Analytics::AiMetrics::UserMetricsType, feature_category: :
         end
 
         expect(result).to eq(0)
+      end
+    end
+
+    context 'when ai_metrics_params includes a namespace' do
+      let_it_be(:group) { create(:group) }
+
+      let(:context) do
+        {
+          current_user: user,
+          ai_metrics_params: { namespace: group }
+        }
+      end
+
+      it 'runs the ClickHouse query in the context of the namespace' do
+        expect(ClickHouse::Client).to receive(:select).with(query_double, :main) do
+          expect(Gitlab::ApplicationContext.current['meta.root_namespace']).to eq(group.full_path)
+
+          clickhouse_rows
+        end
+
+        result = batch_sync do
+          resolve_field(:total_event_count, object, ctx: context)
+        end
+
+        expect(result).to eq(25)
       end
     end
 

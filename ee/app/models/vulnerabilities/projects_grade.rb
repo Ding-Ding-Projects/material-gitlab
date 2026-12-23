@@ -2,6 +2,8 @@
 
 module Vulnerabilities
   class ProjectsGrade
+    include Gitlab::Utils::StrongMemoize
+
     BATCH_SIZE = 1000
 
     attr_reader :vulnerable, :grade, :project_ids, :include_subgroups
@@ -16,6 +18,7 @@ module Vulnerabilities
           .order_by_id_list(project_ids)
           .to_a
     end
+    strong_memoize_attr :projects
 
     def self.grades_for(vulnerables, filter: nil, include_subgroups: false)
       vulnerables = normalize_vulnerables(vulnerables)

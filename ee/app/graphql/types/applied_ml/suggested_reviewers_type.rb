@@ -8,6 +8,8 @@ module Types
       graphql_name 'SuggestedReviewersType'
       description 'Represents a Suggested Reviewers result set'
 
+      authorize_granular_token parent_authorizes: :read_merge_request
+
       present_using ::AppliedMl::SuggestedReviewersPresenter
 
       field :accepted, [GraphQL::Types::String], null: true, description: 'List of accepted reviewer usernames.'

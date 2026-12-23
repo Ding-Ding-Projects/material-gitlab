@@ -262,6 +262,12 @@ describe('StreamDestinationEditor', () => {
         );
       });
 
+      it('renders the destination name label', () => {
+        expect(wrapper.findComponentByTestId('destination-name-form-group').props('label')).toBe(
+          'Destination Name',
+        );
+      });
+
       it('renders the correct submit button text', () => {
         expect(findSubmitButton().attributes('name')).toBe('Add external stream destination');
         expect(findSubmitButton().text()).toBe('Add');
@@ -463,45 +469,53 @@ describe('StreamDestinationEditor', () => {
           expect(wrapper.emitted('error')).toEqual([[]]);
         });
 
-        it('shows default alert message when network error', async () => {
-          const mockError = new Error('Network error');
-          const mutationHandler = jest.fn().mockRejectedValue(mockError);
+        describe('when network error', () => {
+          let mockError;
 
-          createComponent({
-            props: { item: propsDefinition.newItem },
-            provide: { groupPath: view },
-            apolloHandlers: [[apolloMocks[view].createDestination.error[0], mutationHandler]],
+          beforeEach(async () => {
+            mockError = new Error('Network error');
+            const mutationHandler = jest.fn().mockRejectedValue(mockError);
+
+            createComponent({
+              props: { item: propsDefinition.newItem },
+              provide: { groupPath: view },
+              apolloHandlers: [[apolloMocks[view].createDestination.error[0], mutationHandler]],
+            });
+
+            await findStreamDestinationEditorHttpFields().vm.$emit('input', {
+              ...propsDefinition.newItem,
+              config: {
+                url: 'http://test.url',
+              },
+              namespaceFilters: [],
+            });
+            await findDestinationName().vm.$emit('input', 'New Dest');
+
+            await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
+            await waitForPromises();
           });
 
-          await findStreamDestinationEditorHttpFields().vm.$emit('input', {
-            ...propsDefinition.newItem,
-            config: {
-              url: 'http://test.url',
-            },
-            namespaceFilters: [],
+          it('shows default alert message', () => {
+            expect(findAlertErrors().text()).toBe(
+              'An error occurred when creating external audit event stream destination. Please try it again.',
+            );
+            expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
+            expect(wrapper.emitted('error')).toEqual([[]]);
           });
-          await findDestinationName().vm.$emit('input', 'New Dest');
-
-          await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
-          await waitForPromises();
-
-          expect(findAlertErrors().text()).toBe(
-            'An error occurred when creating external audit event stream destination. Please try it again.',
-          );
-          expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
-          expect(wrapper.emitted('error')).toEqual([[]]);
         });
       });
 
       describe('when destination category is aws', () => {
-        it('creates a destination successfully', async () => {
+        let expectedPayload;
+
+        beforeEach(async () => {
           createComponent({
             props: { item: { ...propsDefinition.newItem, category: DESTINATION_TYPE_AMAZON_S3 } },
             provide: { groupPath: view },
             apolloHandlers: [apolloMocks[view].createDestination.success],
           });
 
-          const expectedPayload = {
+          expectedPayload = {
             name: 'New Dest',
             config: {
               accessKeyXid: 'new-AccessKeyXid',
@@ -529,7 +543,9 @@ describe('StreamDestinationEditor', () => {
 
           await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
           await waitForPromises();
+        });
 
+        it('creates a destination successfully', () => {
           expect(apolloMocks[view].createDestination.success[1]).toHaveBeenCalledWith({
             input: expectedPayload,
           });
@@ -539,14 +555,16 @@ describe('StreamDestinationEditor', () => {
       });
 
       describe('when destination category is gcp', () => {
-        it('creates a destination successfully', async () => {
+        let expectedPayload;
+
+        beforeEach(async () => {
           createComponent({
             props: { item: { ...propsDefinition.newItem, category: DESTINATION_TYPE_GCP_LOGGING } },
             provide: { groupPath: view },
             apolloHandlers: [apolloMocks[view].createDestination.success],
           });
 
-          const expectedPayload = {
+          expectedPayload = {
             name: 'New Dest',
             config: {
               googleProjectIdName: 'new-google-project-id',
@@ -574,7 +592,9 @@ describe('StreamDestinationEditor', () => {
 
           await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
           await waitForPromises();
+        });
 
+        it('creates a destination successfully', () => {
           expect(apolloMocks[view].createDestination.success[1]).toHaveBeenCalledWith({
             input: expectedPayload,
           });
@@ -670,46 +690,54 @@ describe('StreamDestinationEditor', () => {
           expect(wrapper.emitted('error')).toEqual([[]]);
         });
 
-        it('shows default alert message when network error', async () => {
-          const mockError = new Error('Network error');
-          const mutationHandler = jest.fn().mockRejectedValue(mockError);
+        describe('when network error', () => {
+          let mockError;
 
-          createComponent({
-            props: { item: { ...propsDefinition.httpItem, namespaceFilters: [] } },
-            provide: { groupPath: view },
-            apolloHandlers: [[apolloMocks[view].updateDestination.error[0], mutationHandler]],
+          beforeEach(async () => {
+            mockError = new Error('Network error');
+            const mutationHandler = jest.fn().mockRejectedValue(mockError);
+
+            createComponent({
+              props: { item: { ...propsDefinition.httpItem, namespaceFilters: [] } },
+              provide: { groupPath: view },
+              apolloHandlers: [[apolloMocks[view].updateDestination.error[0], mutationHandler]],
+            });
+
+            await findStreamDestinationEditorHttpFields().vm.$emit('input', {
+              ...propsDefinition.httpItem,
+              config: {
+                ...propsDefinition.httpItem.config,
+                headers: [],
+              },
+              namespaceFilters: [],
+            });
+            await findDestinationName().vm.$emit('input', 'Updated Destination name');
+
+            await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
+            await waitForPromises();
           });
 
-          await findStreamDestinationEditorHttpFields().vm.$emit('input', {
-            ...propsDefinition.httpItem,
-            config: {
-              ...propsDefinition.httpItem.config,
-              headers: [],
-            },
-            namespaceFilters: [],
+          it('shows default alert message', () => {
+            expect(findAlertErrors().text()).toBe(
+              'An error occurred when updating external audit event stream destination. Please try it again.',
+            );
+            expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
+            expect(wrapper.emitted('error')).toEqual([[]]);
           });
-          await findDestinationName().vm.$emit('input', 'Updated Destination name');
-
-          await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
-          await waitForPromises();
-
-          expect(findAlertErrors().text()).toBe(
-            'An error occurred when updating external audit event stream destination. Please try it again.',
-          );
-          expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
-          expect(wrapper.emitted('error')).toEqual([[]]);
         });
       });
 
       describe('when destination category is aws', () => {
-        it('updates a destination successfully', async () => {
+        let expectedDestinationPayload;
+
+        beforeEach(async () => {
           createComponent({
             props: { item: { ...propsDefinition.awsItem, namespaceFilters: [] } },
             provide: { groupPath: view },
             apolloHandlers: [apolloMocks[view].updateDestination.success],
           });
 
-          const expectedDestinationPayload = {
+          expectedDestinationPayload = {
             id: propsDefinition.awsItem.id,
             name: 'Updated Destination name',
             secretToken: propsDefinition.awsItem.secretToken,
@@ -731,7 +759,9 @@ describe('StreamDestinationEditor', () => {
 
           await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
           await waitForPromises();
+        });
 
+        it('updates a destination successfully', () => {
           expect(apolloMocks[view].updateDestination.success[1]).toHaveBeenCalledWith({
             input: expectedDestinationPayload,
           });
@@ -742,14 +772,16 @@ describe('StreamDestinationEditor', () => {
       });
 
       describe('when destination category is gcp', () => {
-        it('updates a destination successfully', async () => {
+        let expectedDestinationPayload;
+
+        beforeEach(async () => {
           createComponent({
             props: { item: { ...propsDefinition.gcpItem, namespaceFilters: [] } },
             provide: { groupPath: view },
             apolloHandlers: [apolloMocks[view].updateDestination.success],
           });
 
-          const expectedDestinationPayload = {
+          expectedDestinationPayload = {
             id: propsDefinition.gcpItem.id,
             name: 'Updated Destination name',
             secretToken: propsDefinition.gcpItem.secretToken,
@@ -771,7 +803,9 @@ describe('StreamDestinationEditor', () => {
 
           await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
           await waitForPromises();
+        });
 
+        it('updates a destination successfully', () => {
           expect(apolloMocks[view].updateDestination.success[1]).toHaveBeenCalledWith({
             input: expectedDestinationPayload,
           });
@@ -790,33 +824,47 @@ describe('StreamDestinationEditor', () => {
         });
       });
 
-      it('updates loading state when deleting', async () => {
-        await findStreamDeleteModal().vm.$emit('deleting');
+      describe('when deleting', () => {
+        beforeEach(async () => {
+          await findStreamDeleteModal().vm.$emit('deleting');
+        });
 
-        expect(findStreamDestinationEditorHttpFields().props('loading')).toBe(true);
-        expect(findSubmitButton().props('loading')).toBe(true);
-        expect(findDeleteButton().props('loading')).toBe(true);
+        it('updates loading state', () => {
+          expect(findStreamDestinationEditorHttpFields().props('loading')).toBe(true);
+          expect(findSubmitButton().props('loading')).toBe(true);
+          expect(findDeleteButton().props('loading')).toBe(true);
+        });
       });
 
-      it('resets loading state when delete completes', async () => {
-        await findStreamDeleteModal().vm.$emit('deleting');
-        await findStreamDeleteModal().vm.$emit('delete');
+      describe('when delete completes', () => {
+        beforeEach(async () => {
+          await findStreamDeleteModal().vm.$emit('deleting');
+          await findStreamDeleteModal().vm.$emit('delete');
+        });
 
-        expect(wrapper.emitted().deleted).toEqual([['mock-streaming-destination-1']]);
-        expect(findStreamDestinationEditorHttpFields().props('loading')).toBe(false);
-        expect(findSubmitButton().props('loading')).toBe(false);
-        expect(findDeleteButton().props('loading')).toBe(false);
+        it('resets loading state', () => {
+          expect(wrapper.emitted().deleted).toEqual([['mock-streaming-destination-1']]);
+          expect(findStreamDestinationEditorHttpFields().props('loading')).toBe(false);
+          expect(findSubmitButton().props('loading')).toBe(false);
+          expect(findDeleteButton().props('loading')).toBe(false);
+        });
       });
 
-      it('displays error alert when delete fails', async () => {
-        const error = new Error('test error');
-        await findStreamDeleteModal().vm.$emit('error', error);
+      describe('when delete fails', () => {
+        let error;
 
-        expect(findAlertErrors().text()).toBe(
-          'An error occurred when deleting external audit event stream destination. Please try it again.',
-        );
+        beforeEach(async () => {
+          error = new Error('test error');
+          await findStreamDeleteModal().vm.$emit('error', error);
+        });
 
-        expect(Sentry.captureException).toHaveBeenCalledWith(error);
+        it('displays error alert', () => {
+          expect(findAlertErrors().text()).toBe(
+            'An error occurred when deleting external audit event stream destination. Please try it again.',
+          );
+
+          expect(Sentry.captureException).toHaveBeenCalledWith(error);
+        });
       });
     });
   });
@@ -843,7 +891,9 @@ describe('StreamDestinationEditor', () => {
     });
 
     describe('when creating a destination', () => {
-      it('adds multiple namespace filters to the destination successfully', async () => {
+      let expectedPayload;
+
+      beforeEach(async () => {
         createComponent({
           props: { item: { ...propsDefinition.newItem, category: DESTINATION_TYPE_AMAZON_S3 } },
           provide: { groupPath: 'group' },
@@ -853,7 +903,7 @@ describe('StreamDestinationEditor', () => {
           ],
         });
 
-        const expectedPayload = {
+        expectedPayload = {
           name: 'New Dest',
           config: {
             accessKeyXid: 'new-AccessKeyXid',
@@ -882,7 +932,9 @@ describe('StreamDestinationEditor', () => {
 
         await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
         await waitForPromises();
+      });
 
+      it('adds multiple namespace filters to the destination successfully', () => {
         expect(apolloMocks.group.createDestination.success[1]).toHaveBeenCalledWith({
           input: expectedPayload,
         });
@@ -971,42 +1023,50 @@ describe('StreamDestinationEditor', () => {
         expect(wrapper.emitted('updated')).toEqual([[]]);
       });
 
-      it('does NOT remove existing filters when an add mutation fails', async () => {
-        const failingCreate = [
-          apolloMocks.group.createNamespaceFilter[0],
-          jest.fn().mockResolvedValue({
-            data: {
-              auditEventsGroupDestinationNamespaceFilterCreate: {
-                errors: ['namespace not found'],
-                namespaceFilter: null,
+      describe('when an add mutation fails', () => {
+        let failingCreate;
+
+        beforeEach(async () => {
+          failingCreate = [
+            apolloMocks.group.createNamespaceFilter[0],
+            jest.fn().mockResolvedValue({
+              data: {
+                auditEventsGroupDestinationNamespaceFilterCreate: {
+                  errors: ['namespace not found'],
+                  namespaceFilter: null,
+                },
               },
-            },
-          }),
-        ];
+            }),
+          ];
 
-        createComponent({
-          props: { item: { ...propsDefinition.httpItem } },
-          provide: { groupPath: 'group' },
-          apolloHandlers: [
-            apolloMocks.group.updateDestination.success,
-            apolloMocks.group.deleteNamespaceFilter,
-            failingCreate,
-          ],
+          createComponent({
+            props: { item: { ...propsDefinition.httpItem } },
+            provide: { groupPath: 'group' },
+            apolloHandlers: [
+              apolloMocks.group.updateDestination.success,
+              apolloMocks.group.deleteNamespaceFilter,
+              failingCreate,
+            ],
+          });
+
+          await findStreamDestinationEditorHttpFields().vm.$emit('input', {
+            ...propsDefinition.httpItem,
+            namespaceFilters: [{ namespace: 'myGroup/project1', name: 'project1' }],
+          });
+          await findDestinationName().vm.$emit('input', 'Updated Destination name');
+          await findStreamNamespaceFilters().vm.$emit('input', [
+            { namespace: 'myGroup/will-fail' },
+          ]);
+
+          await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
+          await waitForPromises();
         });
 
-        await findStreamDestinationEditorHttpFields().vm.$emit('input', {
-          ...propsDefinition.httpItem,
-          namespaceFilters: [{ namespace: 'myGroup/project1', name: 'project1' }],
+        it('does NOT remove existing filters', () => {
+          expect(failingCreate[1]).toHaveBeenCalled();
+          expect(apolloMocks.group.deleteNamespaceFilter[1]).not.toHaveBeenCalled();
+          expect(findAlertErrors().text()).toBe('namespace not found');
         });
-        await findDestinationName().vm.$emit('input', 'Updated Destination name');
-        await findStreamNamespaceFilters().vm.$emit('input', [{ namespace: 'myGroup/will-fail' }]);
-
-        await findDestinationForm().vm.$emit('submit', { preventDefault: () => {} });
-        await waitForPromises();
-
-        expect(failingCreate[1]).toHaveBeenCalled();
-        expect(apolloMocks.group.deleteNamespaceFilter[1]).not.toHaveBeenCalled();
-        expect(findAlertErrors().text()).toBe('namespace not found');
       });
     });
   });

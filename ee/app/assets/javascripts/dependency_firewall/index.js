@@ -1,7 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
-import DependencyFirewallDashboardApp from './components/app.vue';
+import DashboardApp from './components/dashboard_v2_app.vue';
 
 Vue.use(VueApollo);
 
@@ -12,19 +14,30 @@ const apolloProvider = new VueApollo({
 export default (el) => {
   if (!el) return null;
 
-  const { fullPath, namespaceType } = el.dataset;
+  const {
+    fullPath,
+    namespaceType,
+    newPolicyPath,
+    disableNewPolicy,
+    packageRulesEnabled,
+    enforcementSettingsPath,
+    rootGroupName,
+  } = el.dataset;
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'DependencyFirewallDashboardRoot',
     apolloProvider,
-    render(createElement) {
-      return createElement(DependencyFirewallDashboardApp, {
-        props: {
-          fullPath,
-          namespaceType,
-        },
-      });
+    provide: { namespaceType },
+    component: DashboardApp,
+    props: {
+      fullPath,
+      namespaceType,
+      newPolicyPath,
+      disableNewPolicy: parseBoolean(disableNewPolicy),
+      packageRulesEnabled: parseBoolean(packageRulesEnabled),
+      enforcementSettingsPath,
+      rootGroupName,
     },
   });
 };

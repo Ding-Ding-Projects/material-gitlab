@@ -33,7 +33,8 @@ module Mutations
           Types::Ci::JobTokenScope::AllowlistEntryType,
           null: true,
           experiment: { milestone: '17.6' },
-          description: "Allowlist entry for the CI job token's access scope."
+          description: "Allowlist entry for the CI job token's access scope. " \
+            "Null when resetting to default permissions removes the current project's entry."
 
         def resolve(project_path:, target_path:, default_permissions:, job_token_policies:)
           project = authorized_find!(project_path)

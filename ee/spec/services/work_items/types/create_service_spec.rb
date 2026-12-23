@@ -56,6 +56,40 @@ RSpec.describe WorkItems::Types::CreateService, feature_category: :team_planning
 
       it_behaves_like 'creates custom type successfully'
 
+      context 'when the active type limit is reached' do
+        before do
+          stub_licensed_features(epics: true, requirements: true, work_item_status: true)
+          stub_feature_flags(okrs_mvc: true)
+
+          available_types_count = WorkItems::TypesFramework::Provider.new(group)
+            .available_system_defined_types_count
+          create_list(:work_item_custom_type,
+            WorkItems::TypesFramework::Custom::Type::MAX_TYPE_PER_PARENT - available_types_count,
+            namespace: group)
+        end
+
+        it 'rejects an additional active non-converted type', :aggregate_failures do
+          custom_types = WorkItems::TypesFramework::Custom::Type.for_namespace(group)
+          candidate = build(:work_item_custom_type,
+            namespace: group, name: params[:name], icon_name: params[:icon_name])
+          result = nil
+
+          expect(candidate.send(:total_types_count))
+            .to eq(WorkItems::TypesFramework::Custom::Type::MAX_TYPE_PER_PARENT)
+
+          expect { result = service.execute }.not_to change { custom_types.count }
+
+          expect(result).to be_error
+          expect(result.message).to eq(
+            "Namespace can only have a maximum of " \
+              "#{WorkItems::TypesFramework::Custom::Type::MAX_TYPE_PER_PARENT} work item types."
+          )
+          expect(custom_types.exists?(name: candidate.name)).to be(false)
+          expect(candidate.send(:total_types_count))
+            .to eq(WorkItems::TypesFramework::Custom::Type::MAX_TYPE_PER_PARENT)
+        end
+      end
+
       it 'tracks create_work_item_type event', :clean_gitlab_redis_shared_state do
         expect { service.execute }
           .to trigger_internal_events('create_work_item_type')
@@ -71,7 +105,7 @@ RSpec.describe WorkItems::Types::CreateService, feature_category: :team_planning
     end
 
     context 'when container is a lazy loaded object that responds to sync' do
-      let(:container) { double(sync: group) } # rubocop:disable RSpec/VerifiedDoubles -- mock only
+      let(:container) { double(sync: group) }
 
       it 'resolves the lazy container and creates custom type' do
         result = service.execute

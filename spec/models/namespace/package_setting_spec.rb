@@ -22,21 +22,21 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
     it { is_expected.to allow_value(true, false).for(:terraform_module_duplicates_allowed) }
     it { is_expected.not_to allow_value(nil).for(:terraform_module_duplicates_allowed) }
     it { is_expected.to validate_length_of(:terraform_module_duplicate_exception_regex).is_at_most(255) }
+    it { is_expected.to allow_value(true, false).for(:rubygems_duplicates_allowed) }
+    it { is_expected.not_to allow_value(nil).for(:rubygems_duplicates_allowed) }
+    it { is_expected.to validate_length_of(:rubygems_duplicate_exception_regex).is_at_most(255) }
 
     describe 'regex values' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:package_settings, freeze: false) { create(:namespace_package_setting) }
+      let_it_be_with_reload(:package_settings) { create(:namespace_package_setting) }
 
       subject { package_settings }
 
       valid_regexps = %w[SNAPSHOT .* v.+ v10.1.* (?:v.+|SNAPSHOT|TEMP)]
       invalid_regexps = ['[', '(?:v.+|SNAPSHOT|TEMP']
 
-      %i[maven_duplicate_exception_regex generic_duplicate_exception_regex nuget_duplicate_exception_regex].each do |attribute|
+      %i[
+        maven_duplicate_exception_regex generic_duplicate_exception_regex nuget_duplicate_exception_regex
+      ].each do |attribute|
         valid_regexps.each do |valid_regexp|
           it { is_expected.to allow_value(valid_regexp).for(attribute) }
         end
@@ -50,7 +50,7 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
 
   describe 'scopes' do
     describe '.namespace_id_in' do
-      let_it_be(:package_settings, freeze: false) { create(:namespace_package_setting) }
+      let_it_be(:package_settings) { create(:namespace_package_setting) }
       let_it_be(:other_package_settings) { create(:namespace_package_setting) }
 
       subject { described_class.namespace_id_in([package_settings.namespace_id]) }
@@ -59,7 +59,7 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
     end
 
     describe '.with_terraform_module_duplicates_allowed_or_exception_regex' do
-      let_it_be(:package_settings, freeze: false) { create(:namespace_package_setting) }
+      let_it_be_with_reload(:package_settings) { create(:namespace_package_setting) }
 
       subject { described_class.with_terraform_module_duplicates_allowed_or_exception_regex }
 
@@ -79,7 +79,8 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
         it { is_expected.to eq([package_settings]) }
       end
 
-      context 'when terraform_module_duplicates_allowed is false and terraform_module_duplicate_exception_regex is empty' do
+      context 'when terraform_module_duplicates_allowed is false ' \
+        'and terraform_module_duplicate_exception_regex is empty' do
         before do
           package_settings.update_columns(
             terraform_module_duplicates_allowed: false,
@@ -97,7 +98,6 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
     package_types.each do |package_type|
       context "with package_type:#{package_type}" do
         let_it_be(:package) { create("#{package_type}_package", package_name_and_version(package_type)) }
-        let_it_be(:package_settings, freeze: false) { package.project.namespace.package_settings }
 
         it 'raises an error' do
           expect { subject }.to raise_error(Namespace::PackageSetting::PackageSettingNotImplemented)
@@ -111,19 +111,14 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
 
     subject { described_class.duplicates_allowed?(package) }
 
-    context 'package types with package_settings' do
+    context 'with package types with package_settings' do
       Namespace::PackageSetting::PACKAGES_WITH_SETTINGS.each do |package_type|
         context "with package_type: #{package_type}" do
           let_it_be(:package) { create("#{package_type}_package", package_name_and_version(package_type)) }
           let(:package_name) { package.name }
           let(:package_version) { package.version }
           let_it_be(:package_type) { package.package_type }
-          # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-          # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-          # subject, or an in-memory mutation that survives reload/refind). Do not
-          # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-          # (see gitlab-org/gitlab#602925).
-          let_it_be(:package_setting, freeze: false) { package.project.namespace.package_settings }
+          let(:package_setting) { package.project.namespace.package_settings }
 
           where(:duplicates_allowed, :duplicate_exception_regex, :result) do
             true  | ref(:package_name)    | false
@@ -131,11 +126,21 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
             true  | 'asdf'                | true
             true  | '.*'                  | false
             true  | '.*be.*'              | false
+            # The `|` and `\Q` rows use `foo` (`foo/bar` for Terraform) and `1.0.0-beta`.
+            # Unlike `asdf|1\.0\.0-beta`, the other patterns distinguish wrapping the full expression in `\A...\z`.
+            true  | 'asdf|1\.0\.0-beta'   | false
+            true  | 'fo|asdf'             | true
+            true  | 'asdf|beta'           | true
+            true  | '\Q1.0.0-beta'        | false
             false | ref(:package_name)    | true
             false | ref(:package_version) | true
             false | 'asdf'                | false
             false | '.*'                  | true
             false | '.*be.*'              | true
+            false | 'asdf|1\.0\.0-beta'   | true
+            false | 'fo|asdf'             | false
+            false | 'asdf|beta'           | false
+            false | '\Q1.0.0-beta'        | true
           end
 
           with_them do
@@ -170,6 +175,7 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
     version = '1.0.0-beta'
 
     package_name = 'foo/bar' if package_type == 'terraform_module'
+    package_name = 'foo.bar' if package_type == 'swift'
     version = 'v1.0.1' if package_type == 'golang'
 
     { name: package_name, version: version }

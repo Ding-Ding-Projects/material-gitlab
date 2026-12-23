@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Supported models and hardware requirements.
 title: Models and hardware requirements
 ---
@@ -35,6 +35,16 @@ You can use:
 
 ## Supported models
 
+{{< history >}}
+
+- Claude Sonnet 5.5 [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7129) as a supported model on September 28, 2026.
+- Claude Haiku 5.5 [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7364) as a supported model on October 7, 2026.
+- Nemotron 3 Ultra [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260904) as a supported model on October 8, 2026.
+- GPT-5.5, GPT-5.6 Luna, GPT-5.6 Terra, GPT-5.6 Sol, GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol, and GPT-6.2 Astra [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276721) as supported models on December 2, 2026.
+- GPT-4 Turbo, GPT-4o, GPT-4o-mini, GPT-5, GPT-5 Codex, and GPT-5 Mini [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276721) as supported models on December 2, 2026.
+
+{{< /history >}}
+
 GitLab-supported models offer different levels of functionality for GitLab Duo features,
 depending on the specific model and feature combination.
 
@@ -43,35 +53,51 @@ depending on the specific model and feature combination.
 - {{< icon name="dash-circle" >}} Limited functionality: The model is unsuitable for the feature, likely resulting in significant quality loss or performance issues.
   Models that have limited functionality for a feature will not receive GitLab support for that specific feature.
 
+GitLab.com adds new [GitLab-managed models](../../user/duo_agent_platform/model_selection.md#supported-models)
+as soon as they're validated on the GitLab-hosted AI Gateway.
+Self-hosted support for a new model might arrive in a later release
+after validation with each supported platform (such as AWS Bedrock,
+Gemini Enterprise Agent Platform, and Azure OpenAI).
+Any models supported on GitLab.com should also work on GitLab Duo Self-Hosted.
+
 <!-- vale gitlab_base.Spelling = NO -->
 
-| Model family | Model | Code completion | Code generation | GitLab Duo Non-Agentic Chat | GitLab Duo Agent Platform |
-|--------------|-------|-----------------|-----------------|---------------------------|---------------------------|
-| Claude 4 | [Claude 4 Sonnet](https://www.anthropic.com/news/claude-4) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| Claude 4 | [Claude Haiku 4.5](https://www.anthropic.com/news/claude-haiku-4-5) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| Claude 4 | [Claude Sonnet 4.6](https://www.anthropic.com/news/claude-sonnet-4-6) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| Claude 4 | [Claude Opus 4.8](https://www.anthropic.com/news/claude-opus-4-8) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| GPT | [GPT-4 Turbo](https://learn.microsoft.com/en-us/azure/ai-services/openai/concepts/models?tabs=python-secure#gpt-4) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| GPT | [GPT-4o](https://learn.microsoft.com/en-us/azure/ai-services/openai/concepts/models?tabs=python-secure#gpt-4o-and-gpt-4-turbo) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| GPT | [GPT-4o-mini](https://learn.microsoft.com/en-us/azure/ai-services/openai/concepts/models?tabs=python-secure#gpt-4o-and-gpt-4-turbo) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| GPT | [GPT-5](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/models-sold-directly-by-azure?view=foundry-classic&pivots=azure-openai&tabs=global-standard-aoai%2Cglobal-standard#gpt-5) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| GPT | [GPT-5 Mini](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/models-sold-directly-by-azure?view=foundry-classic&pivots=azure-openai&tabs=global-standard-aoai%2Cglobal-standard#gpt-5) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-dashed" >}} Partial functionality |
-| GPT | [GPT-5 Codex](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/models-sold-directly-by-azure?view=foundry-classic&pivots=azure-openai&tabs=global-standard-aoai%2Cglobal-standard#gpt-5) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| GPT | [GPT-5.1](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/models-sold-directly-by-azure?view=foundry-classic&pivots=azure-openai&tabs=global-standard-aoai%2Cglobal-standard#gpt-51) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| GPT | [GPT-5.2](https://learn.microsoft.com/en-us/azure/ai-foundry/foundry-models/concepts/models-sold-directly-by-azure?view=foundry-classic&pivots=azure-openai&tabs=global-standard-aoai%2Cglobal-standard#gpt-52) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| GPT | [GPT-oss-120B](https://huggingface.co/openai/gpt-oss-120b) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| Mistral Medium 3.5 | [Mistral Medium 3.5 128B](https://huggingface.co/mistralai/Mistral-Medium-3.5-128B) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| Mistral Codestral | [Codestral 22B v0.1](https://huggingface.co/mistralai/Codestral-22B-v0.1) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| Mistral | [Mistral Small 24B Instruct 2506](https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| GLM | [GLM-5.1-FP8](https://huggingface.co/zai-org/GLM-5.1-FP8) | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| Kimi | [Kimi-K2.5](https://huggingface.co/moonshotai/Kimi-K2.5) | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-dashed" >}} Partial functionality |
-| Kimi | [Kimi-K2.6](https://huggingface.co/moonshotai/Kimi-K2.6) | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| MiniMax | [MiniMax-M2.7](https://huggingface.co/MiniMaxAI/MiniMax-M2.7) | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality |
-| Llama | [Llama 3 8B](https://huggingface.co/meta-llama/Meta-Llama-3-8B-Instruct) | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| Llama | [Llama 3.1 8B](https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct) | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| Llama | [Llama 3 70B](https://huggingface.co/meta-llama/Meta-Llama-3-70B-Instruct) | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| Llama | [Llama 3.1 70B](https://huggingface.co/meta-llama/Llama-3.1-70B-Instruct) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality |
-| Llama | [Llama 3.3 70B](https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct) | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality |
+| Model series | Model name | Model family | Code completion | Code generation | GitLab Duo Non-Agentic Chat | GitLab Duo Agent Platform |
+|--------------|-------|------------------|-----------------|-----------------|---------------------------|---------------------------|
+| Claude 4 | [Claude 4 Sonnet](https://www.anthropic.com/news/claude-4) | Claude | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| Claude 4 | [Claude Haiku 4.5](https://www.anthropic.com/news/claude-haiku-4-5) | Claude | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| Claude 4 | [Claude Sonnet 4.6](https://www.anthropic.com/news/claude-sonnet-4-6) | Claude | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| Claude 4 | [Claude Opus 4.8](https://www.anthropic.com/news/claude-opus-4-8) | Claude | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| Claude 5 | [Claude Sonnet 5.5](https://www.anthropic.com/claude-sonnet-5-5) | Claude | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| Claude 5 | [Claude Haiku 5.5](https://www.anthropic.com/claude-haiku-5-5) | Claude | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GLM | [GLM-5.1-FP8](https://huggingface.co/zai-org/GLM-5.1-FP8) | General | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GLM | [GLM-5.3](https://huggingface.co/zai-org/GLM-5.3) | General | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-5.1](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure?view=foundry-classic&pivots=azure-openai&tabs=global-standard-aoai%2Cglobal-standard#gpt-51) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-5.2](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure?view=foundry-classic&pivots=azure-openai&tabs=global-standard-aoai%2Cglobal-standard#gpt-52) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-5.5](https://developers.openai.com/api/docs/models/gpt-5.5) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-5.6 Luna](https://developers.openai.com/api/docs/models/gpt-5.6-luna) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-5.6 Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| GPT | [GPT-oss-120B](https://huggingface.co/openai/gpt-oss-120b) | GPT | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality |
+| Kimi | [Kimi-K2.5](https://huggingface.co/moonshotai/Kimi-K2.5) | General | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-dashed" >}} Partial functionality |
+| Kimi | [Kimi-K2.6](https://huggingface.co/moonshotai/Kimi-K2.6) | General | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| Kimi | [Kimi-K3](https://huggingface.co/moonshotai/Kimi-K3) | General | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| Llama | [Llama 3 8B](https://huggingface.co/meta-llama/Meta-Llama-3-8B-Instruct) | Llama 3 | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality |
+| Llama | [Llama 3 70B](https://huggingface.co/meta-llama/Meta-Llama-3-70B-Instruct) | Llama 3 | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality |
+| Llama | [Llama 3.1 8B](https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct) | Llama 3 | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="dash-circle" >}} Limited functionality |
+| Llama | [Llama 3.1 70B](https://huggingface.co/meta-llama/Llama-3.1-70B-Instruct) | Llama 3 | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality |
+| Llama | [Llama 3.3 70B](https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct) | Llama 3 | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality |
+| MiniMax | [MiniMax-M2.7](https://huggingface.co/MiniMaxAI/MiniMax-M2.7) | General | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| MiniMax | [MiniMax-M3](https://huggingface.co/MiniMaxAI/MiniMax-M3) | General | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| Mistral | [Codestral 22B v0.1](https://huggingface.co/mistralai/Codestral-22B-v0.1) | Mistral Codestral | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="dash-circle" >}} Limited functionality |
+| Mistral | [Mistral Medium 3.5 128B](https://huggingface.co/mistralai/Mistral-Medium-3.5-128B) | Mistral | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality |
+| Mistral | [Mistral Small 24B Instruct 2506](https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506) | Mistral | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="check-circle-filled" >}} Full functionality | {{< icon name="dash-circle" >}} Limited functionality |
+| Nemotron | [Nemotron 3 Ultra 550B-A55B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16) | General | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-dashed" >}} Partial functionality |
+| Qwen | [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) | Qwen | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="dash-circle" >}} Limited functionality | {{< icon name="check-circle-dashed" >}} Partial functionality | {{< icon name="check-circle-filled" >}} Full functionality |
 
 ### Compatible models
 
@@ -87,7 +113,11 @@ depending on the specific model and feature combination.
 
 {{< /history >}}
 
-You can use your own compatible models and platform with GitLab Duo Agent Platform and GitLab Duo features. For compatible models not included in supported model families, use the general model family. This includes models that you host yourself (for example, served through vLLM or LiteLLM), with the requirement that they are exposed through an OpenAI API-compatible `/v1` endpoint.
+You can use your own compatible models and platform with GitLab Duo Agent Platform and GitLab Duo features.
+These models include ones you host yourself (for example, served through vLLM or LiteLLM),
+provided that they're exposed through an OpenAI API-compatible `/v1` endpoint.
+For compatible models and for supported models without their own family
+(for example, GLM, Kimi, MiniMax, and Nemotron), select the **General** model family.
 
 Compatible models are excluded from the definition of Customer Integrated Models in the [AI Functionality Terms](https://handbook.gitlab.com/handbook/legal/ai-functionality-terms/). Compatible models and platforms must adhere to the OpenAI API specification. Models and platforms that have
 previously been marked as experimental or beta are now considered compatible models.
@@ -100,7 +130,7 @@ This feature is in beta and is therefore subject to change as we gather feedback
 
 #### GitLab Duo
 
-| Model family   | Model |
+| Model family   | Model name |
 |----------------|-------|
 | General        | Any model compatible with the [OpenAI API specification](https://platform.openai.com/docs/api-reference) |
 | CodeGemma      | [CodeGemma 2b](https://huggingface.co/google/codegemma-2b) |
@@ -114,15 +144,67 @@ This feature is in beta and is therefore subject to change as we gather feedback
 
 #### GitLab Duo Agent Platform
 
-| Model family   | Model |
+| Model family   | Model name |
 |----------------|-------|
 | General        | Any model compatible with the [OpenAI API specification](https://platform.openai.com/docs/api-reference) |
-| Gemini         | [Gemini 3.1 Pro](https://deepmind.google/models/gemini/pro/) |
-| Gemini         | [Gemini 3.0 Flash](https://deepmind.google/models/gemini/flash/) |
-| Gemma 4        | [Gemma-4-31B-IT](https://huggingface.co/google/gemma-4-31B-it) |
-| Qwen 3.6       | [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) |
+| Gemini         | [Gemini 3.1 Pro](https://aistudio.google.com/docs/models/gemini-3.1-pro-preview) |
+| Gemini         | [Gemini 3 Flash](https://aistudio.google.com/models/gemini-3) |
+| General        | [Gemma-4-31B-IT](https://huggingface.co/google/gemma-4-31B-it) |
+| Qwen           | [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) |
 
 <!-- vale gitlab_base.Spelling = YES -->
+
+#### Code Review Flow
+
+Code Review Flow accepts some model families that other GitLab Duo Agent Platform features do not,
+such as Llama 3, Mixtral, and Codestral.
+GitLab does not test Code Review Flow with every model family, so reviews might fail or return low-quality findings.
+Models with limited functionality for GitLab Duo Agent Platform in the [supported models table](#supported-models)
+do not receive GitLab support for Code Review Flow.
+
+Code Review Flow uses the **Agentic Code Review** model setting.
+After you [turn on self-hosted beta models and features](configure_duo_features.md#turn-on-self-hosted-beta-models-and-features),
+you can select separate models for Lite and Standard reviews.
+GitLab has not tested Standard reviews with self-hosted models.
+
+To use a self-hosted model for [Standard reviews](../../user/duo_agent_platform/flows/foundational_flows/code_review/_index.md#review-level), select one for them.
+They do not default to the model you select for Lite reviews.
+Without a self-hosted model, Standard reviews use a GitLab-managed model with an online license, and fail with an offline license.
+If you select {{< ui text="AdminAIPoweredFeatures|Disabled" >}}, Standard reviews fail with any license.
+
+Code Review Flow requires a model endpoint that supports [tool calling](#tool-calling-requirements).
+
+#### Context window requirements
+
+With the general model family, GitLab Duo Agent Platform trims conversation history to fit a 200,000-token context window.
+Other model families set their own context window.
+[Code Review Flow](../../user/duo_agent_platform/flows/foundational_flows/code_review/_index.md) does not trim merge request context to fit that window.
+It sends up to 1 MiB of merge request context plus its instructions in one prompt.
+To review large merge requests, serve the model with a larger context window, if the model supports one.
+
+When you serve a model with vLLM, set `--max-model-len` to match the context window you want to support.
+vLLM returns an error, and the session fails, if the prompt or the requested output tokens are more than `--max-model-len`.
+For sizing guidance, see [Example model deployment with vLLM](vllm_gpt_oss_120b.md).
+
+#### Tool calling requirements
+
+GitLab Duo Agent Platform flows and GitLab Duo Agentic Chat send tool definitions to the model.
+Your model endpoint must support OpenAI-compatible tool calling.
+GitLab Duo Non-Agentic Chat does not send tools and works without tool calling.
+
+When you serve a model with vLLM, start the server with `--enable-auto-tool-choice`.
+Set `--tool-call-parser` to the [parser that matches your model](https://docs.vllm.ai/en/latest/features/tool_calling/).
+If you start vLLM without these flags, it rejects each GitLab Duo request that carries tools with an HTTP 400 error:
+
+```plaintext
+"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set
+```
+
+GitLab Duo then shows a generic error, such as `Error: ModelError` in a flow.
+To find the cause, check the [AI Gateway logs](logging.md#logs-in-your-ai-gateway-container), which include the vLLM error.
+
+A parser that does not match the model can fail without an error.
+The model returns its tool call as plain text, and the flow finishes without running a tool.
 
 ## GitLab-managed models
 
@@ -145,7 +227,10 @@ When enabled for a specific feature:
 
 ## Hardware requirements
 
-The following hardware specifications are the minimum requirements for running GitLab Duo Self-Hosted on-premise. Requirements vary significantly based on the model size and intended usage:
+The following hardware specifications are the minimum requirements for running GitLab Duo Self-Hosted.
+Requirements vary significantly based on the model size and intended usage.
+
+For the hardware requirements for the AI Gateway, see [scaling recommendations](../../install/install_ai_gateway.md#scaling-recommendations).
 
 ### Base system requirements
 
@@ -160,16 +245,69 @@ The following hardware specifications are the minimum requirements for running G
 
 ### GPU requirements by model size
 
+The following requirements are based on NVIDIA A100 GPUs.
+Newer NVIDIA data center GPUs, such as the H100 and H200,
+are expected to work but have not been tested.
+
+| GPU model | Architecture | VRAM     |
+|-----------|--------------|----------|
+| A100      | Ampere       | 40/80 GB |
+| H100      | Hopper       | 80/94 GB |
+| H200      | Hopper       | 141 GB   |
+
+The following table shows minimum configurations with A100 GPUs.
+An H100 (80 GB) needs the same number of GPUs as an A100 (80 GB).
+Based on the minimum VRAM required, an H200 (141 GB) reduces
+the GPU count for larger models:
+
+- 1x H200 for 22B models
+- 4x H200 for Mixtral 8x22B
+
+<!-- vale gitlab_base.Units = NO -->
+
 | Model size                                 | Minimum GPU configuration | Minimum VRAM required |
 |--------------------------------------------|---------------------------|-----------------------|
 | 7B models<br>(for example, Mistral 7B)     | 1x NVIDIA A100 (40 GB)    | 35 GB                 |
+| Mistral Small 24B Instruct 2506[^mistral]  | 2x NVIDIA A100 (40 GB)    | 80 GB                 |
+| Qwen3.8-27B[^qwen]<br>(BF16 weights)       | 2x NVIDIA A100 (40 GB)    | 80 GB                 |
 | 22B models<br>(for example, Codestral 22B) | 2x NVIDIA A100 (80 GB)    | 110 GB                |
 | Mixtral 8x7B                               | 2x NVIDIA A100 (80 GB)    | 220 GB                |
 | Mixtral 8x22B                              | 8x NVIDIA A100 (80 GB)    | 526 GB                |
 
+[^mistral]: GitLab tested Mistral Small 24B Instruct 2506 with vLLM 0.34.0
+    and BF16 weights on two A100 (40 GB) GPUs.
+    The context length was 32,768 tokens.
+    This model does not load on one GPU.
+
+[^qwen]: GitLab tested Qwen3.8-27B with vLLM 0.18.1 and 0.34.0.
+    The context length was 32,768 tokens.
+    This model requires an extra flag to start with BF16 weights on two A100 (40 GB) GPUs.
+    The flag depends on the vLLM version.
+
+    With vLLM 0.18.1, startup runs out of memory when vLLM profiles memory for graph capture.
+    Limit the capture sizes with `--compilation-config '{"cudagraph_capture_sizes":[1,2,4,8,16]}'`.
+
+    With vLLM 0.34.0, startup fails with the error `max_num_seqs (256) exceeds available Mamba cache blocks`.
+    Start vLLM with `--max-num-seqs 16`.
+    Limiting the capture sizes does not fix this failure.
+    The `--max-num-seqs 16` flag limits vLLM to 16 concurrent requests.
+    With 32,768-token requests, memory on two GPUs holds fewer than 16 at a time.
+
+    With either version, `--enforce-eager` also starts the model on two GPUs.
+    This flag slows token generation.
+
+    A100 GPUs have no native FP8 support, so vLLM serves FP8 weights with weight-only kernels.
+    With vLLM 0.18.1 and FP8 weights on a single GPU, start vLLM with `--enforce-eager`.
+    With vLLM 0.34.0, FP8 weights on a single GPU leave too little memory
+    for a 32,768-token context.
+
+<!-- vale gitlab_base.Units = YES -->
+
 Use [Hugging Face's memory utility](https://huggingface.co/spaces/hf-accelerate/model-memory-usage) to verify memory requirements.
 
 ### Response time by model size and GPU
+
+The following benchmarks cover A100 GPUs only.
 
 #### Small machine
 
@@ -209,7 +347,3 @@ With a `a2-ultragpu-8g` (8 x NVIDIA A100 80 GB - 1360 GB vRAM) machine on GCP or
 | Mixtral-8x22B-Instruct-v0.1 | 1                  | 14.39                        | 828.0                      | 57.56                                 | 14.38                       | 57.55     |
 | Mixtral-8x22B-Instruct-v0.1 | 10                 | 20.57                        | 629.7                      | 30.24                                 | 28.02                       | 224.71    |
 | Mixtral-8x22B-Instruct-v0.1 | 100                | 27.58                        | 592.49                     | 21.34                                 | 36.80                       | 1609.85   |
-
-### AI Gateway Hardware Requirements
-
-For recommendations on AI Gateway hardware, see the [AI Gateway scaling recommendations](../../install/install_ai_gateway.md#scaling-recommendations).

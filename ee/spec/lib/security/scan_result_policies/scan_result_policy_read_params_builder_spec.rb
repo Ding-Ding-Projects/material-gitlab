@@ -111,6 +111,21 @@ RSpec.describe Security::ScanResultPolicies::ScanResultPolicyReadParamsBuilder, 
       end
     end
 
+    context 'when send_bot_message action has a visibility setting' do
+      let(:policy_content) do
+        {
+          actions: [
+            approval_action,
+            { type: 'send_bot_message', enabled: true, visibility: 'internal' }
+          ]
+        }
+      end
+
+      it 'includes visibility in send_bot_message' do
+        expect(params[:send_bot_message]).to eq(enabled: true, visibility: 'internal')
+      end
+    end
+
     context 'when optional policy settings are not present' do
       let(:policy_content) do
         {

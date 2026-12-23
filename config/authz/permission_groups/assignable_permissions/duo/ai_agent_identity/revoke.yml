@@ -1,0 +1,9 @@
+---
+name: revoke_ai_agent_identity
+description: Grants the ability to revoke AI agent identities
+available_for:
+  - granular_access_token
+permissions:
+  - revoke_ai_agent_identity
+boundaries:
+  - project

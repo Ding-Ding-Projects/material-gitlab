@@ -62,11 +62,11 @@ RSpec.describe Projects::ReadmeRendererService, '#execute', feature_category: :g
           opts[:template_name] = template_name
 
           if exception
-            expect { subject.execute }.to raise_error(*exception)
+            expect { service.execute }.to raise_error(*exception)
           else
             expect(File).to receive(:read).with(described_class::TEMPLATE_PATH.join(expected_path).to_s).and_return('')
 
-            expect { subject.execute }.not_to raise_error
+            expect { service.execute }.not_to raise_error
           end
         end
       end

@@ -57,7 +57,7 @@ module AppSec
 
       def daily_limit_reached_for?(project)
         Gitlab::ApplicationRateLimiter.throttled?(
-          :container_scanning_for_registry_scans, scope: project)
+          :container_scanning_for_registry_scans, scope: { project: project })
       end
 
       def create_throttled_log_entry

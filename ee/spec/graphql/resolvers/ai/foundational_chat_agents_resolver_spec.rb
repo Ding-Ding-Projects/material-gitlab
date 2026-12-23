@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::FoundationalChatAgentsResolver, feature_category: :workflow_catalog do
+RSpec.describe Resolvers::Ai::FoundationalChatAgentsResolver, feature_category: :ai_catalog_curation do
   include GraphqlHelpers
 
-  let_it_be_with_reload(:current_user) { create(:user) }
+  let_it_be_with_refind(:current_user) { create(:user) }
   let_it_be(:root_namespace_foundational_agents_enabled) { create(:group) }
   let_it_be(:namespace_ai_settings) do
     create(:namespace_ai_settings,
@@ -64,11 +64,7 @@ RSpec.describe Resolvers::Ai::FoundationalChatAgentsResolver, feature_category: 
     context 'when user is not set' do
       let(:current_user) { nil }
 
-      context 'when is saas' do
-        before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-        end
-
+      context 'when is saas', :saas_gitlab_com_subscriptions do
         it_behaves_like 'returns only duo chat'
       end
 
@@ -366,38 +362,17 @@ RSpec.describe Resolvers::Ai::FoundationalChatAgentsResolver, feature_category: 
         expect(agent_references).to include('ci_expert_agent')
       end
 
-      context 'when orbit_foundational_agent feature flag is disabled' do
+      context 'with Orbit user preferences' do
+        let!(:orbit_promo_add_on) { create(:gitlab_subscription_add_on_purchase, :orbit_promo, :self_managed) }
+
         before do
-          stub_feature_flags(orbit_foundational_agent: false)
+          stub_ee_application_setting(orbit_dap_enabled_by_default: true)
+          stub_licensed_features(orbit: true)
         end
 
-        it 'filters out orbit_agent' do
-          agent_references = resolved.map(&:reference)
-
-          expect(agent_references).not_to include('orbit_agent')
-        end
-      end
-
-      context 'when orbit_foundational_agent feature flag is enabled' do
-        before do
-          stub_feature_flags(orbit_user_preference: false)
-        end
-
-        it 'includes orbit_agent' do
-          agent_references = resolved.map(&:reference)
-
-          expect(agent_references).to include('orbit_agent')
-        end
-      end
-
-      context 'when orbit_user_preference feature flag is enabled' do
-        before do
-          stub_feature_flags(orbit_user_preference: current_user)
-        end
-
-        context 'when user has orbit_enabled: false' do
+        context 'when Orbit in Duo is off for the user' do
           before do
-            current_user.user_preference.update!(orbit_settings: { 'enabled' => false })
+            stub_ee_application_setting(orbit_dap_enabled_by_default: false)
           end
 
           it 'filters out orbit_agent' do
@@ -407,56 +382,48 @@ RSpec.describe Resolvers::Ai::FoundationalChatAgentsResolver, feature_category: 
           end
         end
 
-        context 'when user has orbit_enabled: true' do
-          before do
-            current_user.user_preference.update!(orbit_settings: { 'enabled' => true })
-          end
+        context 'on GitLab.com without a participating namespace', :saas_gitlab_com_subscriptions do
+          let!(:orbit_promo_add_on) { nil }
 
-          it 'includes orbit_agent' do
+          it 'filters out orbit_agent' do
+            agent_references = resolved.map(&:reference)
+
+            expect(agent_references).not_to include('orbit_agent')
+          end
+        end
+
+        context 'when Orbit in Duo is on for the user' do
+          it 'includes orbit_agent by default' do
+            current_user.user_preference.update!(orbit_settings: {})
+
             agent_references = resolved.map(&:reference)
 
             expect(agent_references).to include('orbit_agent')
           end
-        end
 
-        context 'when user has empty orbit_settings (default)' do
-          before do
-            current_user.user_preference.update!(orbit_settings: {})
+          it 'ignores a stored enabled value' do
+            current_user.user_preference.update!(orbit_settings: { 'enabled' => false })
+
+            agent_references = resolved.map(&:reference)
+
+            expect(agent_references).to include('orbit_agent')
           end
 
-          it 'filters out orbit_agent (empty means disabled)' do
+          it 'filters out orbit_agent when the agent subsetting is off' do
+            current_user.user_preference.update!(orbit_settings: { 'orbit_agent_enabled' => false })
+
             agent_references = resolved.map(&:reference)
 
             expect(agent_references).not_to include('orbit_agent')
           end
-        end
 
-        context 'when user has orbit_enabled: true but orbit_agent_enabled: false' do
-          before do
+          it 'includes orbit_agent regardless of the other subsettings' do
             current_user.user_preference.update!(orbit_settings: {
-              'enabled' => true,
-              'orbit_agent_enabled' => false
-            })
-          end
-
-          it 'filters out orbit_agent based on the granular subsetting' do
-            agent_references = resolved.map(&:reference)
-
-            expect(agent_references).not_to include('orbit_agent')
-          end
-        end
-
-        context 'when user has orbit_enabled: true and orbit_agent_enabled: true' do
-          before do
-            current_user.user_preference.update!(orbit_settings: {
-              'enabled' => true,
               'orbit_agent_enabled' => true,
               'orbit_agentic_chat_enabled' => false,
               'orbit_other_foundational_agents_enabled' => false
             })
-          end
 
-          it 'includes orbit_agent regardless of other subsettings' do
             agent_references = resolved.map(&:reference)
 
             expect(agent_references).to include('orbit_agent')
@@ -474,16 +441,54 @@ RSpec.describe Resolvers::Ai::FoundationalChatAgentsResolver, feature_category: 
         end
       end
 
-      context 'when orbit_user_preference feature flag is disabled' do
-        before do
-          stub_feature_flags(orbit_user_preference: false)
-          current_user.user_preference.update!(orbit_settings: { 'enabled' => false })
+      describe 'onboarding_guide_agent feature flag' do
+        context 'when onboarding_guide_agent feature flag is disabled' do
+          before do
+            stub_feature_flags(onboarding_guide_agent: false)
+          end
+
+          it 'filters out onboarding_guide on self-managed' do
+            agent_references = resolved.map(&:reference)
+
+            expect(agent_references).not_to include('onboarding_guide')
+          end
+
+          context 'when on GitLab.com (SaaS)', :saas_gitlab_com_subscriptions do
+            it 'filters out onboarding_guide' do
+              agent_references = resolved.map(&:reference)
+
+              expect(agent_references).not_to include('onboarding_guide')
+            end
+          end
         end
 
-        it 'ignores user preference and includes orbit_agent' do
-          agent_references = resolved.map(&:reference)
+        context 'when onboarding_guide_agent feature flag is enabled' do
+          before do
+            stub_feature_flags(onboarding_guide_agent: true)
+          end
 
-          expect(agent_references).to include('orbit_agent')
+          it 'includes onboarding_guide on self-managed' do
+            agent_references = resolved.map(&:reference)
+
+            expect(agent_references).to include('onboarding_guide')
+          end
+
+          context 'when on GitLab.com (SaaS)', :saas_gitlab_com_subscriptions do
+            before do
+              allow(::Ability).to receive(:allowed?).and_call_original
+              allow(::Ability).to receive(:allowed?).with(current_user, :read_namespace,
+                root_namespace_foundational_agents_enabled).and_return(true)
+              allow(current_user.user_preference)
+                .to receive(:duo_default_namespace_with_fallback)
+                .and_return(root_namespace_foundational_agents_enabled)
+            end
+
+            it 'includes onboarding_guide' do
+              agent_references = resolved.map(&:reference)
+
+              expect(agent_references).to include('onboarding_guide')
+            end
+          end
         end
       end
 
@@ -498,6 +503,75 @@ RSpec.describe Resolvers::Ai::FoundationalChatAgentsResolver, feature_category: 
           expect(agent_references).not_to include('orbit_agent')
         end
       end
+    end
+  end
+
+  describe 'query count' do
+    include_context 'with mocked Foundational Chat Agents'
+
+    let(:query) do
+      <<~GQL
+        query($namespaceId: NamespaceID) {
+          aiFoundationalChatAgents(namespaceId: $namespaceId) {
+            nodes {
+              id name reference avatarUrl
+              tools { id name }
+              flowConfig { flowConfigId flowConfigSchemaVersion flowVersion }
+            }
+          }
+        }
+      GQL
+    end
+
+    let(:extra_agents) do
+      (10..14).map do |id|
+        { id: id, reference: "extra_agent_#{id}", version: 'v1', name: "Extra #{id}", description: 'Extra agent',
+          flow_version: 'v1', tools: %w[gitlab_blob_search ci_linter], avatar: 'gitlab-duo-agent.png',
+          ultimate_only: id.odd? }
+      end
+    end
+
+    def execute_query
+      GitlabSchema.execute(query, variables: { namespaceId: root_namespace_foundational_agents_enabled.to_gid.to_s },
+        context: { current_user: current_user })
+    end
+
+    def stub_agents(agents)
+      allow(::Ai::FoundationalChatAgent).to receive(:storage)
+        .and_return(agents.map { |attributes| ::Ai::FoundationalChatAgent.new(attributes) })
+    end
+
+    before_all do
+      root_namespace_foundational_agents_enabled.add_developer(current_user)
+    end
+
+    before do
+      stub_licensed_features(ai_features: true)
+    end
+
+    shared_examples 'a query count independent of the number of agents' do
+      it 'does not run more queries with more agents' do
+        execute_query # warm up caches shared by both runs
+
+        control = ActiveRecord::QueryRecorder.new { execute_query }
+
+        stub_agents(mocked_foundational_chat_agents + extra_agents)
+        execute_query
+
+        expect do
+          response = execute_query
+          expect(response.to_h.dig('data', 'aiFoundationalChatAgents', 'nodes').size)
+            .to eq(mocked_foundational_chat_agents.size + extra_agents.size)
+        end.not_to exceed_query_limit(control)
+      end
+    end
+
+    context 'when on GitLab.com', :saas_gitlab_com_subscriptions do
+      it_behaves_like 'a query count independent of the number of agents'
+    end
+
+    context 'when self-managed' do
+      it_behaves_like 'a query count independent of the number of agents'
     end
   end
 

@@ -80,6 +80,22 @@ RSpec.describe Vulnerabilities::FindingPresenter, feature_category: :vulnerabili
       it { is_expected.to be_blank }
     end
 
+    context 'with a blank file' do
+      let(:location) { super().merge(file: '') }
+
+      it { is_expected.to be_blank }
+    end
+
+    context 'with the default path as file' do
+      let(:location) { super().merge(file: ::Gitlab::Ci::Parsers::Sbom::Normalizer::DEFAULT_PATH) }
+
+      it { is_expected.to be_blank }
+
+      it 'returns no blob URL' do
+        expect(presenter.blob_url).to be_blank
+      end
+    end
+
     context 'when vulnerability is in a submodule on the same instance' do
       subject(:blob_path) { presenter.blob_path }
 
@@ -159,19 +175,47 @@ RSpec.describe Vulnerabilities::FindingPresenter, feature_category: :vulnerabili
   describe '#blob_url' do
     subject { presenter.blob_url }
 
-    let(:blob_path) { 'blob_path' }
+    let(:blob_path) do
+      path = Gitlab::Routing.url_helpers.project_blob_path(
+        occurrence.project, File.join('abc', presenter.location['file']))
+      "#{path}#L29"
+    end
 
     before do
-      allow(presenter).to receive(:blob_path).and_return(blob_path)
+      allow(presenter).to receive_messages(blob_path: blob_path, sha: 'abc')
     end
 
     it { is_expected.to start_with(Gitlab::Routing.url_helpers.root_url) }
-    it { is_expected.to end_with('blob_path') }
+    it { is_expected.to end_with('#L29') }
 
     context 'without blob_path' do
       let(:blob_path) { '' }
 
       it { is_expected.to eq '' }
+    end
+
+    context 'with an external submodule URL' do
+      let(:blob_path) { 'https://example.com/submodule/blob/abc/a file.rb#L1' }
+
+      it { is_expected.to eq blob_path }
+    end
+
+    context 'with a same-instance submodule and a relative URL root' do
+      let(:blob_path) { '/gitlab/group/submodule/-/blob/abc/a.txt#L1' }
+
+      around do |example|
+        previous_script_name = Rails.application.routes.default_url_options[:script_name]
+        Rails.application.routes.default_url_options[:script_name] = '/gitlab'
+        example.run
+      ensure
+        Rails.application.routes.default_url_options[:script_name] = previous_script_name
+      end
+
+      before do
+        stub_config_setting(relative_url_root: '/gitlab')
+      end
+
+      it { is_expected.to eq 'http://localhost/gitlab/group/submodule/-/blob/abc/a.txt#L1' }
     end
   end
 

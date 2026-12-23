@@ -12,9 +12,7 @@ class Profiles::BillingsController < Profiles::ApplicationController
       .new(plan: current_user.namespace.plan_name_for_upgrading, namespace_id: current_user.namespace_id)
       .execute
 
-    unless @plans_data
-      render 'shared/billings/customers_dot_unavailable'
-    end
+    render 'shared/billings/customers_dot_unavailable' unless @plans_data
   end
 
   private

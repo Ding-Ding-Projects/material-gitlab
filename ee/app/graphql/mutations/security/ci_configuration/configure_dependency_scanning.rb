@@ -5,6 +5,9 @@ module Mutations
     module CiConfiguration
       class ConfigureDependencyScanning < BaseSecurityAnalyzer
         graphql_name 'ConfigureDependencyScanning'
+
+        authorize_granular_token permissions: [:push_code, :create_branch],
+          boundary_argument: :project_path, boundary_type: :project
         description <<~DESC
           Enable dependency scanning `.gitlab-ci.yml` file in a new branch.
           The new branch and a URL to create a merge request are a part of

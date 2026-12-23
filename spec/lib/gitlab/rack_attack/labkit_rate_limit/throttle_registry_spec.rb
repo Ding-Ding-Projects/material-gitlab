@@ -6,21 +6,25 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry, feature_ca
   describe '.all' do
     subject(:entries) { described_class.all }
 
-    it 'backs every entry with a throttle and covers the whole Rack::Attack set' do
+    it 'covers the whole Rack::Attack set, and nothing else but its own throttles' do
       # Every throttle Rack::Attack registers (via the shared all_throttle_definitions
-      # source) must be classified into the shadow, and every entry must back a throttle
-      # that exists. A new throttle cannot silently escape the shadow, and a renamed
-      # one fails loudly.
+      # source) must be classified into the shadow, so a new one cannot silently
+      # escape it and a renamed one fails loudly. The only entries allowed beyond
+      # that set are the ones this registry declares it owns outright.
       backing = entries.each_value.map(&:name).uniq
 
-      expect(backing).to match_array(Gitlab::RackAttack.all_throttle_definitions.keys)
+      expect(backing).to match_array(
+        Gitlab::RackAttack.all_throttle_definitions.keys + described_class.labkit_only
+      )
+      expect(described_class.labkit_only)
+        .not_to include(*Gitlab::RackAttack.all_throttle_definitions.keys)
     end
 
-    it 'builds an entry per throttle backed by a Rack::Attack throttle definition' do
+    it 'resolves limit and period options for every entry' do
       entries.each_value do |entry|
-        expect(entry.definition).to be_a(Gitlab::RackAttack::ThrottleDefinition)
-        expect(entry.definition.options).to be_present
-        expect(entry.definition.request_identifier).to respond_to(:call)
+        expect(entry.options).to include(:limit, :period)
+        expect(entry.options[:limit]).to be_present
+        expect(entry.options[:period]).to be_present
       end
     end
 
@@ -34,9 +38,18 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry, feature_ca
         expect(entry.limiter).to be_present
         expect(entry.characteristics).to be_an(Array).and(be_present)
         expect(entry.characteristics).to all(
-          be_in(%i[ip requester_id requester_type aid path])
+          be_in(%i[ip requester_id requester_type aid path] +
+            Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest::GIT_OVERRIDE_FACTS.keys)
         )
       end
+    end
+
+    # The facts and the overridable columns are declared in different files. A
+    # throttle in one and not the other yields a fact that is permanently nil:
+    # the rule is built, never matches, and nothing else fails.
+    it 'declares an override fact for exactly the overridable throttles' do
+      expect(Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest::GIT_OVERRIDE_FACTS.values)
+        .to match_array(ProjectSetting::GIT_THROTTLE_COLUMNS.keys)
     end
 
     it 'presence-gates every nil-able discriminator in its match' do
@@ -47,7 +60,11 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry, feature_ca
       # resolved), not the type; ip, path and requester_type need no gate. This guards
       # the invariant the old PRESENCE_GATED_CHARACTERISTICS list enforced, now that
       # the gate lives in each static match.
-      gateable = %i[requester_id aid]
+      # The per-project Git override keys are nil for almost every request, so
+      # they are the most nil-able of the lot: an ungated one would count every
+      # git request on a single nil-keyed counter, at the project limit.
+      gateable = %i[requester_id aid] +
+        Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest::GIT_OVERRIDE_FACTS.keys
 
       entries.each_value do |entry|
         (entry.characteristics & gateable).each do |char|
@@ -97,9 +114,25 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry, feature_ca
         expect(entry.match).to be_present
         expect(entry.match.keys).to all(be_a(Symbol))
         # values are what Labkit's Matcher accepts: a Regexp (path or the /./ presence
-        # gate), a String (method), a boolean (classification / enable settings), or
-        # nil (the unauthenticated rules' requester_id / runner_id absence gate).
-        expect(entry.match.values).to all(be_a(Regexp).or(be_a(String)).or(be_in([true, false, nil])))
+        # gate), a String (method), a boolean (classification / enable settings), nil
+        # (the unauthenticated rules' requester_id / runner_id absence gate), or an
+        # { nre: } Hash (the unauthenticated web rule's git exclusion).
+        expect(entry.match.values).to all(
+          be_a(Regexp).or(be_a(String)).or(be_in([true, false, nil])).or(be_a(Hash))
+        )
+      end
+    end
+
+    it 'checks the path regex last, so cheap gates can rule a throttle out first' do
+      # Labkit tests a match with Hash#all?, which walks the conditions in insertion
+      # order and stops at the first false one. Every fact is already computed, so a
+      # boolean or presence gate costs a comparison while a path regex on a deep
+      # namespace is the expensive part. Ordering is therefore free performance, and
+      # this pins it so a later edit does not quietly give it back (see #29581).
+      (described_class.all.values.map(&:match) + described_class.skip_matches.values).each do |match|
+        next unless match.key?(:path)
+
+        expect(match.keys.last).to eq(:path)
       end
     end
 
@@ -127,8 +160,13 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry, feature_ca
         entry = described_class.all.fetch(web_id)
 
         expect(entry.match).to include(web_or_frontend: true)
-        expect(entry.match).not_to have_key(:path)
       end
+    end
+
+    it 'narrows throttle_unauthenticated_web by path only to exclude git', :aggregate_failures do
+      expect(described_class.all.fetch('throttle_unauthenticated_web').match[:path])
+        .to eq({ nre: Gitlab::PathRegex.repository_git_http_route_regex })
+      expect(described_class.all.fetch('throttle_authenticated_web').match).not_to have_key(:path)
     end
 
     it 'orders the web rules after the git rules and before the general API rules', :aggregate_failures do
@@ -141,6 +179,12 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry, feature_ca
       expect(positions['throttle_authenticated_git_lfs']).to be < positions['throttle_authenticated_web']
       expect(positions['throttle_unauthenticated_web']).to be < positions['throttle_unauthenticated_api']
       expect(positions['throttle_authenticated_web']).to be < positions['throttle_authenticated_api']
+
+      # throttle_authenticated_dependency_proxy (cohort 1) must claim ahead of both
+      # web rules, so a disabled setting falls through to the web throttle instead
+      # of escaping it.
+      expect(positions['throttle_authenticated_dependency_proxy']).to be < positions['throttle_unauthenticated_web']
+      expect(positions['throttle_authenticated_dependency_proxy']).to be < positions['throttle_authenticated_web']
     end
   end
 

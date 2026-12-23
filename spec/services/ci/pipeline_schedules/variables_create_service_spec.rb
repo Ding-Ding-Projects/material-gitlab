@@ -10,7 +10,7 @@ RSpec.describe Ci::PipelineSchedules::VariablesCreateService, feature_category: 
     create(:project, :public, :repository, maintainers: user, developers: developer, reporters: reporter)
   end
 
-  let_it_be_with_reload(:pipeline_schedule) { create(:ci_pipeline_schedule, project: project, owner: user) }
+  let_it_be_with_refind(:pipeline_schedule) { create(:ci_pipeline_schedule, project: project, owner: user) }
 
   subject(:service) { described_class.new(pipeline_schedule, user, params) }
 
@@ -84,6 +84,47 @@ RSpec.describe Ci::PipelineSchedules::VariablesCreateService, feature_category: 
       end
     end
 
+    context 'when a plan limit is exceeded' do
+      let(:params) { { key: 'variable1', value: 'value1' } }
+
+      subject(:service) { described_class.new(pipeline_schedule, user, params) }
+
+      it 'returns ServiceResponse.error when the count limit is reached' do
+        create(:ci_pipeline_schedule_variable, pipeline_schedule: pipeline_schedule)
+        project.actual_limits.update!(ci_pipeline_schedule_variables_count: 1)
+
+        result = service.execute
+
+        expect(result.error?).to be(true)
+        expect(result.message).to contain_exactly(
+          'The number of pipeline schedule variables exceeds the limit of 1. ' \
+            "For more information, see #{Ci::PipelineScheduleVariable.limits_doc_link}"
+        )
+      end
+
+      it 'saves the variable that brings the schedule up to the limit' do
+        create(:ci_pipeline_schedule_variable, pipeline_schedule: pipeline_schedule)
+        project.actual_limits.update!(ci_pipeline_schedule_variables_count: 2)
+
+        result = service.execute
+
+        expect(result.success?).to be(true)
+        expect(pipeline_schedule.variables.count).to eq(2)
+      end
+
+      it 'returns ServiceResponse.error when the value size limit is exceeded' do
+        project.actual_limits.update!(ci_variable_value_size: 3)
+
+        result = service.execute
+
+        expect(result.error?).to be(true)
+        expect(result.message).to contain_exactly(
+          'Value for variable variable1 exceeds the 3 B limit. ' \
+            "For more information, see #{Ci::PipelineScheduleVariable.limits_doc_link}"
+        )
+      end
+    end
+
     context 'when schedule save fails' do
       subject(:service) { described_class.new(pipeline_schedule, user, {}) }
 
@@ -92,8 +133,7 @@ RSpec.describe Ci::PipelineSchedules::VariablesCreateService, feature_category: 
         errors.add(:base, 'An error occurred')
 
         allow_next_instance_of(Ci::PipelineScheduleVariable) do |instance|
-          allow(instance).to receive(:save).and_return(false)
-          allow(instance).to receive(:errors).and_return(errors)
+          allow(instance).to receive_messages(save: false, errors: errors)
         end
       end
 

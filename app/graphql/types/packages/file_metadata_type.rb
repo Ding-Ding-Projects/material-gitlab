@@ -10,7 +10,7 @@ module Types
       field :created_at, ::Types::TimeType, null: false, description: 'Date of creation.'
       field :updated_at, ::Types::TimeType, null: false, description: 'Date of most recent update.'
 
-      def self.resolve_type(object, context)
+      def self.resolve_type(object, _context)
         case object
         when ::Packages::Conan::FileMetadatum
           ::Types::Packages::Conan::FileMetadatumType

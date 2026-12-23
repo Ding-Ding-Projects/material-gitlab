@@ -6,7 +6,7 @@ require 'labkit/rspec/matchers'
 RSpec.describe MergeRequests::ProcessDraftNotePublishedWorker, feature_category: :code_review_workflow do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
   let(:data) { { current_user_id: user.id, merge_request_id: merge_request.id } }
   let(:approved_event) { MergeRequests::DraftNotePublishedEvent.new(data: data) }
@@ -15,25 +15,66 @@ RSpec.describe MergeRequests::ProcessDraftNotePublishedWorker, feature_category:
     let(:event) { approved_event }
   end
 
+  it 'defers only on the Patroni apdex and WAL rate indicators' do
+    expect(described_class.database_health_check_attrs).to include(
+      indicators: [
+        Gitlab::Database::HealthStatus::Indicators::PatroniApdex,
+        Gitlab::Database::HealthStatus::Indicators::WalRate
+      ]
+    )
+  end
+
   it 'calls TodoService#new_review' do
     expect_next_instance_of(TodoService) do |todo_service|
       expect(todo_service)
         .to receive(:new_review)
-        .with(merge_request, user)
+        .with(merge_request, user, review: nil, review_state: nil)
     end
 
     consume_event(subscriber: described_class, event: approved_event)
   end
 
+  context 'with the state the review was submitted with' do
+    let(:data) { { current_user_id: user.id, merge_request_id: merge_request.id, reviewer_state: 'approved' } }
+
+    it 'passes it to TodoService#new_review' do
+      expect_next_instance_of(TodoService) do |todo_service|
+        expect(todo_service)
+          .to receive(:new_review)
+          .with(merge_request, user, review: nil, review_state: 'approved')
+      end
+
+      consume_event(subscriber: described_class, event: approved_event)
+    end
+  end
+
   context 'with review for merge request' do
     let(:review) { create(:review, project: project, merge_request: merge_request) }
-    let(:data) { { current_user_id: user.id, merge_request_id: merge_request.id, review_id: review.id } }
+    let(:summary_note) { create(:note, project: project, noteable: merge_request, review: review) }
+    let(:data) do
+      {
+        current_user_id: user.id,
+        merge_request_id: merge_request.id,
+        review_id: review.id,
+        summary_note_id: summary_note.id
+      }
+    end
 
     it 'calls NotificationService#new_review' do
       expect_next_instance_of(NotificationService) do |notification_service|
         expect(notification_service)
           .to receive(:new_review)
-                .with(review)
+                .with(review, summary_note.id)
+      end
+
+      consume_event(subscriber: described_class, event: approved_event)
+    end
+
+    it 'passes the review to TodoService#new_review' do
+      expect_next_instance_of(TodoService) do |todo_service|
+        expect(todo_service)
+          .to receive(:new_review)
+          .with(merge_request, user, review: review, review_state: nil)
       end
 
       consume_event(subscriber: described_class, event: approved_event)
@@ -65,16 +106,16 @@ RSpec.describe MergeRequests::ProcessDraftNotePublishedWorker, feature_category:
     end
   end
 
-  describe 'submit_mr_review_ui user experience', :freeze_time do
+  describe 'submit_and_notify_mr_review_ui user experience', :freeze_time do
     context 'when the experience was started in the web request' do
       before do
-        Labkit::UserExperienceSli.start(:submit_mr_review_ui)
+        Labkit::UserExperienceSli.start(:submit_and_notify_mr_review_ui)
       end
 
       it 'resumes and completes the experience' do
         expect { consume_event(subscriber: described_class, event: approved_event) }
-          .to resume_user_experience(:submit_mr_review_ui)
-          .and complete_user_experience(:submit_mr_review_ui)
+          .to resume_user_experience(:submit_and_notify_mr_review_ui)
+          .and complete_user_experience(:submit_and_notify_mr_review_ui)
       end
 
       context 'when the current user does not exist' do
@@ -84,7 +125,7 @@ RSpec.describe MergeRequests::ProcessDraftNotePublishedWorker, feature_category:
 
         it 'completes the experience' do
           expect { consume_event(subscriber: described_class, event: approved_event) }
-            .to complete_user_experience(:submit_mr_review_ui)
+            .to complete_user_experience(:submit_and_notify_mr_review_ui)
         end
       end
 
@@ -95,7 +136,7 @@ RSpec.describe MergeRequests::ProcessDraftNotePublishedWorker, feature_category:
 
         it 'completes the experience' do
           expect { consume_event(subscriber: described_class, event: approved_event) }
-            .to complete_user_experience(:submit_mr_review_ui)
+            .to complete_user_experience(:submit_and_notify_mr_review_ui)
         end
       end
     end
@@ -103,7 +144,7 @@ RSpec.describe MergeRequests::ProcessDraftNotePublishedWorker, feature_category:
     context 'when the experience was not started' do
       it 'does not resume the experience' do
         expect { consume_event(subscriber: described_class, event: approved_event) }
-          .not_to resume_user_experience(:submit_mr_review_ui)
+          .not_to resume_user_experience(:submit_and_notify_mr_review_ui)
       end
     end
   end

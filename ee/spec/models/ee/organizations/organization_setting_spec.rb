@@ -7,6 +7,20 @@ RSpec.describe Organizations::OrganizationSetting, feature_category: :vulnerabil
 
   subject(:setting) { build(:organization_setting, organization: organization) }
 
+  describe 'policy_store_experiment_enabled' do
+    it 'persists an opt-in through the settings jsonb' do
+      setting.update!(policy_store_experiment_enabled: true)
+
+      expect(setting.reload.policy_store_experiment_enabled).to be(true)
+    end
+
+    it 'carries no jsonb default, which would shadow the CE defaults mapping' do
+      setting.save!
+
+      expect(setting.reload.settings).not_to have_key('policy_store_experiment_enabled')
+    end
+  end
+
   describe 'security_tracked_context_quota' do
     describe 'validation' do
       it { is_expected.to allow_value(nil).for(:security_tracked_context_quota) }
@@ -28,7 +42,7 @@ RSpec.describe Organizations::OrganizationSetting, feature_category: :vulnerabil
         end
 
         it 'ignores SaaS and application settings defaults' do
-          stub_saas_features(gitlab_saas_features: true)
+          stub_saas_features(gitlab_com_subscriptions: true)
           stub_application_setting(default_security_tracked_context_quota: 5)
 
           expect(setting.security_tracked_context_quota_with_default).to eq(10)
@@ -40,11 +54,7 @@ RSpec.describe Organizations::OrganizationSetting, feature_category: :vulnerabil
           setting.security_tracked_context_quota = nil
         end
 
-        context 'on GitLab.com (SaaS)' do
-          before do
-            stub_saas_features(gitlab_saas_features: true)
-          end
-
+        context 'on GitLab.com (SaaS)', :saas_gitlab_com_subscriptions do
           it 'returns the application setting default when set' do
             stub_application_setting(default_security_tracked_context_quota: 5)
 
@@ -60,7 +70,7 @@ RSpec.describe Organizations::OrganizationSetting, feature_category: :vulnerabil
 
         context 'on self-managed' do
           before do
-            stub_saas_features(gitlab_saas_features: false)
+            stub_saas_features(gitlab_com_subscriptions: false)
           end
 
           it 'returns nil (no quota enforced)' do

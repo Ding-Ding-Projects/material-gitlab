@@ -3,23 +3,25 @@
 module Slack
   module Manifest
     BASE_BOT_EVENTS = %w[app_home_opened].freeze
-    DUO_BOT_EVENTS = %w[app_mention].freeze
+    DUO_BOT_EVENTS = %w[app_mention message.im].freeze
 
     class << self
-      def share_url(duo_enabled: false)
-        "https://api.slack.com/apps?new_app=1&manifest_json=#{ERB::Util.url_encode(to_json(duo_enabled: duo_enabled))}"
+      def share_url(duo_enabled: false, mcp_enabled: false)
+        manifest_json = to_json(duo_enabled: duo_enabled, mcp_enabled: mcp_enabled)
+
+        "https://api.slack.com/apps?new_app=1&manifest_json=#{ERB::Util.url_encode(manifest_json)}"
       end
 
-      def to_json(duo_enabled: false)
-        to_h(duo_enabled: duo_enabled).to_json
+      def to_json(duo_enabled: false, mcp_enabled: false)
+        to_h(duo_enabled: duo_enabled, mcp_enabled: mcp_enabled).to_json
       end
 
-      def to_h(duo_enabled: false)
+      def to_h(duo_enabled: false, mcp_enabled: false)
         {
           display_information: display_information,
-          features: features,
-          oauth_config: oauth_config(duo_enabled: duo_enabled),
-          settings: settings(duo_enabled: duo_enabled)
+          features: features(duo_enabled: duo_enabled),
+          oauth_config: oauth_config(duo_enabled: duo_enabled, mcp_enabled: mcp_enabled),
+          settings: settings(duo_enabled: duo_enabled, mcp_enabled: mcp_enabled)
         }
       end
 
@@ -54,13 +56,9 @@ module Slack
         }
       end
 
-      def features
-        {
-          app_home: {
-            home_tab_enabled: true,
-            messages_tab_enabled: false,
-            messages_tab_read_only_enabled: true
-          },
+      def features(duo_enabled:)
+        features = {
+          app_home: app_home(duo_enabled: duo_enabled),
           bot_user: {
             display_name: 'GitLab',
             always_online: true
@@ -75,24 +73,44 @@ module Slack
             }
           ]
         }
+
+        if duo_enabled
+          features[:agent_view] = {
+            agent_description: s_(
+              'SlackIntegration|GitLab Duo — AI-powered assistance for your GitLab projects, right in Slack.'
+            ),
+            suggested_prompts: []
+          }
+        end
+
+        features
       end
 
-      def oauth_config(duo_enabled:)
+      def app_home(duo_enabled:)
+        {
+          home_tab_enabled: true,
+          messages_tab_enabled: duo_enabled,
+          messages_tab_read_only_enabled: !duo_enabled
+        }
+      end
+
+      def oauth_config(duo_enabled:, mcp_enabled:)
+        scopes = { bot: SlackIntegration.scopes_for(duo_enabled: duo_enabled) }
+        scopes[:user] = SlackIntegration.mcp_user_scopes if mcp_enabled
+
         {
           redirect_urls: [
             Gitlab.config.gitlab.url
           ],
-          scopes: {
-            bot: SlackIntegration.scopes_for(duo_enabled: duo_enabled)
-          }
+          scopes: scopes
         }
       end
 
-      def settings(duo_enabled:)
+      def settings(duo_enabled:, mcp_enabled:)
         bot_events = BASE_BOT_EVENTS.dup
         bot_events += DUO_BOT_EVENTS if duo_enabled
 
-        {
+        settings = {
           event_subscriptions: {
             request_url: api_v4('integrations/slack/events'),
             bot_events: bot_events
@@ -106,6 +124,9 @@ module Slack
           socket_mode_enabled: false,
           token_rotation_enabled: false
         }
+        settings[:is_mcp_enabled] = true if mcp_enabled
+
+        settings
       end
 
       def api_v4(path)

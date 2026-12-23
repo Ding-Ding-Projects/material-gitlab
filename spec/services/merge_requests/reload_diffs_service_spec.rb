@@ -6,11 +6,12 @@ RSpec.describe MergeRequests::ReloadDiffsService, :use_clean_rails_memory_store_
   feature_category: :code_review_workflow do
   let(:current_user) { create(:user) }
   let(:merge_request) { create(:merge_request) }
-  let(:subject) { described_class.new(merge_request, current_user) }
+
+  subject(:service) { described_class.new(merge_request, current_user) }
 
   describe '#execute' do
     it 'creates new merge request diff' do
-      expect { subject.execute }.to change { merge_request.merge_request_diffs.count }.by(1)
+      expect { service.execute }.to change { merge_request.merge_request_diffs.count }.by(1)
     end
 
     it 'calls create_merge_request_diff with preload_gitaly true' do
@@ -19,7 +20,7 @@ RSpec.describe MergeRequests::ReloadDiffsService, :use_clean_rails_memory_store_
         .with(preload_gitaly: true)
         .and_call_original
 
-      subject.execute
+      service.execute
     end
 
     it 'calls update_diff_discussion_positions with correct params' do
@@ -31,13 +32,13 @@ RSpec.describe MergeRequests::ReloadDiffsService, :use_clean_rails_memory_store_
         old_diff_refs: old_diff_refs, new_diff_refs: new_diff_refs, current_user: current_user
       )
 
-      subject.execute
+      service.execute
     end
 
     it 'does not change existing merge request diff' do
       expect(merge_request.merge_request_diff).not_to receive(:save_git_content)
 
-      subject.execute
+      service.execute
     end
 
     context 'when the number of diff versions reaches the limit' do
@@ -46,7 +47,7 @@ RSpec.describe MergeRequests::ReloadDiffsService, :use_clean_rails_memory_store_
       end
 
       it 'does not create a new diff' do
-        expect { subject.execute }.not_to change { merge_request.merge_request_diffs.count }
+        expect { service.execute }.not_to change { merge_request.merge_request_diffs.count }
       end
     end
 
@@ -56,7 +57,7 @@ RSpec.describe MergeRequests::ReloadDiffsService, :use_clean_rails_memory_store_
       end
 
       it 'does not create a new diff' do
-        expect { subject.execute }.not_to change { merge_request.merge_request_diffs.count }
+        expect { service.execute }.not_to change { merge_request.merge_request_diffs.count }
       end
     end
 
@@ -66,7 +67,7 @@ RSpec.describe MergeRequests::ReloadDiffsService, :use_clean_rails_memory_store_
           expect(instance).to receive(:clear_cache).and_call_original
         end
 
-        subject.execute
+        service.execute
       end
 
       it 'avoids N+1 queries', :request_store do
@@ -74,10 +75,10 @@ RSpec.describe MergeRequests::ReloadDiffsService, :use_clean_rails_memory_store_
         merge_request
 
         control = ActiveRecord::QueryRecorder.new do
-          subject.execute
+          service.execute
         end.count
 
-        expect { subject.execute }.not_to exceed_query_limit(control + 1)
+        expect { service.execute }.not_to exceed_query_limit(control + 1)
       end
     end
   end

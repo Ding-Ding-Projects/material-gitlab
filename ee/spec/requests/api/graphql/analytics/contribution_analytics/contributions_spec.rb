@@ -109,16 +109,44 @@ RSpec.describe 'Group.contributions', feature_category: :value_stream_management
           expect { run_query }.not_to exceed_all_query_limit(control)
         end
       end
+
+      describe 'granular token authorization' do
+        let(:boundary_object) { group }
+        let(:request) do
+          post_graphql(query, token: { personal_access_token: pat }, variables: { fullPath: group.full_path })
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL',
+          [:read_contribution_analytics, :read_group]
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+          let(:parent_data_path) { %i[group] }
+          let(:field_data_path) { %i[group contributions] }
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_contribution_analytics, :read_group] do
+          let(:skipped_data_path) { %i[group contributions nodes total_events] }
+        end
+      end
     end
 
     context 'when clickhouse is the data source', :click_house do
       before do
-        allow(::Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
+        allow(::Gitlab::ClickHouse).to receive_messages(enabled_for_analytics?: true, siphon_enabled?: true)
 
         insert_events_into_click_house
       end
 
       it_behaves_like 'returns correct data'
+
+      context 'when Siphon does not replicate events' do
+        before do
+          allow(::Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(false)
+        end
+
+        it_behaves_like 'returns correct data'
+      end
     end
   end
 end

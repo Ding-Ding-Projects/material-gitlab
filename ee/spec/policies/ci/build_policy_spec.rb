@@ -13,7 +13,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
     let(:authorized) { true }
     let(:cloud_connector_user_access) { true }
     let_it_be_with_reload(:project) { create(:project, :private) }
-    let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project) }
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
     let_it_be(:build) { create(:ci_build, pipeline: pipeline) }
 
     before_all do
@@ -24,11 +24,10 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
       stub_licensed_features(ai_features: true, troubleshoot_job: true)
       allow(::Gitlab::Llm::Chain::Utils::ChatAuthorizer).to receive_message_chain(
         :resource, :allowed?).and_return(authorized)
-      allow(user).to receive(:can?).and_call_original
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
-      allow(user).to receive(:can?).with(:access_duo_classic_chat).and_return(true)
-      allow(user).to receive(:can?).with(:access_duo_features, build.project).and_return(true)
-      allow(user).to receive(:allowed_to_use?).and_return(cloud_connector_user_access)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).and_return(cloud_connector_user_access)
+      end
 
       allow(project).to receive(:duo_features_enabled).and_return(true)
     end
@@ -38,7 +37,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
 
       let(:authorized) { true }
 
-      it { is_expected.to be_allowed(:troubleshoot_job_with_ai) }
+      it { expect_allowed(:troubleshoot_job_with_ai) }
 
       context 'when user cannot read_build' do
         before_all do
@@ -49,7 +48,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
           project.update_attribute(:public_builds, false)
         end
 
-        it { is_expected.to be_disallowed(:troubleshoot_job_with_ai) }
+        it { expect_disallowed(:troubleshoot_job_with_ai) }
       end
 
       context 'when the feature is not ai licensed' do
@@ -57,7 +56,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
           stub_licensed_features(ai_features: false)
         end
 
-        it { is_expected.to be_disallowed(:troubleshoot_job_with_ai) }
+        it { expect_disallowed(:troubleshoot_job_with_ai) }
       end
 
       context 'when feature is not licensed for a project' do
@@ -66,7 +65,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
           allow(project).to receive(:licensed_feature_available?).with(:troubleshoot_job).and_return(false)
         end
 
-        it { is_expected.to be_disallowed(:troubleshoot_job_with_ai) }
+        it { expect_disallowed(:troubleshoot_job_with_ai) }
       end
 
       context 'when feature is licensed for a project' do
@@ -74,14 +73,14 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
           allow(project).to receive(:licensed_feature_available?).with(:troubleshoot_job).and_return(true)
         end
 
-        it { is_expected.to be_allowed(:troubleshoot_job_with_ai) }
+        it { expect_allowed(:troubleshoot_job_with_ai) }
       end
     end
 
     context 'when feature is not authorized' do
       let(:authorized) { false }
 
-      it { is_expected.to be_disallowed(:troubleshoot_job_with_ai) }
+      it { expect_disallowed(:troubleshoot_job_with_ai) }
     end
 
     context 'when user is nil with public project' do
@@ -92,7 +91,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
 
       subject { described_class.new(nil, build) }
 
-      it { is_expected.to be_disallowed(:troubleshoot_job_with_ai) }
+      it { expect_disallowed(:troubleshoot_job_with_ai) }
     end
 
     context 'when on .org or .com', :saas do
@@ -112,7 +111,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
         let(:cloud_connector_user_access) { user_access }
         let(:policy) { :troubleshoot_job_with_ai }
 
-        it { is_expected.to(allowed ? be_allowed(policy) : be_disallowed(policy)) }
+        it { allowed ? expect_allowed(policy) : expect_disallowed(policy) }
       end
     end
   end
@@ -123,7 +122,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
       let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
       let_it_be(:build) { create(:ci_build, pipeline: pipeline) }
 
-      it { is_expected.to be_disallowed(:read_build_metadata) }
+      it { expect_disallowed(:read_build_metadata) }
 
       context 'when user can read_admin_cicd' do
         before do
@@ -131,8 +130,8 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
           create(:admin_member_role, :read_admin_cicd, user: user)
         end
 
-        it { is_expected.to be_disallowed(:read_build) }
-        it { is_expected.to be_allowed(:read_build_metadata) }
+        it { expect_disallowed(:read_build) }
+        it { expect_allowed(:read_build_metadata) }
       end
     end
   end

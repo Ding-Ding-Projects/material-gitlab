@@ -205,4 +205,101 @@ RSpec.describe Gitlab::Llm::Logger, feature_category: :ai_abstraction_layer do
       end
     end
   end
+
+  describe 'API key filtering #security' do
+    let(:output) { StringIO.new }
+    let(:logger) { described_class.new(output, level: ::Logger::DEBUG) }
+    let(:attributes) do
+      { message: 'test', klass: 'Gitlab::Llm', event_name: 'performing_request', ai_component: 'abstraction_layer' }
+    end
+
+    shared_examples 'filters structured API keys' do |level|
+      it 'filters nested keys without changing the input', :aggregate_failures do
+        payload = {
+          body: { model_metadata: { api_key: 'test-api-key', name: 'test-model' } },
+          params: [{ 'model_metadata' => { 'api_key' => 'test-api-key', 'api_key_count' => 1 } }],
+          prompt: 'test prompt',
+          response_from_llm: nil
+        }
+        original = payload.deep_dup
+
+        logger.public_send(level, **attributes, **payload)
+
+        entry = Gitlab::Json::SafeParser.parse(output.string)
+        expect(entry.dig('body', 'model_metadata')).to eq('api_key' => '[FILTERED]', 'name' => 'test-model')
+        expect(entry.dig('params', 0, 'model_metadata')).to eq('api_key' => '[FILTERED]', 'api_key_count' => 1)
+        expect(entry['prompt']).to eq('test prompt')
+        expect(entry['response_from_llm']).to be_nil
+        expect(payload).to eq(original)
+        expect(output.string).not_to include('test-api-key')
+      end
+    end
+
+    it_behaves_like 'filters structured API keys', :info
+    it_behaves_like 'filters structured API keys', :error
+    it_behaves_like 'filters structured API keys', :warn
+    it_behaves_like 'filters structured API keys', :debug
+
+    it 'preserves ordinary strings and empty containers', :aggregate_failures do
+      logger.info(**attributes, body: {}, params: [], prompt: 'ordinary text')
+
+      expect(Gitlab::Json::SafeParser.parse(output.string)).to include(
+        'body' => {}, 'params' => [], 'prompt' => 'ordinary text')
+    end
+
+    describe '#conditional_info' do
+      let(:user) { build_stubbed(:user) }
+      let(:namespace) { nil }
+      let(:expanded_logging) { false }
+      let(:expanded_logging_flag) { false }
+      let(:payload) { { model_metadata: { api_key: 'test-api-key', name: 'test-model' } } }
+
+      before do
+        stub_application_setting(enabled_instance_verbose_ai_logs: expanded_logging)
+        stub_feature_flags(expanded_ai_logging: expanded_logging_flag)
+      end
+
+      subject(:log_request) { logger.conditional_info(user, **attributes, namespace: namespace, body: payload) }
+
+      shared_examples 'filters expanded logs' do
+        it 'filters the output and preserves diagnostic fields', :aggregate_failures do
+          log_request
+
+          entry = Gitlab::Json::SafeParser.parse(output.string)
+          expect(entry.dig('body', 'model_metadata')).to eq('api_key' => '[FILTERED]', 'name' => 'test-model')
+          expect(entry['user_id']).to eq(user.id)
+          expect(payload.dig(:model_metadata, :api_key)).to eq('test-api-key')
+          expect(output.string).not_to include('test-api-key')
+        end
+      end
+
+      context 'when instance verbose logging is enabled' do
+        let(:expanded_logging) { true }
+
+        it_behaves_like 'filters expanded logs'
+      end
+
+      context 'when the user feature flag is enabled' do
+        let(:expanded_logging_flag) { true }
+
+        it_behaves_like 'filters expanded logs'
+      end
+
+      context 'when the namespace opts in' do
+        let(:namespace) { instance_double(Group, ai_usage_data_collection_enabled: true) }
+
+        it_behaves_like 'filters expanded logs'
+      end
+
+      it 'keeps optional fields out of non-expanded logs', :aggregate_failures do
+        log_request
+
+        entry = Gitlab::Json::SafeParser.parse(output.string)
+        expect(entry).not_to have_key('body')
+        expect(entry['user_id']).to eq(user.id)
+        expect(entry['message']).to eq('test')
+        expect(output.string).not_to include('test-api-key')
+      end
+    end
+  end
 end

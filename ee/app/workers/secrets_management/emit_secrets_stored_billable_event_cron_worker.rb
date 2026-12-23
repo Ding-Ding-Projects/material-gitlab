@@ -15,7 +15,6 @@ module SecretsManagement
 
     def perform
       return if Gitlab::Database.read_only?
-      return unless Feature.enabled?(:secrets_manager_emit_secret_stored_events, :instance, type: :gitlab_com_derisk)
 
       enqueue_per_root_namespace
     end

@@ -26,7 +26,7 @@ module Gitlab
 
             unless %w[tcp unix tls dns].include?(URI(address).scheme)
               raise "Unsupported Gitaly address: " \
-                    "#{address.inspect} does not use URL scheme 'tcp' or 'unix' or 'tls' or 'dns'"
+                "#{address.inspect} does not use URL scheme 'tcp' or 'unix' or 'tls' or 'dns'"
             end
 
             address

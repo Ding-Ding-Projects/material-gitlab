@@ -80,15 +80,12 @@ export default {
       this.$emit('set-date-range', { timeframeRangeType, presetType, timeframe });
     },
   },
-  i18n: {
-    header: __('Date range'),
-  },
 };
 </script>
 
 <template>
   <div>
-    <label for="roadmap-daterange" class="gl-block">{{ $options.i18n.header }}</label>
+    <label for="roadmap-daterange" class="gl-block">{{ __('Date range') }}</label>
     <gl-collapsible-listbox
       id="roadmap-daterange"
       v-model="selectedDaterange"

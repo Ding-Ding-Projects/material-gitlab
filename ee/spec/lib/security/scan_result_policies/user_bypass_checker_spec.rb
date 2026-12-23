@@ -25,6 +25,9 @@ RSpec.describe Security::ScanResultPolicies::UserBypassChecker, feature_category
 
     context 'when user is nil' do
       let(:normal_user) { nil }
+      let(:security_policy) do
+        build(:security_policy, content: { bypass_settings: {} })
+      end
 
       it 'returns nil' do
         expect(bypass_scope).to be_nil
@@ -32,6 +35,10 @@ RSpec.describe Security::ScanResultPolicies::UserBypassChecker, feature_category
     end
 
     context 'when no bypass methods return true' do
+      let(:security_policy) do
+        build(:security_policy, content: { bypass_settings: {} })
+      end
+
       it 'returns nil' do
         expect(bypass_scope).to be_nil
       end
@@ -112,6 +119,10 @@ RSpec.describe Security::ScanResultPolicies::UserBypassChecker, feature_category
     end
 
     context 'when user_ids is blank' do
+      let(:security_policy) do
+        build(:security_policy, content: { bypass_settings: {} })
+      end
+
       it { is_expected.to be false }
     end
 
@@ -136,6 +147,10 @@ RSpec.describe Security::ScanResultPolicies::UserBypassChecker, feature_category
     subject(:groups_can_bypass?) { checker.send(:groups_can_bypass?) }
 
     context 'when group_ids is blank' do
+      let(:security_policy) do
+        build(:security_policy, content: { bypass_settings: {} })
+      end
+
       it { is_expected.to be false }
     end
 
@@ -161,6 +176,10 @@ RSpec.describe Security::ScanResultPolicies::UserBypassChecker, feature_category
     subject(:roles_can_bypass?) { checker.send(:roles_can_bypass?) }
 
     context 'when both default_roles and custom_role_ids are blank' do
+      let(:security_policy) do
+        build(:security_policy, content: { bypass_settings: {} })
+      end
+
       it { is_expected.to be false }
     end
 

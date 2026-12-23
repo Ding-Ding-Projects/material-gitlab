@@ -30,8 +30,6 @@ module Epics
 
     private
 
-    attr_reader :epic_created_events
-
     # rubocop: disable CodeReuse/ActiveRecord
     def epics_to_transfer
       Epic.joins(:issues)
@@ -43,7 +41,7 @@ module Epics
     # rubocop: enable CodeReuse/ActiveRecord
 
     def create_epic(epic)
-      return unless current_user.can?(:create_epic, project.group)
+      return unless Ability.allowed?(current_user, :create_epic, project.group)
 
       epic_params = epic.attributes
                         .slice('title', 'description', 'start_date', 'end_date', 'confidential')
@@ -70,12 +68,17 @@ module Epics
     # rubocop: enable CodeReuse/ActiveRecord
 
     def create_epic_issue_link(issue, epic)
-      link_params = { target_issuable: issue, skip_epic_dates_update: true }
+      # Relinks every epic issue in the project inside the transfer transaction, so the
+      # add children and work item update rate limits would fail large transfers.
+      link_params = {
+        target_issuable: issue, skip_epic_dates_update: true, skip_add_children_limits: true,
+        skip_work_item_update_limit: true
+      }
 
       ::WorkItems::LegacyEpics::EpicIssues::CreateService.new(epic, current_user, link_params).execute
     end
 
-    def destroy_epic_issue_link(issue, epic)
+    def destroy_epic_issue_link(issue, _epic)
       link = EpicIssue.find_by_issue_id(issue.id)
 
       WorkItems::LegacyEpics::EpicIssues::DestroyService.new(link, current_user).execute

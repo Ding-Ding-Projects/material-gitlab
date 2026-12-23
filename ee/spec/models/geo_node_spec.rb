@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GeoNode, :request_store, :geo, type: :model, feature_category: :geo_replication do
+RSpec.describe GeoNode, :request_store, :geo, feature_category: :geo_replication do
   using RSpec::Parameterized::TableSyntax
   include ::EE::GeoHelpers
 
@@ -629,18 +629,18 @@ RSpec.describe GeoNode, :request_store, :geo, type: :model, feature_category: :g
   end
 
   describe '#url=' do
-    subject { new_node }
+    subject(:geo_node) { new_node }
 
     it 'sets schema field based on url' do
-      expect(subject.uri.scheme).to eq('https')
+      expect(geo_node.uri.scheme).to eq('https')
     end
 
     it 'sets host field based on url' do
-      expect(subject.uri.host).to eq('localhost')
+      expect(geo_node.uri.host).to eq('localhost')
     end
 
     it 'sets port field based on specified by url' do
-      expect(subject.uri.port).to eq(3000)
+      expect(geo_node.uri.port).to eq(3000)
     end
 
     context 'when using unspecified ports' do
@@ -649,17 +649,17 @@ RSpec.describe GeoNode, :request_store, :geo, type: :model, feature_category: :g
 
       context 'when schema is http' do
         it 'sets port 80' do
-          subject.url = dummy_http
+          geo_node.url = dummy_http
 
-          expect(subject.uri.port).to eq(80)
+          expect(geo_node.uri.port).to eq(80)
         end
       end
 
       context 'when schema is https' do
         it 'sets port 443' do
-          subject.url = dummy_https
+          geo_node.url = dummy_https
 
-          expect(subject.uri.port).to eq(443)
+          expect(geo_node.uri.port).to eq(443)
         end
       end
     end
@@ -693,18 +693,18 @@ RSpec.describe GeoNode, :request_store, :geo, type: :model, feature_category: :g
   end
 
   describe '#internal_url=' do
-    subject { described_class.new(internal_url: 'https://foo:3003/bar') }
+    subject(:geo_node) { described_class.new(internal_url: 'https://foo:3003/bar') }
 
     it 'sets schema field based on url' do
-      expect(subject.internal_uri.scheme).to eq('https')
+      expect(geo_node.internal_uri.scheme).to eq('https')
     end
 
     it 'sets host field based on url' do
-      expect(subject.internal_uri.host).to eq('foo')
+      expect(geo_node.internal_uri.host).to eq('foo')
     end
 
     it 'sets port field based on specified by url' do
-      expect(subject.internal_uri.port).to eq(3003)
+      expect(geo_node.internal_uri.port).to eq(3003)
     end
 
     context 'when using unspecified ports' do
@@ -713,17 +713,17 @@ RSpec.describe GeoNode, :request_store, :geo, type: :model, feature_category: :g
 
       context 'when schema is http' do
         it 'sets port 80' do
-          subject.internal_url = dummy_http
+          geo_node.internal_url = dummy_http
 
-          expect(subject.internal_uri.port).to eq(80)
+          expect(geo_node.internal_uri.port).to eq(80)
         end
       end
 
       context 'when schema is https' do
         it 'sets port 443' do
-          subject.internal_url = dummy_https
+          geo_node.internal_url = dummy_https
 
-          expect(subject.internal_uri.port).to eq(443)
+          expect(geo_node.internal_uri.port).to eq(443)
         end
       end
     end
@@ -774,19 +774,6 @@ RSpec.describe GeoNode, :request_store, :geo, type: :model, feature_category: :g
     end
   end
 
-  describe '#snapshot_url' do
-    let_it_be(:project) { create(:project) }
-    let(:snapshot_url) { "https://localhost:3000/gitlab/api/#{api_version}/projects/#{project.id}/snapshot" }
-
-    it 'returns snapshot URL based on node URI' do
-      expect(new_node.snapshot_url(project.repository)).to eq(snapshot_url)
-    end
-
-    it 'adds ?wiki=1 to the snapshot URL when the repository is a wiki' do
-      expect(new_node.snapshot_url(project.wiki.repository)).to eq(snapshot_url + "?wiki=1")
-    end
-  end
-
   describe '#find_or_build_status' do
     let(:new_node) { create(:geo_node, new_node_attrs) }
 
@@ -798,6 +785,30 @@ RSpec.describe GeoNode, :request_store, :geo, type: :model, feature_category: :g
       status.save!
 
       expect(new_node.find_or_build_status).to eq(status)
+    end
+  end
+
+  describe '#logical_replication_slots_summary' do
+    let(:summary) do
+      {
+        count: 1,
+        inactive_count: 1,
+        lost_count: 0,
+        unreserved_count: 0,
+        max_retained_wal_bytes: 1024
+      }
+    end
+
+    it 'returns nil on a secondary' do
+      expect(Postgresql::ReplicationSlot).not_to receive(:logical_slots_summary)
+
+      expect(new_node.logical_replication_slots_summary).to be_nil
+    end
+
+    it 'returns the logical slots summary on the primary' do
+      expect(Postgresql::ReplicationSlot).to receive(:logical_slots_summary).and_return(summary)
+
+      expect(new_primary_node.logical_replication_slots_summary).to eq(summary)
     end
   end
 
@@ -834,7 +845,7 @@ RSpec.describe GeoNode, :request_store, :geo, type: :model, feature_category: :g
 
     before do
       allow(Gitlab::Geo).to receive(:replication_enabled_replicator_classes).and_return(
-        instance_double("Array", first: class_double("Gitlab::Geo::Replicator", replicable_name_plural: 'replicables'))
+        instance_double(Array, first: class_double(Gitlab::Geo::Replicator, replicable_name_plural: 'replicables'))
       )
     end
 

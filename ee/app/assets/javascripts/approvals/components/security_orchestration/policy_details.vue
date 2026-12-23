@@ -1,6 +1,5 @@
 <script>
 import { GlButton } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import {
   humanizeRules,
   mapApproversToArray,
@@ -11,9 +10,6 @@ import { REQUIRE_APPROVAL_TYPE } from 'ee/security_orchestration/components/poli
 
 export default {
   name: 'PolicyDetails',
-  i18n: {
-    policyDetails: s__('SecurityOrchestration|Edit policy'),
-  },
   components: {
     GlButton,
     PolicyApprovals,
@@ -82,7 +78,7 @@ export default {
         variant="confirm"
         category="tertiary"
       >
-        {{ $options.i18n.policyDetails }}
+        {{ s__('SecurityOrchestration|Edit policy') }}
       </gl-button>
     </td>
   </tr>

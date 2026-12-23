@@ -3,9 +3,9 @@ import SeverityFilter from 'ee/security_orchestration/components/policy_editor/s
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import RuleMultiSelect from 'ee/security_orchestration/components/policy_editor/rule_multi_select.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import { SEVERITY_LEVELS } from 'ee/security_dashboard/constants';
+import { SEVERITY_LEVELS } from 'ee/vulnerability_management_domain/constants';
 
-describe('FilterSpec', () => {
+describe('SeverityFilter', () => {
   let wrapper;
   let testKey1;
   let testKey2;
@@ -29,47 +29,47 @@ describe('FilterSpec', () => {
   const findPolicyRuleMultiSelect = () => wrapper.findComponent(RuleMultiSelect);
   const findAllSelectedItem = () => wrapper.findComponentByTestId('listbox-select-all-button');
 
-  describe('SeverityFilter', () => {
-    describe('new filter', () => {
-      beforeEach(() => {
-        createComponent();
-        [testKey1, testKey2] = Object.keys(filterOptions);
-      });
+  describe('new filter', () => {
+    beforeEach(() => {
+      createComponent();
+      [testKey1, testKey2] = Object.keys(filterOptions);
+    });
 
-      it('renders filters dropdown', () => {
-        expect(findPolicyRuleMultiSelect().exists()).toBe(true);
-      });
+    it('renders filters dropdown', () => {
+      expect(findPolicyRuleMultiSelect().exists()).toBe(true);
+    });
 
-      it('selects filters', () => {
-        findPolicyRuleMultiSelect().vm.$emit('input', [testKey1]);
-        findPolicyRuleMultiSelect().vm.$emit('input', [testKey2]);
+    it('selects filters', () => {
+      findPolicyRuleMultiSelect().vm.$emit('input', [testKey1]);
+      findPolicyRuleMultiSelect().vm.$emit('input', [testKey2]);
 
-        expect(wrapper.emitted('input')).toEqual([[[testKey1]], [[testKey2]]]);
-      });
+      expect(wrapper.emitted('input')).toEqual([[[testKey1]], [[testKey2]]]);
+    });
 
-      it('selects all items', () => {
-        findAllSelectedItem().vm.$emit('click');
+    it('selects all items', () => {
+      findAllSelectedItem().vm.$emit('click');
 
-        expect(wrapper.emitted('input')).toEqual([[expectedSelectAllItems]]);
-      });
+      expect(wrapper.emitted('input')).toEqual([[expectedSelectAllItems]]);
+    });
 
-      it('selects "null" when no states are selected', () => {
+    describe('when no states are selected', () => {
+      it('selects "null"', () => {
         findPolicyRuleMultiSelect().vm.$emit('input', []);
 
         expect(wrapper.emitted('input')).toEqual([[null]]);
       });
     });
+  });
 
-    describe('existing filter', () => {
-      beforeEach(() => {
-        createComponent({
-          props: { selected: [testKey1, testKey2] },
-        });
+  describe('existing filter', () => {
+    beforeEach(() => {
+      createComponent({
+        props: { selected: [testKey1, testKey2] },
       });
+    });
 
-      it('selects existing filters', () => {
-        expect(findPolicyRuleMultiSelect().props('value')).toEqual([testKey1, testKey2]);
-      });
+    it('selects existing filters', () => {
+      expect(findPolicyRuleMultiSelect().props('value')).toEqual([testKey1, testKey2]);
     });
   });
 });

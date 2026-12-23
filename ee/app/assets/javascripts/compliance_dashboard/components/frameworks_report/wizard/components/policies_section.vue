@@ -8,6 +8,7 @@ import {
   GlLink,
   GlSkeletonLoader,
 } from '@gitlab/ui';
+import { getFirstComponentChild } from '~/lib/utils/vue3compat/get_first_component_child';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import DrawerWrapper from 'ee/security_orchestration/components/policy_drawer/drawer_wrapper.vue';
 import { getPolicyType } from 'ee/security_orchestration/utils';
@@ -183,7 +184,7 @@ export default {
 
     deselectPolicy() {
       this.selectedPolicy = null;
-      this.$refs.policiesTable.$children[0].clearSelected();
+      getFirstComponentChild(this.$refs.policiesTable).clearSelected();
     },
   },
 

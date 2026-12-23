@@ -100,7 +100,6 @@ module Admin
         )
       end
 
-      # Overridden in EE
       def parsed_params
         params
       end

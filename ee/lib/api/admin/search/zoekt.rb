@@ -31,10 +31,11 @@ module API
           params do
             requires :project_id,
               type: Integer,
-              desc: 'The id of the project you want to index'
+              desc: 'ID of the project to index.'
           end
           resources 'zoekt/projects/:project_id/index' do
             desc 'Triggers indexing for the specified project' do
+              detail 'Triggers background indexing of the specified project using the Zoekt search engine.'
               tags ['code_search']
               success ::API::Entities::Search::Zoekt::ProjectIndexSuccess
               failure [
@@ -46,9 +47,10 @@ module API
             params do
               requires :project_id,
                 type: Integer,
-                desc: 'The id of the project you want to index'
+                desc: 'ID of the project to index.'
             end
-            route_setting :authorization, permissions: :update_zoekt_index, boundary_type: :instance
+            route_setting :authorization, permissions: :update_zoekt_index, boundary_type: :instance,
+              assignable_when: [:admin]
             put do
               ensure_zoekt_indexing_enabled!
               project = Project.find(params[:project_id])
@@ -60,6 +62,7 @@ module API
           end
           resources 'zoekt/namespaces' do
             desc 'Update the number of replicas override for an enabled namespace' do
+              detail 'Updates the replication factor override for a namespace enabled in the Zoekt search engine.'
               tags ['code_search']
               success ::API::Entities::Search::Zoekt::IndexedNamespace
               failure [
@@ -70,14 +73,15 @@ module API
               ]
             end
             params do
-              requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the namespace'
+              requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
               optional :number_of_replicas_override,
                 type: Integer,
-                desc: 'The number of replicas override to set (nil to unset)',
+                desc: 'Number of replicas override to set. Set to `null` to unset the override.',
                 values: 1..,
                 allow_blank: true
             end
-            route_setting :authorization, permissions: :update_zoekt_namespace, boundary_type: :instance
+            route_setting :authorization, permissions: :update_zoekt_namespace, boundary_type: :instance,
+              assignable_when: [:admin]
             patch ':id' do
               ensure_zoekt_indexing_enabled!
 
@@ -105,15 +109,18 @@ module API
           # This change is part of https://gitlab.com/gitlab-org/gitlab/-/issues/424456
           resources 'zoekt/shards' do
             desc 'Get all the Zoekt nodes' do
+              detail 'Returns a list of all Zoekt search nodes available in the instance.'
               tags ['code_search']
               success ::API::Entities::Search::Zoekt::Node
+              is_array true
               failure [
                 { code: 401, message: '401 Unauthorized' },
                 { code: 403, message: '403 Forbidden' },
                 { code: 404, message: '404 Not found' }
               ]
             end
-            route_setting :authorization, permissions: :read_zoekt_node, boundary_type: :instance
+            route_setting :authorization, permissions: :read_zoekt_node, boundary_type: :instance,
+              assignable_when: [:admin]
             get do
               present ::Search::Zoekt::Node.all, with: ::API::Entities::Search::Zoekt::Node
             end
@@ -121,12 +128,14 @@ module API
             params do
               requires :node_id,
                 type: Integer,
-                desc: 'The id of the Search::Zoekt::Node'
+                desc: 'ID of the Zoekt node.'
             end
             resources ':node_id/indexed_namespaces' do
               desc 'Get all the indexed namespaces for this node' do
+                detail 'Retrieves all root namespaces indexed by the specified Zoekt search node.'
                 tags ['code_search']
                 success ::API::Entities::Search::Zoekt::IndexedNamespace
+                is_array true
                 failure [
                   { code: 401, message: '401 Unauthorized' },
                   { code: 403, message: '403 Forbidden' },
@@ -136,9 +145,10 @@ module API
               params do
                 requires :node_id,
                   type: Integer,
-                  desc: 'The id of the Search::Zoekt::Node'
+                  desc: 'ID of the Zoekt node.'
               end
-              route_setting :authorization, permissions: :read_zoekt_node, boundary_type: :instance
+              route_setting :authorization, permissions: :read_zoekt_node, boundary_type: :instance,
+                assignable_when: [:admin]
               get do
                 node = ::Search::Zoekt::Node.find(params[:node_id])
                 indexed_namespaces = node.enabled_namespaces.recent.with_limit(MAX_RESULTS)
@@ -150,10 +160,11 @@ module API
               params do
                 requires :namespace_id,
                   type: Integer,
-                  desc: 'The id of the namespace you want to index in this node'
+                  desc: 'ID of the namespace to index on the node.'
               end
               resources ':namespace_id' do
                 desc 'Add a namespace to a node for Zoekt indexing' do
+                  detail 'Enables and assigns a namespace to a specific Zoekt node for code search indexing.'
                   tags ['code_search']
                   success ::API::Entities::Search::Zoekt::IndexedNamespace
                   failure [
@@ -165,15 +176,16 @@ module API
                 params do
                   requires :node_id,
                     type: Integer,
-                    desc: 'The id of the Search::Zoekt::Node'
+                    desc: 'ID of the Zoekt node.'
                   requires :namespace_id,
                     type: Integer,
-                    desc: 'The id of the namespace you want to index in this node'
+                    desc: 'ID of the namespace to index on the node.'
                   optional :search,
                     type: Grape::API::Boolean,
-                    desc: 'Whether or not an indexed namespace should be enabled for searching'
+                    desc: 'If `true`, enables the indexed namespace for searching.'
                 end
-                route_setting :authorization, permissions: :create_zoekt_namespace, boundary_type: :instance
+                route_setting :authorization, permissions: :create_zoekt_namespace, boundary_type: :instance,
+                  assignable_when: [:admin]
                 put do
                   ensure_zoekt_indexing_enabled!
                   node = ::Search::Zoekt::Node.find(params[:node_id]) if params[:node_id] > 0
@@ -205,6 +217,8 @@ module API
                 end
 
                 desc 'Remove a namespace from a node for Zoekt indexing' do
+                  detail 'Removes a namespace from a Zoekt node, deleting its indexed data and disabling search.'
+                  success code: 204
                   tags ['code_search']
                   failure [
                     { code: 401, message: '401 Unauthorized' },
@@ -215,12 +229,13 @@ module API
                 params do
                   requires :node_id,
                     type: Integer,
-                    desc: 'The id of the Search::Zoekt::Node'
+                    desc: 'ID of the Zoekt node.'
                   requires :namespace_id,
                     type: Integer,
-                    desc: 'The id of the namespace you want to remove from this node'
+                    desc: 'ID of the namespace to remove from the node.'
                 end
-                route_setting :authorization, permissions: :delete_zoekt_namespace, boundary_type: :instance
+                route_setting :authorization, permissions: :delete_zoekt_namespace, boundary_type: :instance,
+                  assignable_when: [:admin]
                 delete do
                   node = ::Search::Zoekt::Node.find(params[:node_id]) if params[:node_id] > 0
                   namespace = Namespace.find(params[:namespace_id])

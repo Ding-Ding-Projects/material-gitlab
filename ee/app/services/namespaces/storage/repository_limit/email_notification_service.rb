@@ -22,12 +22,12 @@ module Namespaces
           if notification_level == :error
             RepositoryLimitMailer.notify_out_of_storage(
               project_name: project.name,
-              recipients: root_ancestor.owners_emails
+              recipients: recipients
             ).deliver_later
           elsif notification_level == :warning
             RepositoryLimitMailer.notify_limit_warning(
               project_name: project.name,
-              recipients: root_ancestor.owners_emails
+              recipients: recipients
             ).deliver_later
           end
         end
@@ -36,7 +36,21 @@ module Namespaces
 
         attr_reader :project, :root_ancestor
 
+        # @note Under Organization billing the storage pool belongs to the Organization, so its owners are told,
+        #   as product decided on gitlab-org&23736. The email names a project, so without active Organization owners
+        #   it goes to the owners of the project's own top-level group, who can see it.
+        def recipients
+          return root_ancestor.owners_emails unless root_ancestor.organization_billing_namespace
+
+          ::GitlabSubscriptions::OrganizationBilling.owners_emails(root_ancestor.organization).presence ||
+            root_ancestor.owners_emails
+        end
+
+        # @note Every level below needs the project at 90% of its own limit, so the cheap per-project check runs first
+        #   and most size changes skip the purchased storage read, which under Organization billing scans the pool.
         def notification_level
+          return :none if included_storage_usage_ratio < 0.9
+
           if purchased_storage_usage_ratio == 0 || purchased_storage_usage_ratio >= 1
             case included_storage_usage_ratio
             when 0...0.9 then :none
@@ -64,10 +78,12 @@ module Namespaces
         strong_memoize_attr :included_storage_usage_ratio
 
         def purchased_storage_usage_ratio
-          purchased_storage_available = root_ancestor.additional_purchased_storage_size.megabytes
-          purchased_storage_used = root_ancestor.total_repository_size_excess
+          purchased_storage_available = root_ancestor.actual_additional_purchased_storage_size.megabytes
 
           return 0 if purchased_storage_available == 0
+
+          # Runs right after a project's size changes, which the cached pooled excess may not include yet.
+          purchased_storage_used = root_ancestor.actual_repository_size_excess(fresh: true)
 
           BigDecimal(purchased_storage_used) / BigDecimal(purchased_storage_available)
         end

@@ -84,13 +84,27 @@ RSpec.describe Vulnerabilities::BaseBulkUpdateService, feature_category: :vulner
     end
   end
 
-  describe '#authorized_and_ff_enabled_for_all_projects?' do
-    it 'checks if user is authorized for each project' do
-      allow(Project).to receive(:id_in).and_return([instance_double(Project, project_id: 1)])
-      allow(service).to receive(:can?).and_return(true)
+  describe '#authorized_for_project' do
+    let(:project) { vulnerabilities.first.project }
 
-      expect(service.send(:authorized_for_project, nil)).to be_truthy
-      expect(service.send(:authorized_and_ff_enabled_for_all_projects?)).to be_truthy
+    context 'when the user can admin vulnerabilities in the project' do
+      before do
+        stub_ability(current_user, project, admin_vulnerability: true)
+      end
+
+      it 'returns true' do
+        expect(service.send(:authorized_for_project, project)).to be(true)
+      end
+    end
+
+    context 'when the user cannot admin vulnerabilities in the project' do
+      before do
+        stub_ability(current_user, project, admin_vulnerability: false)
+      end
+
+      it 'returns false' do
+        expect(service.send(:authorized_for_project, project)).to be(false)
+      end
     end
   end
 

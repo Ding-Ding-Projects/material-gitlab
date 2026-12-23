@@ -3,7 +3,21 @@ import {
   securityScannerOfProjectValidator,
   itemValidator,
   securityScannerOfGroupValidator,
+  aggregateAnalyzerStatuses,
+  visibleToggleableColumns,
+  filterQueryVariables,
+  visibleScannerGroups,
 } from 'ee/security_inventory/utils';
+import {
+  BUSINESS_LOGIC_KEY,
+  SCANNER_POPOVER_GROUPS,
+  SCANNER_TYPES,
+  SKILLGUARD_KEY,
+  TOGGLEABLE_COLUMNS,
+  SECURITY_ATTRIBUTES_COLUMN,
+  CAPABILITIES_COLUMN,
+  STATUS_FILTER_KEYS,
+} from 'ee/security_inventory/constants';
 
 jest.mock('ee/security_inventory/utils', () => {
   const originalModule = jest.requireActual('ee/security_inventory/utils');
@@ -13,23 +27,105 @@ jest.mock('ee/security_inventory/utils', () => {
   };
 });
 
-describe('getVulnerabilityTotal', () => {
-  it('should return 0 when no vulnerabilities are provided', () => {
-    const result = getVulnerabilityTotal();
-    expect(result).toBe(0);
+describe('visibleToggleableColumns', () => {
+  describe('when the user can read attributes and capabilities are shown', () => {
+    it('offers every toggleable column', () => {
+      expect(visibleToggleableColumns(true, true)).toEqual(TOGGLEABLE_COLUMNS);
+    });
   });
 
-  it('should return the correct total when given specific vulnerability counts', () => {
-    const vulnerabilityCounts = {
-      critical: 3,
-      high: 5,
-      medium: 2,
-      low: 1,
-      info: 0,
-      unknown: 4,
-    };
-    const result = getVulnerabilityTotal(vulnerabilityCounts);
-    expect(result).toBe(15);
+  describe('when the user cannot read attributes', () => {
+    it('omits the security attributes column', () => {
+      const columns = visibleToggleableColumns(false, true);
+
+      expect(columns).not.toContain(SECURITY_ATTRIBUTES_COLUMN);
+      expect(columns).toEqual(
+        TOGGLEABLE_COLUMNS.filter((column) => column.key !== SECURITY_ATTRIBUTES_COLUMN.key),
+      );
+    });
+  });
+
+  it('omits the capabilities column unless it is shown', () => {
+    const columns = visibleToggleableColumns(true);
+
+    expect(columns).not.toContain(CAPABILITIES_COLUMN);
+    expect(columns).toEqual(
+      TOGGLEABLE_COLUMNS.filter((column) => column.key !== CAPABILITIES_COLUMN.key),
+    );
+  });
+});
+
+describe('visibleScannerGroups', () => {
+  it('hides both experiments while their flags are off', () => {
+    const groups = visibleScannerGroups();
+
+    expect(groups).not.toHaveProperty(BUSINESS_LOGIC_KEY);
+    expect(groups).not.toHaveProperty(SKILLGUARD_KEY);
+    expect(Object.keys(groups)).toHaveLength(Object.keys(SCANNER_POPOVER_GROUPS).length - 2);
+  });
+
+  describe('when the bl_security_analyzer flag is on', () => {
+    beforeEach(() => {
+      window.gon.features = { blSecurityAnalyzer: true };
+    });
+
+    it('shows business logic scanning with its label', () => {
+      expect(visibleScannerGroups()[BUSINESS_LOGIC_KEY]).toEqual([BUSINESS_LOGIC_KEY]);
+      expect(SCANNER_TYPES[BUSINESS_LOGIC_KEY].textLabel).toBe('BL');
+    });
+
+    it('still hides skillguard', () => {
+      expect(visibleScannerGroups()).not.toHaveProperty(SKILLGUARD_KEY);
+    });
+  });
+
+  describe('when the skillguard_analyzer flag is on', () => {
+    beforeEach(() => {
+      window.gon.features = { skillguardAnalyzer: true };
+    });
+
+    it('shows skillguard with its label', () => {
+      expect(visibleScannerGroups()[SKILLGUARD_KEY]).toEqual([SKILLGUARD_KEY]);
+      expect(SCANNER_TYPES[SKILLGUARD_KEY].textLabel).toBe('SA');
+    });
+
+    it('still hides business logic scanning', () => {
+      expect(visibleScannerGroups()).not.toHaveProperty(BUSINESS_LOGIC_KEY);
+    });
+  });
+
+  describe('when both flags are on', () => {
+    beforeEach(() => {
+      window.gon.features = { blSecurityAnalyzer: true, skillguardAnalyzer: true };
+    });
+
+    it('shows every scanner group', () => {
+      expect(visibleScannerGroups()).toEqual(SCANNER_POPOVER_GROUPS);
+    });
+  });
+});
+
+describe('getVulnerabilityTotal', () => {
+  describe('when no vulnerabilities are provided', () => {
+    it('should return 0', () => {
+      const result = getVulnerabilityTotal();
+      expect(result).toBe(0);
+    });
+  });
+
+  describe('when given specific vulnerability counts', () => {
+    it('should return the correct total', () => {
+      const vulnerabilityCounts = {
+        critical: 3,
+        high: 5,
+        medium: 2,
+        low: 1,
+        info: 0,
+        unknown: 4,
+      };
+      const result = getVulnerabilityTotal(vulnerabilityCounts);
+      expect(result).toBe(15);
+    });
   });
 
   it('should handle missing fields by defaulting to 0', () => {
@@ -42,9 +138,11 @@ describe('getVulnerabilityTotal', () => {
     expect(result).toBe(6);
   });
 
-  it('should return 0 when passed an empty object', () => {
-    const result = getVulnerabilityTotal({});
-    expect(result).toBe(0);
+  describe('when passed an empty object', () => {
+    it('should return 0', () => {
+      const result = getVulnerabilityTotal({});
+      expect(result).toBe(0);
+    });
   });
 });
 
@@ -94,28 +192,30 @@ describe('securityScannerOfGroupValidator', () => {
   });
 
   describe('complex scenarios', () => {
-    it('returns false when any validation fails', () => {
-      const invalidItems = [
-        { analyzerType: 'SAST' },
-        {
-          analyzerType: 'SAST',
-          notConfigured: 3,
-          success: 2,
-        },
-        {
-          failure: 1,
-          notConfigured: 3,
-          success: 2,
-        },
-        {
-          analyzerType: 2,
-          failure: 1,
-          notConfigured: 3,
-          success: 2,
-        },
-      ];
-      invalidItems.forEach((invalidItem) => {
-        expect(securityScannerOfGroupValidator(invalidItem)).toBe(false);
+    describe('when any validation fails', () => {
+      it('returns false', () => {
+        const invalidItems = [
+          { analyzerType: 'SAST' },
+          {
+            analyzerType: 'SAST',
+            notConfigured: 3,
+            success: 2,
+          },
+          {
+            failure: 1,
+            notConfigured: 3,
+            success: 2,
+          },
+          {
+            analyzerType: 2,
+            failure: 1,
+            notConfigured: 3,
+            success: 2,
+          },
+        ];
+        invalidItems.forEach((invalidItem) => {
+          expect(securityScannerOfGroupValidator(invalidItem)).toBe(false);
+        });
       });
     });
 
@@ -181,54 +281,66 @@ describe('securityScannerOfProjectValidator', () => {
   });
 
   describe('invalid scenarios', () => {
-    it('returns false when object is missing analyzerType', () => {
-      const invalidInput = [{ status: 'SUCCESS' }];
-      expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+    describe('when object is missing analyzerType', () => {
+      it('returns false', () => {
+        const invalidInput = [{ status: 'SUCCESS' }];
+        expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+      });
     });
 
-    it('returns false when analyzerType is not a string', () => {
-      const invalidInput = [{ analyzerType: 123 }];
-      expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+    describe('when analyzerType is not a string', () => {
+      it('returns false', () => {
+        const invalidInput = [{ analyzerType: 123 }];
+        expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+      });
     });
 
-    it('returns false when status is not a string', () => {
-      const invalidInput = [
-        {
-          analyzerType: 'SAST',
-          status: 123,
-        },
-      ];
-      expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+    describe('when status is not a string', () => {
+      it('returns false', () => {
+        const invalidInput = [
+          {
+            analyzerType: 'SAST',
+            status: 123,
+          },
+        ];
+        expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+      });
     });
 
-    it('returns false when buildId is not a string', () => {
-      const invalidInput = [
-        {
-          analyzerType: 'SAST',
-          buildId: 123,
-        },
-      ];
-      expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+    describe('when buildId is not a string', () => {
+      it('returns false', () => {
+        const invalidInput = [
+          {
+            analyzerType: 'SAST',
+            buildId: 123,
+          },
+        ];
+        expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+      });
     });
 
-    it('returns false when lastCall is not a string', () => {
-      const invalidInput = [
-        {
-          analyzerType: 'SAST',
-          lastCall: 123,
-        },
-      ];
-      expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+    describe('when lastCall is not a string', () => {
+      it('returns false', () => {
+        const invalidInput = [
+          {
+            analyzerType: 'SAST',
+            lastCall: 123,
+          },
+        ];
+        expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+      });
     });
 
-    it('returns false when updatedAt is not a string', () => {
-      const invalidInput = [
-        {
-          analyzerType: 'SAST',
-          updatedAt: 123,
-        },
-      ];
-      expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+    describe('when updatedAt is not a string', () => {
+      it('returns false', () => {
+        const invalidInput = [
+          {
+            analyzerType: 'SAST',
+            updatedAt: 123,
+          },
+        ];
+        expect(securityScannerOfProjectValidator(invalidInput)).toBe(false);
+      });
     });
 
     it('returns false for non-object items', () => {
@@ -258,50 +370,64 @@ describe('itemValidator', () => {
   });
 
   describe('analyzerStatuses validation', () => {
-    it('returns true when analyzerStatuses is a valid array', () => {
-      const validAnalyzerStatuses = [{ analyzerType: 'SAST' }];
-      securityScannerOfProjectValidator.mockReturnValue(true);
-      const item = { analyzerStatuses: validAnalyzerStatuses };
-      expect(itemValidator(item)).toBe(true);
+    describe('when analyzerStatuses is a valid array', () => {
+      it('returns true', () => {
+        const validAnalyzerStatuses = [{ analyzerType: 'SAST' }];
+        securityScannerOfProjectValidator.mockReturnValue(true);
+        const item = { analyzerStatuses: validAnalyzerStatuses };
+        expect(itemValidator(item)).toBe(true);
+      });
     });
 
-    it('returns false when analyzerStatuses is not an array', () => {
-      const item = { analyzerStatuses: 'not an array' };
-      expect(itemValidator(item)).toBe(false);
+    describe('when analyzerStatuses is not an array', () => {
+      it('returns false', () => {
+        const item = { analyzerStatuses: 'not an array' };
+        expect(itemValidator(item)).toBe(false);
+      });
     });
 
-    it('returns false when securityScannerOfProjectValidator fails', () => {
-      const invalidAnalyzerStatuses = [{ invalid: 'object' }];
-      securityScannerOfProjectValidator.mockReturnValue(false);
-      const item = { analyzerStatuses: invalidAnalyzerStatuses };
-      expect(itemValidator(item)).toBe(false);
-    });
-  });
-
-  describe('path validation', () => {
-    it('returns true when path is a string', () => {
-      const item = { path: 'valid/path' };
-      expect(itemValidator(item)).toBe(true);
-    });
-
-    it('returns false when path is not a string', () => {
-      const invalidItems = [{ path: 123 }, { path: null }, { path: {} }];
-      invalidItems.forEach((item) => {
+    describe('when securityScannerOfProjectValidator fails', () => {
+      it('returns false', () => {
+        const invalidAnalyzerStatuses = [{ invalid: 'object' }];
+        securityScannerOfProjectValidator.mockReturnValue(false);
+        const item = { analyzerStatuses: invalidAnalyzerStatuses };
         expect(itemValidator(item)).toBe(false);
       });
     });
   });
 
-  describe('webUrl validation', () => {
-    it('returns true when webUrl is a string', () => {
-      const item = { webUrl: 'https://example.com' };
-      expect(itemValidator(item)).toBe(true);
+  describe('path validation', () => {
+    describe('when path is a string', () => {
+      it('returns true', () => {
+        const item = { path: 'valid/path' };
+        expect(itemValidator(item)).toBe(true);
+      });
     });
 
-    it('returns false when webUrl is not a string', () => {
-      const invalidItems = [{ webUrl: 123 }, { webUrl: null }, { webUrl: {} }];
-      invalidItems.forEach((item) => {
-        expect(itemValidator(item)).toBe(false);
+    describe('when path is not a string', () => {
+      it('returns false', () => {
+        const invalidItems = [{ path: 123 }, { path: null }, { path: {} }];
+        invalidItems.forEach((item) => {
+          expect(itemValidator(item)).toBe(false);
+        });
+      });
+    });
+  });
+
+  describe('webPath validation', () => {
+    describe('when webPath is a string', () => {
+      it('returns true', () => {
+        const item = { webPath: '/group/project' };
+        expect(itemValidator(item)).toBe(true);
+      });
+    });
+
+    describe('when webPath is not a string', () => {
+      it('returns false', () => {
+        const invalidItems = [{ webPath: 123 }, { webPath: null }, { webPath: {} }];
+        invalidItems.forEach((item) => {
+          expect(itemValidator(item)).toBe(false);
+        });
       });
     });
   });
@@ -310,38 +436,182 @@ describe('itemValidator', () => {
     it('returns true for an object with multiple valid properties', () => {
       const validItem = {
         path: 'valid/path',
-        webUrl: 'https://example.com',
+        webPath: '/group/project',
         analyzerStatuses: [{ analyzerType: 'SAST' }],
       };
       securityScannerOfProjectValidator.mockReturnValue(true);
       expect(itemValidator(validItem)).toBe(true);
     });
 
-    it('returns false when any validation fails', () => {
-      const invalidItems = [
-        { path: 123, webUrl: 'https://example.com' },
-        { path: 'valid/path', webUrl: 123 },
-        {
-          path: 'valid/path',
-          webUrl: 'https://example.com',
-          analyzerStatuses: [{ invalid: 'object' }],
-        },
-      ];
-      invalidItems.forEach((item) => {
-        if (item.analyzerStatuses) {
-          securityScannerOfProjectValidator.mockReturnValue(false);
-        }
-        expect(itemValidator(item)).toBe(false);
+    describe('when any validation fails', () => {
+      it('returns false', () => {
+        const invalidItems = [
+          { path: 123, webPath: '/group/project' },
+          { path: 'valid/path', webPath: 123 },
+          {
+            path: 'valid/path',
+            webPath: '/group/project',
+            analyzerStatuses: [{ invalid: 'object' }],
+          },
+        ];
+        invalidItems.forEach((item) => {
+          if (item.analyzerStatuses) {
+            securityScannerOfProjectValidator.mockReturnValue(false);
+          }
+          expect(itemValidator(item)).toBe(false);
+        });
       });
     });
 
     it('allows additional properties', () => {
       const itemWithUnexpectedProps = {
         path: 'valid/path',
-        webUrl: 'https://example.com',
+        webPath: '/group/project',
         unexpectedProp: 'value',
       };
       expect(itemValidator(itemWithUnexpectedProps)).toBe(true);
+    });
+  });
+});
+
+describe('aggregateAnalyzerStatuses', () => {
+  const statusFor = (analyzerType, counts = {}) => ({
+    analyzerType,
+    success: 0,
+    failure: 0,
+    stale: 0,
+    notConfigured: 0,
+    ...counts,
+  });
+
+  it('returns an empty object for no requested types', () => {
+    expect(aggregateAnalyzerStatuses([statusFor('SAST')], [])).toEqual({});
+  });
+
+  it('combines the counts of the requested types', () => {
+    const statuses = [
+      statusFor('SAST', { success: 5, failure: 1 }),
+      statusFor('DAST', { success: 2, stale: 3 }),
+    ];
+
+    expect(aggregateAnalyzerStatuses(statuses, ['SAST', 'DAST'])).toMatchObject({
+      success: 7,
+      failure: 1,
+      stale: 3,
+      notConfigured: 0,
+    });
+  });
+
+  it('returns zero for a type with no matching status', () => {
+    expect(aggregateAnalyzerStatuses([], ['DAST'])).toMatchObject({
+      success: 0,
+      failure: 0,
+      stale: 0,
+      notConfigured: 0,
+    });
+  });
+
+  it.each([
+    ['SAST', 'SAST_ADVANCED'],
+    ['CONTAINER_SCANNING', 'CONTAINER_SCANNING_FOR_REGISTRY'],
+  ])('combines %s and its merged %s into one count', (primary, merged) => {
+    const statuses = [statusFor(primary, { success: 5 }), statusFor(merged, { success: 5 })];
+
+    expect(aggregateAnalyzerStatuses(statuses, [primary, merged])).toMatchObject({ success: 5 });
+  });
+
+  it('reads both secret detection types from one status', () => {
+    const statuses = [statusFor('SECRET_DETECTION', { success: 9 })];
+
+    expect(
+      aggregateAnalyzerStatuses(statuses, [
+        'SECRET_DETECTION_PIPELINE_BASED',
+        'SECRET_DETECTION_SECRET_PUSH_PROTECTION',
+      ]),
+    ).toMatchObject({ success: 9 });
+  });
+
+  it('returns the most recent update across statuses', () => {
+    const statuses = [
+      statusFor('SAST', { updatedAt: '2026-01-01T00:00:00Z' }),
+      statusFor('DAST', { updatedAt: '2026-06-01T00:00:00Z' }),
+    ];
+
+    expect(aggregateAnalyzerStatuses(statuses, ['SAST', 'DAST']).updatedAt).toBe(
+      '2026-06-01T00:00:00Z',
+    );
+  });
+
+  it('handles missing analyzer statuses', () => {
+    expect(aggregateAnalyzerStatuses(undefined, ['SAST'])).toMatchObject({ success: 0 });
+  });
+
+  it('returns no counts for fully de-duplicated types', () => {
+    expect(
+      aggregateAnalyzerStatuses([statusFor('SAST', { success: 5 })], ['SAST_ADVANCED']),
+    ).toEqual({
+      analyzerType: undefined,
+      updatedAt: undefined,
+    });
+  });
+});
+
+describe('filterQueryVariables', () => {
+  const noStatusFilters = Object.fromEntries(STATUS_FILTER_KEYS.map((key) => [key, null]));
+
+  it('returns default filters for empty input', () => {
+    expect(filterQueryVariables()).toEqual({
+      search: '',
+      hasSearch: false,
+      securityAnalyzerFilters: [],
+      vulnerabilityCountFilters: [],
+      attributeFilters: [],
+      triggerType: null,
+      hasTriageCoverage: null,
+      ...noStatusFilters,
+    });
+  });
+
+  it('keeps the analyzer filters from the search bar', () => {
+    const searchBarFilter = { analyzerType: 'DAST', status: 'SUCCESS' };
+
+    const { securityAnalyzerFilters } = filterQueryVariables({
+      filters: { securityAnalyzerFilters: [searchBarFilter] },
+    });
+
+    expect(securityAnalyzerFilters).toEqual([searchBarFilter]);
+  });
+
+  it('passes through search, filters and hasSearch', () => {
+    expect(
+      filterQueryVariables({
+        filters: {
+          search: 'gitlab',
+          vulnerabilityCountFilters: [{ severity: 'CRITICAL' }],
+          attributeFilters: [{ id: 1 }],
+        },
+        hasSearch: true,
+      }),
+    ).toMatchObject({
+      search: 'gitlab',
+      hasSearch: true,
+      vulnerabilityCountFilters: [{ severity: 'CRITICAL' }],
+      attributeFilters: [{ id: 1 }],
+    });
+  });
+
+  it('passes the trigger type from the capabilities filter', () => {
+    expect(
+      filterQueryVariables({ filters: { triggerType: 'SBOM_INGESTED' }, hasSearch: true }),
+    ).toMatchObject({ triggerType: 'SBOM_INGESTED' });
+  });
+
+  it('sets one status filter true and the rest null', () => {
+    const [statusKey] = STATUS_FILTER_KEYS;
+
+    expect(filterQueryVariables({ filters: { [statusKey]: true } })).toMatchObject({
+      ...noStatusFilters,
+      [statusKey]: true,
     });
   });
 });

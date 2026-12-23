@@ -4,15 +4,13 @@ module EE
   module UserPreference
     extend ActiveSupport::Concern
 
-    # Derived from the single source of truth in Ai::Orbit::Settings::SUBSETTINGS.
-    # Used by the preferences controller to permit subsetting params and
-    # to define dynamic accessors below.
     ORBIT_SUBSETTINGS = ::Ai::Orbit::Settings::SUBSETTINGS.values.freeze
 
     prepended do
       extend ::Gitlab::Utils::Override
 
-      belongs_to :default_duo_add_on_assignment, class_name: 'GitlabSubscriptions::UserAddOnAssignment', optional: true
+      belongs_to :default_duo_add_on_assignment, class_name: '::GitlabSubscriptions::UserAddOnAssignment',
+        optional: true
       belongs_to :duo_default_namespace, class_name: 'Namespace', optional: true
       belongs_to :knowledge_graph_governing_namespace, class_name: 'Namespace', optional: true
 
@@ -30,19 +28,21 @@ module EE
 
       def duo_default_namespace_candidates
         if ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only)
-          membership_uids = GitlabSubscriptions::AddOn.uids_for_names([:duo_core, :gitlab_credits])
+          membership_uids = ::GitlabSubscriptions::SystemDefined::AddOn.uids_for_names([:duo_core, :gitlab_credits])
           duo_assignable_uids =
-            GitlabSubscriptions::AddOn.uids_for_names(::GitlabSubscriptions::AddOn::SEAT_ASSIGNABLE_DUO_ADD_ONS)
-          add_on_uid_column = GitlabSubscriptions::AddOnPurchase.arel_table[:subscription_add_on_uid]
+            ::GitlabSubscriptions::SystemDefined::AddOn.uids_for_names(
+              ::GitlabSubscriptions::SystemDefined::AddOn::SEAT_ASSIGNABLE_DUO_ADD_ONS
+            )
+          add_on_uid_column = ::GitlabSubscriptions::AddOnPurchase.arel_table[:subscription_add_on_uid]
 
-          namespace_ids_subquery = GitlabSubscriptions::AddOnPurchase
+          namespace_ids_subquery = ::GitlabSubscriptions::AddOnPurchase
             .for_duo_add_ons
             .active.for_user(user)
             .left_outer_joins(:assigned_users)
             .where(
               add_on_uid_column.in(membership_uids).or(
                 add_on_uid_column.in(duo_assignable_uids)
-                  .and(GitlabSubscriptions::UserAddOnAssignment.arel_table[:id].not_eq(nil))
+                  .and(::GitlabSubscriptions::UserAddOnAssignment.arel_table[:id].not_eq(nil))
               )
             )
             .distinct
@@ -63,22 +63,16 @@ module EE
       # EE:SaaS - namespace with seats for SAAS purpose only
       # See https://gitlab.com/gitlab-org/gitlab/-/issues/557584
       def eligible_duo_add_on_assignments
-        assignable_enum_value = ::GitlabSubscriptions::AddOn.names.values_at(
-          *::GitlabSubscriptions::AddOn::SEAT_ASSIGNABLE_DUO_ADD_ONS
+        assignable_enum_value = ::GitlabSubscriptions::SystemDefined::AddOn.names.values_at(
+          *::GitlabSubscriptions::SystemDefined::AddOn::SEAT_ASSIGNABLE_DUO_ADD_ONS
         )
 
-        GitlabSubscriptions::UserAddOnAssignment
+        ::GitlabSubscriptions::UserAddOnAssignment
                                     .by_user(user)
                                     .with_namespaces
-                                    .joins(add_on_purchase: :add_on)
-                                    .where(add_on_purchase: { subscription_add_ons: { name: assignable_enum_value } })
+                                    .joins(:add_on_purchase)
+                                    .where(add_on_purchase: { subscription_add_on_uid: assignable_enum_value })
                                     .where.not(add_on_purchase: { namespace_id: nil })
-      end
-
-      def distinct_eligible_duo_add_on_assignments
-        distinct_query = 'DISTINCT ON (add_on_purchase.namespace_id) subscription_user_add_on_assignments.*'
-
-        eligible_duo_add_on_assignments.select(distinct_query)
       end
 
       def check_seat_for_default_duo_assigment
@@ -88,10 +82,6 @@ module EE
 
         errors.add(:default_duo_add_on_assignment_id,
           "No Duo seat assignments with namespace found with ID #{default_duo_add_on_assignment_id}")
-      end
-
-      def no_eligible_duo_add_on_assignments?
-        eligible_duo_add_on_assignments.none?
       end
 
       def duo_default_namespace_with_fallback
@@ -120,29 +110,17 @@ module EE
         super
       end
 
-      # ---- Orbit settings accessors ----
-      # The main `enabled` flag is a killswitch for all Orbit functionality.
-      # Subsettings default to true when the killswitch is on so existing
-      # opt-in users keep all flows.
+      def effective_orbit_settings
+        enabled = ::Ai::Orbit::Settings.orbit_in_duo_on?(user)
+        subsettings = EE::UserPreference::ORBIT_SUBSETTINGS.index_with do |key|
+          enabled && orbit_settings.fetch(key, true)
+        end
 
-      def orbit_enabled
-        orbit_settings.fetch('enabled', false)
-      end
-
-      def orbit_enabled=(value)
-        cast_value = ActiveModel::Type::Boolean.new.cast(value)
-
-        self.orbit_settings = orbit_settings.merge('enabled' => cast_value)
+        { 'enabled' => enabled }.merge(subsettings)
       end
 
       EE::UserPreference::ORBIT_SUBSETTINGS.each do |key|
         define_method(key) do
-          # Subsettings only apply when the main killswitch is on. When the
-          # killswitch is off, subsettings always read as false. When the
-          # killswitch is on but the subsetting key is absent, default to true
-          # so users who opt in get all Orbit features by default.
-          return false unless orbit_enabled
-
           orbit_settings.fetch(key, true)
         end
 
@@ -154,7 +132,9 @@ module EE
       end
 
       def knowledge_graph_governing_namespace_with_fallback
-        knowledge_graph_governing_namespace || knowledge_graph_governing_namespace_finder.single_candidate_fallback
+        knowledge_graph_governing_namespace ||
+          knowledge_graph_governing_namespace_finder.single_candidate_fallback ||
+          internal_team_member_knowledge_graph_namespace
       end
 
       override :knowledge_graph_governing_namespace
@@ -182,8 +162,14 @@ module EE
         errors.add(:knowledge_graph_governing_namespace_id)
       end
 
+      def internal_team_member_knowledge_graph_namespace
+        return unless user.gitlab_team_member?
+
+        knowledge_graph_governing_namespace_finder.candidates.find_by(path: ::Gitlab::Com::GITLAB_COM_GROUP)
+      end
+
       def knowledge_graph_governing_namespace_finder
-        ::Analytics::KnowledgeGraph::GoverningNamespaceFinder.new(user)
+        ::Analytics::KnowledgeGraph::GoverningNamespaceFinder.for(user)
       end
     end
   end

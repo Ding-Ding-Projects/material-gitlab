@@ -3,14 +3,15 @@
 module Security
   module SecurityOrchestrationPolicies
     class SyncPolicyEventService < BaseProjectPolicyService
-      def initialize(project:, security_policy:, event:)
+      def initialize(project:, security_policy:, event:, defer_policy_mr_sync: false)
         super(project: project, security_policy: security_policy)
         @event = event
+        @defer_policy_mr_sync = defer_policy_mr_sync
       end
 
       def execute
         if policy_disabled_or_scope_inapplicable?
-          unlink_policy
+          unlink_policy_if_needed(defer_policy_mr_sync: defer_policy_mr_sync)
         else
           case event
           when Projects::ComplianceFrameworkChangedEvent,
@@ -29,13 +30,19 @@ module Security
       private
 
       def resync_policy
-        unlink_policy(skip_delete_worker: true)
-        link_policy
+        # The unlink sweep finds no rules left to copy, and the link sweep re-enqueues the same evaluation jobs
+        unlink_policy_if_needed(skip_delete_worker: true, defer_policy_mr_sync: true)
+        link_policy(defer_policy_mr_sync: defer_policy_mr_sync)
       end
 
       def converge_policy
-        link_policy
+        # Non-approval policies have no merge request rules to sweep.
+        return link_policy unless security_policy.type_approval_policy?
+
+        # Sweep once, after the rules are updated, not also after linking
+        link_policy(defer_policy_mr_sync: true)
         sync_approval_policy_rules
+        sync_project_finding_enrichments
       end
 
       def sync_policy_for_security_attribute(event)
@@ -43,14 +50,14 @@ module Security
           return
         end
 
-        if scope_applicable?
-          link_policy
-        else
-          unlink_policy
-        end
+        link_policy
       end
 
-      attr_reader :event
+      def unlink_policy_if_needed(**args)
+        unlink_policy(**args) if unlink_policy_needed?
+      end
+
+      attr_reader :event, :defer_policy_mr_sync
     end
   end
 end

@@ -3,6 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Database::Partitioning::DetachedPartitionDropper, feature_category: :database do
+  include Database::PartitioningHelpers
   include Database::TableSchemaHelpers
 
   subject(:dropper) { described_class.new }
@@ -95,6 +96,15 @@ RSpec.describe Gitlab::Database::Partitioning::DetachedPartitionDropper, feature
         expect(table_oid(:_test_partition)).to be_nil
       end
 
+      it 'names itself on the info lines it logs' do
+        allow(Gitlab::AppLogger).to receive(:info)
+
+        dropper.perform
+
+        expect(Gitlab::AppLogger).to have_received(:info)
+          .with(hash_including('class_name' => described_class.name)).at_least(:twice)
+      end
+
       context 'removing foreign keys' do
         it 'removes foreign keys from the table before dropping it' do
           expect(dropper).to receive(:drop_detached_partition).and_wrap_original do |drop_method, partition|
@@ -128,7 +138,7 @@ RSpec.describe Gitlab::Database::Partitioning::DetachedPartitionDropper, feature
 
         context 'when another process drops the partition' do
           it 'skips dropping the foreign key' do
-            expect(dropper).to receive(:drop_foreign_key_if_present).and_wrap_original do |drop_meth, *args|
+            expect(dropper).to receive(:drop_foreign_key_if_present).and_wrap_original do |_drop_meth, *_args|
               connection.execute('drop table gitlab_partitions_dynamic._test_partition')
               Postgresql::DetachedPartition.where(table_name: :_test_partition).delete_all
             end
@@ -194,6 +204,83 @@ RSpec.describe Gitlab::Database::Partitioning::DetachedPartitionDropper, feature
 
           expect(table_oid(:_test_partition)).not_to be_nil
         end
+      end
+    end
+
+    context 'when the detach of the partition has not finalized' do
+      let(:partition_identifier) { "#{Gitlab::Database::DYNAMIC_PARTITIONS_SCHEMA}._test_partition" }
+
+      before do
+        create_partition(
+          name: :_test_partition,
+          from: 2.months.ago,
+          to: 1.month.ago.beginning_of_month,
+          attached: true,
+          drop_after: 1.second.ago
+        )
+
+        mark_pending_detach(:_test_partition)
+      end
+
+      it 'warns and keeps the pending partition and its scheduled drop' do
+        allow(Gitlab::AppLogger).to receive(:warn)
+        expect(Gitlab::AppLogger).to receive(:warn).with(hash_including(
+          'message' => 'Skipped dropping a pending detach partition: the finalizer has not finalized it',
+          'partition_name' => '_test_partition'
+        ))
+
+        dropper.perform
+
+        expect_partition_present(:_test_partition)
+        expect(Gitlab::Database::PostgresPartition.for_identifier(partition_identifier).first)
+          .to have_attributes(pending_detach: true)
+      end
+    end
+
+    context 'when the partition has a foreign key to a partitioned table' do
+      let(:schema) { Gitlab::Database::DYNAMIC_PARTITIONS_SCHEMA }
+
+      before do
+        connection.execute(<<~SQL)
+          CREATE TABLE _test_referenced_partitioned_table (
+            id bigint NOT NULL,
+            partition_id bigint NOT NULL,
+            PRIMARY KEY (id, partition_id)
+          ) PARTITION BY LIST (partition_id);
+
+          CREATE TABLE #{schema}._test_referenced_partition_1
+            PARTITION OF _test_referenced_partitioned_table FOR VALUES IN (1);
+          CREATE TABLE #{schema}._test_referenced_partition_2
+            PARTITION OF _test_referenced_partitioned_table FOR VALUES IN (2);
+
+          CREATE TABLE _test_referencing_table (
+            id bigint NOT NULL,
+            partition_id bigint NOT NULL,
+            CONSTRAINT fk_referenced_partitioned FOREIGN KEY (partition_id, id)
+              REFERENCES _test_referenced_partitioned_table (partition_id, id)
+          ) PARTITION BY LIST (partition_id);
+
+          CREATE TABLE #{schema}._test_referencing_partition_1
+            PARTITION OF _test_referencing_table FOR VALUES IN (1);
+
+          ALTER TABLE _test_referencing_table DETACH PARTITION #{schema}._test_referencing_partition_1;
+        SQL
+
+        Postgresql::DetachedPartition.create!(table_name: '_test_referencing_partition_1', drop_after: 1.second.ago)
+      end
+
+      it 'drops the partition' do
+        inherited_foreign_keys = Gitlab::Database::PostgresForeignKey
+          .by_constrained_table_identifier("#{schema}._test_referencing_partition_1")
+          .where(is_inherited: true)
+
+        # The detach generates one inherited key per referenced partition, and Postgres refuses to drop those directly
+        expect(inherited_foreign_keys.count).to eq(2)
+        expect(Gitlab::AppLogger).not_to receive(:error)
+
+        dropper.perform
+
+        expect_partition_removed(:_test_referencing_partition_1)
       end
     end
 
@@ -280,6 +367,35 @@ RSpec.describe Gitlab::Database::Partitioning::DetachedPartitionDropper, feature
         attached: false,
         drop_after: 1.day.from_now
       )
+
+      dropper.drop_all_detached_partitions!
+
+      expect_partition_removed(:_test_partition)
+    end
+
+    it 'leaves a partition that is still attached in place' do
+      create_partition(
+        name: :_test_partition,
+        from: 2.months.ago,
+        to: 1.month.ago,
+        attached: true,
+        drop_after: 1.day.from_now
+      )
+
+      dropper.drop_all_detached_partitions!
+
+      expect_partition_present(:_test_partition)
+    end
+
+    it 'drops a partition whose detach has not finalized' do
+      create_partition(
+        name: :_test_partition,
+        from: 2.months.ago,
+        to: 1.month.ago,
+        attached: true,
+        drop_after: 1.day.from_now
+      )
+      mark_pending_detach(:_test_partition)
 
       dropper.drop_all_detached_partitions!
 

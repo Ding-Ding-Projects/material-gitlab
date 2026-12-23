@@ -8,12 +8,7 @@ RSpec.describe Projects::JobsController, feature_category: :continuous_integrati
 
     context 'when requesting JSON' do
       let_it_be(:user) { create(:user) }
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:project, freeze: false) { create(:project) }
+      let_it_be_with_reload(:project) { create(:project) }
 
       let(:merge_request) { create(:merge_request, source_project: project) }
       let_it_be(:runner) { create(:ci_runner, :instance, description: 'Shared runner') }
@@ -25,7 +20,7 @@ RSpec.describe Projects::JobsController, feature_category: :continuous_integrati
         sign_in(user)
 
         allow_next_instance_of(Ci::Build) do |instance|
-          allow(instance).to receive(:merge_request).and_return(merge_request)
+          allow(instance).to receive(:oldest_merge_request_for_commit).and_return(merge_request)
         end
       end
 
@@ -100,7 +95,7 @@ RSpec.describe Projects::JobsController, feature_category: :continuous_integrati
           expect(json_response['runners']['quota']['limit']).to eq 2
         end
 
-        context 'the environment is protected' do
+        context 'when the environment is protected' do
           before do
             stub_licensed_features(protected_environments: true)
             create(:protected_environment, project: project)
@@ -115,7 +110,7 @@ RSpec.describe Projects::JobsController, feature_category: :continuous_integrati
             expect(response).to match_response_schema('job/job_details', dir: 'ee')
           end
 
-          context 'anonymous user' do
+          context 'as anonymous user' do
             before do
               sign_out(user)
             end
@@ -131,11 +126,6 @@ RSpec.describe Projects::JobsController, feature_category: :continuous_integrati
       end
 
       context 'when project is private' do
-        # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-        # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-        # subject, or an in-memory mutation that survives reload/refind). Do not
-        # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-        # (see gitlab-org/gitlab#602925).
         let_it_be(:project, freeze: false) { create(:project, :private) }
 
         shared_examples 'returns nil quota' do

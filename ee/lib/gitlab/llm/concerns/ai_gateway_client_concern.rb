@@ -33,6 +33,8 @@ module Gitlab
         private
 
         def perform_ai_gateway_request!(user:, tracking_context: {})
+          base_url = base_url_from_feature_setting(user)
+
           client = ::Gitlab::Llm::AiGateway::Client.new(
             user,
             unit_primitive_name: unit_primitive_name,
@@ -43,7 +45,7 @@ module Gitlab
           )
 
           response = client.complete_prompt(
-            base_url: base_url_from_feature_setting(user),
+            base_url: base_url,
             prompt_name: prompt_name,
             inputs: inputs,
             prompt_version: prompt_version_or_default(user),
@@ -62,7 +64,7 @@ module Gitlab
           feature_setting = selected_feature_setting(user)
           is_self_hosted = feature_setting&.self_hosted? || false
 
-          return prompt_version if prompt_version && (!is_self_hosted && !::Ai::AmazonQ.connected?)
+          return prompt_version if prompt_version && !is_self_hosted && !::Ai::AmazonQ.connected?
 
           metadata = model_metadata(user)
           model_family = metadata&.dig(:name)
@@ -77,7 +79,7 @@ module Gitlab
         end
 
         def base_url_from_feature_setting(user)
-          selected_feature_setting(user)&.base_url || ::Gitlab::AiGateway.url
+          ::Gitlab::AiGateway.request_url!(selected_feature_setting(user), unit_primitive: unit_primitive_name)
         end
 
         def selected_feature_setting(user)
@@ -102,7 +104,22 @@ module Gitlab
         end
 
         def model_metadata(user)
-          ::Gitlab::Llm::AiGateway::ModelMetadata.new(feature_setting: selected_feature_setting(user)).to_params
+          strong_memoize_with(:model_metadata, user) do
+            feature_setting = selected_feature_setting(user)
+            # A trial can save a gated model in group settings: drop it so the gateway
+            # uses its own default instead.
+            feature_setting = nil if credit_gated_model?(user, feature_setting)
+
+            ::Gitlab::Llm::AiGateway::ModelMetadata.new(feature_setting: feature_setting, user: user).to_params
+          end
+        end
+
+        def credit_gated_model?(user, feature_setting)
+          return false unless feature_setting
+
+          ::Ai::ModelSelection::UserModelSelection
+            .for(user, feature_setting: feature_setting)
+            .credit_gated?(feature_setting.try(:offered_model_ref))
         end
 
         # Must be overridden by subclasses to specify the UP name.

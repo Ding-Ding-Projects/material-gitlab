@@ -30,7 +30,7 @@ RSpec::Matchers.define :require_graphql_authorizations do |*expected|
   end
 end
 
-RSpec::Matchers.define :have_graphql_fields do |*expected|
+RSpec::Matchers.define :have_graphql_fields do |*_expected|
   def expected_field_names
     Array.wrap(expected).map { |name| GraphqlHelpers.fieldnamerize(name) }
   end
@@ -141,13 +141,13 @@ RSpec::Matchers.define :have_graphql_mutation do |mutation_class|
 end
 
 # note: connection arguments do not have to be named, they will be inferred.
-RSpec::Matchers.define :have_graphql_arguments do |*expected|
+RSpec::Matchers.define :have_graphql_arguments do |*_expected|
   include GraphqlHelpers
 
   match do |field|
     names = expected_names(field)
 
-    expect(field.arguments.keys).to contain_exactly(*names)
+    expect(field.arguments.keys).to match_array(names)
   end
 
   failure_message do |field|
@@ -182,7 +182,7 @@ RSpec::Matchers.define :have_graphql_arguments do |*expected|
   end
 end
 
-RSpec::Matchers.define :include_graphql_arguments do |*expected|
+RSpec::Matchers.define :include_graphql_arguments do |*_expected|
   include GraphqlHelpers
 
   match do |field|
@@ -325,7 +325,7 @@ RSpec::Matchers.define :have_graphql_name do |expected|
     end
   end
 
-  failure_message do |object|
+  failure_message do |_object|
     if expected.present?
       @error
     else
@@ -354,7 +354,7 @@ RSpec::Matchers.define :have_graphql_description do |expected|
     end
   end
 
-  failure_message do |object|
+  failure_message do |_object|
     if expected.present?
       @error
     else

@@ -8,6 +8,7 @@ module Emails
       @current_user = @user = User.find(user_id)
       @target_url = user_url(@user)
       @token = token
+      @organization_path = @user.organization.scoped_path # rubocop:disable Gitlab/AvoidUserOrganization -- the set password link must resolve to the user's own organization
       email_with_layout(to: @user.notification_email_or_default, subject: subject("Account was created for you"))
     end
 
@@ -63,6 +64,19 @@ module Emails
     end
     # rubocop: enable CodeReuse/ActiveRecord
 
+    def updated_gpg_key_email(gpg_key_id, subkey_fingerprints, user_ids)
+      @gpg_key = GpgKey.find_by_id(gpg_key_id)
+
+      return unless @gpg_key
+
+      @subkey_fingerprints = subkey_fingerprints
+      @user_ids = user_ids
+      @current_user = @user = @gpg_key.user
+      @target_url = user_url(@user)
+      email_with_layout(to: @user.notification_email_or_default,
+        subject: subject(_("GPG key in your account was updated")))
+    end
+
     # resource owners are sent mail about expiring access tokens which belong to a bot user
     def bot_resource_access_token_about_to_expire_email(recipient, resource, token_name, params = {})
       params = params.with_indifferent_access
@@ -82,8 +96,9 @@ module Emails
         to: recipient.notification_email_or_default,
         subject: subject(
           safe_format(
-            _("Your resource access tokens will expire in %{days_to_expire} or less"),
-            days_to_expire: pluralize(@days_to_expire, _('day'))
+            n_("Your resource access tokens will expire in %{count} day or less",
+              "Your resource access tokens will expire in %{count} days or less", @days_to_expire),
+            count: @days_to_expire
           )
         )
       )
@@ -115,9 +130,8 @@ module Emails
       email_with_layout(
         to: @user.notification_email_or_default,
         subject: subject(
-          _("Your personal access tokens will expire in %{days_to_expire} days or less") % {
-            days_to_expire: @days_to_expire
-          }
+          format(_("Your personal access tokens will expire in %{days_to_expire} days or less"),
+            days_to_expire: @days_to_expire)
         )
       )
     end
@@ -175,9 +189,7 @@ module Emails
       email_with_layout(
         to: @user.notification_email_or_default,
         subject: subject(
-          _("Your deploy token will expire in %{days_to_expire} days or less") % {
-            days_to_expire: @days_to_expire
-          }
+          format(_("Your deploy token will expire in %{days_to_expire} days or less"), days_to_expire: @days_to_expire)
         )
       )
     end
@@ -212,7 +224,7 @@ module Emails
 
       email_with_layout(
         to: @user.notification_email_or_default,
-        subject: subject(_("%{host} sign-in from new location") % { host: Gitlab.config.gitlab.host }))
+        subject: subject(format(_("%{host} sign-in from new location"), host: Gitlab.config.gitlab.host)))
     end
 
     def two_factor_otp_attempt_failed_email(user, ip, time = Time.current)
@@ -223,9 +235,8 @@ module Emails
       email_with_layout(
         to: @user.notification_email_or_default,
         subject: subject(
-          _("Attempted sign in to %{host} using an incorrect verification code") % {
-            host: Gitlab.config.gitlab.host
-          }
+          format(_("Attempted sign in to %{host} using an incorrect verification code"),
+            host: Gitlab.config.gitlab.host)
         )
       )
     end
@@ -299,18 +310,6 @@ module Emails
       email_with_layout(to: @user.notification_email_or_default, subject: subject(_("New email address added")))
     end
 
-    def saml_extern_uid_changed_email(user, group_name)
-      return unless user
-
-      @user = user
-      @group_name = group_name
-
-      email_with_layout(
-        to: @user.notification_email_or_default,
-        subject: subject(_("SAML authentication identifier changed"))
-      )
-    end
-
     def new_achievement_email(user, achievement, user_achievement)
       return unless user&.active?
 
@@ -318,15 +317,16 @@ module Emails
       @achievement = achievement
       @user_achievement = user_achievement
 
-      token = @user_achievement.signed_id(purpose: :achievement_action, expires_in: 30.days)
-      @accept_url = accept_awarded_achievement_url(id: token)
+      unless @user_achievement.show_on_profile?
+        token = @user_achievement.signed_id(purpose: :achievement_action, expires_in: 30.days)
+        @accept_url = accept_awarded_achievement_url(id: token)
+      end
 
       email_with_layout(
         to: @user.notification_email_or_default,
         subject: subject(
-          s_("Achievements|%{namespace_full_path} awarded you the %{achievement_name} achievement") % {
-            namespace_full_path: @achievement.namespace.full_path, achievement_name: @achievement.name
-          }
+          format(s_("Achievements|%{namespace_full_path} awarded you the %{achievement_name} achievement"),
+            namespace_full_path: @achievement.namespace.full_path, achievement_name: @achievement.name)
         )
       )
     end

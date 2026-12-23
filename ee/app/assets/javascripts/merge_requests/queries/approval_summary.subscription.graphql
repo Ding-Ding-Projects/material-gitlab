@@ -1,10 +1,11 @@
+# @feature_category: code_review_workflow
 subscription approvalSummarySubscription($issuableId: IssuableID!) {
   mergeRequestApprovalStateUpdated(issuableId: $issuableId) {
     ... on MergeRequest {
       id
       approved
-      approvalsLeft
-      approvalsRequired
+      approvalsLeft: groupedApprovalsLeft
+      approvalsRequired: groupedApprovalsRequired
       approvedBy {
         nodes {
           id

@@ -144,17 +144,104 @@ RSpec.describe 'Project.cluster_agents', feature_category: :deployment_managemen
       })
     end
 
-    it 'preloads associations to prevent N+1 queries',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/5181' do
-      user = create(:user)
-      token = create(:cluster_agent_token, agent: agents.second)
-      create(:agent_activity_event, agent: agents.second, agent_token: token, user: user)
-
+    it 'preloads associations to prevent N+1 queries' do
       post_graphql(query, current_user: current_user)
 
-      expect do
-        post_graphql(query, current_user: current_user)
-      end.to issue_same_number_of_queries_as { post_graphql(query, current_user: current_user, variables: [first.with(1)]) }
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, current_user: current_user) }
+
+      create_list(:cluster_agent, 2, project: project).each do |agent|
+        create(:agent_activity_event, agent: agent)
+      end
+
+      expect { post_graphql(query, current_user: current_user) }.to issue_same_number_of_queries_as(control)
+    end
+  end
+
+  context 'when a granular token reads the connections and activity of an agent' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:agent) { agents.first }
+    let_it_be(:agent_token) { create(:cluster_agent_token, agent: agent) }
+    let_it_be(:event) { create(:agent_activity_event, agent: agent, agent_token: agent_token, user: current_user) }
+
+    let(:agent_meta) { double(version: '1', commit_id: 'abc', pod_namespace: 'namespace', pod_name: 'pod') }
+    let(:agent_warning) { double(version: { message: 'Warning message', type: 'warning_type' }) }
+    let(:connected_agent) do
+      double(agent_id: agent.id, connected_at: 123456, connection_id: 1, agent_meta: agent_meta, warnings: [agent_warning])
+    end
+
+    before do
+      allow(Gitlab::Kas::Client).to receive(:new).and_return(double(get_connected_agentks_by_agent_ids: [connected_agent]))
+    end
+
+    where(:agent_fields, :child_path) do
+      'connections { nodes { connectionId } }' | [:connections, :nodes, 0, :connection_id]
+      'connections { nodes { metadata { version } } }' | [:connections, :nodes, 0, :metadata, :version]
+      'connections { nodes { warnings { version { message } } } }' | [:connections, :nodes, 0, :warnings, 0]
+      'connections { nodes { warnings { version { message } } } }' | [:connections, :nodes, 0, :warnings, 0, :version, :message]
+      'activityEvents { nodes { kind } }' | [:activity_events, :nodes, 0, :kind]
+    end
+
+    with_them do
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_cluster_agent] do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:query) do
+          graphql_query_for(:project, { full_path: project.full_path },
+            query_graphql_field(:cluster_agent, { name: agent.name }, agent_fields))
+        end
+
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { [:project, :cluster_agent, *child_path] }
+      end
+    end
+  end
+
+  context 'when a granular token reads the tokens of an agent' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:agent) { agents.first }
+    let_it_be(:agent_token) { create(:cluster_agent_token, agent: agent) }
+    let_it_be(:event) { create(:agent_activity_event, agent: agent, agent_token: agent_token, user: current_user) }
+
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:query) do
+      graphql_query_for(:project, { full_path: project.full_path },
+        query_graphql_field(:cluster_agent, { name: agent.name }, agent_fields))
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    where(:agent_fields, :token_path) do
+      'tokens { nodes { name } }' | [:tokens, :nodes, 0]
+      'activityEvents { nodes { agentToken { name } } }' | [:activity_events, :nodes, 0, :agent_token]
+    end
+
+    with_them do
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:read_project, :read_cluster_agent, :read_cluster_agent_token]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+        [:read_project, :read_cluster_agent] do
+        let(:parent_data_path) { [:project, :cluster_agent] }
+        let(:field_data_path) { [:project, :cluster_agent, *token_path] }
+      end
+
+      context 'when the token can read the tokens of the agent' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+            permissions: %w[read_project read_cluster_agent read_cluster_agent_token])
+        end
+
+        it 'returns the token', :aggregate_failures do
+          request
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(:project, :cluster_agent, *token_path, :name)).to eq(agent_token.name)
+        end
+      end
     end
   end
 end

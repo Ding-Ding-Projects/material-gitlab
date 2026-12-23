@@ -26,7 +26,7 @@ module Security
     attr_reader :current_user, :security_policy_project, :params
 
     def licensed?
-      security_policy_project.licensed_feature_available?(:security_orchestration_policies)
+      ::Security::PolicyAvailability.any_available?(security_policy_project)
     end
 
     def eligible_projects

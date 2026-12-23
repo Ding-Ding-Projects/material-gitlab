@@ -4,6 +4,7 @@ module Geo
   class UploadRegistry < Geo::BaseRegistry
     include ::Geo::ReplicableRegistry
     include ::Geo::VerifiableRegistry
+    include FromUnion
 
     extend ::Gitlab::Utils::Override
 

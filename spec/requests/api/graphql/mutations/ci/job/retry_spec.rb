@@ -44,6 +44,20 @@ RSpec.describe 'JobRetry', feature_category: :continuous_integration do
     expect(graphql_errors).not_to be_empty
   end
 
+  context 'when the job retry rate limit is exceeded', :clean_gitlab_redis_rate_limiting, :freeze_time do
+    before do
+      stub_application_setting(job_retry_limit_per_user_project: 1)
+    end
+
+    it 'returns the throttle message in errors', :aggregate_failures do
+      2.times { post_graphql_mutation(mutation, current_user: user) }
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(mutation_response['job']).to be_nil
+      expect(mutation_response['errors']).to contain_exactly(::Gitlab::ApplicationRateLimiter.throttled_error_message)
+    end
+  end
+
   context 'when the job is a Ci::Build' do
     it 'retries the build' do
       post_graphql_mutation(mutation, current_user: user)
@@ -100,11 +114,6 @@ RSpec.describe 'JobRetry', feature_category: :continuous_integration do
                         }
         QL
       )
-    end
-
-    # TODO: Temporary mitigation for https://gitlab.com/gitlab-org/gitlab/-/issues/606207
-    before do
-      allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(105)
     end
 
     it 'applies them to a retried manual job' do
@@ -188,14 +197,15 @@ RSpec.describe 'JobRetry', feature_category: :continuous_integration do
       create(:ci_build, :success, pipeline: pipeline, name: 'build', options: { inputs: inputs_spec })
     end
 
+    let(:retry_inputs) do
+      [
+        { name: 'environment', value: 'production' },
+        { name: 'debug', value: true }
+      ]
+    end
+
     let(:mutation) do
-      variables = {
-        id: job.to_global_id.to_s,
-        inputs: [
-          { name: 'environment', value: 'production' },
-          { name: 'debug', value: true }
-        ]
-      }
+      variables = { id: job.to_global_id.to_s, inputs: retry_inputs }
 
       graphql_mutation(:job_retry, variables,
         <<-QL
@@ -205,11 +215,6 @@ RSpec.describe 'JobRetry', feature_category: :continuous_integration do
                         }
       QL
       )
-    end
-
-    # TODO: Temporary mitigation for https://gitlab.com/gitlab-org/gitlab/-/issues/606207.
-    before do
-      allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(105)
     end
 
     it 'applies them to the retried job' do
@@ -229,6 +234,43 @@ RSpec.describe 'JobRetry', feature_category: :continuous_integration do
       debug_input = new_job.inputs.find_by(name: 'debug')
       expect(debug_input.value).to be true
       expect(debug_input.project_id).to eq(project.id)
+    end
+
+    context 'when retrying a job with previously saved inputs' do
+      let(:retried_job) { GitlabSchema.object_from_id(mutation_response['job']['id']).sync }
+
+      before do
+        create(:ci_job_input, job: job, project: project, name: 'environment', value: 'production')
+        create(:ci_job_input, job: job, project: project, name: 'debug', value: true)
+      end
+
+      context 'when explicitly restoring all defaults' do
+        let(:retry_inputs) { [{ name: 'environment', value: 'staging' }, { name: 'debug', value: false }] }
+
+        it 'sends the defaults to the runner without storing overrides', :aggregate_failures do
+          post_graphql_mutation(mutation, current_user: user)
+
+          expect(mutation_response['errors']).to be_empty
+          expect(retried_job.inputs).to be_empty
+          expect(Ci::BuildRunnerPresenter.new(retried_job).runner_inputs).to contain_exactly(
+            { key: :environment, value: { content: 'staging', type: 'string' } },
+            { key: :debug, value: { content: false, type: 'boolean' } }
+          )
+        end
+      end
+
+      context 'when retrying without specifying inputs' do
+        let(:mutation) { graphql_mutation(:job_retry, { id: job.to_global_id.to_s }, 'errors job { id }') }
+
+        it 'keeps the previous overrides' do
+          post_graphql_mutation(mutation, current_user: user)
+
+          expect(mutation_response['errors']).to be_empty
+          expect(retried_job.inputs.map { |input| [input.name, input.value] }).to contain_exactly(
+            %w[environment production], ['debug', true]
+          )
+        end
+      end
     end
 
     context 'when inputs are invalid' do

@@ -12,7 +12,7 @@ module API
         MarkupHelper.markdown_field(label, :description, current_user: options[:current_user])
       end
 
-      expose :color, documentation: { type: 'String', example: '#FF0000' } do |label, options|
+      expose :color, documentation: { type: 'String', example: '#FF0000' } do |label, _options|
         label.color.to_s
       end
 

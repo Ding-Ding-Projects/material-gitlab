@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 gitlab_dedicated: yes
 description: PlantUMLとGitLab Self-Managedのインテグレーションを設定します。
 title: PlantUML
@@ -80,7 +80,7 @@ Markdownはパラメータをサポートしておらず、常にPNG形式を使
 
 ## ダイアグラムファイルをインクルードする {#include-diagram-files}
 
-リポジトリ内の別のファイルからPlantUMLダイアグラムをインクルードするかまたは埋め込むには、`include`ディレクティブを使用します。これを使用して、専用ファイルで複雑なダイアグラムを管理したり、ダイアグラムを再利用したりします。次に例を示します:
+`include`ディレクティブを使用して、リポジトリ内の別のファイルからPlantUMLダイアグラムをインクルードするか埋め込むことができます。これを使用して、専用ファイルで複雑なダイアグラムを管理したり、ダイアグラムを再利用したりします。次に例を示します:
 
 - Markdown:
 
@@ -143,7 +143,7 @@ services:
 
 TomcatまたはJettyを使用して、Debian/UbuntuディストリビューションにPlantUMLサーバーをインストールして設定できます。以下の手順はTomcat用です。
 
-前提要件:
+前提条件:
 
 - JRE/JDKバージョン11以降。
 - （推奨）Jettyバージョン11以降。

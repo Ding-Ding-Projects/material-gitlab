@@ -4,10 +4,9 @@ require 'spec_helper'
 
 RSpec.describe 'Groups > Push rules', :js, feature_category: :source_code_management do
   let_it_be(:user) { create(:user) }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, maintainers: user) }
 
   before do
-    group.add_maintainer(user)
     sign_in(user)
   end
 
@@ -18,7 +17,7 @@ RSpec.describe 'Groups > Push rules', :js, feature_category: :source_code_manage
 
   push_rules_with_titles.each do |rule_attr, title|
     describe "#{rule_attr} rule" do
-      context 'unlicensed' do
+      context 'when unlicensed' do
         before do
           stub_licensed_features(rule_attr => false)
         end
@@ -26,11 +25,11 @@ RSpec.describe 'Groups > Push rules', :js, feature_category: :source_code_manage
         it 'does not render the setting checkbox' do
           visit group_settings_repository_path(group, anchor: 'js-push-rules')
 
-          expect(page).not_to have_content(title)
+          expect(page).to have_no_text(title)
         end
       end
 
-      context 'licensed' do
+      context 'when licensed' do
         before do
           stub_licensed_features(rule_attr => true)
         end
@@ -38,7 +37,7 @@ RSpec.describe 'Groups > Push rules', :js, feature_category: :source_code_manage
         it 'renders the setting checkbox' do
           visit group_settings_repository_path(group, anchor: 'js-push-rules')
 
-          expect(page).to have_content(title)
+          expect(page).to have_text(title)
         end
 
         describe 'with GL.com plans', :saas do
@@ -52,7 +51,7 @@ RSpec.describe 'Groups > Push rules', :js, feature_category: :source_code_manage
 
               visit group_settings_repository_path(group, anchor: 'js-push-rules')
 
-              expect(page).not_to have_content(title)
+              expect(page).to have_no_text(title)
             end
           end
 
@@ -62,7 +61,7 @@ RSpec.describe 'Groups > Push rules', :js, feature_category: :source_code_manage
 
               visit group_settings_repository_path(group, anchor: 'js-push-rules')
 
-              expect(page).to have_content(title)
+              expect(page).to have_text(title)
             end
           end
         end

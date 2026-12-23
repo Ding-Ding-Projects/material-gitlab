@@ -3,8 +3,8 @@ import { GlAlert, GlModal } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 
+import { HTTP_STATUS_NO_CONTENT, HTTP_STATUS_BAD_REQUEST } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_NO_CONTENT, HTTP_STATUS_BAD_REQUEST } from '~/lib/utils/http_status';
 import ResetApplicationSettingsModal, {
   I18N_RESET_APPLICATION_SETTINGS_MODAL,
 } from '~/ide/components/reset_application_settings_modal.vue';

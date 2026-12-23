@@ -136,37 +136,49 @@ describe('DateRangeFilter', () => {
     expect(findDatetimeRangesPicker().props('defaultEndDate')).toBe(timeRange.endDate);
   });
 
-  it('emits the on-date-range-selected event when the time range is selected', async () => {
-    const timeRange = {
-      value: '24h',
-      startDate: new Date('2022-01-01'),
-      endDate: new Date('2022-01-02'),
-    };
-    await findDateRangesDropdown().vm.$emit('selected', timeRange);
+  describe('when the time range is selected', () => {
+    let timeRange;
 
-    expect(wrapper.emitted('on-date-range-selected')).toEqual([[{ ...timeRange }]]);
+    beforeEach(async () => {
+      timeRange = {
+        value: '24h',
+        startDate: new Date('2022-01-01'),
+        endDate: new Date('2022-01-02'),
+      };
+      await findDateRangesDropdown().vm.$emit('selected', timeRange);
+    });
+
+    it('emits the on-date-range-selected event', () => {
+      expect(wrapper.emitted('on-date-range-selected')).toEqual([[{ ...timeRange }]]);
+    });
   });
 
-  it('emits the on-date-range-selected event when a custom time range is selected', async () => {
-    const timeRange = {
-      startDate: new Date('2021-01-01'),
-      endDate: new Date('2021-01-02'),
-    };
-    await findDateRangesDropdown().vm.$emit('custom-date-range-selected');
+  describe('when a custom time range is selected', () => {
+    let timeRange;
 
-    expect(findDatetimeRangesPicker().props('startOpened')).toBe(true);
-    expect(wrapper.emitted('on-date-range-selected')).toBeUndefined();
+    beforeEach(async () => {
+      timeRange = {
+        startDate: new Date('2021-01-01'),
+        endDate: new Date('2021-01-02'),
+      };
+      await findDateRangesDropdown().vm.$emit('custom-date-range-selected');
+    });
 
-    await findDatetimeRangesPicker().vm.$emit('input', timeRange);
+    it('emits the on-date-range-selected event', async () => {
+      expect(findDatetimeRangesPicker().props('startOpened')).toBe(true);
+      expect(wrapper.emitted('on-date-range-selected')).toBeUndefined();
 
-    expect(wrapper.emitted('on-date-range-selected')).toEqual([
-      [
-        {
-          ...timeRange,
-          value: 'custom',
-        },
-      ],
-    ]);
+      await findDatetimeRangesPicker().vm.$emit('input', timeRange);
+
+      expect(wrapper.emitted('on-date-range-selected')).toEqual([
+        [
+          {
+            ...timeRange,
+            value: 'custom',
+          },
+        ],
+      ]);
+    });
   });
 
   describe('start opened', () => {

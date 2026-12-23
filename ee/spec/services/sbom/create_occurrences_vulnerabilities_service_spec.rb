@@ -9,7 +9,10 @@ RSpec.describe Sbom::CreateOccurrencesVulnerabilitiesService, feature_category: 
   let_it_be(:vulnerability_2) { create(:vulnerability, :with_finding, project: project_2) }
   let_it_be(:vulnerability_unused) { create(:vulnerability, :with_finding, project: project) }
   let_it_be(:occurrence) { create(:sbom_occurrence, project: project) }
-  let_it_be(:occurrence_2) { create(:sbom_occurrence, project: project_2, component_name: "bundler") }
+  let_it_be(:occurrence_2) do
+    create(:sbom_occurrence, project: project_2, component: create(:sbom_component, name: "bundler"))
+  end
+
   let_it_be(:occurrence_unused) { create(:sbom_occurrence, project: project, component_name: "unused") }
 
   let(:findings) do
@@ -42,6 +45,25 @@ RSpec.describe Sbom::CreateOccurrencesVulnerabilitiesService, feature_category: 
       expect(Sbom::OccurrencesVulnerability.all).to include(
         have_attributes(sbom_occurrence_id: occurrence.id, vulnerability_id: vulnerability.id)
       )
+    end
+
+    it 'sets vulnerability_occurrence_id from vulnerabilities.finding_id' do
+      service_execute
+
+      record = Sbom::OccurrencesVulnerability.find_by(sbom_occurrence_id: occurrence.id, vulnerability: vulnerability)
+
+      expect(record.vulnerability_occurrence_id).to eq(vulnerability.finding_id)
+    end
+
+    context 'with an existing record without vulnerability_occurrence_id' do
+      let!(:existing_record) do
+        create(:sbom_occurrences_vulnerability, occurrence: occurrence, vulnerability: vulnerability,
+          updated_at: 1.day.ago)
+      end
+
+      it 'does not update the existing record' do
+        expect { service_execute }.not_to change { existing_record.reload.attributes }
+      end
     end
 
     context 'with no related records' do
@@ -79,6 +101,29 @@ RSpec.describe Sbom::CreateOccurrencesVulnerabilitiesService, feature_category: 
 
       it 'does not create DB entries based on vulnerability and occurrence data' do
         expect { service_execute }.not_to change { Sbom::OccurrencesVulnerability.count }
+      end
+    end
+
+    context 'when component_name on the occurrence is NULL' do
+      let(:findings) do
+        [
+          {
+            uuid: vulnerability.finding.uuid,
+            project_id: project.id,
+            vulnerability_id: vulnerability.id,
+            package_name: occurrence.component.name,
+            package_version: occurrence.version,
+            purl_type: occurrence.purl_type
+          }
+        ]
+      end
+
+      before do
+        Sbom::Occurrence.id_in(occurrence.id).update_all(component_name: nil)
+      end
+
+      it 'finds the occurrence by the component name' do
+        expect { service_execute }.to change { Sbom::OccurrencesVulnerability.count }.by(1)
       end
     end
 

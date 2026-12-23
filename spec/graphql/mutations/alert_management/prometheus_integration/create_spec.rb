@@ -10,7 +10,7 @@ RSpec.describe Mutations::AlertManagement::PrometheusIntegration::Create, featur
 
   let(:args) { { project_path: project.full_path, active: true, api_url: 'http://prometheus.com/' } }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_operations) }
+  specify { expect(described_class).to require_graphql_authorizations(:create_http_integration) }
 
   describe '#resolve' do
     subject(:resolve) { mutation_for(project, current_user).resolve(args) }
@@ -52,7 +52,7 @@ RSpec.describe Mutations::AlertManagement::PrometheusIntegration::Create, featur
 
     context 'when resource is not accessible to the user' do
       it 'raises an error if the resource is not accessible to the user' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

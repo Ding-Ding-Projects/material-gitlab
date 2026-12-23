@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageFlowTypeInfo'], feature_category: :consumables_cost_management do
+RSpec.describe GitlabSchema.types['GitlabSubscriptionUsageFlowTypeInfo'], feature_category: :usage_visibility do
   include GraphqlHelpers
   it { expect(described_class.graphql_name).to eq('GitlabSubscriptionUsageFlowTypeInfo') }
   it { expect(described_class).to require_graphql_authorizations(:read_user) }

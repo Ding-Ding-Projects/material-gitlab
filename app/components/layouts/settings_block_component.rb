@@ -43,7 +43,11 @@ module Layouts
     end
 
     def aria_label
-      @expanded ? "#{_('Collapse')} #{@heading}" : "#{_('Expand')} #{@heading}"
+      if @expanded
+        format(_('Collapse %{heading}'), heading: @heading)
+      else
+        format(_('Expand %{heading}'), heading: @heading)
+      end
     end
   end
 end

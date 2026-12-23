@@ -2,15 +2,19 @@
 
 require 'spec_helper'
 
+# rubocop:disable Rails/HttpPositionalArguments -- Rack::Test takes params positionally in OmniAuth strategy specs
 RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access, type: :strategy do
   include Gitlab::Routing
 
   let(:strategy) { [described_class, {}] }
-  let!(:group) { create(:group, name: 'my-group') }
-  let(:idp_sso_url) { 'https://saml.example.com/adfs/ls' }
-  let(:fingerprint) { 'C1:59:74:2B:E8:0C:6C:A9:41:0F:6E:83:F6:D1:52:25:45:58:89:FB' }
-  let!(:saml_provider) { create(:saml_provider, group: group, sso_url: idp_sso_url, certificate_fingerprint: fingerprint) }
-  let!(:unconfigured_group) { create(:group, name: 'unconfigured-group') }
+  let_it_be_with_reload(:group) { create(:group, name: 'my-group') }
+  let_it_be(:idp_sso_url) { 'https://saml.example.com/adfs/ls' }
+  let_it_be(:fingerprint) { 'C1:59:74:2B:E8:0C:6C:A9:41:0F:6E:83:F6:D1:52:25:45:58:89:FB' }
+  let_it_be_with_reload(:saml_provider) do
+    create(:saml_provider, group: group, sso_url: idp_sso_url, certificate_fingerprint: fingerprint)
+  end
+
+  let_it_be(:unconfigured_group) { create(:group, name: 'unconfigured-group') }
   let(:saml_response) do
     fixture = File.read('ee/spec/fixtures/saml/response.xml')
     Base64.encode64(fixture)
@@ -47,8 +51,10 @@ RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access
       strategy = described_class.new({})
 
       allow(strategy).to receive(:full_host) { base_url }
-      allow(strategy).to receive(:callback_path).and_return('/v1/users/auth/group_saml/callback')
-      allow(strategy).to receive(:query_string).and_return("?group_path=#{group.name}")
+      allow(strategy).to receive_messages(
+        callback_path: '/v1/users/auth/group_saml/callback',
+        query_string: "?group_path=#{group.name}"
+      )
 
       expect(strategy.callback_url).to eq("#{base_url}/v1/users/auth/group_saml/callback?group_path=#{group.name}")
     end
@@ -58,10 +64,12 @@ RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access
     context 'with valid SAMLResponse' do
       before do
         allow_next_instance_of(OneLogin::RubySaml::Response) do |instance|
-          allow(instance).to receive(:validate_signature).and_return(true)
-          allow(instance).to receive(:validate_session_expiration).and_return(true)
-          allow(instance).to receive(:validate_subject_confirmation).and_return(true)
-          allow(instance).to receive(:validate_conditions).and_return(true)
+          allow(instance).to receive_messages(
+            validate_signature: true,
+            validate_session_expiration: true,
+            validate_subject_confirmation: true,
+            validate_conditions: true
+          )
         end
       end
 
@@ -71,7 +79,7 @@ RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access
         expect(auth_hash[:info]['email']).to eq("user@example.com")
       end
 
-      it 'sets omniauth setings from configured settings' do
+      it 'sets omniauth settings from configured settings' do
         post "/groups/my-group/-/saml/callback", SAMLResponse: saml_response
 
         options = last_request.env['omniauth.strategy'].options
@@ -85,7 +93,7 @@ RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access
         expect(last_response.location).to eq("/users/auth/failure?message=my-group&strategy=group_saml")
       end
 
-      context 'user is testing SAML response' do
+      context 'when the user is testing the SAML response' do
         let(:relay_state) { ::OmniAuth::Strategies::GroupSaml::VERIFY_SAML_RESPONSE }
         let(:mock_session) do
           rack_session = Rack::Session::SessionId.new('6919a6f1bb119dd7396fadc38fd18d0d')
@@ -126,7 +134,7 @@ RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access
       expect(last_response.location).to eq("/users/auth/failure?message=not-a-group&strategy=group_saml")
     end
 
-    context 'Group SAML not licensed for group' do
+    context 'when Group SAML is not licensed for the group' do
       before do
         stub_licensed_features(group_saml: false)
       end
@@ -143,8 +151,7 @@ RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access
     before do
       mock_session = {}
 
-      allow(mock_session).to receive(:enabled?).and_return(true)
-      allow(mock_session).to receive(:loaded?).and_return(true)
+      allow(mock_session).to receive_messages(enabled?: true, loaded?: true)
 
       env('rack.session', mock_session)
     end
@@ -204,7 +211,7 @@ RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access
 
       expect(last_response.status).to eq 200
       expect(last_response.body).to start_with('<?xml')
-      expect(last_response.header["Content-Type"]).to eq "application/xml"
+      expect(last_response.headers["Content-Type"]).to eq "application/xml"
     end
 
     it 'redirects to failure endpoint when an invalid token is provided' do
@@ -219,7 +226,7 @@ RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access
       expect(last_response.location).to eq("/users/auth/failure?message=not-a-group&strategy=group_saml")
     end
 
-    it 'sets omniauth setings from default settings' do
+    it 'sets omniauth settings from default settings' do
       post '/users/auth/group_saml/metadata', group_path: 'my-group', token: group.saml_discovery_token
 
       options = last_request.env['omniauth.strategy'].options
@@ -243,3 +250,4 @@ RSpec.describe OmniAuth::Strategies::GroupSaml, feature_category: :system_access
     end
   end
 end
+# rubocop:enable Rails/HttpPositionalArguments

@@ -4,7 +4,10 @@ module Types
   # rubocop: disable Graphql/AuthorizeTypes
   class NestedEnvironmentType < BaseObject
     graphql_name 'NestedEnvironment'
+    feature_category :environment_management
     description 'Describes where code is deployed for a project organized by folder.'
+
+    authorize_granular_token parent_authorizes: :read_environment
 
     field :name, GraphQL::Types::String,
       null: false, description: 'Human-readable name of the environment.'

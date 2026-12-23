@@ -6,22 +6,24 @@ module WorkItems
       include Gitlab::EventStore::Subscriber
 
       data_consistency :delayed
-      feature_category :seat_cost_management
+      feature_category :planning_views
       urgency :low
       idempotent!
       deduplicate :until_executed
 
       def handle_event(event)
-        case event.data[:source_type]
-        when GroupMember::SOURCE_TYPE
+        payload = event.event_data
+
+        case payload[:source_type]
+        when Group.name
           ::WorkItems::UserPreference.delete_by(
-            user_id: event.data[:user_id],
-            namespace_id: event.data[:source_id]
+            user_id: payload[:user_id],
+            namespace_id: payload[:source_id]
           )
-        when ProjectMember::SOURCE_TYPE
+        when Project.name
           ::WorkItems::UserPreference.delete_by(
-            user_id: event.data[:user_id],
-            namespace: Project.project_namespace_for(id: event.data[:source_id])
+            user_id: payload[:user_id],
+            namespace: Project.project_namespace_for(id: payload[:source_id])
           )
         end
       end

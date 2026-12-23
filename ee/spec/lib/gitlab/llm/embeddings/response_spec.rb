@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 require 'httparty'
 
-RSpec.describe Gitlab::Llm::Embeddings::Response, feature_category: :code_suggestions do
+RSpec.describe Gitlab::Llm::Embeddings::Response, feature_category: :semantic_code_search do
   let(:embeddings) do
     [
       [0.1, 0.2, 0.3],

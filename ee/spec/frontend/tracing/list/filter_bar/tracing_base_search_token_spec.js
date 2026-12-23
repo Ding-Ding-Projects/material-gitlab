@@ -6,7 +6,7 @@ import {
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import TracingBaseSearchToken from 'ee/tracing/list/filter_bar/tracing_base_search_token.vue';
 
-describe('AttributeSearchToken', () => {
+describe('TracingBaseSearchToken', () => {
   let wrapper;
 
   const findBaseToken = () => wrapper.findComponent(GlFilteredSearchToken);
@@ -48,31 +48,30 @@ describe('AttributeSearchToken', () => {
     expect(findBaseToken().props('viewOnly')).toBe(true);
   });
 
-  it('shows a dropdown text when the required filters are missing', () => {
-    mount({ ...defaultProps, currentValue: [] });
+  it('shows a dropdown text if the required filters are missing', () => {
     expect(findBaseToken().text()).toContain('You must select a Service and Operation first.');
   });
 
-  it('does not set the token to view-only if the service and operation tokens are set', () => {
-    mount({
-      ...defaultProps,
-      currentValue: [
-        { type: SERVICE_NAME_FILTER_TOKEN_TYPE },
-        { type: OPERATION_FILTER_TOKEN_TYPE },
-      ],
+  describe('when the service and operation filters are set', () => {
+    beforeEach(() => {
+      mount({
+        ...defaultProps,
+        currentValue: [
+          { type: SERVICE_NAME_FILTER_TOKEN_TYPE },
+          { type: OPERATION_FILTER_TOKEN_TYPE },
+        ],
+      });
     });
-    expect(findBaseToken().props('viewOnly')).toBe(false);
-  });
 
-  it('does not show a dropdown text when the required filters are there', () => {
-    mount({
-      ...defaultProps,
-      currentValue: [
-        { type: SERVICE_NAME_FILTER_TOKEN_TYPE },
-        { type: OPERATION_FILTER_TOKEN_TYPE },
-      ],
+    it('does not set the token to view-only', () => {
+      expect(findBaseToken().props('viewOnly')).toBe(false);
     });
-    expect(findBaseToken().text()).not.toContain('You must select a Service and Operation first.');
+
+    it('does not show a dropdown text', () => {
+      expect(findBaseToken().text()).not.toContain(
+        'You must select a Service and Operation first.',
+      );
+    });
   });
 
   it('filters operators, if there are multiple and service and operation tokens are set', () => {

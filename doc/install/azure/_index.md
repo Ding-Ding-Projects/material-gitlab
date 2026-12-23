@@ -1,7 +1,7 @@
 ---
-stage: Systems
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Install GitLab from Azure Marketplace.
 title: Install GitLab on Microsoft Azure
 ---
@@ -22,7 +22,7 @@ Enterprise Edition in a single Virtual Machine (VM).
 
 - An Azure account. Use one of the following methods:
   - If you or your company already have an account with a subscription, use that account.
-  - [Create a free account](https://azure.microsoft.com/en-us/free/), which grants you a $200 credit to explore Azure for 30 days. For more information, see [Azure free account](https://azure.microsoft.com/en-us/pricing/offers/ms-azr-0044p/).
+  - [Create a free account](https://azure.microsoft.com/en-us/pricing/purchase-options/azure-account?icid=azurefreeaccount), which grants you a $200 credit to explore Azure for 30 days. For more information, see [Azure free account](https://azure.microsoft.com/en-us/pricing/offers/ms-azr-0044p/).
   - If you have an MSDN subscription, activate your Azure subscriber benefits. Your MSDN
     subscription gives you recurring Azure credits every month.
 - Administrator access to maintain your GitLab instance.
@@ -251,7 +251,7 @@ in this section whenever you need to update GitLab.
 To determine the version of GitLab you're currently running:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Dashboard**.
+1. In the left sidebar, select **Instance overview** > **Dashboard**.
 1. Find the version under the **Components** table.
 
 If there's a newer available version of GitLab that contains one or more

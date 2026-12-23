@@ -1,7 +1,7 @@
 <script>
 // NOTE! For the first iteration, we are simply copying the implementation of Assignees
 // It will soon be overhauled in Issue https://gitlab.com/gitlab-org/gitlab/-/issues/233736
-import { GlTooltipDirective, GlLink } from '@gitlab/ui';
+import { GlLink } from '@gitlab/ui';
 import { TYPE_ISSUE, TYPE_MERGE_REQUEST } from '~/issues/constants';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import ReviewerAvatar from './reviewer_avatar.vue';
@@ -11,9 +11,6 @@ export default {
   components: {
     ReviewerAvatar,
     GlLink,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     user: {
@@ -36,7 +33,7 @@ export default {
       return getIdFromGraphQLId(this.user.id);
     },
     reviewerUrl() {
-      return this.user.webUrl;
+      return this.user.webPath;
     },
   },
 };
@@ -54,8 +51,8 @@ export default {
   >
     <!-- use gl-flex so that slot can be appropriately styled -->
     <span class="gl-flex">
-      <reviewer-avatar :user="user" :img-size="24" :issuable-type="issuableType" />
-      <slot :user="user"></slot>
+      <reviewer-avatar :user="user" :img-size="24" />
+      <slot :user="user" />
     </span>
   </gl-link>
 </template>

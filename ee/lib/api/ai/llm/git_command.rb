@@ -9,16 +9,23 @@ module API
 
         before do
           authenticate!
-          check_rate_limit!(:ai_action, scope: [current_user])
+          check_rate_limit!(:ai_action, scope: { user: current_user })
         end
 
         namespace 'ai/llm' do
           desc 'Generate Git commands from natural text' do
             detail 'Generates Git commands from natural language input'
+            success code: 201
             tags ['gitlab_duo']
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 429, message: 'Too many requests' }
+            ]
           end
           params do
-            requires :prompt, type: String, desc: 'Prompt used to generate the Git commands'
+            requires :prompt, type: String, desc: 'Prompt used to generate the Git commands.'
           end
 
           route_setting :authorization, permissions: :create_git_command, boundary_type: :user

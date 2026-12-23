@@ -2,6 +2,50 @@
 
 module Sbom
   module Ingestion
+    # Main orchestration service for SBOM (Software Bill of Materials) ingestion.
+    #
+    # This service processes CycloneDX SBOM reports from CI pipelines, creating
+    # and updating component and occurrence records in the database. It serves
+    # as the entry point for SBOM data ingestion and coordinates batch processing,
+    # dependency graph building, and deduplication.
+    #
+    # == Input
+    #
+    # - `pipeline` - The CI pipeline that produced the SBOM report
+    # - `sbom_report` - Parsed CycloneDX report containing components and sources
+    #
+    # == Processing Flow
+    #
+    # 1. **Build OccurrenceMapCollection** - Transforms report components into
+    #    {OccurrenceMap} objects that track component/source/occurrence relationships
+    #
+    # 2. **Batch Processing** - Processes occurrences in slices of {BATCH_SIZE}
+    #    (default: 10) via {IngestReportSliceService} to manage memory and
+    #    transaction sizes
+    #
+    # 3. **Dependency Graph** - Optionally triggers async dependency graph building
+    #    via {Sbom::BuildDependencyGraphWorker} when the report has changed
+    #
+    # == Deduplication
+    #
+    # The service uses a cache key based on report contents to prevent redundant
+    # dependency graph builds. If the same report is processed multiple times
+    # (e.g., pipeline retries), the graph build is skipped.
+    #
+    # == Output
+    #
+    # Returns an array of results from each slice's ingestion, which can be used
+    # for tracking processed occurrence IDs.
+    #
+    # == Example
+    #
+    #   sbom_report = pipeline.sbom_reports.first
+    #   Sbom::Ingestion::IngestReportService.execute(pipeline, sbom_report)
+    #
+    # @see OccurrenceMap for the data structure representing a single component
+    # @see OccurrenceMapCollection for the collection wrapper
+    # @see IngestReportSliceService for per-slice processing
+    # @see DependencyGraphCacheKey for cache key generation
     class IngestReportService
       BATCH_SIZE = 10
       CACHE_EXPIRATION_TIME = 24.hours

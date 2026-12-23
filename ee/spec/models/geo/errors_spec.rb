@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::Errors, :geo, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::Errors, :geo, feature_category: :geo_replication do
   RSpec.shared_examples 'logs warning on initialization' do
     it 'logs a warning when initialized' do
       expect(Gitlab::Geo::Logger).to receive(:warn).with(hash_including(expected_log_data))

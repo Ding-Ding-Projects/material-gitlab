@@ -25,7 +25,6 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_trace_chunks, feature_catego
       {
         pipeline: pipeline,
         name: 'spinach',
-        stage: 'test',
         stage_idx: 0
       }
     end
@@ -266,6 +265,19 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_trace_chunks, feature_catego
               expect(response).to have_gitlab_http_status(:accepted)
               expect(response.header['X-GitLab-Trace-Update-Interval']).to eq('3')
             end
+
+            context 'with a configured trace update interval' do
+              before do
+                stub_application_setting(ci_job_trace_update_interval_when_being_watched: 5)
+              end
+
+              it 'returns the configured interval in X-GitLab-Trace-Update-Interval' do
+                patch_the_trace
+
+                expect(response).to have_gitlab_http_status(:accepted)
+                expect(response.header['X-GitLab-Trace-Update-Interval']).to eq('5')
+              end
+            end
           end
 
           context 'when build trace is not being watched' do
@@ -274,6 +286,19 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_trace_chunks, feature_catego
 
               expect(response).to have_gitlab_http_status(:accepted)
               expect(response.header['X-GitLab-Trace-Update-Interval']).to eq('60')
+            end
+
+            context 'with a configured trace update interval' do
+              before do
+                stub_application_setting(ci_job_trace_update_interval: 10)
+              end
+
+              it 'returns the configured interval in X-GitLab-Trace-Update-Interval' do
+                patch_the_trace
+
+                expect(response).to have_gitlab_http_status(:accepted)
+                expect(response.header['X-GitLab-Trace-Update-Interval']).to eq('10')
+              end
             end
           end
         end
@@ -343,14 +368,14 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_trace_chunks, feature_catego
           end
         end
 
-        context 'when job token JWT has expired' do
+        context 'when job token JWT has recently expired' do
           let!(:jwt_token) { ::Ci::JobToken::Jwt.encode(job) }
           let(:expired_headers) do
             { API::Ci::Helpers::Runner::JOB_TOKEN_HEADER => jwt_token, 'Content-Type' => 'text/plain' }
           end
 
           it 'returns 403 Forbidden' do
-            travel_to(3.hours.from_now) do
+            travel_to(::Ci::JobToken::Jwt.expire_time(job) + 1.minute) do
               patch api("/jobs/#{job.id}/trace"),
                 params: ' appended',
                 headers: expired_headers.merge({ 'Content-Range' => '19-27' })
@@ -360,7 +385,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_trace_chunks, feature_catego
           end
 
           it 'fails the job with job_token_expired reason' do
-            travel_to(3.hours.from_now) do
+            travel_to(::Ci::JobToken::Jwt.expire_time(job) + 1.minute) do
               expect do
                 patch api("/jobs/#{job.id}/trace"),
                   params: ' appended',
@@ -370,6 +395,34 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_trace_chunks, feature_catego
               expect(response.header['Job-Status']).to eq('failed')
               expect(job.failure_reason).to eq('job_token_expired')
             end
+          end
+        end
+
+        context 'with a job-scoped runner token' do
+          let(:job_args) { super().merge(runner_manager: create(:ci_runner_manager, runner: runner)) }
+          let(:headers) do
+            { 'Job-Scoped-Runner-Token' => ::Ci::JobScopedRunnerToken.encode(job), 'Content-Type' => 'text/plain' }
+          end
+
+          it 'appends to the trace', :aggregate_failures do
+            patch_the_trace
+
+            expect(response).to have_gitlab_http_status(:accepted)
+            expect(job.trace.raw).to eq 'BUILD TRACE appended appended'
+          end
+        end
+
+        context 'when the job was issued a job-scoped runner token', :clean_gitlab_redis_shared_state do
+          before do
+            ::Ci::JobScopedRunnerToken.mark_required(job)
+          end
+
+          it 'returns 403 Forbidden and leaves the trace unchanged', :aggregate_failures do
+            patch_the_trace
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['message']).to eq('403 Forbidden - Job-scoped runner token is required')
+            expect(job.trace.raw).to eq 'BUILD TRACE appended'
           end
         end
 
@@ -395,6 +448,15 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_trace_chunks, feature_catego
 
       def force_patch_the_trace
         2.times { patch_the_trace('') }
+      end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode' do
+        let_it_be_with_reload(:organization) { create(:organization) }
+        let_it_be(:group) { create(:group, organization: organization) }
+
+        def request
+          patch api("/jobs/#{job.id}/trace"), params: ' appended', headers: headers_with_range
+        end
       end
     end
   end

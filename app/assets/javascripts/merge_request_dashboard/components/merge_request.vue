@@ -12,7 +12,6 @@ import { __, n__, sprintf } from '~/locale';
 import isShowingLabelsQuery from '~/graphql_shared/client/is_showing_labels.query.graphql';
 import { getIdFromGraphQLId, convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import UserAvatarImage from '~/vue_shared/components/user_avatar/user_avatar_image.vue';
@@ -57,7 +56,6 @@ export default {
     StatusBadge,
   },
   directives: {
-    SafeHtml,
     GlTooltip: GlTooltipDirective,
   },
   props: {
@@ -127,7 +125,7 @@ export default {
 </script>
 
 <template>
-  <div :class="{ 'gl-bg-green-50': isNewlyAdded }" role="row">
+  <div :class="{ 'gl-bg-feedback-success': isNewlyAdded }" role="row">
     <div role="cell" class="gl-flex gl-flex-col gl-items-start gl-gap-2">
       <status-badge :merge-request="mergeRequest" :list-id="listId" />
       <span v-if="reviewerUpdatedAt" class="gl-text-sm gl-text-subtle">
@@ -137,8 +135,8 @@ export default {
     </div>
     <div role="cell" class="gl-flex gl-flex-col gl-items-start gl-gap-2">
       <gl-link
-        :href="mergeRequest.webUrl"
-        class="gl-font-bold gl-text-default hover:gl-text-default"
+        :href="mergeRequest.webPath"
+        class="gl-font-bold gl-text-default gl-wrap-anywhere hover:gl-text-default"
       >
         {{ mergeRequest.title }}
       </gl-link>
@@ -147,7 +145,7 @@ export default {
           <template #reference>{{ mergeRequest.reference }}</template>
           <template #author>
             <gl-link
-              :href="mergeRequest.author.webUrl"
+              :href="mergeRequest.author.webPath"
               :data-name="mergeRequest.author.name"
               :data-user-id="authorId"
               :data-username="mergeRequest.author.username"
@@ -194,11 +192,19 @@ export default {
                   <gl-icon name="doc-new" />
                   <span>{{ diffStats.fileCount }}</span>
                 </div>
-                <div class="gl-flex gl-items-center gl-text-success">
+                <div
+                  v-if="diffStats.additions"
+                  class="gl-flex gl-items-center gl-text-success"
+                  data-testid="diff-stats-additions"
+                >
                   <span>+</span>
                   <span>{{ diffStats.additions }}</span>
                 </div>
-                <div class="gl-flex gl-items-center gl-text-danger">
+                <div
+                  v-if="diffStats.deletions"
+                  class="gl-flex gl-items-center gl-text-danger"
+                  data-testid="diff-stats-deletions"
+                >
                   <span>−</span>
                   <span>{{ diffStats.deletions }}</span>
                 </div>

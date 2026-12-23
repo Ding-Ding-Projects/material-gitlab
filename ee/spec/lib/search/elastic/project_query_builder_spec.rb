@@ -120,6 +120,34 @@ RSpec.describe ::Search::Elastic::ProjectQueryBuilder, :elastic_helpers, feature
         end
       end
     end
+
+    describe 'project filters' do
+      it 'leaves them out without their options' do
+        assert_names_in_query(build, without: %w[filters:visibility_level filters:repository_languages])
+      end
+
+      context 'when their options are set' do
+        let(:options) do
+          base_options.merge(
+            visibility_levels: [Gitlab::VisibilityLevel::PUBLIC],
+            repository_languages: 'Ruby'
+          )
+        end
+
+        it 'adds them to the query' do
+          assert_names_in_query(build, with: %w[filters:visibility_level filters:repository_languages])
+        end
+
+        it "filters visibility on the project's own level without the caller naming the field" do
+          build.extend(Hashie::Extensions::DeepFind)
+
+          expect(build.deep_find_all(:terms)).to include(
+            a_hash_including(visibility_level: [Gitlab::VisibilityLevel::PUBLIC])
+          )
+          assert_names_in_query(build, without: %w[filters:namespace_visibility_level])
+        end
+      end
+    end
   end
 
   describe 'autocomplete' do
@@ -204,14 +232,6 @@ RSpec.describe ::Search::Elastic::ProjectQueryBuilder, :elastic_helpers, feature
 
     it 'preserves the original bool query inside function_score' do
       expect(build.dig(:query, :function_score, :query, :bool)).to be_present
-    end
-
-    context 'when count_only is true' do
-      let(:options) { base_options.merge(count_only: true) }
-
-      it 'does not apply function_score' do
-        expect(build.dig(:query, :function_score)).to be_nil
-      end
     end
 
     context 'when a non-relevance sort is requested' do

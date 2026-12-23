@@ -106,35 +106,60 @@ describe('EEMirrorRepos', () => {
     resetHTMLFixture();
   });
 
-  it('initializes form and branch settings when the legacy table is absent', async () => {
-    createSubject();
-    await waitForPromises();
+  describe('when the legacy table is absent', () => {
+    beforeEach(async () => {
+      createSubject();
+      await waitForPromises();
+    });
 
-    findMirrorUrlInput().value = 'https://example.com/updated.git';
-    $(findMirrorUrlInput()).trigger('input');
-    findBranchRegexInput().disabled = false;
-    $(findBranchRegexInput()).trigger('change');
-    findBranchSettingInput('protected').checked = true;
-    $(findBranchSettingInput('protected')).trigger('change');
-    jest.runOnlyPendingTimers();
+    it('does not register table listeners', () => {
+      expect(mirrorRepos.registerTableListeners).not.toHaveBeenCalled();
+    });
 
-    expect(findMirrorUrlHiddenInput().value).toBe('https://example.com/updated.git');
-    expect(findBranchRegexHiddenInput().value).toBe('main|release.*');
-    expect(findProtectedBranchesHiddenInput().value).toBe('1');
+    it('initializes form and branch settings', () => {
+      findMirrorUrlInput().value = 'https://example.com/updated.git';
+      $(findMirrorUrlInput()).trigger('input');
+      findBranchRegexInput().disabled = false;
+      $(findBranchRegexInput()).trigger('change');
+      findBranchSettingInput('protected').checked = true;
+      $(findBranchSettingInput('protected')).trigger('change');
+      jest.runOnlyPendingTimers();
+
+      expect(findMirrorUrlHiddenInput().value).toBe('https://example.com/updated.git');
+      expect(findBranchRegexHiddenInput().value).toBe('main|release.*');
+      expect(findProtectedBranchesHiddenInput().value).toBe('1');
+    });
+
+    describe('when mirror direction changes', () => {
+      beforeEach(async () => {
+        findMirrorDirectionSelect().value = 'pull';
+        $(findMirrorDirectionSelect()).trigger('change');
+        await waitForPromises();
+      });
+
+      it('updates the form', () => {
+        expect(document.querySelector('.js-mirror-keep-divergent-refs')).toBeNull();
+        expect(findMirrorUrlHiddenInput().value).toBe('https://example.com/repository.git');
+      });
+    });
   });
 
   describe('legacy table listeners', () => {
-    it('binds delete mirror clicks when the legacy table is present', async () => {
-      createSubject({ hasLegacyTable: true });
-      await waitForPromises();
-      mockAxios.onPut('/mirror').reply(200, {});
+    describe('when the legacy table is present', () => {
+      beforeEach(async () => {
+        createSubject({ hasLegacyTable: true });
+        await waitForPromises();
+        mockAxios.onPut('/mirror').reply(200, {});
+      });
 
-      $(findDeleteMirrorButton()).trigger('click');
-      await waitForPromises();
+      it('binds delete mirror clicks', async () => {
+        $(findDeleteMirrorButton()).trigger('click');
+        await waitForPromises();
 
-      expect(mirrorRepos.deleteMirror).toHaveBeenCalledTimes(1);
-      expect(document.querySelector('.js-mirrors-table-body tr')).toBeNull();
-      expect(document.querySelector('.js-mirrored-repo-count').textContent).toBe('1');
+        expect(mirrorRepos.deleteMirror).toHaveBeenCalledTimes(1);
+        expect(document.querySelector('.js-mirrors-table-body tr')).toBeNull();
+        expect(document.querySelector('.js-mirrored-repo-count').textContent).toBe('1');
+      });
     });
 
     it('deletes a pull mirror and enables mirror direction selection', async () => {
@@ -152,23 +177,5 @@ describe('EEMirrorRepos', () => {
       expect(JSON.parse(mockAxios.history.put[0].data)).toEqual({ project: { mirror: false } });
       expect(findMirrorDirectionSelect().hasAttribute('disabled')).toBe(false);
     });
-
-    it('does not register table listeners when the legacy table is absent at init', () => {
-      createSubject();
-
-      expect(mirrorRepos.registerTableListeners).not.toHaveBeenCalled();
-    });
-  });
-
-  it('updates the form when mirror direction changes without the legacy table', async () => {
-    createSubject();
-    await waitForPromises();
-
-    findMirrorDirectionSelect().value = 'pull';
-    $(findMirrorDirectionSelect()).trigger('change');
-    await waitForPromises();
-
-    expect(document.querySelector('.js-mirror-keep-divergent-refs')).toBeNull();
-    expect(findMirrorUrlHiddenInput().value).toBe('https://example.com/repository.git');
   });
 });

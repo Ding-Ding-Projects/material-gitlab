@@ -4,13 +4,16 @@ module WorkItems
   class CreateService < Issues::CreateService
     include WidgetableService
 
-    def initialize(container:, perform_spam_check: true, current_user: nil, params: {}, widget_params: {})
+    def initialize(
+      container:, perform_spam_check: true, current_user: nil, params: {}, widget_params: {},
+      skip_spam_check_rate_limit: false)
       @create_source = params.delete(:create_source)
       super(
         container: container,
         current_user: current_user,
         params: params,
         perform_spam_check: perform_spam_check,
+        skip_spam_check_rate_limit: skip_spam_check_rate_limit,
         build_service: ::WorkItems::BuildService.new(container: container, current_user: current_user, params: params)
       )
       @widget_params = widget_params

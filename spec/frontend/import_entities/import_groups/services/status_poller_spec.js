@@ -1,10 +1,10 @@
 import MockAdapter from 'axios-mock-adapter';
 import Visibility from 'visibilityjs';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
 import { STATUSES } from '~/import_entities/constants';
 import { StatusPoller } from '~/import_entities/import_groups/services/status_poller';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import Poll from '~/lib/utils/poll';
 
 jest.mock('visibilityjs');
@@ -36,63 +36,81 @@ describe('Bulk import status poller', () => {
     expect(typeof pollOperation).toBe('function');
   });
 
-  it('invokes axios when polling is performed', async () => {
-    const [[pollConfig]] = Poll.mock.calls;
-    const pollOperation = pollConfig.resource[pollConfig.method];
-    expect(getPollHistory()).toHaveLength(0);
+  describe('when polling is performed', () => {
+    it('invokes axios', async () => {
+      const [[pollConfig]] = Poll.mock.calls;
+      const pollOperation = pollConfig.resource[pollConfig.method];
+      expect(getPollHistory()).toHaveLength(0);
 
-    pollOperation();
-    await axios.waitForAll();
+      pollOperation();
+      await axios.waitForAll();
 
-    expect(getPollHistory()).toHaveLength(1);
+      expect(getPollHistory()).toHaveLength(1);
+    });
   });
 
   it('subscribes to visibility changes', () => {
     expect(Visibility.change).toHaveBeenCalled();
   });
 
-  it.each`
+  describe.each`
     isHidden | action
     ${true}  | ${'stop'}
     ${false} | ${'restart'}
-  `('$action polling when hidden is $isHidden', ({ action, isHidden }) => {
-    const [pollInstance] = Poll.mock.instances;
-    const [[changeHandler]] = Visibility.change.mock.calls;
-    Visibility.hidden.mockReturnValue(isHidden);
-    expect(pollInstance[action]).not.toHaveBeenCalled();
+  `('when hidden is $isHidden', ({ action, isHidden }) => {
+    it(`${action}s polling`, () => {
+      const [pollInstance] = Poll.mock.instances;
+      const [[changeHandler]] = Visibility.change.mock.calls;
+      Visibility.hidden.mockReturnValue(isHidden);
+      expect(pollInstance[action]).not.toHaveBeenCalled();
 
-    changeHandler();
+      changeHandler();
 
-    expect(pollInstance[action]).toHaveBeenCalled();
+      expect(pollInstance[action]).toHaveBeenCalled();
+    });
   });
 
-  it('does not perform polling when constructed', async () => {
-    await axios.waitForAll();
+  describe('when constructed', () => {
+    it('does not perform polling', async () => {
+      await axios.waitForAll();
 
-    expect(getPollHistory()).toHaveLength(0);
+      expect(getPollHistory()).toHaveLength(0);
+    });
   });
 
-  it('immediately start polling when requested', async () => {
-    const [pollInstance] = Poll.mock.instances;
+  describe('when polling is requested', () => {
+    it('immediately start polling', async () => {
+      const [pollInstance] = Poll.mock.instances;
 
-    poller.startPolling();
-    await Promise.resolve();
+      poller.startPolling();
+      await Promise.resolve();
 
-    expect(pollInstance.makeRequest).toHaveBeenCalled();
+      expect(pollInstance.makeRequest).toHaveBeenCalled();
+    });
   });
 
-  it('when error occurs shows an alert with error', () => {
-    const [[pollConfig]] = Poll.mock.calls;
-    pollConfig.errorCallback();
-    expect(createAlert).toHaveBeenCalled();
+  describe('when error occurs', () => {
+    beforeEach(() => {
+      const [[pollConfig]] = Poll.mock.calls;
+      pollConfig.errorCallback();
+    });
+
+    it('shows an alert with error', () => {
+      expect(createAlert).toHaveBeenCalled();
+    });
   });
 
-  it('when success response arrives updates relevant group status', () => {
+  describe('when success response arrives', () => {
     const FAKE_ID = 5;
-    const [[pollConfig]] = Poll.mock.calls;
     const FAKE_RESPONSE = { id: FAKE_ID, status_name: STATUSES.FINISHED };
-    pollConfig.successCallback({ data: [FAKE_RESPONSE] });
 
-    expect(updateImportStatus).toHaveBeenCalledWith(FAKE_RESPONSE);
+    beforeEach(() => {
+      const [[pollConfig]] = Poll.mock.calls;
+      pollConfig.successCallback({ data: [FAKE_RESPONSE] });
+    });
+
+    it('updates relevant group status', () => {
+      expect(updateImportStatus).toHaveBeenCalledWith(FAKE_RESPONSE);
+    });
   });
 });

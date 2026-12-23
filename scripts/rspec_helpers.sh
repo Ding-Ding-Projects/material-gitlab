@@ -153,13 +153,31 @@ function handle_retry_rspec_in_new_process() {
       exit "${rspec_run_status}"
     fi
 
+    if last_run_has_no_failures; then
+      exit "${rspec_run_status}"
+    fi
+
     retry_failed_rspec_examples $rspec_run_status || rspec_retry_status=$?
   else
     echosuccess "No examples to retry, congrats!"
     exit "${rspec_run_status}"
   fi
 
+  if [[ $rspec_retry_status -ne 0 ]]; then
+    auto_retry_if_known_flaky_test
+  fi
+
   exit "${rspec_retry_status}"
+}
+
+# The selection file exists only when the coverage map picked specs.
+function file_based_selection_enabled() {
+  local test_level="${1}"
+
+  [[ "${GLCI_FILE_BASED_RSPEC_SELECTION_ENABLED:-}" == "true" ]] || return 1
+  [[ "${test_level}" =~ ^(unit_a|unit_b|integration)$ ]] || return 1
+  [[ ",${CI_MERGE_REQUEST_LABELS:-}," != *",pipeline:run-all-rspec,"* ]] || return 1
+  [[ -s "${GLCI_FILE_BASED_RSPEC_TESTS_PATH:-}" ]]
 }
 
 function rspec_parallelized_job() {
@@ -167,12 +185,14 @@ function rspec_parallelized_job() {
 
   read -ra job_name <<< "${CI_JOB_NAME}"
   local test_tool="${job_name[0]}"
-  local test_level="${job_name[1]}"
-  # e.g. 'rspec unit pg16 1/24 278964' would become 'rspec_unit_pg16_1_24_278964'
+  # Job names use 'unit-a'; Quality::TestLevel keys use :unit_a.
+  local test_level="${job_name[1]//-/_}"
+  # e.g. 'rspec unit-a pg16 1/22 278964' would become 'rspec_unit-a_pg16_1_22_278964'
   local report_name=$(echo "${CI_JOB_NAME} ${CI_PROJECT_ID}" | sed -E 's|[/ ]|_|g')
   local rspec_opts="--force-color ${1:-}"
   local rspec_tests_mapping_enabled="${GLCI_PREDICTIVE_RSPEC_TESTS_MAPPING_ENABLED:-}"
-  local spec_folder_prefixes=""
+  # An explicit '' (FOSS root) makes Quality::TestLevel also add domains/*/, so FOSS jobs run CE domain specs.
+  local spec_folder_prefixes="''"
   local rspec_flaky_folder_path="$(dirname "${FLAKY_RSPEC_SUITE_REPORT_PATH}")/"
   local knapsack_folder_path="$(dirname "${KNAPSACK_RSPEC_SUITE_REPORT_PATH}")/"
   local rspec_run_status=0
@@ -221,13 +241,17 @@ function rspec_parallelized_job() {
 
   if [[ -n "${rspec_tests_mapping_enabled}" ]]; then
     parallel_rspec_opts+=(--filter "${RSPEC_TESTS_FILTER_FILE}")
+  elif file_based_selection_enabled "${test_level}"; then
+    echoinfo "Running only the file based selection from ${GLCI_FILE_BASED_RSPEC_TESTS_PATH}"
+    parallel_rspec_opts+=(--filter "${GLCI_FILE_BASED_RSPEC_TESTS_PATH}")
   fi
 
   if [[ -n "${RSPEC_DRY_RUN_TAGS:-}" ]]; then
     parallel_rspec_opts+=(--dry_run_tags "${RSPEC_DRY_RUN_TAGS}")
   fi
 
-  tooling/bin/parallel_rspec "${parallel_rspec_opts[@]}" || rspec_run_status=$?
+  otel_span --kind test --operation rspec --attempt 1 --rspec-report "rspec/rspec-${CI_JOB_ID}.json" \
+    rspec-initial -- bundle exec tooling/bin/parallel_rspec "${parallel_rspec_opts[@]}" || rspec_run_status=$?
 
   echoinfo "RSpec exited with ${rspec_run_status}."
 
@@ -243,7 +267,15 @@ function run_e2e_specs() {
   export QA_COMMAND="bundle exec bin/qa ${QA_SCENARIO:=Test::Instance::All} $url -- $tests $tags --order random --force-color --format documentation"
   echo "Running e2e specs via command: '$QA_COMMAND'"
 
-  if eval "$QA_COMMAND"; then
+  local otel_report="tmp/rspec-${CI_JOB_ID}-retried-false.json"
+  local otel_report_count=1
+  if [[ "${QA_RUN_IN_PARALLEL:-}" == "true" ]]; then
+    otel_report="tmp/rspec-${CI_JOB_ID}-retried-false-%{worker}.json"
+    otel_report_count="${QA_PARALLEL_PROCESSES:-0}"
+  fi
+
+  if otel_span --kind test --operation e2e --attempt 1 --rspec-report "${otel_report}" \
+    --rspec-report-count "${otel_report_count}" e2e-initial -- eval "$QA_COMMAND"; then
     echo "Test run finished successfully"
   else
     retry_failed_e2e_rspec_examples
@@ -272,7 +304,8 @@ function retry_failed_e2e_rspec_examples() {
 
   echoinfo "Initial test run failed, retrying tests in new process" "yes"
 
-  if eval "$QA_COMMAND --only-failures"; then
+  if otel_span --kind test --operation e2e --attempt 2 --rspec-report "tmp/rspec-${CI_JOB_ID}-retried-true.json" \
+    e2e-retry -- eval "$QA_COMMAND --only-failures"; then
     echosuccess "Retry run finished successfully" "yes"
   else
     rspec_run_status=$?
@@ -319,7 +352,7 @@ function retry_failed_rspec_examples() {
     exit $previous_exit_status
   fi
 
-  # Keep track of the tests that are retried, later consolidated in a single file by the `rspec:flaky-tests-report` job
+  # Keep track of the tests that are retried
   local failed_examples=$(grep " failed" ${RSPEC_LAST_RUN_RESULTS_FILE})
   echoinfo "RSPEC_RETRIED_TESTS_REPORT_PATH: ${RSPEC_RETRIED_TESTS_REPORT_PATH:-}"
 
@@ -336,13 +369,22 @@ function retry_failed_rspec_examples() {
   # Disable simplecov so retried tests don't override test coverage report
   export SIMPLECOV=0
 
-  local default_knapsack_pattern="{,ee/,jh/}spec/{,**/}*_spec.rb"
+  local default_knapsack_pattern="{,ee/,jh/,domains/*/,domains/*/ee/}spec/{,**/}*_spec.rb"
   local knapsack_test_file_pattern="${KNAPSACK_TEST_FILE_PATTERN:-$default_knapsack_pattern}"
   local json_retry_file="rspec/rspec-retry-${CI_JOB_ID}.json"
   local junit_retry_file="rspec/rspec-retry-${CI_JOB_ID}.xml"
 
+  # Pass the files of the failed examples. With only a pattern, RSpec loads every
+  # matching file when none of them matches the failed example IDs.
+  local failed_files=$(echo "${failed_examples}" | sed -n 's/^\([^[ ]*\)\[.*/\1/p' | sort -u | tr '\n' ' ')
+  local rspec_retry_opts="--only-failures ${failed_files}"
+  if [[ -z "${failed_files}" ]]; then
+    rspec_retry_opts="--only-failures --pattern \"${knapsack_test_file_pattern}\""
+  fi
+
   # Retry only the tests that failed on first try
-  rspec_simple_job "--only-failures --pattern \"${knapsack_test_file_pattern}\"" "${json_retry_file}" "${junit_retry_file}" || rspec_run_status=$?
+  otel_span --kind test --operation rspec --attempt 2 --rspec-report "${json_retry_file}" \
+    rspec-retry -- rspec_simple_job "${rspec_retry_opts}" "${json_retry_file}" "${junit_retry_file}" || rspec_run_status=$?
 
   # Merge the reports from retry into the first-try report
   scripts/merge-reports "rspec/rspec-${CI_JOB_ID}.json" "${json_retry_file}"
@@ -357,9 +399,22 @@ function retry_failed_rspec_examples() {
   return $rspec_run_status
 }
 
+# Exit with code 112 to trigger a CI job-level auto-retry if any of the failed tests is a known flaky test.
+# See scripts/flaky_tests/auto_retry_checker.rb for the implementation and tests.
+# Disable by setting GLCI_AUTO_RETRY_KNOWN_FLAKY_TESTS to any value other than "true" in CI/CD variables.
+function auto_retry_if_known_flaky_test() {
+  if [[ "${GLCI_AUTO_RETRY_KNOWN_FLAKY_TESTS}" != "true" ]]; then
+    echoinfo "Skipping known flaky test auto-retry (GLCI_AUTO_RETRY_KNOWN_FLAKY_TESTS != 'true')."
+    return
+  fi
+
+  RSPEC_LAST_RUN_RESULTS_FILE="${RSPEC_LAST_RUN_RESULTS_FILE}" \
+    ruby scripts/flaky_tests/auto_retry_checker.rb
+}
+
 # Exit with an allowed_failure exit code if the flaky test was part of the MR that triggered this pipeline
 function warn_on_successfully_retried_test {
-  local changed_files=$(git diff --name-only $CI_MERGE_REQUEST_TARGET_BRANCH_SHA | grep spec)
+  local changed_files=$(git diff --name-only "${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-HEAD}" HEAD | grep spec)
   echoinfo "A test was flaky and succeeded after being retried. Checking to see if flaky test is part of this MR..."
 
   if [[ "$changed_files" == "" ]]; then
@@ -395,7 +450,7 @@ function rspec_rerun_previous_failed_tests() {
   fi
 
   if [[ -n $test_files ]]; then
-    rspec_simple_job_with_retry "${test_files}"
+    rspec_simple_job_with_retry "${rspec_opts} ${test_files}"
   else
     echo "No failed test files to rerun"
   fi
@@ -458,17 +513,6 @@ function cleanup_individual_job_reports() {
     ${RSPEC_LAST_RUN_RESULTS_FILE:-unknown_folder} \
     ${RSPEC_PROFILING_FOLDER_PATH:-unknown_folder}/**/*
   rmdir ${RSPEC_PROFILING_FOLDER_PATH:-unknown_folder} || true
-}
-
-function generate_flaky_tests_reports() {
-  debug_rspec_variables
-
-  mkdir -p rspec/
-
-  find rspec/ -type f -name 'skipped_tests-*.txt' -exec cat {} + >> "rspec/skipped_tests_report.txt"
-  find rspec/ -type f -name 'retried_tests-*.txt' -exec cat {} + >> "rspec/retried_tests_report.txt"
-
-  cleanup_individual_job_reports
 }
 
 function is_rspec_last_run_results_file_missing() {

@@ -6,7 +6,7 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Report, feature_category: :
   include LicenseScanningReportHelpers
 
   describe '#by_license_name' do
-    subject { report.by_license_name(name) }
+    subject(:license) { report.by_license_name(name) }
 
     let(:report) { build(:ci_reports_license_scanning_report, :report_2) }
 
@@ -15,7 +15,7 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Report, feature_category: :
 
       it 'finds right name' do
         is_expected.to be_a(Gitlab::Ci::Reports::LicenseScanning::License)
-        expect(subject.name).to eq('MIT')
+        expect(license.name).to eq('MIT')
       end
     end
 
@@ -27,7 +27,7 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Report, feature_category: :
   end
 
   describe '#dependency_names' do
-    subject { report.dependency_names }
+    subject(:dependency_names) { report.dependency_names }
 
     let(:report) { build(:license_scan_report) }
 
@@ -142,7 +142,7 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Report, feature_category: :
   end
 
   describe '#diff_with' do
-    subject { base_report.diff_with(head_report) }
+    subject(:diff) { base_report.diff_with(head_report) }
 
     it_behaves_like 'diff_with'
   end
@@ -150,7 +150,7 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Report, feature_category: :
   describe '#diff_with_including_new_dependencies_for_unchanged_licenses' do
     let(:include_version) { true }
 
-    subject do
+    subject(:diff) do
       base_report.diff_with_including_new_dependencies_for_unchanged_licenses(head_report,
         include_version: include_version)
     end
@@ -170,7 +170,7 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Report, feature_category: :
         end
 
         it 'returns the new dependencies for unchanged licenses' do
-          expect(subject[:added]).to contain_exactly(
+          expect(diff[:added]).to contain_exactly(
             have_attributes(name: 'MIT License',
               dependencies: contain_exactly(have_attributes(name: 'rails'))))
         end
@@ -187,7 +187,7 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Report, feature_category: :
         end
 
         it 'returns the new dependencies for unchanged licenses' do
-          expect(subject[:added]).to contain_exactly(
+          expect(diff[:added]).to contain_exactly(
             have_attributes(name: 'MIT License',
               dependencies: contain_exactly(have_attributes(name: 'rails'))))
         end
@@ -209,7 +209,7 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Report, feature_category: :
 
         context 'when including the dependency version for the comparison' do
           it 'returns the new dependencies for unchanged licenses' do
-            expect(subject[:added]).to contain_exactly(
+            expect(diff[:added]).to contain_exactly(
               have_attributes(name: 'MIT License',
                 dependencies: contain_exactly(have_attributes(name: 'rails',
                   version: '8.0.1'))))
@@ -220,7 +220,7 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::Report, feature_category: :
           let(:include_version) { false }
 
           it 'returns an empty list' do
-            expect(subject[:added]).to be_empty
+            expect(diff[:added]).to be_empty
           end
         end
       end

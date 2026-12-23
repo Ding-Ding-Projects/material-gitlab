@@ -22,7 +22,12 @@ import {
 Vue.use(VueApollo);
 
 const resourcePath = 'root/my-component';
-const version = '1.0.1';
+const detailsProps = {
+  components: [{ id: 'gid://gitlab/Ci::Catalog::Resources::Component/1', name: 'test' }],
+  isLoadingComponents: false,
+  readmeHtml: '<h1>Readme</h1>',
+  isLoadingReadme: true,
+};
 
 describe('CiResourceDetails', () => {
   let wrapper;
@@ -41,7 +46,7 @@ describe('CiResourceDetails', () => {
       apolloProvider: mockApollo,
       propsData: {
         resourcePath,
-        version,
+        ...detailsProps,
       },
     });
   };
@@ -59,41 +64,44 @@ describe('CiResourceDetails', () => {
       await waitForPromises();
     });
 
-    it('renders the CE details component with the resource path and version', () => {
+    it('renders the CE details component with the readme and components', () => {
       expect(findCeDetails().exists()).toBe(true);
-      expect(findCeDetails().props('resourcePath')).toBe(resourcePath);
-      expect(findCeDetails().props('version')).toBe(version);
+      expect(findCeDetails().props()).toMatchObject({ ...detailsProps, showUsageCount: true });
     });
   });
 
   describe('usage tab visibility', () => {
-    it.each`
-      scenario                                                       | licensedFeature | hasPermissions | shouldRender
-      ${'does not render when licensed feature is not available'}    | ${false}        | ${true}        | ${false}
-      ${'does not render when user does not have permission'}        | ${true}         | ${false}       | ${false}
-      ${'renders when feature is available and user has permission'} | ${true}         | ${true}        | ${true}
-    `('$scenario', async ({ licensedFeature, hasPermissions, shouldRender }) => {
-      const permissionsData = {
-        data: {
-          project: {
-            id: 'gid://gitlab/Project/1',
-            userPermissions: {
-              readProject: true,
-              readProjectComponentUsages: hasPermissions,
-            },
-            licensedFeatureAvailability: {
-              available: licensedFeature,
+    describe.each`
+      condition                                                      | licensedFeature | hasPermissions | shouldRender
+      ${'when the licensed feature is not available'}                | ${false}        | ${true}        | ${false}
+      ${'when the user does not have permission'}                    | ${true}         | ${false}       | ${false}
+      ${'when the feature is available and the user has permission'} | ${true}         | ${true}        | ${true}
+    `('$condition', ({ licensedFeature, hasPermissions, shouldRender }) => {
+      beforeEach(async () => {
+        const permissionsData = {
+          data: {
+            project: {
+              id: 'gid://gitlab/Project/1',
+              userPermissions: {
+                readProject: true,
+                readProjectComponentUsages: hasPermissions,
+              },
+              licensedFeatureAvailability: {
+                available: licensedFeature,
+              },
             },
           },
-        },
-      };
+        };
 
-      createComponent({
-        permissionsHandler: jest.fn().mockResolvedValue(permissionsData),
+        createComponent({
+          permissionsHandler: jest.fn().mockResolvedValue(permissionsData),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findTab().exists()).toBe(shouldRender);
+      it(`${shouldRender ? 'renders' : 'does not render'} the usage tab`, () => {
+        expect(findTab().exists()).toBe(shouldRender);
+      });
     });
 
     it('assigns the usage query param value to the tab', async () => {
@@ -201,11 +209,13 @@ describe('CiResourceDetails', () => {
       await waitForPromises();
     });
 
-    it('shows empty state when no usage data', () => {
-      expect(findEmptyState().props('title')).toBe('No usage data available');
-      expect(findEmptyState().props('description')).toBe(
-        "There are no projects using this resource in the last 30 days, or you don't have permission to view them.",
-      );
+    describe('when no usage data', () => {
+      it('shows empty state', () => {
+        expect(findEmptyState().props('title')).toBe('No usage data available');
+        expect(findEmptyState().props('description')).toBe(
+          "There are no projects using this resource in the last 30 days, or you don't have permission to view them.",
+        );
+      });
     });
 
     it('does not show loading icon or usage details', () => {
@@ -256,58 +266,68 @@ describe('CiResourceDetails', () => {
       );
     });
 
-    it('refetches with filters when usage details emits filters-changed', async () => {
+    describe('when usage details emits filters-changed', () => {
       const versionIds = [
         'gid://gitlab/Ci::Catalog::Resources::Version/1',
         'gid://gitlab/Ci::Catalog::Resources::Version/2',
       ];
 
-      findUsageDetails().vm.$emit('filters-changed', {
-        componentName: 'build',
-        versionIds,
-      });
-      await waitForPromises();
-
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          fullPath: resourcePath,
+      beforeEach(async () => {
+        findUsageDetails().vm.$emit('filters-changed', {
           componentName: 'build',
           versionIds,
-          first: 20,
-        }),
-      );
+        });
+        await waitForPromises();
+      });
+
+      it('refetches with filters', () => {
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            fullPath: resourcePath,
+            componentName: 'build',
+            versionIds,
+            first: 20,
+          }),
+        );
+      });
     });
 
-    it('resets pagination when filters change', async () => {
-      findUsageDetails().vm.$emit('next-page');
-      await waitForPromises();
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ after: mockPageInfo.endCursor }),
-      );
+    describe('when filters change', () => {
+      it('resets pagination', async () => {
+        findUsageDetails().vm.$emit('next-page');
+        await waitForPromises();
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({ after: mockPageInfo.endCursor }),
+        );
 
-      findUsageDetails().vm.$emit('filters-changed', {
-        componentName: 'build',
-        versionIds: [],
+        findUsageDetails().vm.$emit('filters-changed', {
+          componentName: 'build',
+          versionIds: [],
+        });
+        await waitForPromises();
+
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ after: mockPageInfo.endCursor }),
+        );
+        expect(queryHandler).toHaveBeenLastCalledWith(expect.objectContaining({ first: 20 }));
       });
-      await waitForPromises();
-
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.not.objectContaining({ after: mockPageInfo.endCursor }),
-      );
-      expect(queryHandler).toHaveBeenLastCalledWith(expect.objectContaining({ first: 20 }));
     });
 
-    it('does not show the empty state when filters yield no results', async () => {
-      queryHandler.mockResolvedValueOnce(mockEmptyUsageData);
+    describe('when filters yield no results', () => {
+      beforeEach(async () => {
+        queryHandler.mockResolvedValueOnce(mockEmptyUsageData);
 
-      findUsageDetails().vm.$emit('filters-changed', {
-        componentName: 'no-match',
-        versionIds: [],
+        findUsageDetails().vm.$emit('filters-changed', {
+          componentName: 'no-match',
+          versionIds: [],
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findEmptyState().exists()).toBe(false);
-      expect(findUsageDetails().exists()).toBe(true);
+      it('does not show the empty state', () => {
+        expect(findEmptyState().exists()).toBe(false);
+        expect(findUsageDetails().exists()).toBe(true);
+      });
     });
   });
 
@@ -326,29 +346,35 @@ describe('CiResourceDetails', () => {
       );
     });
 
-    it('refetches with the new sort when usage details emits sort', async () => {
-      findUsageDetails().vm.$emit('sort', 'LAST_USED_DESC');
-      await waitForPromises();
+    describe('when usage details emits sort', () => {
+      beforeEach(async () => {
+        findUsageDetails().vm.$emit('sort', 'LAST_USED_DESC');
+        await waitForPromises();
+      });
 
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ sort: 'LAST_USED_DESC', first: 20 }),
-      );
+      it('refetches with the new sort', () => {
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({ sort: 'LAST_USED_DESC', first: 20 }),
+        );
+      });
     });
 
-    it('resets pagination when sort changes', async () => {
-      findUsageDetails().vm.$emit('next-page');
-      await waitForPromises();
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ after: mockPageInfo.endCursor }),
-      );
+    describe('when sort changes', () => {
+      it('resets pagination', async () => {
+        findUsageDetails().vm.$emit('next-page');
+        await waitForPromises();
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({ after: mockPageInfo.endCursor }),
+        );
 
-      findUsageDetails().vm.$emit('sort', 'PROJECT_NAME_ASC');
-      await waitForPromises();
+        findUsageDetails().vm.$emit('sort', 'PROJECT_NAME_ASC');
+        await waitForPromises();
 
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.not.objectContaining({ after: mockPageInfo.endCursor }),
-      );
-      expect(queryHandler).toHaveBeenLastCalledWith(expect.objectContaining({ first: 20 }));
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.not.objectContaining({ after: mockPageInfo.endCursor }),
+        );
+        expect(queryHandler).toHaveBeenLastCalledWith(expect.objectContaining({ first: 20 }));
+      });
     });
   });
 
@@ -360,16 +386,22 @@ describe('CiResourceDetails', () => {
       await waitForPromises();
     });
 
-    it('tracks click_component_usage_tab_on_ci_catalog when the tab is clicked', () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+    describe('when the tab is clicked', () => {
+      let trackEventSpy;
 
-      findTab().vm.$emit('click');
+      beforeEach(() => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
 
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'click_component_usage_tab_on_ci_catalog',
-        {},
-        undefined,
-      );
+        findTab().vm.$emit('click');
+      });
+
+      it('tracks click_component_usage_tab_on_ci_catalog', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_component_usage_tab_on_ci_catalog',
+          {},
+          undefined,
+        );
+      });
     });
   });
 
@@ -382,38 +414,44 @@ describe('CiResourceDetails', () => {
       await waitForPromises();
     });
 
-    it('fetches next page when usage details emits next-page', async () => {
-      queryHandler.mockResolvedValueOnce(mockUsageDataPage2);
+    describe('when usage details emits next-page', () => {
+      beforeEach(async () => {
+        queryHandler.mockResolvedValueOnce(mockUsageDataPage2);
 
-      findUsageDetails().vm.$emit('next-page');
-      await waitForPromises();
+        findUsageDetails().vm.$emit('next-page');
+        await waitForPromises();
+      });
 
-      expect(queryHandler).toHaveBeenCalledTimes(2);
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          first: 20,
-          after: mockPageInfo.endCursor,
-        }),
-      );
+      it('fetches next page', () => {
+        expect(queryHandler).toHaveBeenCalledTimes(2);
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            first: 20,
+            after: mockPageInfo.endCursor,
+          }),
+        );
+      });
     });
 
-    it('fetches previous page when usage details emits prev-page', async () => {
-      queryHandler.mockResolvedValueOnce(mockUsageDataPage2);
-      findUsageDetails().vm.$emit('next-page');
-      await waitForPromises();
+    describe('when usage details emits prev-page', () => {
+      it('fetches previous page', async () => {
+        queryHandler.mockResolvedValueOnce(mockUsageDataPage2);
+        findUsageDetails().vm.$emit('next-page');
+        await waitForPromises();
 
-      queryHandler.mockResolvedValueOnce(mockUsageData);
-      findUsageDetails().vm.$emit('prev-page');
-      await waitForPromises();
+        queryHandler.mockResolvedValueOnce(mockUsageData);
+        findUsageDetails().vm.$emit('prev-page');
+        await waitForPromises();
 
-      expect(queryHandler).toHaveBeenCalledTimes(3);
-      expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          last: 20,
-          before:
-            mockUsageDataPage2.data.ciCatalogResource.projectComponentUsages.pageInfo.startCursor,
-        }),
-      );
+        expect(queryHandler).toHaveBeenCalledTimes(3);
+        expect(queryHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            last: 20,
+            before:
+              mockUsageDataPage2.data.ciCatalogResource.projectComponentUsages.pageInfo.startCursor,
+          }),
+        );
+      });
     });
   });
 });

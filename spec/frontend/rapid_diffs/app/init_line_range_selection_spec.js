@@ -249,22 +249,35 @@ describe('initLineRangeSelection', () => {
       expect(toggle.lineRange.start).toStrictEqual(toggle.lineRange.end);
     });
 
-    it('passes multi-line range to store when selecting unchanged lines', () => {
-      const rows = mountAndStartRowDrag(discussionFixture, viewer);
-      dragOverRow(rows[2]);
-      endDrag();
+    describe('when selecting unchanged lines', () => {
+      let lineRange;
 
-      const store = useMockDiscussionsStore();
-      const { lineRange } = store.addNewLineDiscussionForm.mock.calls[0][0];
-      expect(lineRange.start.old_line).not.toEqual(lineRange.end.old_line);
+      beforeEach(() => {
+        const rows = mountAndStartRowDrag(discussionFixture, viewer);
+        dragOverRow(rows[2]);
+        endDrag();
+
+        const store = useMockDiscussionsStore();
+        [[{ lineRange }]] = store.addNewLineDiscussionForm.mock.calls;
+      });
+
+      it('passes multi-line range to store', () => {
+        expect(lineRange.start.old_line).not.toEqual(lineRange.end.old_line);
+      });
     });
 
-    it('places toggle at end of range when dragging upward', () => {
-      const rows = mountAndStartRowDrag(discussionFixture, viewer, 2);
-      dragOverRow(rows[0]);
-      endDrag();
+    describe('when dragging upward', () => {
+      let rows;
 
-      expect(toggle.closest('tr')).toBe(rows[2]);
+      beforeEach(() => {
+        rows = mountAndStartRowDrag(discussionFixture, viewer, 2);
+        dragOverRow(rows[0]);
+        endDrag();
+      });
+
+      it('places toggle at end of range', () => {
+        expect(toggle.closest('tr')).toBe(rows[2]);
+      });
     });
   });
 
@@ -296,30 +309,41 @@ describe('initLineRangeSelection', () => {
       expect(rows[1].dataset.highlight).toContain('end');
     });
 
-    it('positions toggle on the correct side when landing on an added line', () => {
-      const fixture = table(
-        parallelChangedLine({ old: 1, new: 1 }),
-        parallelChangedLine({ new: [2, 'added'] }),
-      );
-      const rows = mountAndStartParallelDrag(fixture, 'new');
-      dragOverRow(rows[1]);
-      endDrag();
+    describe('when landing on an added line', () => {
+      beforeEach(() => {
+        const fixture = table(
+          parallelChangedLine({ old: 1, new: 1 }),
+          parallelChangedLine({ new: [2, 'added'] }),
+        );
+        const rows = mountAndStartParallelDrag(fixture, 'new');
+        dragOverRow(rows[1]);
+        endDrag();
+      });
 
-      expect(useMockDiscussionsStore().addNewLineDiscussionForm).toHaveBeenCalled();
+      it('positions toggle on the correct side', () => {
+        expect(useMockDiscussionsStore().addNewLineDiscussionForm).toHaveBeenCalled();
+      });
     });
 
-    it('passes end row position in lineRange when landing on an unchanged line', () => {
-      const fixture = table(
-        parallelChangedLine({ old: [1, 'removed'] }),
-        parallelChangedLine({ old: 2, new: 1 }),
-      );
-      const rows = mountAndStartParallelDrag(fixture, 'old');
-      dragOverRow(rows[1]);
-      endDrag();
+    describe('when landing on an unchanged line', () => {
+      let lineRange;
 
-      const { lineRange } = useMockDiscussionsStore().addNewLineDiscussionForm.mock.calls[0][0];
-      expect(lineRange.end.old_line).toBe(2);
-      expect(lineRange.end.new_line).toBe(1);
+      beforeEach(() => {
+        const fixture = table(
+          parallelChangedLine({ old: [1, 'removed'] }),
+          parallelChangedLine({ old: 2, new: 1 }),
+        );
+        const rows = mountAndStartParallelDrag(fixture, 'old');
+        dragOverRow(rows[1]);
+        endDrag();
+
+        [[{ lineRange }]] = useMockDiscussionsStore().addNewLineDiscussionForm.mock.calls;
+      });
+
+      it('passes end row position in lineRange', () => {
+        expect(lineRange.end.old_line).toBe(2);
+        expect(lineRange.end.new_line).toBe(1);
+      });
     });
 
     it('passes side-specific lineRange for changed lines on both sides', () => {
@@ -336,30 +360,44 @@ describe('initLineRangeSelection', () => {
       expect(lineRange.end.new_line).toBeNull();
     });
 
-    it('calls addNewLineDiscussionForm when clicking on an unchanged line', () => {
-      const fixture = table(parallelLine(1, 1), parallelLine(2, 2));
-      mountDiffFile(fixture, 'text_parallel');
-      const rows = getDiffFile().querySelectorAll('[data-hunk-lines]');
-      hoverCell(rows[0].querySelector('[data-position="new"]'));
-      toggle.click();
+    describe('when clicking on an unchanged line', () => {
+      let lineRange;
 
-      const { lineRange } = useMockDiscussionsStore().addNewLineDiscussionForm.mock.calls[0][0];
-      expect(lineRange.end.old_line).toBe(1);
-      expect(lineRange.end.new_line).toBe(1);
+      beforeEach(() => {
+        const fixture = table(parallelLine(1, 1), parallelLine(2, 2));
+        mountDiffFile(fixture, 'text_parallel');
+        const rows = getDiffFile().querySelectorAll('[data-hunk-lines]');
+        hoverCell(rows[0].querySelector('[data-position="new"]'));
+        toggle.click();
+
+        [[{ lineRange }]] = useMockDiscussionsStore().addNewLineDiscussionForm.mock.calls;
+      });
+
+      it('calls addNewLineDiscussionForm', () => {
+        expect(lineRange.end.old_line).toBe(1);
+        expect(lineRange.end.new_line).toBe(1);
+      });
     });
 
-    it('includes both line numbers when drag ends on an unchanged line', () => {
-      const fixture = table(
-        parallelChangedLine({ new: [1, 'added'] }),
-        parallelChangedLine({ old: 1, new: 2 }),
-      );
-      const rows = mountAndStartParallelDrag(fixture, 'new');
-      dragOverRow(rows[1]);
-      endDrag();
+    describe('when drag ends on an unchanged line', () => {
+      let lineRange;
 
-      const { lineRange } = useMockDiscussionsStore().addNewLineDiscussionForm.mock.calls[0][0];
-      expect(lineRange.end.old_line).toBe(1);
-      expect(lineRange.end.new_line).toBe(2);
+      beforeEach(() => {
+        const fixture = table(
+          parallelChangedLine({ new: [1, 'added'] }),
+          parallelChangedLine({ old: 1, new: 2 }),
+        );
+        const rows = mountAndStartParallelDrag(fixture, 'new');
+        dragOverRow(rows[1]);
+        endDrag();
+
+        [[{ lineRange }]] = useMockDiscussionsStore().addNewLineDiscussionForm.mock.calls;
+      });
+
+      it('includes both line numbers', () => {
+        expect(lineRange.end.old_line).toBe(1);
+        expect(lineRange.end.new_line).toBe(2);
+      });
     });
 
     it('passes side-specific lineRange for unchanged + changed lines on both sides', () => {

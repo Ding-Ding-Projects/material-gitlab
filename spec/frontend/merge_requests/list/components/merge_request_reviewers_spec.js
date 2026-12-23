@@ -130,20 +130,26 @@ describe('MergeRequestReviewersComponent', () => {
         expect(findTooltipText()).toContain('@monserrate.gleichner');
       });
 
-      it('does not render `@` when username not available', () => {
-        const userName = 'User without username';
-        factory({
-          reviewers: [
-            {
-              name: userName,
-            },
-          ],
+      describe('when username not available', () => {
+        let userName;
+        let tooltipText;
+
+        beforeEach(() => {
+          userName = 'User without username';
+          factory({
+            reviewers: [
+              {
+                name: userName,
+              },
+            ],
+          });
+          tooltipText = findTooltipText();
         });
 
-        const tooltipText = findTooltipText();
-
-        expect(tooltipText).toContain(userName);
-        expect(tooltipText).not.toContain('@');
+        it('does not render `@`', () => {
+          expect(tooltipText).toContain(userName);
+          expect(tooltipText).not.toContain('@');
+        });
       });
     });
     describe('Author Link', () => {

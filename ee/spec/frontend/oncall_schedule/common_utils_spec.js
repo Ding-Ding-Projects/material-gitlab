@@ -112,17 +112,21 @@ describe('getParticipantColor', () => {
     );
   });
 
-  it('when all colors are exhausted it uses the first color in list again', () => {
-    jest.spyOn(ColorUtils, 'darkModeEnabled').mockImplementation(() => false);
+  describe('when all colors are exhausted', () => {
+    beforeEach(() => {
+      jest.spyOn(ColorUtils, 'darkModeEnabled').mockImplementation(() => false);
+    });
 
-    const numberOfColorCombinations = ASSIGNEE_COLORS_COMBO.length;
+    it('uses the first color in list again', () => {
+      const numberOfColorCombinations = ASSIGNEE_COLORS_COMBO.length;
 
-    const lastParticipantColor = {
-      textClass: 'gl-text-white',
-      backgroundStyle: { backgroundColor: '#617ae2' },
-    };
+      const lastParticipantColor = {
+        textClass: 'gl-text-white',
+        backgroundStyle: { backgroundColor: '#617ae2' },
+      };
 
-    expect(getParticipantColor(numberOfColorCombinations)).toEqual(lastParticipantColor);
+      expect(getParticipantColor(numberOfColorCombinations)).toEqual(lastParticipantColor);
+    });
   });
 });
 

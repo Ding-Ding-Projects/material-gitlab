@@ -1,5 +1,6 @@
 <script>
 import { GlFilteredSearchToken, GlFilteredSearchSuggestion, GlIcon } from '@gitlab/ui';
+import { getCiStatusIcon } from '~/ci/common/status_icons';
 import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
@@ -26,67 +27,67 @@ export default {
       return [
         {
           class: 'ci-status-icon-canceled',
-          icon: 'status_canceled',
+          icon: getCiStatusIcon('canceled'),
           text: s__('Job|Canceled'),
           value: 'CANCELED',
         },
         {
           class: 'ci-status-icon-created',
-          icon: 'status_created',
+          icon: getCiStatusIcon('created'),
           text: s__('Job|Created'),
           value: 'CREATED',
         },
         {
           class: 'ci-status-icon-failed',
-          icon: 'status_failed',
+          icon: getCiStatusIcon('failed'),
           text: s__('Job|Failed'),
           value: 'FAILED',
         },
         {
           class: 'ci-status-icon-manual',
-          icon: 'status_manual',
+          icon: getCiStatusIcon('manual'),
           text: s__('Job|Manual'),
           value: 'MANUAL',
         },
         {
           class: 'ci-status-icon-success',
-          icon: 'status_success',
+          icon: getCiStatusIcon('success'),
           text: s__('Job|Passed'),
           value: 'SUCCESS',
         },
         {
           class: 'ci-status-icon-pending',
-          icon: 'status_pending',
+          icon: getCiStatusIcon('pending'),
           text: s__('Job|Pending'),
           value: 'PENDING',
         },
         {
           class: 'ci-status-icon-preparing',
-          icon: 'status_preparing',
+          icon: getCiStatusIcon('preparing'),
           text: s__('Job|Preparing'),
           value: 'PREPARING',
         },
         {
           class: 'ci-status-icon-running',
-          icon: 'status_running',
+          icon: getCiStatusIcon('running'),
           text: s__('Job|Running'),
           value: 'RUNNING',
         },
         {
           class: 'ci-status-icon-scheduled',
-          icon: 'status_scheduled',
+          icon: getCiStatusIcon('scheduled'),
           text: s__('Job|Scheduled'),
           value: 'SCHEDULED',
         },
         {
           class: 'ci-status-icon-skipped',
-          icon: 'status_skipped',
+          icon: getCiStatusIcon('skipped'),
           text: s__('Job|Skipped'),
           value: 'SKIPPED',
         },
         {
           class: 'ci-status-icon-waiting-for-resource',
-          icon: 'status-waiting',
+          icon: getCiStatusIcon('waiting_for_resource'),
           text: s__('Job|Waiting for resource'),
           value: 'WAITING_FOR_RESOURCE',
         },

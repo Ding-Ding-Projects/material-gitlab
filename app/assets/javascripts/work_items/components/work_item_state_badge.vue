@@ -15,11 +15,6 @@ export default {
       type: String,
       required: true,
     },
-    showIcon: {
-      type: Boolean,
-      required: false,
-      default: true,
-    },
     movedToWorkItemUrl: {
       type: String,
       required: false,
@@ -39,13 +34,6 @@ export default {
   computed: {
     isWorkItemOpen() {
       return this.workItemState === STATE_OPEN;
-    },
-    workItemStateIcon() {
-      if (!this.showIcon) {
-        return null;
-      }
-
-      return this.isWorkItemOpen ? 'issue-open-m' : 'issue-close';
     },
     workItemStateVariant() {
       return this.isWorkItemOpen ? 'success' : 'info';
@@ -79,7 +67,7 @@ export default {
 </script>
 
 <template>
-  <gl-badge :variant="workItemStateVariant" :icon="workItemStateIcon" class="gl-align-middle">
+  <gl-badge :variant="workItemStateVariant" class="gl-align-middle">
     <gl-sprintf v-if="closedStatusLink" :message="statusText">
       <template #link>
         <gl-link class="!gl-text-inherit gl-underline" :href="closedStatusLink">{{

@@ -4,7 +4,7 @@ require "spec_helper"
 
 RSpec.describe "User browses artifacts", feature_category: :job_artifacts do
   let(:project) { create(:project, :public) }
-  let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+  let(:pipeline) { create(:ci_pipeline, project: project) }
   let(:job) { create(:ci_build, :artifacts, pipeline: pipeline) }
   let(:browse_url) { browse_project_job_artifacts_path(project, job, "other_artifacts_0.1.2") }
 
@@ -28,7 +28,7 @@ RSpec.describe "User browses artifacts", feature_category: :job_artifacts do
     end
 
     it "shows artifacts" do
-      expect(page).not_to have_selector(".build-sidebar")
+      expect(page).to have_no_css(".build-sidebar")
 
       page.within(".tree-table") do
         expect(page).to have_no_content("..")
@@ -71,8 +71,7 @@ RSpec.describe "User browses artifacts", feature_category: :job_artifacts do
     let(:txt_entry) { job.artifacts_metadata_entry("other_artifacts_0.1.2/doc_sample.txt") }
 
     before do
-      allow(Gitlab.config.pages).to receive(:enabled).and_return(true)
-      allow(Gitlab.config.pages).to receive(:artifacts_server).and_return(true)
+      allow(Gitlab.config.pages).to receive_messages(enabled: true, artifacts_server: true)
     end
 
     context "when the project is public" do
@@ -85,7 +84,7 @@ RSpec.describe "User browses artifacts", feature_category: :job_artifacts do
           .to have_link(
             "doc_sample.txt",
             href: external_file_project_job_artifacts_path(project, job, path: txt_entry.blob.path)
-          ).and have_selector(".js-artifact-tree-external-icon")
+          ).and have_css(".js-artifact-tree-external-icon")
 
         page.within(".tree-table") do
           expect(page).to have_content("..").and have_content("another-subdirectory")
@@ -99,7 +98,7 @@ RSpec.describe "User browses artifacts", feature_category: :job_artifacts do
 
     context "when the project is private" do
       let!(:private_project) { create(:project, :private) }
-      let(:pipeline) { create(:ci_empty_pipeline, project: private_project) }
+      let(:pipeline) { create(:ci_pipeline, project: private_project) }
       let(:job) { create(:ci_build, :artifacts, pipeline: pipeline) }
       let(:user) { create(:user) }
 
@@ -111,12 +110,12 @@ RSpec.describe "User browses artifacts", feature_category: :job_artifacts do
         visit(browse_project_job_artifacts_path(private_project, job, "other_artifacts_0.1.2"))
       end
 
-      it { expect(page).to have_link("doc_sample.txt").and have_no_selector(".js-artifact-tree-external-icon") }
+      it { expect(page).to have_link("doc_sample.txt").and have_no_css(".js-artifact-tree-external-icon") }
     end
 
     context "when the project is private and pages access control is enabled" do
       let!(:private_project) { create(:project, :private) }
-      let(:pipeline) { create(:ci_empty_pipeline, project: private_project) }
+      let(:pipeline) { create(:ci_pipeline, project: private_project) }
       let(:job) { create(:ci_build, :artifacts, pipeline: pipeline) }
       let(:user) { create(:user) }
 
@@ -130,7 +129,7 @@ RSpec.describe "User browses artifacts", feature_category: :job_artifacts do
         visit(browse_project_job_artifacts_path(private_project, job, "other_artifacts_0.1.2"))
       end
 
-      it { expect(page).to have_link("doc_sample.txt").and have_selector(".js-artifact-tree-external-icon") }
+      it { expect(page).to have_link("doc_sample.txt").and have_css(".js-artifact-tree-external-icon") }
     end
   end
 end

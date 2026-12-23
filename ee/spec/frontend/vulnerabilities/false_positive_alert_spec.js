@@ -1,4 +1,4 @@
-import { GlAlert } from '@gitlab/ui';
+import { GlAlert, GlSprintf } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import FalsePositiveAlert from 'ee/vulnerabilities/components/false_positive_alert.vue';
 
@@ -21,17 +21,19 @@ describe('False positive alert component', () => {
   it('should render the alert message', () => {
     wrapper = createWrapper();
 
-    const { i18n } = wrapper.vm.$options;
-
-    expect(i18n.title).toEqual(TITLE);
-    expect(i18n.message).toEqual(MESSAGE);
+    expect(wrapper.findComponent(GlAlert).props('title')).toEqual(TITLE);
+    expect(wrapper.findComponent(GlSprintf).props('message')).toEqual(MESSAGE);
 
     expect(wrapper.element).toMatchSnapshot();
   });
 
-  it('should not render the alert message when canViewFalsePositive is false', () => {
-    wrapper = createWrapper({ canViewFalsePositive: false });
+  describe('when canViewFalsePositive is false', () => {
+    beforeEach(() => {
+      wrapper = createWrapper({ canViewFalsePositive: false });
+    });
 
-    expect(wrapper.findComponent(GlAlert).exists()).toEqual(false);
+    it('should not render the alert message', () => {
+      expect(wrapper.findComponent(GlAlert).exists()).toEqual(false);
+    });
   });
 });

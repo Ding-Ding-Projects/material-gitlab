@@ -20,7 +20,7 @@ module Gitlab
         def load_metric_definitions
           all_events = {}
 
-          Gitlab::Usage::MetricDefinition.all.each do |metric_definition|
+          Gitlab::Usage::MetricDefinition.all.to_a.each do |metric_definition|
             next unless metric_definition.available?
 
             process_events(all_events, metric_definition.events)

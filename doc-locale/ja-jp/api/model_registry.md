@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: MLOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: モデルレジストリAPI
 ---
 
@@ -24,7 +24,7 @@ title: モデルレジストリAPI
 GET /api/v4/projects/:id/packages/ml_models/:model_version_id/files/(*path/):file_name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型              | 必須 | 説明 |
 |--------------------|-------------------|----------|-------------|
@@ -61,7 +61,7 @@ curl --header "Authorization: Bearer <your_access_token>" \
 PUT /api/v4/projects/:id/packages/ml_models/:model_version_id/files/(*path/):file_name/authorize
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型              | 必須 | 説明 |
 |--------------------|-------------------|----------|-------------|
@@ -88,7 +88,7 @@ curl --request PUT \
 PUT /api/v4/projects/:id/packages/ml_models/:model_version_id/files/(*path/):file_name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型              | 必須 | 説明 |
 |--------------------|-------------------|----------|-------------|

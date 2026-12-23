@@ -7,12 +7,12 @@ class IssueSidebarBasicEntity < IssuableSidebarBasicEntity
 
   expose :current_user, merge: true do
     expose :can_update_escalation_status, if: ->(issue, _) { issue.supports_escalation? } do |issue|
-      can?(current_user, :update_escalation_status, issue.project)
+      Ability.allowed?(current_user, :update_escalation_status, issue.project)
     end
   end
 
   expose :show_crm_contacts do |issuable|
-    current_user&.can?(:read_crm_contacts, issuable) &&
+    Ability.allowed?(current_user, :read_crm_contacts, issuable) &&
       CustomerRelations::Contact.exists_for_group?(issuable.project.crm_group)
   end
 end

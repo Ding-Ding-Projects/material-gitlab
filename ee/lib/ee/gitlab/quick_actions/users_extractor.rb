@@ -11,7 +11,7 @@ module EE
         def usernames
           return super unless expand_groups?
 
-          references.reject { _1.start_with?('@') }
+          references.reject { |ref| ref.start_with?('@') }
         end
 
         def expand_groups?
@@ -19,11 +19,11 @@ module EE
         end
 
         def found_names(users)
-          return super(users) unless expand_groups?
+          return super unless expand_groups?
 
-          groups = ::Group.where_full_path_in(references.map { _1.delete_prefix('@') })
+          groups = ::Group.where_full_path_in(references.map { |ref| ref.delete_prefix('@') })
 
-          super(users) + groups.map { _1.full_path.downcase }
+          super + groups.map { |group| group.full_path.downcase }
         end
 
         def users_by_reference

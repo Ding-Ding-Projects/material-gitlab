@@ -53,8 +53,8 @@ RSpec.describe 'Group Step-up Authentication Settings', :js, feature_category: :
     it 'does not display step-up authentication settings' do
       visit edit_group_path(group, anchor: 'js-permissions-settings')
 
-      expect(page).not_to have_content('Step-up authentication')
-      expect(page).not_to have_select('group_step_up_auth_required_oauth_provider')
+      expect(page).to have_no_content('Step-up authentication')
+      expect(page).to have_no_select('group_step_up_auth_required_oauth_provider')
     end
   end
 

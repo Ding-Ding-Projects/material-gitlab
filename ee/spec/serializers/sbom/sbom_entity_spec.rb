@@ -6,7 +6,6 @@ RSpec.describe Sbom::SbomEntity, feature_category: :dependency_management do
   let(:metadata) { build(:ci_reports_sbom_metadata) }
   let(:components) { build_list(:ci_reports_sbom_component, 5).map { |c| to_hashie_mash(c, licenses) } }
   let(:report) { build(:ci_reports_sbom_report, :with_metadata, metadata: metadata, components: components) }
-  let(:reports) { [report] }
   let(:licenses) do
     [
       { name: "MIT", spdx_identifier: "MIT" },
@@ -14,14 +13,16 @@ RSpec.describe Sbom::SbomEntity, feature_category: :dependency_management do
     ]
   end
 
-  subject { described_class.new(report).as_json }
+  let(:separate) { false }
+
+  subject(:sbom_json) { described_class.new(report, separate_component_group_and_name: separate).as_json }
 
   it 'has sbom attributes' do
-    expect(subject).to include(:bomFormat, :specVersion, :serialNumber, :version, :metadata)
+    expect(sbom_json).to include(:bomFormat, :specVersion, :serialNumber, :version, :metadata)
   end
 
   it 'has sbom components attributes' do
-    expect(subject[:components].first.keys.sort).to include(:name, :purl, :type, :version)
+    expect(sbom_json[:components].first.keys.sort).to include(:name, :purl, :type, :version)
   end
 
   context 'with a known license type' do
@@ -33,8 +34,8 @@ RSpec.describe Sbom::SbomEntity, feature_category: :dependency_management do
     end
 
     it 'has sbom licenses attributes' do
-      expect(subject[:components].first.keys.sort).to include(:licenses, :name, :purl, :type, :version)
-      expect(subject[:components].first[:licenses]).to eq(
+      expect(sbom_json[:components].first.keys.sort).to include(:licenses, :name, :purl, :type, :version)
+      expect(sbom_json[:components].first[:licenses]).to eq(
         [
           { license: { id: "MIT", url: "https://spdx.org/licenses/MIT.html" } },
           { license: { id: "BSD-3-Clause", url: "https://spdx.org/licenses/BSD-3-Clause.html" } }
@@ -52,8 +53,8 @@ RSpec.describe Sbom::SbomEntity, feature_category: :dependency_management do
     end
 
     it 'has sbom licenses attributes' do
-      expect(subject[:components].first.keys.sort).to include(:licenses, :name, :purl, :type, :version)
-      expect(subject[:components].first[:licenses]).to eq(
+      expect(sbom_json[:components].first.keys.sort).to include(:licenses, :name, :purl, :type, :version)
+      expect(sbom_json[:components].first[:licenses]).to eq(
         [
           { license: { name: "unknown" } },
           { license: { id: "BSD-3-Clause", url: "https://spdx.org/licenses/BSD-3-Clause.html" } }
@@ -118,7 +119,7 @@ RSpec.describe Sbom::SbomEntity, feature_category: :dependency_management do
         let(:licenses) { test_case[:license_data] }
 
         it "formats license data correctly" do
-          expect(subject[:components].first[:licenses]).to eq(test_case[:expected_licenses])
+          expect(sbom_json[:components].first[:licenses]).to eq(test_case[:expected_licenses])
           validate_cyclonedx
         end
       end
@@ -134,8 +135,8 @@ RSpec.describe Sbom::SbomEntity, feature_category: :dependency_management do
     end
 
     it 'omits version field for components with nil version' do
-      expect(subject[:components][0].keys).to include(:version)
-      expect(subject[:components][1].keys).not_to include(:version)
+      expect(sbom_json[:components][0].keys).to include(:version)
+      expect(sbom_json[:components][1].keys).not_to include(:version)
       validate_cyclonedx
     end
   end
@@ -150,10 +151,107 @@ RSpec.describe Sbom::SbomEntity, feature_category: :dependency_management do
     end
 
     it 'omits licenses field for components with empty or nil licenses' do
-      expect(subject[:components][0].keys).to include(:licenses)
-      expect(subject[:components][1].keys).not_to include(:licenses)
-      expect(subject[:components][2].keys).not_to include(:licenses)
+      expect(sbom_json[:components][0].keys).to include(:licenses)
+      expect(sbom_json[:components][1].keys).not_to include(:licenses)
+      expect(sbom_json[:components][2].keys).not_to include(:licenses)
       validate_cyclonedx
+    end
+  end
+
+  describe 'group and name fields' do
+    let(:separate) { true }
+
+    context 'when the export does not opt in' do
+      let(:separate) { false }
+      let(:components) do
+        [
+          to_hashie_mash(
+            build(:ci_reports_sbom_component, name: 'activity-compose',
+              namespace: 'androidx.activity', purl_type: 'maven'),
+            licenses
+          )
+        ]
+      end
+
+      it 'keeps the combined name and omits group' do
+        component = sbom_json[:components].first
+
+        expect(component.keys).not_to include(:group)
+        expect(component[:name]).to eq('androidx.activity/activity-compose')
+        validate_cyclonedx
+      end
+    end
+
+    context 'when both namespaced and non-namespaced components are present' do
+      let(:components) do
+        [
+          to_hashie_mash(
+            build(:ci_reports_sbom_component, name: 'activity-compose',
+              namespace: 'androidx.activity', purl_type: 'maven'),
+            licenses
+          ),
+          to_hashie_mash(
+            build(:ci_reports_sbom_component, name: 'curl', purl_type: 'apk'),
+            licenses
+          )
+        ]
+      end
+
+      it 'exposes group only for namespaced components' do
+        expect(sbom_json[:components].map { |c| c.slice(:group, :name) }).to contain_exactly(
+          { group: 'androidx.activity', name: 'activity-compose' },
+          { name: 'curl' }
+        )
+        validate_cyclonedx
+      end
+    end
+
+    context 'when a namespaced name has no separator' do
+      let(:components) do
+        [to_hashie_mash(build(:ci_reports_sbom_component, name: 'lodash', purl_type: 'npm'), licenses)]
+      end
+
+      it 'omits group and keeps the full name' do
+        component = sbom_json[:components].first
+
+        expect(component.keys).not_to include(:group)
+        expect(component[:name]).to eq('lodash')
+        validate_cyclonedx
+      end
+    end
+
+    context 'when a namespaced name has multiple separators' do
+      let(:components) do
+        [
+          to_hashie_mash(
+            build(:ci_reports_sbom_component, name: 'bar', namespace: 'github.com/foo', purl_type: 'golang'),
+            licenses
+          )
+        ]
+      end
+
+      it 'splits on the last separator, keeping the multi-segment group' do
+        component = sbom_json[:components].first
+
+        expect(component[:group]).to eq('github.com/foo')
+        expect(component[:name]).to eq('bar')
+        validate_cyclonedx
+      end
+    end
+
+    context 'when a namespaced name ends with a separator' do
+      let(:components) do
+        [Hashie::Mash.new(name: 'abc/', purl_type: 'maven', purl: 'pkg:maven/abc@1.0.0',
+          version: '1.0.0', type: 'library', licenses: licenses)]
+      end
+
+      it 'does not set group and leaves the name unchanged' do
+        component = sbom_json[:components].first
+
+        expect(component.keys).not_to include(:group)
+        expect(component[:name]).to eq('abc/')
+        validate_cyclonedx
+      end
     end
   end
 
@@ -165,7 +263,7 @@ RSpec.describe Sbom::SbomEntity, feature_category: :dependency_management do
   end
 
   def validate_cyclonedx
-    report = ::Gitlab::Json.parse(subject.to_json)
+    report = ::Gitlab::Json.parse(sbom_json.to_json)
     validator = Gitlab::Ci::Parsers::Sbom::Validators::CyclonedxSchemaValidator.new(report)
     expect(validator).to be_valid
   end

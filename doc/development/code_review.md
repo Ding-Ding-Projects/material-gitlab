@@ -13,7 +13,7 @@ effective, understandable, maintainable, and secure.
 Before you begin, familiarize yourself with the
 [contribution acceptance criteria](contributing/merge_request_workflow.md#contribution-acceptance-criteria).
 
-Have your code **reviewed** by a
+Have your code reviewed by a
 [reviewer](https://handbook.gitlab.com/handbook/engineering/workflow/code-review/#reviewer)
 from your group or a [domain expert](#domain-experts).
 
@@ -32,7 +32,13 @@ to a maintainer. For security assistance, include `@gitlab-com/gl-security/appse
 
 After the reviewer approves, a maintainer reviews and merges. The last required approver merges.
 
-For CODEOWNERS-required approvals, seek domain-specific approvals before generic ones.
+If you request a review from a maintainer and do not state the type of review you want, the
+maintainer can approve and merge the MR. Before merging, the maintainer must confirm that all
+required approvals, including CODEOWNERS approvals, are in place.
+
+For CODEOWNERS-required approvals, seek domain-specific approvals before generic ones. The
+exception is database review: request it after the backend reviewer approves. For details, see
+[when to request a database review](database_review.md#when-to-request-a-database-review).
 Domain-specific approvers who are also maintainers should review both aspects and approve once.
 
 ### Approval guidelines
@@ -46,49 +52,59 @@ by a reviewer before passing it to a maintainer as described in the
 
 | If your merge request includes                                                                                                                                                   | It must be approved by a                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 |----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `~backend` changes <sup>1</sup>                                                                                                                                                  | [Backend maintainer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_maintainers_backend).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `~database` migrations or changes to expensive queries <sup>2</sup>                                                                                                              | [Database maintainer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_maintainers_database). Refer to the [database review guidelines](database_review.md) for more details.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `~backend` changes[^backend-frontend-specs]                                                                                                                                                  | [Backend maintainer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_maintainers_backend).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `~database` migrations or changes to expensive queries[^database-guidance]                                                                                                              | [Database maintainer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_maintainers_database). Refer to the [database review guidelines](database_review.md) for more details.                                                                                                                                                                                                                                                                                                                                                                                      |
 | `~workhorse` changes                                                                                                                                                             | [Workhorse maintainer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_maintainers_workhorse).                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `~frontend` changes <sup>1</sup>                                                                                                                                                 | [Frontend maintainer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_maintainers_frontend).                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `~UX` user-facing changes <sup>3</sup>                                                                                                                                           | [Product Designer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_reviewers_UX). Refer to the [design and user interface guidelines](contributing/design.md) for details.                                                                                                                                                                                                                                                                                                                                                                                        |
-| Adding a new JavaScript library <sup>1</sup>                                                                                                                                     | - [Frontend Design System member](https://about.gitlab.com/direction/foundations/design_system/) if the library significantly increases the [bundle size](https://gitlab.com/gitlab-org/frontend/playground/webpack-memory-metrics/-/blob/main/doc/report.md).<br/>- A [legal department member](https://handbook.gitlab.com/handbook/legal/) if the license used by the new library hasn't been approved for use in GitLab.<br/><br/>More information about license compatibility can be found in our [GitLab Licensing and Compatibility documentation](licensing.md).            |
-| A new dependency or a file system change                                                                                                                                         | - [Distribution team member](https://about.gitlab.com/company/team/). See how to work with the [Distribution team](https://handbook.gitlab.com/handbook/engineering/infrastructure-platforms/gitlab-delivery/distribution/#how-to-work-with-distribution) for more details.<br/>- For RubyGems, request an [AppSec review](gemfile.md#request-an-appsec-review).                                                                                                                                                                                                                    |
-| `~documentation` or `~UI text` changes                                                                                                                                           | [Technical writer](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments) based on assignments in the appropriate [DevOps stage group](https://handbook.gitlab.com/handbook/product/categories/#devops-stages).                                                                                                                                                                                                                                                                                                                                            |
+| `~frontend` changes[^backend-frontend-specs]                                                                                                                                                 | [Frontend maintainer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_maintainers_frontend).                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `~UX` user-facing changes[^user-facing-changes]                                                                                                                                           | [Product Designer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_reviewers_UX). Refer to the [design and user interface guidelines](contributing/design.md) for details.                                                                                                                                                                                                                                                                                                                                                                                        |
+| Adding a new JavaScript library[^backend-frontend-specs]                                                                                                                                     | - [Frontend Design System member](https://about.gitlab.com/direction/foundations/design_system/) if the library significantly increases the [bundle size](https://gitlab.com/gitlab-org/frontend/playground/webpack-memory-metrics/-/blob/main/doc/report.md).<br/>- A [legal department member](https://handbook.gitlab.com/handbook/legal/) if the license used by the new library hasn't been approved for use in GitLab.<br/><br/>More information about license compatibility can be found in our [GitLab Licensing and Compatibility documentation](licensing.md).            |
+| A new dependency or a file system change                                                                                                                                         | - [Build group member](https://handbook.gitlab.com/handbook/engineering/infrastructure-platforms/gitlab-delivery/build/). See how to work with the [Build group](https://handbook.gitlab.com/handbook/engineering/infrastructure-platforms/gitlab-delivery/build/#for-development-teams) for more details.<br/>- For RubyGems, request an [AppSec review](gemfile.md#request-an-appsec-review).                                                                                                                                                                                                                    |
+| `~documentation` or `~UI text` changes                                                                                                                                           | [Technical writer](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments) based on assignments in the appropriate [DevOps stage group](https://handbook.gitlab.com/handbook/product/categories/#devops-stages).                                                                                                                                                                                                                                                                                                                                            |
 | Changes to development guidelines                                                                                                                                                | Follow the [review process](development_processes.md#development-guidelines-review) and get the approvals accordingly.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Changes to AI instruction files under `.ai/`                                                                                                                                     | AI harness DRI. Refer to the [AI instruction files review guidelines](ai_instruction_files_review.md) for more details.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| End-to-end **and** non-end-to-end changes <sup>4</sup>                                                                                                                           | [Software Engineer in Test](https://handbook.gitlab.com/handbook/engineering/quality/#individual-contributors).                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Only End-to-end changes <sup>4</sup> **or** if the MR author is a [Software Engineer in Test](https://handbook.gitlab.com/handbook/engineering/quality/#individual-contributors) | [Quality maintainer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_maintainers_qa).                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| End-to-end and non-end-to-end changes[^end-to-end-changes]                                                                                                                           | [Software Engineer in Test](https://handbook.gitlab.com/handbook/engineering/quality/#individual-contributors).                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Only End-to-end changes[^end-to-end-changes] or if the MR author is a [Software Engineer in Test](https://handbook.gitlab.com/handbook/engineering/quality/#individual-contributors) | [Quality maintainer](https://handbook.gitlab.com/handbook/engineering/projects/#gitlab_maintainers_qa).                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | A new or updated [application limit](https://handbook.gitlab.com/handbook/product/product-processes/#introducing-application-limits)                                             | [Product manager](https://about.gitlab.com/company/team/).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Analytics Instrumentation (telemetry or analytics) changes                                                                                                                       | [Analytics Instrumentation engineer](https://gitlab.com/gitlab-org/analytics-section/analytics-instrumentation/engineers).                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | A new service to GitLab (Puma, Sidekiq, Gitaly are examples)                                                                                                                     | [Product manager](https://about.gitlab.com/company/team/). See the [process for adding a service component to GitLab](adding_service_component.md) for details.                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Changes related to authentication                                                                                                                                                | [Manage:Authentication](https://about.gitlab.com/company/team/). Check the [code review section on the group page](https://handbook.gitlab.com/handbook/engineering/development/sec/software-supply-chain-security/authentication/#code-review) for more details. Patterns for files known to require review from the team are listed in the in the `Authentication` section of the [`CODEOWNERS`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/CODEOWNERS) file, and the team will be listed in the approvers section of all merge requests that modify these files. |
 | Changes related to custom roles or policies                                                                                                                                      | [Manage:Authorization Engineer](https://gitlab.com/gitlab-org/software-supply-chain-security/authorization/approvers/).                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
-1. Specs other than JavaScript specs are considered `~backend` code. Haml markup is considered `~frontend` code.
-   However, Ruby code in Haml templates is considered `~backend` code. When in doubt, request both a frontend and
-   backend review.
+[^backend-frontend-specs]: Specs other than JavaScript specs are considered `~backend` code, with these exceptions:
 
-   For Haml template changes specifically:
-   - **Request backend review** when changes include Ruby logic, method calls,
-     variable assignments, conditionals, loops, data preparation, security checks,
-     or any server-side processing in the template.
-   - **Request frontend review** when changes affect DOM structure, CSS classes,
-     HTML attributes, accessibility features, user interactions, and responsive design,
-     or visual presentation.
-   - **Request both reviews** for complex changes that involve both Ruby logic and significant UI modifications, or when
-     backend and frontend are intertwined (such as when backend serves data that is consumed by Vue or JavaScript), to
-     ensure both the backend functionality and frontend user experience are properly evaluated.
-     - **Example:** A Haml template that calls Ruby methods to prepare data attributes for
-       a Vue.js component (for example, `project_id: @project&.to_global_id`) would benefit from a backend review for Ruby logic
-       correctness and frontend review for the component integration.
-1. We encourage you to seek guidance from a database maintainer if your merge
-   request is potentially introducing expensive queries. It is most efficient to comment
-   on the line of code in question with the SQL queries so they can give their advice.
-1. User-facing changes include both visual changes (regardless of how minor),
-   and changes to the rendered DOM which impact how a screen reader may announce
-   the content. Groups that do not have dedicated Product
-   Designers do not require a Product Designer to approve feature changes, unless the changes are community contributions.
-1. End-to-end changes include all files in the `qa` directory.
+    - A frontend or backend maintainer can approve Capybara feature specs in `spec/features/` and `ee/spec/features/`.
+    - A frontend maintainer can approve Ruby files in `spec/frontend/` and `ee/spec/frontend/`, such as frontend fixtures.
+    - A frontend or backend maintainer can approve mechanical edits to spec list data files
+      (`spec/support/rspec_order_todo.yml`, `spec/support/rspec_order_failures.yml`,
+      `spec/support/helpers/user_with_namespace_shim.yml`) and to RuboCop todo files in `.rubocop_todo/`.
+
+    Haml markup is considered `~frontend` code.
+    However, Ruby code in Haml templates is considered `~backend` code. When in doubt, request both a frontend and
+    backend review.
+
+    For Haml template changes specifically:
+
+    - Request backend review when changes include Ruby logic, method calls,
+      variable assignments, conditionals, loops, data preparation, security checks,
+      or any server-side processing in the template.
+    - Request frontend review when changes affect DOM structure, CSS classes,
+      HTML attributes, accessibility features, user interactions, and responsive design,
+      or visual presentation.
+    - Request both reviews for complex changes that involve both Ruby logic and significant UI modifications, or when
+      backend and frontend are intertwined (such as when backend serves data that is consumed by Vue or JavaScript), to
+      ensure both the backend functionality and frontend user experience are properly evaluated.
+      - **Example:** A Haml template that calls Ruby methods to prepare data attributes for
+        a Vue.js component (for example, `project_id: @project&.to_global_id`) would benefit from a backend review for Ruby logic
+        correctness and frontend review for the component integration.
+
+[^database-guidance]: We encourage you to seek guidance from a database maintainer if your merge
+    request is potentially introducing expensive queries. It is most efficient to comment
+    on the line of code in question with the SQL queries so they can give their advice.
+[^user-facing-changes]: User-facing changes include both visual changes (regardless of how minor),
+    and changes to the rendered DOM which impact how a screen reader may announce
+    the content. Groups that do not have dedicated Product
+    Designers do not require a Product Designer to approve feature changes, unless the changes are community contributions.
+[^end-to-end-changes]: End-to-end changes include all files in the `qa` directory.
 
 ### Reviewing a merge request
 
@@ -108,13 +124,13 @@ experience, refactors the existing code). Then:
 - Use the [Conventional Comment format](https://conventionalcomments.org#format) to convey intent.
   Mark non-mandatory suggestions as (`**non-blocking:**`). When only non-blocking suggestions remain,
   move the MR to the next stage rather than waiting.
-- Ensure there are no open dependencies. Check [linked issues](../user/project/issues/related_issues.md)
+- Ensure there are no open dependencies. Check [linked issues](../user/work_items/linked_items.md)
   for blockers. If blocked by open MRs, set an [MR dependency](../user/project/merge_requests/dependencies.md).
 - After a round of line notes, post a summary note such as "Looks good to me" or "Just a couple things to address."
 - Let the author know if changes are required following your review.
 
 > [!warning]
-> **If the merge request is from a fork, also check the [additional guidelines for community contributions](#community-contributions).**
+> If the merge request is from a fork, also check the [additional guidelines for community contributions](#community-contributions).
 
 ### GitLab-specific concerns
 
@@ -154,6 +170,7 @@ complexity, or implements more than one feature.
 
 If the MR touches multiple CODEOWNERS sections, to minimize the approvals needed consider
 splitting the MR by concerns to parallelize reviews.
+
 Before requesting a maintainer review, confirm:
 
 - The MR solves the intended problem in the most appropriate way.
@@ -182,8 +199,12 @@ Before requesting review, add MR diff comments for:
 
 Ensure reviewers have access to any projects, snippets, or assets needed to validate the solution.
 
-When assigning reviewers, comment to specify which domain each reviewer should focus on.
-This avoids ambiguity when a team member has expertise in multiple areas.
+When you request a review, always add a comment to your review request that tells the reviewer:
+
+- Which domain to review, such as backend or database.
+  Many reviewers have expertise in more than one domain.
+- That you want an initial or domain review, instead of a review and merge, if applicable.
+
 For examples, see [MR 75921](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/75921#note_758161716)
 and [MR 109500](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/109500#note_1253955051).
 
@@ -277,8 +298,15 @@ To find a domain expert:
 The [Danger bot](dangerbot.md) picks a reviewer and maintainer for each codebase area your MR
 touches. Override the suggestion if you know a better fit.
 
+We're running an experiment to evaluate whether the Reviewer column in the roulette suggestion
+table is still useful. For a portion of merge requests, controlled by a CI/CD variable, Danger
+hides the Reviewer column and shows only the Category and Maintainer columns. If your MR is
+affected, you can still find a reviewer using the Review Workload Dashboard linked above. Each MR
+in the experiment is tagged with a `roulette-experiment::reviewer-column-hidden` or
+`roulette-experiment::reviewer-column-shown` label so the outcome can be measured.
+
 The roulette skips people whose status contains `OOO`, `PTO`, `Parental Leave`, `Friends and
-Family`, or `Conference`, or who are at review capacity (set via a number status emoji: 2️⃣–5️⃣).
+Family`, or `Conference`, or who are at review capacity (set via a number status emoji: 2️⃣-5️⃣).
 
 ### Acceptance checklist
 
@@ -295,7 +323,7 @@ For further quality guidelines, see [testing](https://handbook.gitlab.com/handbo
 1. You have self-reviewed this MR per code review guidelines.
 1. The code follows the [software design guidelines](software_design.md).
 1. Ensure [automated tests](testing_guide/_index.md) exist following the [testing pyramid](testing_guide/testing_levels.md). Add missing tests or create an issue documenting testing gaps.
-1. You have considered the technical impacts on GitLab.com, Dedicated, and self-managed.
+1. You have considered the technical impacts on GitLab.com, Dedicated, and GitLab Self-Managed.
 1. You have considered the impact of this change on the frontend, backend, and database portions of the system where appropriate and applied the `~ux`, `~frontend`, `~backend`, and `~database` labels accordingly.
 1. You have tested this MR in [all supported browsers](../install/requirements.md#supported-web-browsers), or determined that this testing is not needed.
 1. You have confirmed that this change is [backwards compatible across updates](multi_version_compatibility.md), or you have decided that this does not apply.
@@ -330,7 +358,7 @@ For further quality guidelines, see [testing](https://handbook.gitlab.com/handbo
 #### Security
 
 1. You have confirmed that if this MR contains changes to processing or storing of credentials or tokens, authorization, and authentication methods, or other items described in [the security review guidelines](https://handbook.gitlab.com/handbook/security/product-security/security-platforms-architecture/application-security/appsec-reviews/#what-should-be-reviewed), you have added the `~security` label and you have `@`-mentioned `@gitlab-com/gl-security/appsec`.
-1. You have reviewed the documentation regarding [internal application security reviews](https://handbook.gitlab.com/handbook/security/product-security/security-platforms-architecture/application-security/appsec-reviews/#internal-application-security-reviews) for **when** and **how** to request a security review and requested a security review if this is warranted for this change.
+1. You have reviewed the documentation regarding [internal application security reviews](https://handbook.gitlab.com/handbook/security/product-security/security-platforms-architecture/application-security/appsec-reviews/#internal-application-security-reviews) for when and how to request a security review and requested a security review if this is warranted for this change.
 1. If there are security scan results that are blocking the MR (due to the [merge request approval policies](https://gitlab.com/gitlab-com/gl-security/security-policies)):
    - For true positive findings, they should be corrected before the merge request is merged. This will remove the AppSec approval required by the merge request approval policy.
    - For false positive findings, something that should be discussed for risk acceptance, or anything questionable, ping `@gitlab-com/gl-security/appsec`.
@@ -361,6 +389,7 @@ For further quality guidelines, see [testing](https://handbook.gitlab.com/handbo
 - Explain why the code exists, not just what it does.
 - Try to respond to every comment. Only resolve threads you have fully addressed. If a comment can be
   addressed in a follow-up issue, work with the maintainer on a path forward.
+- Push feedback-based changes as isolated commits. Squashing commits can make it harder for your reviewer to quickly see changes.
 - Re-request review once you are ready for another round.
 - Address all GitLab Duo review comments before requesting a review from human reviewers.
 

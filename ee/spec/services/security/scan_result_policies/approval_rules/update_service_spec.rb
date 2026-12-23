@@ -271,22 +271,34 @@ RSpec.describe Security::ScanResultPolicies::ApprovalRules::UpdateService, featu
     context 'when approval rule update fails' do
       before do
         allow_next_instance_of(::ApprovalRules::UpdateService) do |service|
-          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'failed'))
+          allow(service).to receive(:execute)
+            .and_return(ServiceResponse.error(message: { scanners: ['is not included in the list'] }))
         end
       end
 
-      it 'logs the error with Gitlab::AppJsonLogger.debug' do
-        expect(Gitlab::AppJsonLogger).to receive(:debug).with(hash_including(
+      it 'logs the errors as strings with Gitlab::AppJsonLogger.warn' do
+        expect(Gitlab::AppJsonLogger).to receive(:warn).with(hash_including(
           "event" => "approval_rule_updation_failed",
           "project_id" => project.id,
           "project_path" => project.full_path,
           "scan_result_policy_read_id" => scan_result_policy_read.id,
           "approval_policy_rule_id" => approval_policy_rule.id,
           "action_index" => 0,
-          "errors" => ['failed']
+          "errors" => ['scanners is not included in the list']
         ))
 
         execute_service
+      end
+
+      def save_failure_count(**labels)
+        Gitlab::Metrics.client.get(:gitlab_security_policies_approval_rule_save_failures_total)&.get(labels).to_i
+      end
+
+      it 'counts the failure by event', :prometheus do
+        allow(Gitlab::AppJsonLogger).to receive(:warn)
+
+        expect { execute_service }
+          .to change { save_failure_count(event: 'approval_rule_updation_failed') }.by(1)
       end
     end
   end

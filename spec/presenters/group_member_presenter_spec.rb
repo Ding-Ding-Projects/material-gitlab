@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe GroupMemberPresenter do
-  let(:user) { double(:user) }
-  let(:group) { double(:group) }
-  let(:group_member) { double(:group_member, source: group) }
+RSpec.describe GroupMemberPresenter, feature_category: :groups_and_projects do
+  let(:user) { build_stubbed(:user) }
+  let(:group) { build_stubbed(:group) }
+  let(:group_member) { build_stubbed(:group_member, source: group) }
   let(:presenter) { described_class.new(group_member, current_user: user) }
 
   describe '#can_resend_invite?' do
@@ -14,17 +14,17 @@ RSpec.describe GroupMemberPresenter do
         expect(group_member).to receive(:invite?).and_return(true)
       end
 
-      context 'and user can admin_group_member' do
+      context 'and user can create_group_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :admin_group_member, group).and_return(true)
+          stub_ability(user, group, create_group_member: true)
         end
 
         it { expect(presenter.can_resend_invite?).to be(true) }
       end
 
-      context 'and user cannot admin_group_member' do
+      context 'and user cannot create_group_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :admin_group_member, group).and_return(false)
+          stub_ability(user, group, create_group_member: false)
         end
 
         it { expect(presenter.can_resend_invite?).to be(false) }
@@ -36,17 +36,17 @@ RSpec.describe GroupMemberPresenter do
         expect(group_member).to receive(:invite?).and_return(false)
       end
 
-      context 'and user can admin_group_member' do
+      context 'and user can create_group_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :admin_group_member, group).and_return(true)
+          stub_ability(user, group, create_group_member: true)
         end
 
         it { expect(presenter.can_resend_invite?).to be(false) }
       end
 
-      context 'and user cannot admin_group_member' do
+      context 'and user cannot create_group_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :admin_group_member, group).and_return(false)
+          stub_ability(user, group, create_group_member: false)
         end
 
         it { expect(presenter.can_resend_invite?).to be(false) }
@@ -75,7 +75,7 @@ RSpec.describe GroupMemberPresenter do
   describe '#can_update?' do
     context 'when user can update_group_member' do
       before do
-        allow(presenter).to receive(:can?).with(user, :update_group_member, presenter).and_return(true)
+        stub_ability(user, group_member, update_group_member: true)
       end
 
       it { expect(presenter.can_update?).to be(true) }
@@ -83,8 +83,7 @@ RSpec.describe GroupMemberPresenter do
 
     context 'when user cannot update_group_member' do
       before do
-        allow(presenter).to receive(:can?).with(user, :update_group_member, presenter).and_return(false)
-        allow(presenter).to receive(:can?).with(user, :override_group_member, presenter).and_return(false)
+        stub_ability(user, group_member, update_group_member: false)
       end
 
       it { expect(presenter.can_update?).to be(false) }
@@ -92,17 +91,17 @@ RSpec.describe GroupMemberPresenter do
   end
 
   describe '#can_remove?' do
-    context 'when user can destroy_group_member' do
+    context 'when user can delete_group_member' do
       before do
-        allow(presenter).to receive(:can?).with(user, :destroy_group_member, presenter).and_return(true)
+        stub_ability(user, group_member, delete_group_member: true)
       end
 
       it { expect(presenter.can_remove?).to be(true) }
     end
 
-    context 'when user cannot destroy_group_member' do
+    context 'when user cannot delete_group_member' do
       before do
-        allow(presenter).to receive(:can?).with(user, :destroy_group_member, presenter).and_return(false)
+        stub_ability(user, group_member, delete_group_member: false)
       end
 
       it { expect(presenter.can_remove?).to be(false) }
@@ -117,7 +116,7 @@ RSpec.describe GroupMemberPresenter do
 
       context 'when user can update_group_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :update_group_member, presenter).and_return(true)
+          stub_ability(user, group_member, update_group_member: true)
         end
 
         it { expect(presenter.can_approve?).to be(true) }
@@ -125,8 +124,7 @@ RSpec.describe GroupMemberPresenter do
 
       context 'when user cannot update_group_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :update_group_member, presenter).and_return(false)
-          allow(presenter).to receive(:can?).with(user, :override_group_member, presenter).and_return(false)
+          stub_ability(user, group_member, update_group_member: false)
         end
 
         it { expect(presenter.can_approve?).to be(false) }
@@ -140,7 +138,7 @@ RSpec.describe GroupMemberPresenter do
 
       context 'when user can update_group_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :update_group_member, presenter).and_return(true)
+          stub_ability(user, group_member, update_group_member: true)
         end
 
         it { expect(presenter.can_approve?).to be(false) }
@@ -148,7 +146,7 @@ RSpec.describe GroupMemberPresenter do
 
       context 'when user cannot update_group_member' do
         before do
-          allow(presenter).to receive(:can?).with(user, :update_group_member, presenter).and_return(false)
+          stub_ability(user, group_member, update_group_member: false)
         end
 
         it { expect(presenter.can_approve?).to be(false) }
@@ -163,18 +161,6 @@ RSpec.describe GroupMemberPresenter do
 
     before do
       entity.update!(parent: group)
-    end
-  end
-
-  context 'when security manager is disabled', :disable_security_manager do
-    it_behaves_like '#valid_level_roles', :group do
-      let(:expected_roles) do
-        { 'Developer' => 30, 'Maintainer' => 40, 'Owner' => 50, 'Reporter' => 20 }
-      end
-
-      before do
-        entity.update!(parent: group)
-      end
     end
   end
 end

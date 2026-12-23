@@ -7,7 +7,7 @@ module Vulnerabilities
 
     self.table_name = 'vulnerability_finding_signatures'
 
-    belongs_to :finding, foreign_key: 'finding_id', inverse_of: :signatures, class_name: 'Vulnerabilities::Finding'
+    belongs_to :finding, inverse_of: :signatures, class_name: 'Vulnerabilities::Finding'
 
     enum :algorithm_type, VulnerabilityFindingSignatureHelpers::ALGORITHM_TYPES, prefix: :algorithm
 

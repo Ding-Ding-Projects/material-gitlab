@@ -23,6 +23,11 @@ module Geo
       false
     end
 
+    override :replica_comparison_storage_associations
+    def self.replica_comparison_storage_associations
+      [:shard]
+    end
+
     override :verify
     def verify
       # See https://gitlab.com/gitlab-org/gitlab/-/issues/426571
@@ -44,6 +49,16 @@ module Geo
 
     def repository
       model_record.repository
+    end
+
+    override :replica_comparison_storage
+    def replica_comparison_storage
+      model_record.shard_name
+    end
+
+    override :derived_disk_paths
+    def derived_disk_paths
+      [hashed_disk_path(::Storage::Hashed::GROUP_REPOSITORY_PATH_PREFIX, ::Gitlab::GlRepository::WIKI.path_suffix)]
     end
 
     def org_migration_storage_ready?

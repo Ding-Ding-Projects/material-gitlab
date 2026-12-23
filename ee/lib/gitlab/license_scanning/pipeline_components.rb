@@ -3,12 +3,14 @@
 module Gitlab
   module LicenseScanning
     class PipelineComponents
-      def initialize(pipeline:)
+      def initialize(pipeline:, user: ::Gitlab::LicenseScanning::UNSCOPED, self_and_project_descendants: false)
         @pipeline = pipeline
+        @user = user
+        @self_and_project_descendants = self_and_project_descendants
       end
 
       def fetch
-        pipeline.sbom_reports.reports.flat_map do |sbom_report|
+        sbom_reports.reports.flat_map do |sbom_report|
           sbom_report.components.map do |component|
             next unless component.purl
             next unless supported_for_license_scanning?(component.purl.type)
@@ -24,7 +26,18 @@ module Gitlab
 
       private
 
-      attr_reader :pipeline
+      attr_reader :pipeline, :user, :self_and_project_descendants
+
+      # Scope sbom artifact reads to what `user` may access. `UNSCOPED` (internal/system
+      # callers) reads every report; any other value - a real user, or nil for a guest -
+      # is filtered to the artifacts that viewer may read.
+      def sbom_reports
+        if user == ::Gitlab::LicenseScanning::UNSCOPED
+          return pipeline.sbom_reports(self_and_project_descendants: self_and_project_descendants)
+        end
+
+        pipeline.accessible_sbom_reports(user, self_and_project_descendants: self_and_project_descendants)
+      end
 
       def supported_for_license_scanning?(purl_type)
         ::Enums::Sbom.dependency_scanning_purl_type?(purl_type)

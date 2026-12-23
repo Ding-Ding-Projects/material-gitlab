@@ -15,6 +15,7 @@ RSpec.describe Search::ProjectService, '#work_items_confidentiality', feature_ca
     context 'for work_items scope' do
       let_it_be_with_reload(:group) { create(:group) }
       let_it_be_with_reload(:project) { create(:project, group: group) }
+      let_it_be_with_reload(:shared_with_group) { create(:group) }
       let(:projects) { [project] }
       let(:search_level) { project }
 
@@ -32,8 +33,10 @@ RSpec.describe Search::ProjectService, '#work_items_confidentiality', feature_ca
       let(:scope) { 'work_items' }
       let(:search) { term }
 
-      where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-        confidentiality_table_for_work_item_access
+      include_context 'with search visibility users'
+
+      where(:project_level, :feature_access_level, :access_cases) do
+        access_cases_by_setting(confidentiality_table_for_work_item_access)
       end
 
       with_them do

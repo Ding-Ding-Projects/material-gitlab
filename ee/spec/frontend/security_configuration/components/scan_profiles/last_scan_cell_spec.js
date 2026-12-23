@@ -34,26 +34,39 @@ describe('LastScanCell', () => {
   const findPopover = () => wrapper.findComponent(JobDetailsPopover);
 
   describe('rendering', () => {
-    it('renders the formatted date, link and popover when both lastScanAt and buildId are set', () => {
-      createComponent();
+    describe('when both lastScanAt and buildId are set', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findLastScanContainer().exists()).toBe(true);
-      expect(findLink().exists()).toBe(true);
-      expect(findPopover().exists()).toBe(true);
+      it('renders the formatted date, link and popover', () => {
+        expect(findLastScanContainer().exists()).toBe(true);
+        expect(findLink().exists()).toBe(true);
+        expect(findPopover().exists()).toBe(true);
+      });
     });
 
-    it('renders only the formatted date when buildId is missing', () => {
-      createComponent({ buildId: null });
+    describe('when buildId is missing', () => {
+      beforeEach(() => {
+        createComponent({ buildId: null });
+      });
 
-      expect(findLastScanContainer().exists()).toBe(false);
-      expect(findLink().exists()).toBe(false);
-      expect(findPopover().exists()).toBe(false);
-      expect(wrapper.text()).not.toBe('—');
+      it('renders only the formatted date', () => {
+        expect(findLastScanContainer().exists()).toBe(false);
+        expect(findLink().exists()).toBe(false);
+        expect(findPopover().exists()).toBe(false);
+        expect(wrapper.text()).not.toBe('—');
+      });
     });
 
-    it('renders an em dash when lastScanAt is missing', () => {
-      createComponent({ lastScanAt: null, buildId: null });
-      expect(wrapper.text()).toBe('—');
+    describe('when lastScanAt is missing', () => {
+      beforeEach(() => {
+        createComponent({ lastScanAt: null, buildId: null });
+      });
+
+      it('renders an em dash', () => {
+        expect(wrapper.text()).toBe('—');
+      });
     });
   });
 
@@ -63,19 +76,34 @@ describe('LastScanCell', () => {
       expect(findLink().text()).toBe('View job #123');
     });
 
-    it('renders "View failed job #N" when status is failed', () => {
-      createComponent({ status: 'failed' }, mountExtended);
-      expect(findLink().text()).toBe('View failed job #123');
+    describe('when status is failed', () => {
+      beforeEach(() => {
+        createComponent({ status: 'failed' }, mountExtended);
+      });
+
+      it('renders "View failed job #N"', () => {
+        expect(findLink().text()).toBe('View failed job #123');
+      });
     });
 
-    it('renders "View failed job #N" when status is warning', () => {
-      createComponent({ status: 'warning' }, mountExtended);
-      expect(findLink().text()).toBe('View failed job #123');
+    describe('when status is warning', () => {
+      beforeEach(() => {
+        createComponent({ status: 'warning' }, mountExtended);
+      });
+
+      it('renders "View failed job #N"', () => {
+        expect(findLink().text()).toBe('View failed job #123');
+      });
     });
 
-    it('renders "Pipeline job: #N" regardless of status when linkVariant is pipeline-job', () => {
-      createComponent({ linkVariant: 'pipeline-job', status: 'failed' }, mountExtended);
-      expect(findLink().text()).toBe('Pipeline job: #123');
+    describe('when linkVariant is pipeline-job', () => {
+      beforeEach(() => {
+        createComponent({ linkVariant: 'pipeline-job', status: 'failed' }, mountExtended);
+      });
+
+      it('renders "Pipeline job: #N" regardless of status', () => {
+        expect(findLink().text()).toBe('Pipeline job: #123');
+      });
     });
   });
 
@@ -157,14 +185,19 @@ describe('LastScanCell', () => {
       expect(wrapper.emitted('open-drawer')).toEqual([[payload]]);
     });
 
-    it('closes the popover when emitting open-drawer', async () => {
-      createComponent({}, mountExtended);
-      await findLink().trigger('mouseenter');
-      expect(findPopover().props('show')).toBe(true);
+    describe('when emitting open-drawer', () => {
+      beforeEach(() => {
+        createComponent({}, mountExtended);
+      });
 
-      findPopover().vm.$emit('open-drawer', {});
-      await nextTick();
-      expect(findPopover().props('show')).toBe(false);
+      it('closes the popover', async () => {
+        await findLink().trigger('mouseenter');
+        expect(findPopover().props('show')).toBe(true);
+
+        findPopover().vm.$emit('open-drawer', {});
+        await nextTick();
+        expect(findPopover().props('show')).toBe(false);
+      });
     });
   });
 });

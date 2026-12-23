@@ -7,7 +7,6 @@ RSpec.describe ::API::Entities::GeoSite, feature_category: :geo_replication do
 
   let!(:geo_node) { create(:geo_node) }
   let(:entity) { described_class.new(geo_node, request: double) }
-  let(:error) { 'Could not connect to Geo database' }
 
   subject(:entity_json) { entity.as_json }
 

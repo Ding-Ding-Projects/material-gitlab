@@ -1,6 +1,6 @@
 <script>
 import { GlCard, GlButton, GlIcon } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import UsageStatistics from 'ee/usage_quotas/components/usage_statistics.vue';
 import { DUO_PRO, SELF_HOSTED_DAP, DUO_IDENTIFIERS, DUO_TITLES } from 'ee/constants/duo';
 import { InternalEvents } from '~/tracking';
@@ -8,16 +8,6 @@ import { formatDate } from '~/lib/utils/datetime_utility';
 
 export default {
   name: 'DuoSeatUtilizationInfoCard',
-  i18n: {
-    duoSeatUtilizationTitle: s__('UsageQuota|Seat utilization'),
-    duoSeatUtilizationDescriptionText: s__(
-      `CodeSuggestions|A user can be assigned a %{title} seat only once each billable month.`,
-    ),
-    duoSubscriptionStartText: s__(`AiPowered|Start date: %{startDate}`),
-    duoSubscriptionEndText: s__(`AiPowered|End date: %{endDate}`),
-    duoAssignSeatsButtonText: s__('AiPowered|Assign seats'),
-    duoPurchaseSeatsButtonText: __('Purchase seats'),
-  },
   components: {
     GlCard,
     GlButton,
@@ -60,18 +50,23 @@ export default {
       return this.activeDuoTier === DUO_PRO && !this.hasSelfHostedDapAddOn;
     },
     duoSeatUtilizationDescription() {
-      return this.sprintf(this.$options.i18n.duoSeatUtilizationDescriptionText, {
-        title: this.duoTitle,
-      });
+      return this.sprintf(
+        s__(
+          `CodeSuggestions|A user can be assigned a %{title} seat only once each billable month.`,
+        ),
+        {
+          title: this.duoTitle,
+        },
+      );
     },
     duoSubscriptionStartDate() {
-      return this.$options.i18n.duoSubscriptionStartText.replace(
+      return s__(`AiPowered|Start date: %{startDate}`).replace(
         '%{startDate}',
         this.formatSubscriptionDate(this.duoAddOnStartDate),
       );
     },
     duoSubscriptionEndDate() {
-      return this.$options.i18n.duoSubscriptionEndText.replace(
+      return s__(`AiPowered|End date: %{endDate}`).replace(
         '%{endDate}',
         this.formatSubscriptionDate(this.duoAddOnEndDate),
       );
@@ -106,7 +101,7 @@ export default {
       >
         <template #description>
           <h2 class="gl-m-0 gl-text-lg" data-testid="duo-seat-utilization-info">
-            {{ $options.i18n.duoSeatUtilizationTitle }}
+            {{ s__('UsageQuota|Seat utilization') }}
           </h2>
         </template>
         <template #additional-info>
@@ -127,7 +122,7 @@ export default {
     <template #footer>
       <div data-testid="duo-seat-utilization-action-buttons">
         <gl-button category="primary" variant="confirm" :href="duoSeatUtilizationPath">{{
-          $options.i18n.duoAssignSeatsButtonText
+          s__('AiPowered|Assign seats')
         }}</gl-button>
         <gl-button
           v-if="showPurchaseSeatsButton"
@@ -136,7 +131,7 @@ export default {
           :href="addDuoProHref"
           referrerpolicy="no-referrer-when-downgrade"
           @click="handlePurchaseSeats"
-          >{{ $options.i18n.duoPurchaseSeatsButtonText }} <gl-icon name="external-link"
+          >{{ __('Purchase seats') }} <gl-icon name="external-link"
         /></gl-button>
       </div>
     </template>

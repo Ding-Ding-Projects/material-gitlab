@@ -14,9 +14,9 @@ RSpec.describe Mutations::Issues::SetConfidential, feature_category: :api do
 
   describe '#resolve' do
     let(:confidential) { true }
-    let(:mutated_issue) { subject[:issue] }
+    let(:mutated_issue) { execute[:issue] }
 
-    subject { mutation.resolve(project_path: project.full_path, iid: issue.iid, confidential: confidential) }
+    subject(:execute) { mutation.resolve(project_path: project.full_path, iid: issue.iid, confidential: confidential) }
 
     it_behaves_like 'permission level for issue mutation is correctly verified'
 
@@ -28,7 +28,7 @@ RSpec.describe Mutations::Issues::SetConfidential, feature_category: :api do
       it 'returns the issue as confidential' do
         expect(mutated_issue).to eq(issue)
         expect(mutated_issue.confidential).to be_truthy
-        expect(subject[:errors]).to be_empty
+        expect(execute[:errors]).to be_empty
       end
 
       context 'when passing confidential as false' do
@@ -50,7 +50,7 @@ RSpec.describe Mutations::Issues::SetConfidential, feature_category: :api do
       it 'does not change issue confidentiality' do
         expect(mutated_issue).to eq(issue)
         expect(mutated_issue.confidential).to be_falsey
-        expect(subject[:errors]).to be_empty
+        expect(execute[:errors]).to be_empty
       end
     end
   end

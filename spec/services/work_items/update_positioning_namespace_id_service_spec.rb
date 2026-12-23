@@ -69,8 +69,8 @@ RSpec.describe WorkItems::UpdatePositioningNamespaceIdService, feature_category:
       let(:namespace) { personal_project.project_namespace }
 
       before do
-        # Corrupt the trigger-set value so the example proves the refresh actually runs,
-        # rather than passing on the value the insert trigger already wrote.
+        # Corrupt the stored value so the example proves the refresh actually runs,
+        # rather than passing on the value written when the issue was created.
         WorkItems::Position.where(work_item_id: personal_issue.id)
           .update_all(relative_positioning_namespace_id: user_namespace.id)
       end

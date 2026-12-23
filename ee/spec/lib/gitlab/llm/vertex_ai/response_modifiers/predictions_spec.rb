@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Llm::VertexAi::ResponseModifiers::Predictions, feature_category: :ai_abstraction_layer do
   describe '#response_body' do

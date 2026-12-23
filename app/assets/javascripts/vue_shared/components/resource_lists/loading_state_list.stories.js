@@ -2,7 +2,7 @@ import LoadingStateList from './loading_state_list.vue';
 
 export default {
   component: LoadingStateList,
-  title: 'vue_shared/resource_lists/loading_state_list',
+  title: 'vue_shared/components/resource_lists/loading_state_list',
   argTypes: {
     listLength: {
       control: { type: 'number', min: 1, max: 20, step: 1 },

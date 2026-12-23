@@ -123,7 +123,7 @@ export default {
     @change="handleVisibilityChange"
   >
     <div class="gl-gap-5">
-      <slot name="body"></slot>
+      <slot name="body" />
       <transfer-locations
         v-model="selectedLocation"
         :show-user-transfer-locations="showUserTransferLocations"

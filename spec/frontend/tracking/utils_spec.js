@@ -104,14 +104,16 @@ describe('~/tracking/utils', () => {
         expect(cache[0].timestamp).toBeDefined();
       });
 
-      it('does not throw when localStorage is full', () => {
-        const setItemSpy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-          throw new Error('QuotaExceededError');
+      describe('when localStorage is full', () => {
+        beforeEach(() => {
+          jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new Error('QuotaExceededError');
+          });
         });
 
-        expect(() => addReferrersCacheEntry([], { referrer: TEST_HOST })).not.toThrow();
-
-        setItemSpy.mockRestore();
+        it('does not throw', () => {
+          expect(() => addReferrersCacheEntry([], { referrer: TEST_HOST })).not.toThrow();
+        });
       });
     });
 
@@ -313,22 +315,23 @@ describe('~/tracking/utils', () => {
       expect(isEventEligible('')).toBe(false);
     });
 
-    it.each`
+    describe.each`
       description                                            | onlySendDuoEvents | duoEvents                            | action                     | expected
       ${'onlySendDuoEvents is false'}                        | ${false}          | ${[]}                                | ${'any-action'}            | ${true}
       ${'onlySendDuoEvents is undefined'}                    | ${undefined}      | ${[]}                                | ${'any-action'}            | ${true}
       ${'action is included in duoEvents when enforced'}     | ${true}           | ${['duo-example-event', 'ai-event']} | ${'duo-example-event'}     | ${true}
       ${'action is included in duoEvents when enforced (2)'} | ${true}           | ${['duo-example-event', 'ai-event']} | ${'ai-event'}              | ${true}
       ${'action is missing in duoEvents when enforced'}      | ${true}           | ${['duo-example-event']}             | ${'non-duo-example-event'} | ${false}
-    `(
-      'returns $expected when $description',
-      ({ onlySendDuoEvents, duoEvents, action, expected }) => {
+    `('when $description', ({ onlySendDuoEvents, duoEvents, action, expected }) => {
+      beforeEach(() => {
         window.gl.onlySendDuoEvents = onlySendDuoEvents;
         window.gl.duoEvents = duoEvents;
+      });
 
+      it(`returns ${expected}`, () => {
         expect(isEventEligible(action)).toBe(expected);
-      },
-    );
+      });
+    });
   });
   describe('parseToNumeric', () => {
     it('returns undefined for invalid inputs', () => {

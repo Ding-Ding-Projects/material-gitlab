@@ -13,10 +13,14 @@ module Projects
 
       before_action do
         push_frontend_feature_flag(:hide_vulnerability_severity_override, project)
-        push_frontend_feature_flag(:duo_secret_detection_false_positive, project.root_ancestor, type: :beta)
-        push_frontend_feature_flag(:agentic_sast_vr_ui, project.root_ancestor, type: :beta)
-        push_frontend_feature_flag(:malicious_package_detection, project.root_ancestor, type: :wip)
-        push_frontend_feature_flag(:vulnerability_details_enrichment, project.root_ancestor, type: :beta)
+        push_frontend_feature_flag(:prevent_duplicate_sast_vulnerability_resolutions, project.root_ancestor)
+        push_force_frontend_feature_flag(
+          :sast_fp_detection_one_session_per_vulnerability,
+          one_fp_detection_session_per_vulnerability?
+        )
+        push_frontend_feature_flag(:secrets_manager_pat_rotation, project.root_ancestor, type: :beta)
+        push_frontend_feature_flag(:security_ai_flow_feedback, project, type: :wip)
+        push_frontend_feature_flag(:vulnerability_top_level_comments, project.root_ancestor, type: :beta)
       end
 
       alias_method :vulnerable, :project
@@ -62,6 +66,10 @@ module Projects
 
       def issue_serializer
         IssueSerializer.new(current_user: current_user)
+      end
+
+      def one_fp_detection_session_per_vulnerability?
+        ::Ai::Catalog::FoundationalFlow.sast_fp_detection_v1.concurrency.enabled_for?(project)
       end
     end
   end

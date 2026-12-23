@@ -2,6 +2,8 @@
 name: resend_webhook_event
 description: Grants the ability to resend webhook events
 deprecated: true
+replaced_by:
+  - trigger_webhook
 boundaries:
   - group
   - project

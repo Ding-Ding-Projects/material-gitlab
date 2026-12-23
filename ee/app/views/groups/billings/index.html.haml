@@ -4,6 +4,7 @@
 
 = render_if_exists 'shared/thanks_for_purchase_alert', plan_title: plan_title, quantity: params[:purchased_quantity].to_i
 = render 'shared/qrtly_reconciliation_alert', group: @group
+= render GitlabSubscriptions::GitlabCreditsExpiryAlertComponent.new(user: current_user, group: @group)
 
 - if @top_level_group # we are in subgroup mode
   - current_plan = subscription_plan_info(@plans_data, @top_level_group.actual_plan_name)
@@ -19,10 +20,7 @@
     - if current_plan
       = render 'top_level_billing_plan_header', namespace: @group, current_plan: current_plan
 
-    #js-targeted-message-banner{ "data-provide": { namespaceFullPath: @group.full_path }.to_json } }
-
     = render GitlabSubscriptions::DuoEnterpriseAlert::PremiumComponent.new(namespace: @group, user: current_user)
-    = render GitlabSubscriptions::DuoEnterpriseAlert::UltimateComponent.new(namespace: @group, user: current_user)
 
     = render 'shared/billings/billing_plans', plans_data: @plans_data, namespace: @group, current_plan: current_plan, read_only: read_only
 

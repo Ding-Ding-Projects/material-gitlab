@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlBadge } from '@gitlab/ui';
+import { GlBadge } from '@gitlab/ui';
 import { s__ } from '~/locale';
 import { WORKSPACE_STATES } from '../constants';
 
@@ -39,11 +39,9 @@ const STATE_TO_VARIANT = {
 };
 
 export default {
+  name: 'WorkspaceStateIndicator',
   components: {
     GlBadge,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     workspaceDisplayState: {

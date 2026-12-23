@@ -7,6 +7,9 @@ module Mutations
         class Update < ::Mutations::VirtualRegistries::RegistryUpstream::Update
           graphql_name 'ContainerVirtualRegistryUpstreamUpdate'
 
+          authorize_granular_token permissions: :update_container_virtual_registry_upstream,
+            boundary_argument: :id, boundary: :group, boundary_type: :group
+
           argument :id, ::Types::GlobalIDType[::VirtualRegistries::Container::RegistryUpstream],
             required: true,
             description: 'ID of the container virtual registry upstream.'

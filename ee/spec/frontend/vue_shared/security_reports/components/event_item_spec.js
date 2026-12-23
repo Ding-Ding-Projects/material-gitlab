@@ -98,33 +98,46 @@ describe('Event Item', () => {
       });
     });
 
-    it('emits the button events when clicked', async () => {
-      const buttons = wrapper.findAllComponents(GlButton);
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        const buttons = wrapper.findAllComponents(GlButton);
 
-      buttons.at(0).trigger('click');
-      await nextTick();
-      buttons.at(1).trigger('click');
-      await nextTick();
+        buttons.at(0).trigger('click');
+        await nextTick();
+        buttons.at(1).trigger('click');
+        await nextTick();
+      });
 
-      expect(propsData.actionButtons[0].onClick).toHaveBeenCalledTimes(1);
-      expect(propsData.actionButtons[1].onClick).toHaveBeenCalledTimes(1);
+      it('emits the button events', () => {
+        expect(propsData.actionButtons[0].onClick).toHaveBeenCalledTimes(1);
+        expect(propsData.actionButtons[1].onClick).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
   describe('created at timestamp', () => {
-    it('shows the timestamp when there is one', () => {
+    describe('when there is one', () => {
       const date = new Date().toISOString();
-      mountComponent({ propsData: { author: {}, createdAt: date } });
 
-      expect(noteHeader().props('createdAt')).toBe(date);
-      expect(noteHeader().text()).toBe('·');
+      beforeEach(() => {
+        mountComponent({ propsData: { author: {}, createdAt: date } });
+      });
+
+      it('shows the timestamp', () => {
+        expect(noteHeader().props('createdAt')).toBe(date);
+        expect(noteHeader().text()).toBe('·');
+      });
     });
 
-    it(`does not show timestamp when there isn't one`, () => {
-      mountComponent({ propsData: { author: {} } });
+    describe("when there isn't one", () => {
+      beforeEach(() => {
+        mountComponent({ propsData: { author: {} } });
+      });
 
-      expect(noteHeader().props('createdAt')).toBe('');
-      expect(noteHeader().text()).not.toContain('·');
+      it('does not show timestamp', () => {
+        expect(noteHeader().props('createdAt')).toBe('');
+        expect(noteHeader().text()).not.toContain('·');
+      });
     });
   });
 

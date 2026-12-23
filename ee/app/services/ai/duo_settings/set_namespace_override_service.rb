@@ -10,7 +10,7 @@ module Ai
     # projects, and additionally flags the row as admin-locked so the
     # owner-side params allowlist keeps owners from reverting it.
     class SetNamespaceOverrideService
-      AVAILABILITY_VALUES = %w[always_on default_on default_off never_on].freeze
+      AVAILABILITY_VALUES = ::EE::NamespaceSetting::DUO_AVAILABILITY_VALUES
       LOCKING_VALUES = %w[always_on never_on].freeze
 
       def initialize(namespace:, current_user:, availability:, clear_descendants: false)
@@ -34,7 +34,7 @@ module Ai
       attr_reader :namespace, :current_user, :availability, :clear_descendants
 
       def authorize
-        unless current_user&.can?(:lock_namespace_duo_feature, namespace)
+        unless Ability.allowed?(current_user, :lock_namespace_duo_feature, namespace)
           return ServiceResponse.error(
             message: _('You are not authorized to set the GitLab Duo availability override.'),
             reason: :forbidden
@@ -77,15 +77,48 @@ module Ai
           # owner-set values, including the experiment-features side-effect for `never_on`. That side-effect
           # is one-way by design: transitioning away from `never_on` does not re-enable
           # `experiment_features_enabled`, it must be re-enabled explicitly.
-          namespace_setting.duo_availability = availability
+          # Set the admin lock first: it makes the setter ignore an Owner lock on an ancestor.
           namespace_setting.admin_locked_duo_features_enabled = true if availability.in?(LOCKING_VALUES)
+          namespace_setting.duo_availability = availability
           namespace_setting.save!
         end
 
         return conflict if conflict
 
         audit_override_set
+        sync_foundational_flows
+
+        # The lock only writes namespace settings; the Amazon Q row and the Duo service-account memberships
+        # would otherwise keep running until an Owner happened to save the group.
+        sync_amazon_q_integration
+        remove_duo_service_accounts if availability == 'never_on'
+
         ServiceResponse.success(payload: { namespace_setting: namespace_setting })
+      end
+
+      # Duo availability decides which projects may have foundational flows.
+      def sync_foundational_flows
+        ::Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker.perform_async_from_start(namespace.id, current_user.id)
+      end
+
+      def sync_amazon_q_integration
+        response = ::Ai::AmazonQ::SyncGroupIntegrationService.new(namespace).execute
+        return unless response.error?
+
+        Gitlab::AppLogger.warn(message: 'Amazon Q integration sync failed', group_id: namespace.id,
+          error: response.message)
+      end
+
+      def remove_duo_service_accounts
+        ai_settings = ::Ai::Setting.for_organization_read_only(namespace.organization)
+        service_accounts = [
+          (ai_settings.amazon_q_service_account_user if ::Ai::AmazonQ.connected?),
+          (ai_settings.duo_workflow_service_account_user if ::Ai::DuoWorkflow.connected?)
+        ].compact
+
+        service_accounts.each do |service_account|
+          ::Ai::ServiceAccountMemberRemoveService.new(current_user, namespace, service_account).execute
+        end
       end
 
       def audit_override_set
@@ -155,7 +188,8 @@ module Ai
         settings.each do |setting|
           response = ClearNamespaceOverrideService.new(
             namespace: setting.namespace,
-            current_user: current_user
+            current_user: current_user,
+            sync_foundational_flows: false
           ).execute
 
           return response.message if response.error?

@@ -12,20 +12,10 @@ RSpec.describe Security::DependencyFirewallPolicies::Rule, feature_category: :de
     }
   end
 
-  let(:allowed_rule) do
+  let(:risk_severity_rule) do
     {
-      type: "license",
-      denied: [],
-      allowed: [{ name: 'MIT' }, { name: 'Apache-2.0' }],
-      exceptions: []
-    }
-  end
-
-  let(:vulnerability_rule) do
-    {
-      type: "vulnerability",
-      denied: [{ name: 'CVE-2023-1234' }],
-      allowed: [],
+      type: "risk_severity",
+      denied: [{ severity: 'high', threshold: 0 }],
       exceptions: []
     }
   end
@@ -38,20 +28,37 @@ RSpec.describe Security::DependencyFirewallPolicies::Rule, feature_category: :de
     }
   end
 
+  let(:package_version_rule) do
+    {
+      type: "package_version",
+      denied: [{ name: 'lodash', version: '4.17.20' }]
+    }
+  end
+
   describe '.by_type' do
     it 'returns a LicenseRule for the license type' do
       expect(described_class.by_type(denied_rule))
         .to be_an_instance_of(Security::DependencyFirewallPolicies::LicenseRule)
     end
 
-    it 'returns a VulnerabilityRule for the vulnerability type' do
-      expect(described_class.by_type(vulnerability_rule))
-        .to be_an_instance_of(Security::DependencyFirewallPolicies::VulnerabilityRule)
-    end
-
     it 'returns a MaliciousRule for the malicious type' do
       expect(described_class.by_type(malicious_rule))
         .to be_an_instance_of(Security::DependencyFirewallPolicies::MaliciousRule)
+    end
+
+    it 'returns a RiskSeverityRule for a risk_severity rule' do
+      expect(described_class.by_type({ type: 'risk_severity' }))
+        .to be_an_instance_of(Security::DependencyFirewallPolicies::RiskSeverityRule)
+    end
+
+    it 'returns a PackageVersionRule for a package_version rule' do
+      expect(described_class.by_type({ type: 'package_version' }))
+        .to be_an_instance_of(Security::DependencyFirewallPolicies::PackageVersionRule)
+    end
+
+    it 'returns an AgeRule for an age rule' do
+      expect(described_class.by_type({ type: 'age' }))
+        .to be_an_instance_of(Security::DependencyFirewallPolicies::AgeRule)
     end
 
     it 'returns a base Rule for an unknown type' do
@@ -87,6 +94,32 @@ RSpec.describe Security::DependencyFirewallPolicies::Rule, feature_category: :de
     end
   end
 
+  describe '#non_excepted_vulnerabilities' do
+    let(:vulnerabilities) { [{ id: 'CVE-2099-0001' }, { id: 'CVE-2099-0002' }] }
+
+    subject(:non_excepted) { described_class.new(rule_hash).non_excepted_vulnerabilities(vulnerabilities) }
+
+    context 'when the rule has no exceptions' do
+      let(:rule_hash) { risk_severity_rule }
+
+      it { is_expected.to eq(vulnerabilities) }
+    end
+
+    context 'when the rule excepts an advisory by id' do
+      let(:rule_hash) { risk_severity_rule.merge(exceptions: [{ id: 'CVE-2099-0002' }]) }
+
+      it { is_expected.to contain_exactly({ id: 'CVE-2099-0001' }) }
+    end
+
+    context 'when the rule only has purl exceptions' do
+      let(:rule_hash) { denied_rule }
+
+      it 'keeps every advisory, since purl exceptions are not advisory exceptions' do
+        expect(non_excepted).to eq(vulnerabilities)
+      end
+    end
+  end
+
   describe '#license_rule?' do
     context 'when type is license' do
       subject { described_class.new(denied_rule).license_rule? }
@@ -95,7 +128,7 @@ RSpec.describe Security::DependencyFirewallPolicies::Rule, feature_category: :de
     end
 
     context 'when type is not license' do
-      subject { described_class.new(vulnerability_rule).license_rule? }
+      subject { described_class.new(risk_severity_rule).license_rule? }
 
       it { is_expected.to be false }
     end
@@ -110,6 +143,34 @@ RSpec.describe Security::DependencyFirewallPolicies::Rule, feature_category: :de
 
     context 'when type is not malicious' do
       subject { described_class.new(denied_rule).malicious_rule? }
+
+      it { is_expected.to be false }
+    end
+  end
+
+  describe '#package_version_rule?' do
+    context 'when type is package_version' do
+      subject { described_class.new(package_version_rule).package_version_rule? }
+
+      it { is_expected.to be true }
+    end
+
+    context 'when type is not package_version' do
+      subject { described_class.new(denied_rule).package_version_rule? }
+
+      it { is_expected.to be false }
+    end
+  end
+
+  describe '#age_rule?' do
+    context 'when type is age' do
+      subject { described_class.new({ type: 'age', denied: [{ newer_than: 3 }] }).age_rule? }
+
+      it { is_expected.to be true }
+    end
+
+    context 'when type is not age' do
+      subject { described_class.new(package_version_rule).age_rule? }
 
       it { is_expected.to be false }
     end

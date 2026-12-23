@@ -3,7 +3,11 @@
 FactoryBot.define do
   factory :security_scan_execution_project_schedule, class: 'Security::ScanExecutionProjectSchedule' do
     project
-    association :policy_rule_schedule, factory: :security_orchestration_policy_rule_schedule
+    policy_rule_schedule do
+      config = security_policy&.security_orchestration_policy_configuration
+      association(:security_orchestration_policy_rule_schedule,
+        **{ security_orchestration_policy_configuration: config }.compact)
+    end
     association :security_policy, factory: [:security_policy, :scan_execution_policy]
 
     next_run_at { 1.day.from_now }

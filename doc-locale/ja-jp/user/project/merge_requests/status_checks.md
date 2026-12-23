@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 外部ステータスチェック
 description: 外部ステータスチェックは、サードパーティツールと連携して、マージリクエストで合格または不合格のステータスを表示し、チェックが失敗した場合はマージをブロックできます。
 ---

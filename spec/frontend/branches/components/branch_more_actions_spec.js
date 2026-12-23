@@ -54,24 +54,31 @@ describe('Delete branch button', () => {
     expect(findDeleteButton().text()).toBe('Delete protected branch');
   });
 
-  it('emits the data to eventHub when button is clicked', async () => {
-    createComponent({ merged: true });
+  describe('when button is clicked', () => {
+    beforeEach(async () => {
+      createComponent({ merged: true });
+      await findDeleteButton().trigger('click');
+    });
 
-    await findDeleteButton().trigger('click');
-
-    expect(eventHubSpy).toHaveBeenCalledWith('open-modal', {
-      branchName: 'test',
-      defaultBranchName: 'main',
-      deletePath: '/path/to/branch',
-      isProtectedBranch: false,
-      merged: true,
+    it('emits the data to eventHub', () => {
+      expect(eventHubSpy).toHaveBeenCalledWith('open-modal', {
+        branchName: 'test',
+        defaultBranchName: 'main',
+        deletePath: '/path/to/branch',
+        isProtectedBranch: false,
+        merged: true,
+      });
     });
   });
 
-  it('doesn`t render the delete action when user cannot delete branch', () => {
-    createComponent({ canDeleteBranch: false });
+  describe('when user cannot delete branch', () => {
+    beforeEach(() => {
+      createComponent({ canDeleteBranch: false });
+    });
 
-    expect(findDeleteButton().exists()).toBe(false);
+    it('doesn`t render the delete action', () => {
+      expect(findDeleteButton().exists()).toBe(false);
+    });
   });
 
   describe('More actions menu', () => {

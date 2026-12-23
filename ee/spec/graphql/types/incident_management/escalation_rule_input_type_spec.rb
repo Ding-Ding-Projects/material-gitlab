@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe GitlabSchema.types['EscalationRuleInput'], feature_category: :incident_management do
-  context 'mutually exclusive arguments' do
+  context 'with mutually exclusive arguments' do
     let(:input) do
       {
         oncall_schedule_iid: schedule_iid,

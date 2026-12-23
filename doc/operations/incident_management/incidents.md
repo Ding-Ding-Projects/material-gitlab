@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Incidents
 ---
 
@@ -106,6 +106,10 @@ displays them below the summary.
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
+
+Prerequisites:
+
+- You must have at least the Reporter role for the project.
 
 In many cases, incidents are associated with metrics. You can upload screenshots of metric
 charts in the **Metrics** tab:

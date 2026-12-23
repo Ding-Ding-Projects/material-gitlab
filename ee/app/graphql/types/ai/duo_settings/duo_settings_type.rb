@@ -7,29 +7,30 @@ module Types
         graphql_name 'DuoSettings'
         description 'GitLab Duo settings'
 
-        # rubocop: disable GraphQL/ExtractType -- no value for now
+        authorize_granular_token permissions: :read_duo_setting, boundary: :instance, boundary_type: :instance
+
+        # rubocop: disable GraphQL/ExtractType -- these settings belong on this type
         field :ai_gateway_url, String,
           null: true,
           description: 'URL for the local AI Gateway server.',
-          authorize: :read_self_hosted_models_settings,
+          authorize: :read_ai_self_hosted_model_setting,
           experiment: { milestone: '17.9' }
 
         field :ai_gateway_timeout_seconds, GraphQL::Types::Int,
           null: true,
           description: 'Timeout in seconds for requests to the AI Gateway server.',
           authorize: :read_ai_gateway_timeout
-        # rubocop: enable GraphQL/ExtractType
 
         field :duo_agent_platform_service_url, String,
           null: true,
           description: 'URL for local Duo Agent Platform service.',
-          authorize: :read_self_hosted_models_settings,
+          authorize: :read_ai_self_hosted_model_setting,
           experiment: { milestone: '18.4' }
 
         field :self_hosted_duo_agent_platform_service_secure, Boolean,
           null: true,
           description: 'Whether local Duo Agent Platform service uses secure transport (TLS).',
-          authorize: :read_self_hosted_models_settings
+          authorize: :read_ai_self_hosted_model_setting
 
         field :updated_at, Types::TimeType,
           null: false,
@@ -43,13 +44,18 @@ module Types
           authorize: :read_duo_core_settings,
           experiment: { milestone: '18.0' }
 
-        field :duo_cli_enabled, Boolean, # rubocop:disable GraphQL/ExtractType -- no need to extract into a separate type
+        field :duo_cli_enabled, Boolean,
           null: true, # has to allow null in case authorization fails
           description: 'Indicates whether GitLab Duo CLI access is enabled.',
           authorize: :read_duo_core_settings,
           experiment: { milestone: '19.0' }
 
-        # rubocop: disable GraphQL/ExtractType -- suggestion does not make sense
+        field :duo_project_memory_enabled, Boolean,
+          null: true, # has to allow null in case authorization fails
+          description: 'Indicates whether project memory is allowed for the instance.',
+          authorize: :read_duo_core_settings,
+          feature_category: :duo_agent_platform,
+          experiment: { milestone: '19.8' }
         field :minimum_access_level_execute, ::Types::AccessLevelEnum,
           null: true,
           description: 'Minimum access level required to execute Duo Agent Platform. ' \
@@ -95,7 +101,33 @@ module Types
           description: 'Whether projects can extend the network access domain allowlist.',
           authorize: :read_duo_core_settings,
           experiment: { milestone: '19.0' }
+
+        field :require_sandbox, Boolean,
+          null: true,
+          description: 'Indicates whether flows that run on GitLab Runner fail when the execution environment ' \
+            'sandbox is unavailable, instead of running without it.',
+          authorize: :read_duo_core_settings
+
+        field :web_search_enabled, Boolean,
+          null: true,
+          description: 'Indicates whether web search is allowed in GitLab Duo Chat. ' \
+            'Applies to GitLab Self-Managed and GitLab Dedicated only.',
+          authorize: :read_duo_core_settings,
+          experiment: { milestone: '19.6' }
         # rubocop: enable GraphQL/ExtractType
+
+        field :claude_oauth_application_id, ::Types::GlobalIDType[::Authn::OauthApplication],
+          null: true,
+          description: 'OAuth application that GitLab recognizes as Claude in the organization.',
+          authorize: :read_duo_setting,
+          experiment: { milestone: '19.8' },
+          feature_category: :ai_governance
+
+        def claude_oauth_application_id
+          return unless object.claude_oauth_application_id
+
+          ::Gitlab::GlobalId.build(model_name: ::Authn::OauthApplication.name, id: object.claude_oauth_application_id)
+        end
 
         # Self-hosted infrastructure settings are per-cell ApplicationSetting values.
         def ai_gateway_url

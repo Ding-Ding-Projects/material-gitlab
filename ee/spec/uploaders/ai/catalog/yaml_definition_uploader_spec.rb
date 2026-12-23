@@ -50,9 +50,9 @@ RSpec.describe Ai::Catalog::YamlDefinitionUploader, feature_category: :ai_agents
       end
     end
 
-    context 'when organization_id is nil' do
+    context 'when ai_catalog_item_id is nil' do
       before do
-        allow(item_version).to receive(:organization_id).and_return(nil)
+        allow(item_version).to receive(:ai_catalog_item_id).and_return(nil)
       end
 
       it 'raises ObjectNotReadyError' do
@@ -63,19 +63,23 @@ RSpec.describe Ai::Catalog::YamlDefinitionUploader, feature_category: :ai_agents
       end
     end
 
-    context 'when organization_id differs' do
-      let_it_be(:other_organization) { create(:organization) }
-      let_it_be(:other_project) { create(:project, organization: other_organization) }
-      let_it_be_with_reload(:other_item) do
-        create(:ai_catalog_item, :flow, project: other_project, organization: other_organization)
-      end
-
+    context 'when the item differs' do
+      let_it_be_with_reload(:other_item) { create(:ai_catalog_item, :flow, project: project) }
       let_it_be_with_reload(:other_item_version) { create(:ai_catalog_flow_version, item: other_item) }
 
       let(:other_uploader) { described_class.new(other_item_version) }
 
       it 'produces different store_dir paths based on root_hash' do
         expect(uploader.store_dir.to_s).not_to eq(other_uploader.store_dir.to_s)
+      end
+    end
+
+    context 'when the item version moves to another organization' do
+      let_it_be(:other_organization) { create(:organization) }
+
+      it 'keeps the same store_dir' do
+        expect { item_version.update_column(:organization_id, other_organization.id) }
+          .not_to change { described_class.new(item_version).store_dir.to_s }
       end
     end
   end

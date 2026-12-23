@@ -10,12 +10,9 @@ describe('PremiumPlanSection', () => {
     groupBillingHref: '/groups/test-group/-/billings',
   };
 
-  const createComponent = ({ props = {}, glFeatures = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMount(PremiumPlanSection, {
-      propsData: { ...defaultProps, ...props },
-      provide: {
-        glFeatures,
-      },
+      propsData: { ...defaultProps },
       stubs: {
         GlSprintf,
       },

@@ -50,7 +50,7 @@ RSpec.describe API::ProjectPushRule, 'ProjectPushRule', :api, feature_category: 
   shared_examples 'requires a license' do
     let(:push_rules_enabled) { false }
 
-    it do
+    it 'returns not found' do
       subject
 
       expect(response).to have_gitlab_http_status(:not_found)
@@ -104,6 +104,14 @@ RSpec.describe API::ProjectPushRule, 'ProjectPushRule', :api, feature_category: 
       let(:user) { maintainer }
 
       it_behaves_like 'requires a license'
+
+      it 'returns 403 without read_push_rule' do
+        stub_ability(maintainer, project, read_push_rule: false)
+
+        get_push_rule
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
 
       it 'returns project push rule' do
         get_push_rule
@@ -209,6 +217,14 @@ RSpec.describe API::ProjectPushRule, 'ProjectPushRule', :api, feature_category: 
 
       it_behaves_like 'requires a license'
 
+      it 'returns 403 without create_push_rule' do
+        stub_ability(maintainer, project, create_push_rule: false)
+
+        create_push_rule
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
       context 'when commit_committer_check feature is unavailable' do
         it_behaves_like 'authorizes change param' do
           let(:ccc_enabled) { false }
@@ -282,7 +298,9 @@ RSpec.describe API::ProjectPushRule, 'ProjectPushRule', :api, feature_category: 
           create_push_rule
 
           expect(response).to have_gitlab_http_status(:bad_request)
-          expect(json_response['message']).to match('commit_message_regex' => ['is too long (maximum is 511 characters)'])
+          expect(json_response['message']).to match(
+            'commit_message_regex' => ['is too long (maximum is 511 characters)']
+          )
         end
       end
 
@@ -293,7 +311,9 @@ RSpec.describe API::ProjectPushRule, 'ProjectPushRule', :api, feature_category: 
           create_push_rule
 
           expect(response).to have_gitlab_http_status(:bad_request)
-          expect(json_response['message']).to match('commit_message_negative_regex' => ['is too long (maximum is 2047 characters)'])
+          expect(json_response['message']).to match(
+            'commit_message_negative_regex' => ['is too long (maximum is 2047 characters)']
+          )
         end
       end
 
@@ -357,7 +377,15 @@ RSpec.describe API::ProjectPushRule, 'ProjectPushRule', :api, feature_category: 
 
         it_behaves_like 'requires a license'
 
-        context 'updates attributes as expected' do
+        it 'returns 403 without update_push_rule' do
+          stub_ability(maintainer, project, update_push_rule: false)
+
+          update_push_rule
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+
+        context 'when updating attributes' do
           it 'returns success' do
             update_push_rule
 
@@ -462,6 +490,14 @@ RSpec.describe API::ProjectPushRule, 'ProjectPushRule', :api, feature_category: 
         let(:user) { maintainer }
 
         it_behaves_like 'requires a license'
+
+        it 'returns 403 without delete_push_rule' do
+          stub_ability(maintainer, project, delete_push_rule: false)
+
+          delete_push_rule
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
 
         it 'deletes push rule from project' do
           delete_push_rule

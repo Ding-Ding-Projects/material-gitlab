@@ -6,16 +6,10 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
   include EE::API::Helpers::MembersHelpers
 
   context 'group members endpoints for group with minimal access feature' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:subgroup) { create(:group, parent: group) }
-    let_it_be(:minimal_access_member) { create(:group_member, :minimal_access, source: group) }
     let_it_be(:owner) { create(:user) }
-    let_it_be(:admin) { create(:admin) }
-
-    before do
-      group.add_owner(owner)
-      subgroup.add_owner(owner)
-    end
+    let_it_be(:group) { create(:group, owners: owner) }
+    let_it_be(:subgroup) { create(:group, parent: group, owners: owner) }
+    let_it_be(:minimal_access_member) { create(:group_member, :minimal_access, source: group) }
 
     describe "GET /groups/:id/members" do
       subject do
@@ -46,7 +40,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
       end
 
       context 'with free user cap considerations', :saas do
-        let_it_be(:group) { create(:group_with_plan, :private, plan: :free_plan) }
+        let_it_be(:group) { create(:group_with_plan, :private, plan: :free_plan, owners: owner) }
 
         before do
           stub_ee_application_setting(dashboard_limit_enabled: true)
@@ -198,17 +192,13 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
             stub_licensed_features(custom_roles: true)
           end
 
-          context 'when on SaaS' do
-            before do
-              stub_saas_features(gitlab_com_subscriptions: true)
-            end
-
+          context 'when on SaaS', :saas_gitlab_com_subscriptions do
             context 'when member_role is associated with membership group' do
               it_behaves_like 'a successful member role update'
             end
 
             context 'when member_role is associated with root group of subgroup membership' do
-              let(:subgroup) { create(:group, parent: group) }
+              let(:subgroup) { create(:group, parent: group, owners: owner) }
               let(:member) { create(:group_member, :guest, source: subgroup) }
 
               it_behaves_like 'a successful member role update'
@@ -341,7 +331,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
         context 'when minimal access role is not available' do
           it 'does not delete the member' do
             expect do
-              delete api("/groups/#{group.id}/members/#{minimal_access_member.id}", owner)
+              delete api("/groups/#{group.id}/members/#{minimal_access_member.user_id}", owner)
 
               expect(response).to have_gitlab_http_status(:not_found)
             end.not_to change { group.all_group_members.count }
@@ -363,7 +353,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
 
       context 'when minimal access role is not available' do
         it 'does not show the member' do
-          get api("/groups/#{group.id}/members/#{minimal_access_member.id}", owner)
+          get api("/groups/#{group.id}/members/#{minimal_access_member.user_id}", owner)
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
@@ -372,13 +362,11 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
   end
 
   context 'group members endpoint for enterprise users', :saas do
-    let(:group) { create(:group) }
-    let(:owner) { create(:user) }
+    let_it_be(:owner) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, owners: owner) }
 
     before do
       stub_licensed_features(domain_verification: true)
-
-      group.add_owner(owner)
     end
 
     include_context 'group with enterprise users in group members'
@@ -687,13 +675,15 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
     context 'group with LDAP group link' do
       include LdapHelpers
 
-      let(:group) { create(:group_with_ldap_group_link) }
-      let(:ldap_user) { create(:user) }
+      let_it_be(:group) { create(:group_with_ldap_group_link, owners: owner) }
+      let_it_be_with_reload(:ldap_user) { create(:user) }
+
+      before_all do
+        create(:group_member, :developer, group: group, user: ldap_user, ldap: true)
+      end
 
       before do
         stub_ldap_setting(enabled: true)
-
-        create(:group_member, :developer, group: group, user: ldap_user, ldap: true)
       end
 
       describe 'POST /groups/:id/members/:user_id/override' do
@@ -836,14 +826,12 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
   end
 
   context 'project members endpoint for enterprise users', :saas do
-    let(:group) { create(:group) }
-    let(:owner) { create(:user) }
-    let(:project) { create(:project, group: group) }
+    let_it_be(:owner) { create(:user) }
+    let_it_be(:group) { create(:group, owners: owner) }
+    let_it_be(:project) { create(:project, group: group) }
 
     before do
       stub_licensed_features(domain_verification: true)
-
-      group.add_owner(owner)
     end
 
     include_context 'project with enterprise users in project members'
@@ -1100,7 +1088,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
         end
 
         context 'when a user has memberships in multiple sources' do
-          before do
+          before_all do
             project.add_maintainer(nested_user)
           end
 
@@ -1162,8 +1150,8 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
 
         context 'when sorting users' do
           let_it_be(:sort_group) { create :group }
-          let_it_be(:last_activity_on_date) { Date.today - 1.day }
-          let_it_be(:user1) { create(:user, last_activity_on: Date.today, current_sign_in_at: DateTime.now - 4.days) }
+          let_it_be(:last_activity_on_date) { Date.current - 1.day }
+          let_it_be(:user1) { create(:user, last_activity_on: Date.current, current_sign_in_at: DateTime.now - 4.days) }
           let_it_be(:user2) { create(:user, last_activity_on: last_activity_on_date, current_sign_in_at: DateTime.now - 3.days) }
           let_it_be(:user3) { create(:user, last_activity_on: last_activity_on_date, current_sign_in_at: DateTime.now - 2.days) }
           let_it_be(:user4) { create(:user, last_activity_on: last_activity_on_date, current_sign_in_at: DateTime.now - 1.day) }
@@ -1171,7 +1159,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
           let_it_be(:url) { "/groups/#{sort_group.id}/billable_members" }
           let_it_be(:owner) { user1 }
 
-          before do
+          before_all do
             sort_group.add_owner(user1)
             [user2, user3, user4].each { |user| sort_group.add_developer(user) }
           end
@@ -1270,19 +1258,57 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
 
       context 'when a user has accepted an email invitation and has a membership in another source' do
         let_it_be_with_reload(:invited_user) { create(:user, email: 'invited@example.com') }
-        let_it_be(:other_project) { create(:project, group: group) }
+        let_it_be(:other_project) { create(:project, group: group, maintainers: invited_user) }
 
         before do
           member = create(:group_member, :invited, :developer, group: nested_group, invite_email: invited_user.email)
           member.accept_invite!(invited_user)
-
-          other_project.add_maintainer(invited_user)
         end
 
         it 'does not return duplicate users' do
           get_billable_members
 
           expect_paginated_array_response(*[owner, maintainer, nested_user, invited_user].map(&:id))
+        end
+      end
+
+      context 'with the billed users scan rate limit', :clean_gitlab_redis_rate_limiting do
+        include GitlabSubscriptions::BilledUsersScanRateLimitHelpers
+
+        let_it_be(:other_group) { create(:group, owners: owner) }
+
+        def request
+          get api(url, current_user)
+        end
+
+        def request_with_second_scope
+          get api("/groups/#{other_group.id}/billable_members", current_user)
+        end
+
+        context 'when enforce_billed_users_scan_rate_limits is disabled' do
+          before do
+            stub_feature_flags(enforce_billed_users_scan_rate_limits: false)
+
+            exhaust_billed_users_scan_rate_limit(owner, group)
+          end
+
+          it 'returns the billable members over the limit' do
+            request
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :billed_users_scan_per_minute
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :billed_users_scan_per_hour
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :billed_users_scan_per_day
+
+        it 'rejects the request over the limit' do
+          exhaust_billed_users_scan_rate_limit(owner, group)
+
+          request
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
         end
       end
     end
@@ -1302,6 +1328,14 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
         let(:request) do
           get api("/groups/#{group.id}/billable_members/#{developer.id}/memberships", personal_access_token: pat)
         end
+      end
+
+      it 'returns 400 without read_billable_member' do
+        stub_ability(owner, group, read_billable_member: false)
+
+        get api("/groups/#{group.id}/billable_members/#{developer.id}/memberships", owner)
+
+        expect(response).to have_gitlab_http_status(:bad_request)
       end
 
       it 'returns memberships for the billable group member' do
@@ -1415,7 +1449,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
         let(:membership) { developer.members.first }
 
         context 'with group to group invites' do
-          before do
+          before_all do
             create(:group_group_link, { shared_with_group: invited_group, shared_group: group })
           end
 
@@ -1425,6 +1459,14 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
             let(:request) do
               get api("/groups/#{group.id}/billable_members/#{developer.id}/indirect", personal_access_token: pat)
             end
+          end
+
+          it 'returns 400 without read_billable_member' do
+            stub_ability(owner, group, read_billable_member: false)
+
+            get api("/groups/#{group.id}/billable_members/#{developer.id}/indirect", owner)
+
+            expect(response).to have_gitlab_http_status(:bad_request)
           end
 
           it 'includes invited group membership' do
@@ -1584,8 +1626,20 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
       context 'when authenticated as an owner' do
         let(:current_user) { owner }
 
+        context 'without activate_group_member' do
+          before do
+            stub_ability(owner, group, activate_group_member: false)
+          end
+
+          it 'returns 400' do
+            change_state
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+          end
+        end
+
         it_behaves_like 'authorizing granular token permissions', :toggle_state_member do
-          let!(:member) { create(:group_member, :awaiting, group: group) }
+          let_it_be(:member) { create(:group_member, :awaiting, group: group) }
           let(:user) { owner }
           let(:boundary_object) { group }
           let(:request) do
@@ -1709,23 +1763,89 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
             delete api(path, owner)
           end.to change { Members::DeletionSchedule.count }.from(0).to(1)
         end
+
+        shared_examples 'a billable member removal blocked by the membership lock' do
+          it 'does not schedule the deletion' do
+            expect do
+              delete api(path, owner)
+            end.not_to change { Members::DeletionSchedule.count }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+          end
+
+          it 'lets an administrator schedule the deletion', :enable_admin_mode do
+            expect do
+              delete api(path, create(:admin), admin_mode: true)
+            end.to change { Members::DeletionSchedule.count }.by(1)
+          end
+        end
+
+        context 'when memberships are locked to LDAP' do
+          before do
+            stub_application_setting(lock_memberships_to_ldap: true)
+          end
+
+          it_behaves_like 'a billable member removal blocked by the membership lock'
+        end
+
+        context 'when memberships are locked to SAML' do
+          before do
+            stub_application_setting(lock_memberships_to_saml: true)
+            stub_licensed_features(saml_group_sync: true, group_saml: true)
+            allow(::Gitlab::Auth::GroupSaml::Config).to receive_messages(enabled?: true)
+            create(:saml_provider, group: group, enabled: true)
+          end
+
+          it_behaves_like 'a billable member removal blocked by the membership lock'
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :members_delete, use_second_scope: false do
+          let(:current_user) { owner }
+
+          def request
+            delete api(path, owner)
+          end
+        end
+
+        context 'when the rate limit is reached', :clean_gitlab_redis_rate_limiting, :freeze_time do
+          let(:other_user) { create(:user) }
+
+          before do
+            stub_application_setting(members_delete_limit: 1)
+          end
+
+          it 'returns 429 and does not schedule the deletion' do
+            delete api(path, owner)
+
+            expect do
+              delete api("/groups/#{group.id}/billable_members/#{other_user.id}", owner)
+            end.not_to change { Members::DeletionSchedule.count }
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+
+          it 'allows requests for another group' do
+            other_group = create(:group, owners: owner)
+
+            delete api(path, owner)
+            delete api("/groups/#{other_group.id}/billable_members/#{other_user.id}", owner)
+
+            expect(response).to have_gitlab_http_status(:no_content)
+          end
+        end
       end
     end
   end
 
   context 'without LDAP' do
-    let(:group) { create(:group) }
-    let(:owner) { create(:user) }
-    let(:project) { create(:project, group: group) }
-
-    before do
-      group.add_owner(owner)
-    end
+    let_it_be(:owner) { create(:user) }
+    let_it_be(:group) { create(:group, owners: owner) }
+    let_it_be(:project) { create(:project, group: group) }
 
     describe 'POST /projects/:id/members' do
       context 'group membership locked' do
         let(:user) { create(:user) }
-        let(:group) { create(:group, membership_lock: true) }
+        let(:group) { create(:group, membership_lock: true, owners: owner) }
         let(:project) { create(:project, group: group) }
 
         context 'project in a group' do
@@ -1735,7 +1855,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
 
             expect(response).to have_gitlab_http_status(:method_not_allowed)
             expect(json_response['message'])
-              .to eq('Members cannot be added because the group has locked project membership')
+              .to eq('Members cannot be added because membership is locked')
           end
         end
       end
@@ -1750,9 +1870,9 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
       end
 
       context 'when a group has SAML provider configured' do
-        let(:maintainer) { create(:user) }
+        let_it_be(:maintainer) { create(:user) }
 
-        before do
+        before_all do
           saml_provider = create :saml_provider, group: group
           create :group_saml_identity, user: owner, saml_provider: saml_provider
 
@@ -1793,12 +1913,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
           end
 
           context 'subgroup' do
-            let(:subgroup) { create :group, parent: group }
-
-            before do
-              subgroup.add_owner(owner)
-              subgroup.add_maintainer(maintainer)
-            end
+            let(:subgroup) { create(:group, parent: group, owners: owner, maintainers: maintainer) }
 
             it 'returns a list of users without group SAML identities info' do
               get api("/groups/#{subgroup.id}/members", owner)
@@ -1924,19 +2039,18 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
   context 'group with LDAP group link' do
     include LdapHelpers
 
-    let(:owner) { create(:user, username: 'owner_user') }
-    let(:developer) { create(:user) }
-    let(:ldap_developer) { create(:user) }
-    let(:ldap_developer2) { create(:user) }
+    let_it_be(:owner) { create(:user, username: 'owner_user') }
+    let_it_be(:developer) { create(:user) }
+    let_it_be(:ldap_developer) { create(:user) }
+    let_it_be(:ldap_developer2) { create(:user) }
 
-    let(:group) { create(:group_with_ldap_group_link, :public) }
+    let_it_be(:group) { create(:group_with_ldap_group_link, :public, owners: owner) }
 
-    let!(:ldap_member) { create(:group_member, :developer, group: group, user: ldap_developer, ldap: true) }
-    let!(:overridden_member) { create(:group_member, :developer, group: group, user: ldap_developer2, ldap: true, override: true) }
-    let!(:regular_member) { create(:group_member, :developer, group: group, user: developer, ldap: false) }
+    let_it_be_with_reload(:ldap_member) { create(:group_member, :developer, group: group, user: ldap_developer, ldap: true) }
+    let_it_be_with_reload(:overridden_member) { create(:group_member, :developer, group: group, user: ldap_developer2, ldap: true, override: true) }
+    let_it_be_with_reload(:regular_member) { create(:group_member, :developer, group: group, user: developer, ldap: false) }
 
     before do
-      create(:group_member, :owner, group: group, user: owner)
       stub_ldap_setting(enabled: true)
     end
 
@@ -2006,9 +2120,6 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
 
     describe 'DELETE /groups/:id/members/:user_id' do
       let(:service_account) { create(:user, :service_account) }
-      let!(:service_account_member) do
-        create(:group_member, :developer, group: group, user: service_account, ldap: false)
-      end
 
       it 'fails for LDAP-managed group member' do
         expect do
@@ -2019,6 +2130,8 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
       end
 
       it 'succeeds when group member is a service account' do
+        create(:group_member, :developer, group: group, user: service_account, ldap: false)
+
         expect do
           delete api("/groups/#{group.id}/members/#{service_account.id}", owner)
         end.to change { Member.count }.by(-1)
@@ -2064,15 +2177,11 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
 
   context 'group with pending members' do
     let_it_be_with_reload(:owner) { create(:user, username: 'owner_user') }
-    let_it_be_with_reload(:developer) { create(:user) }
-    let_it_be(:group) { create(:group, :public) }
+    let_it_be(:group) { create(:group, :public, owners: owner) }
     let_it_be(:subgroup) { create(:group, parent: group) }
     let_it_be(:project) { create(:project, group: group) }
+    let_it_be_with_reload(:developer) { create(:user) }
     let_it_be_with_reload(:not_an_owner) { create(:user) }
-
-    before do
-      group.add_owner(owner)
-    end
 
     describe 'PUT /groups/:id/members/:member_id/approve' do
       let_it_be(:member) { create(:group_member, :awaiting, group: group, user: developer) }
@@ -2197,12 +2306,8 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
       end
 
       context 'when the current user is authorized' do
-        before do
-          group.add_owner(owner)
-        end
-
         it_behaves_like 'authorizing granular token permissions', :approve_member do
-          let!(:pending_group_member) { create(:group_member, :awaiting, group: group) }
+          let_it_be(:pending_group_member) { create(:group_member, :awaiting, group: group) }
           let(:user) { owner }
           let(:boundary_object) { group }
           let(:request) do
@@ -2273,6 +2378,14 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
           let(:request) do
             get api(url, personal_access_token: pat)
           end
+        end
+
+        it 'returns 400 without read_group_member_invite' do
+          stub_ability(owner, group, read_group_member_invite: false)
+
+          get api(url, owner)
+
+          expect(response).to have_gitlab_http_status(:bad_request)
         end
 
         it 'returns only pending members' do
@@ -2363,15 +2476,11 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
   end
 
   context 'filtering project and group members' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:project) { create(:project, group: group) }
     let_it_be(:owner) { create(:user) }
+    let_it_be(:group) { create(:group, owners: owner) }
+    let_it_be(:project) { create(:project, group: group) }
 
     let(:params) { { state: state } }
-
-    before do
-      group.add_owner(owner)
-    end
 
     subject do
       get api("/#{source_type}/#{source.id}/members/all", owner), params: params
@@ -2421,7 +2530,6 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project) }
     let_it_be(:owner) { create(:user) }
-    let_it_be(:users) { create_list(:user, 1) }
     let_it_be(:user) { create(:user) }
     let_it_be(:license) { create(:license, plan: License::ULTIMATE_PLAN) }
     let(:source) { group }
@@ -2445,7 +2553,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
         allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(114)
       end
 
-      it do
+      it 'adds two members and responds with a success status' do
         expect { post_request }.to change { ::Member.count }.by(2)
 
         expect(response).to have_gitlab_http_status(:created)
@@ -2456,7 +2564,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
     end
 
     RSpec.shared_examples 'creates single membership' do
-      it do
+      it 'adds one member and responds with that member' do
         expect { post_request }.to change { ::Member.count }.by(1)
 
         expect(response).to have_gitlab_http_status(:created)
@@ -2541,7 +2649,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
     end
 
     RSpec.shared_examples 'updates membership' do
-      it do
+      it 'changes the access level and responds with ok' do
         expect { put_request }.to change { membership.reload.access_level }.to(access_level)
         expect(response).to have_gitlab_http_status(:ok)
       end
@@ -2603,7 +2711,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
 
     describe 'PUT /groups/:id/members/:user_id' do
       let(:source) { group }
-      let(:membership) { create(:group_member, :guest, group: source, user: user) }
+      let_it_be_with_reload(:membership) { create(:group_member, :guest, group: group, user: user) }
 
       subject(:put_request) do
         put api("/groups/#{source.id}/members/#{user.id}", owner),
@@ -2615,7 +2723,7 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
 
     describe 'PUT /projects/:id/members/:user_id' do
       let(:source) { project }
-      let(:membership) { create(:project_member, :guest, project: source, user: user) }
+      let_it_be_with_reload(:membership) { create(:project_member, :guest, project: project, user: user) }
 
       subject(:put_request) do
         put api("/projects/#{source.id}/members/#{user.id}", owner),
@@ -2623,6 +2731,357 @@ RSpec.describe API::Members, feature_category: :groups_and_projects do
       end
 
       it_behaves_like 'update membership api response'
+    end
+  end
+
+  context 'with the seat assignment model', :saas do
+    let_it_be(:owner) { create(:user) }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group, :seat_assignment_model_enabled, owners: owner) }
+    let_it_be(:subgroup) { create(:group, parent: group) }
+    let_it_be(:project) { create(:project, group: subgroup) }
+
+    let!(:seat_assignment) do
+      create(:gitlab_subscription_seat_assignment, namespace: group, user: user, seat_type: :free)
+    end
+
+    let(:seat_type_error) do
+      "is not permitted by the seat type. An Owner of #{group.name} can change the seat type."
+    end
+
+    let(:seat_type_full_error) { "Access level #{seat_type_error}" }
+
+    shared_examples 'seat type enforcement when adding a member' do
+      context 'when the seat_assignment_model feature flag is disabled' do
+        let(:access_level) { Gitlab::Access::DEVELOPER }
+
+        before do
+          stub_feature_flags(seat_assignment_model: false)
+        end
+
+        it 'ignores the seat type and adds the member' do
+          expect { post_member }.to change { source.members.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
+      end
+
+      context 'when the seat type permits the role' do
+        let(:access_level) { Gitlab::Access::GUEST }
+
+        it 'adds the member' do
+          expect { post_member }.to change { source.members.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
+      end
+
+      context 'when the seat type does not permit the role' do
+        let(:access_level) { Gitlab::Access::DEVELOPER }
+
+        it 'does not add the member and returns a bad request error' do
+          expect { post_member }.not_to change { source.members.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq(
+            { 'access_level' => [seat_type_error] }
+          )
+        end
+      end
+
+      context 'when the seat type permits the custom role' do
+        let(:access_level) { Gitlab::Access::GUEST }
+        let(:member_role) { create(:member_role, :non_billable, namespace: group) }
+        let(:params) { { user_id: user.id, access_level: access_level, member_role_id: member_role.id } }
+
+        before do
+          stub_licensed_features(custom_roles: true)
+          # The member-creation lock (lock_member_creation) takes this just over the default 100, until the
+          # unique index replaces it: https://gitlab.com/gitlab-org/gitlab/-/work_items/565352
+          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(105)
+        end
+
+        it 'adds the member with the custom role' do
+          expect { post_member }.to change { source.members.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(source.members.with_user(user).first.member_role_id).to eq(member_role.id)
+        end
+      end
+
+      context 'when the seat type does not permit the custom role' do
+        let(:access_level) { Gitlab::Access::GUEST }
+        let(:member_role) { create(:member_role, :billable, namespace: group) }
+        let(:params) { { user_id: user.id, access_level: access_level, member_role_id: member_role.id } }
+
+        before do
+          stub_licensed_features(custom_roles: true)
+        end
+
+        it 'does not add the member and returns a bad request error' do
+          expect { post_member }.not_to change { source.members.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq(
+            { 'access_level' => [seat_type_error] }
+          )
+        end
+      end
+
+      context 'when adding multiple members' do
+        let_it_be(:permitted_user) { create(:user) }
+        let_it_be(:rejected_user) { create(:user) }
+
+        let(:access_level) { Gitlab::Access::DEVELOPER }
+        let(:params) { { user_id: [permitted_user.id, rejected_user.id].join(','), access_level: access_level } }
+
+        before do
+          create(:gitlab_subscription_seat_assignment, namespace: group, user: permitted_user, seat_type: :base)
+          create(:gitlab_subscription_seat_assignment, namespace: group, user: rejected_user, seat_type: :free)
+        end
+
+        it 'adds permitted members and returns an error for rejected members' do
+          expect { post_member }.to change { source.members.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['status']).to eq('error')
+          expect(json_response['message']).to eq(
+            "#{rejected_user.username}: #{seat_type_full_error}"
+          )
+        end
+      end
+    end
+
+    shared_examples 'seat type enforcement when updating a member' do
+      context 'when the seat_assignment_model feature flag is disabled' do
+        let(:access_level) { Gitlab::Access::DEVELOPER }
+
+        before do
+          stub_feature_flags(seat_assignment_model: false)
+        end
+
+        it 'ignores the seat type and updates the member' do
+          expect { put_member }.to change { member.reload.access_level }.to(Gitlab::Access::DEVELOPER)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when the seat type permits the role' do
+        let(:access_level) { Gitlab::Access::DEVELOPER }
+        let!(:seat_assignment) do
+          create(:gitlab_subscription_seat_assignment, namespace: group, user: user, seat_type: :base)
+        end
+
+        it 'updates the member' do
+          expect { put_member }.to change { member.reload.access_level }.to(Gitlab::Access::DEVELOPER)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when the seat type does not permit the role' do
+        let(:access_level) { Gitlab::Access::DEVELOPER }
+
+        it 'does not update the member and returns a bad request error' do
+          expect { put_member }.not_to change { member.reload.access_level }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq(
+            { 'access_level' => [seat_type_error] }
+          )
+        end
+      end
+
+      context 'when the seat type permits the custom role' do
+        let(:access_level) { Gitlab::Access::GUEST }
+        let(:member_role) { create(:member_role, :non_billable, namespace: group) }
+        let(:params) { { access_level: access_level, member_role_id: member_role.id } }
+
+        before do
+          stub_licensed_features(custom_roles: true)
+        end
+
+        it 'assigns the custom role' do
+          expect { put_member }.to change { member.reload.member_role_id }.to(member_role.id)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when the seat type does not permit the custom role' do
+        let(:access_level) { Gitlab::Access::GUEST }
+        let(:member_role) { create(:member_role, :billable, namespace: group) }
+        let(:params) { { access_level: access_level, member_role_id: member_role.id } }
+
+        before do
+          stub_licensed_features(custom_roles: true)
+        end
+
+        it 'does not assign the custom role and returns a bad request error' do
+          expect { put_member }.not_to change { member.reload.member_role_id }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq(
+            { 'access_level' => [seat_type_error] }
+          )
+        end
+      end
+    end
+
+    describe 'POST /groups/:id/members' do
+      let(:source) { group }
+      let(:params) { { user_id: user.id, access_level: access_level } }
+
+      subject(:post_member) do
+        post api("/groups/#{source.id}/members", owner), params: params
+      end
+
+      it_behaves_like 'seat type enforcement when adding a member'
+    end
+
+    describe 'POST /projects/:id/members' do
+      let(:source) { project }
+      let(:params) { { user_id: user.id, access_level: access_level } }
+
+      subject(:post_member) do
+        post api("/projects/#{source.id}/members", owner), params: params
+      end
+
+      it_behaves_like 'seat type enforcement when adding a member'
+    end
+
+    describe 'PUT /groups/:id/members/:user_id' do
+      let_it_be_with_reload(:member) { create(:group_member, :guest, source: group, user: user) }
+      let(:params) { { access_level: access_level } }
+
+      subject(:put_member) do
+        put api("/groups/#{group.id}/members/#{user.id}", owner), params: params
+      end
+
+      it_behaves_like 'seat type enforcement when updating a member'
+    end
+
+    describe 'PUT /projects/:id/members/:user_id' do
+      let_it_be_with_reload(:member) { create(:project_member, :guest, source: project, user: user) }
+      let(:params) { { access_level: access_level } }
+
+      subject(:put_member) do
+        put api("/projects/#{project.id}/members/#{user.id}", owner), params: params
+      end
+
+      it_behaves_like 'seat type enforcement when updating a member'
+    end
+  end
+
+  context 'with an instance-wide membership lock' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:owner) { create(:user, owner_of: group) }
+    let_it_be(:invitee) { create(:user) }
+    let_it_be(:service_account) { create(:user, :service_account) }
+
+    shared_examples 'a project membership rejected by the lock' do
+      it 'returns a 405 error with an explanatory message' do
+        expect do
+          post api("/projects/#{project.id}/members", owner),
+            params: { user_id: invitee.id, access_level: Member::DEVELOPER }
+        end.not_to change { project.members.count }
+
+        expect(response).to have_gitlab_http_status(:method_not_allowed)
+        expect(json_response['message'])
+          .to eq('Members cannot be added because membership is locked')
+      end
+    end
+
+    shared_examples 'a group membership rejected by the lock' do
+      it 'rejects POST /groups/:id/members' do
+        expect do
+          post api("/groups/#{group.id}/members", owner),
+            params: { user_id: invitee.id, access_level: Member::DEVELOPER }
+        end.not_to change { group.members.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
+    # Service accounts remain manageable through the members API under the instance-wide locks.
+    # See doc/user/profile/service_accounts.md.
+    shared_examples 'a service account membership allowed by the lock' do
+      it 'adds a service account through POST /groups/:id/members' do
+        expect do
+          post api("/groups/#{group.id}/members", owner),
+            params: { user_id: service_account.id, access_level: Member::DEVELOPER }
+        end.to change { group.members.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+      end
+
+      it 'adds a service account through POST /projects/:id/members' do
+        expect do
+          post api("/projects/#{project.id}/members", owner),
+            params: { user_id: service_account.id, access_level: Member::DEVELOPER }
+        end.to change { project.members.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+      end
+    end
+
+    # Instance admins are exempt from the instance-wide lock, mirroring the `~admin` carve-out
+    # in the member policies.
+    shared_examples 'a project membership allowed for an admin' do
+      let_it_be(:admin) { create(:admin) }
+
+      it 'adds a member through POST /projects/:id/members', :enable_admin_mode do
+        expect do
+          post api("/projects/#{project.id}/members", admin),
+            params: { user_id: invitee.id, access_level: Member::DEVELOPER }
+        end.to change { project.members.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+      end
+    end
+
+    context 'when memberships are locked to LDAP' do
+      before do
+        stub_application_setting(lock_memberships_to_ldap: true)
+      end
+
+      it_behaves_like 'a project membership rejected by the lock'
+      it_behaves_like 'a group membership rejected by the lock'
+      it_behaves_like 'a service account membership allowed by the lock'
+      it_behaves_like 'a project membership allowed for an admin'
+    end
+
+    context 'when memberships are locked to SAML' do
+      before do
+        stub_application_setting(lock_memberships_to_saml: true)
+      end
+
+      it_behaves_like 'a project membership rejected by the lock'
+      it_behaves_like 'a project membership allowed for an admin'
+
+      context 'when the group has no SAML group links' do
+        before do
+          stub_licensed_features(saml_group_sync: true)
+          create(:saml_provider, group: group, enabled: true)
+          allow(::Gitlab::Auth::GroupSaml::Config).to receive_messages(enabled?: true)
+        end
+
+        it_behaves_like 'a group membership rejected by the lock'
+        it_behaves_like 'a service account membership allowed by the lock'
+      end
+    end
+
+    context 'when no lock is enabled' do
+      it 'adds the member' do
+        expect do
+          post api("/projects/#{project.id}/members", owner),
+            params: { user_id: invitee.id, access_level: Member::DEVELOPER }
+        end.to change { project.members.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+      end
     end
   end
 end

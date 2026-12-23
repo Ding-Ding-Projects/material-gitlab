@@ -11,7 +11,7 @@ module SecretsManagement
     # group or project the secrets being permitted belong to
     attribute :resource
 
-    # Principal that has the permission (user, role, group)
+    # Principal that has the permission (user, role, member role)
     attribute :principal_id, :integer
     attribute :principal_type, :string
 
@@ -28,21 +28,27 @@ module SecretsManagement
       validate :valid_principal
     end
     validate :validate_expired_at
-    validate :ensure_active_secrets_manager
+    validate :validate_owner_role, if: :owner_role?
+    validate :ensure_usable_secrets_manager
 
     PRINCIPAL_TYPES = {
       user: 'User',
       role: 'Role',
-      group: 'Group',
       member_role: 'MemberRole'
     }.freeze
 
     ACTIONS = {
-      # `read` is a deprecated alias of `read_metadata`. It is still accepted on
-      # input and emitted on readback while the frontend migrates. See #602726.
+      # `read` is a deprecated alias of `read_metadata`. The frontend still sends
+      # it and readback still emits it; the rename is tracked in #623488.
       read: 'read',
       read_metadata: 'read_metadata',
       read_value: 'read_value',
+      # `create` grants create without update, so new secrets can be added but
+      # existing values cannot be changed. `update` changes existing secrets only.
+      create: 'create',
+      update: 'update',
+      # Deprecated in 19.6: `write` is create + update. Removed in 20.0, see
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/632994.
       write: 'write',
       delete: 'delete'
     }.freeze
@@ -64,10 +70,17 @@ module SecretsManagement
     VALID_PRINCIPAL_TYPES = PRINCIPAL_TYPES.values.freeze
     VALID_ACTIONS = ACTIONS.values.freeze
     VALID_CAPABILITIES = CAPABILITIES.values.freeze
-    VALID_ROLES = Gitlab::Access.sym_options.except(:guest, :planner).freeze
+    VALID_ROLES = Gitlab::Access.sym_options_with_owner.except(:guest, :planner).freeze
     MINIMUM_ACCESS_LEVEL = Gitlab::Access::REPORTER
 
     delegate :secrets_manager, to: :resource, allow_nil: true
+
+    # `write` is `create` + `update`. A later read of the policy reports `write`
+    # for any of these, so the mutation response must say the same. Goes away
+    # with `write` in 20.0: https://gitlab.com/gitlab-org/gitlab/-/work_items/632994
+    def actions=(value)
+      super(normalize_write(value))
+    end
 
     def normalized_expired_at
       return if expired_at.blank?
@@ -80,17 +93,27 @@ module SecretsManagement
     end
 
     # Capabilities for the management policy used by the UI/user mount. Covers
-    # metadata read, write, and delete. It never grants read on the value path,
-    # so the user mount cannot read secret values. `read_value` is handled
-    # separately by #api_capabilities.
+    # metadata read, create, write, and delete. It never grants read on the value
+    # path, so the user mount cannot read secret values. `read_value` is handled
+    # separately by #api_capabilities. `list` comes only with metadata read,
+    # because listing the detailed-metadata path returns every secret's metadata.
     def management_capabilities
       data = Set.new
       metadata = Set.new
+      detailed_metadata = Set.new
 
       Array(actions).each do |action|
         case action
         when 'read', 'read_metadata'
-          metadata << 'read'
+          metadata.merge(%w[read list])
+          detailed_metadata << 'list'
+        when 'create'
+          # No metadata capability: creation writes metadata on the app client, so
+          # the value write is the only step this grant has to authorize.
+          data << 'create'
+        when 'update'
+          data << 'update'
+          metadata << 'update'
         when 'write'
           data.merge(%w[create update])
           metadata.merge(%w[create update])
@@ -100,28 +123,38 @@ module SecretsManagement
         end
       end
 
-      { data: data.to_a, metadata: metadata.to_a }
+      { data: data.to_a, metadata: metadata.to_a, detailed_metadata: detailed_metadata.to_a }
     end
 
     # Capabilities for the dedicated read-only policy used by the API mount.
     # Present only when `read_value` is granted: read on the value path, plus
-    # list on metadata so the client can discover secrets. This is the only
+    # list on metadata so the client can discover secret names. This is the only
     # policy that exposes secret values.
     def api_capabilities
-      return { data: [], metadata: [] } unless Array(actions).include?(ACTIONS[:read_value])
+      return { data: [], metadata: [], detailed_metadata: [] } unless Array(actions).include?(ACTIONS[:read_value])
 
-      { data: ['read'], metadata: ['list'] }
+      { data: ['read'], metadata: ['list'], detailed_metadata: [] }
     end
 
     # Rebuild actions from the capabilities found in both policies. Metadata read
-    # is emitted as the deprecated `read` alias for now; the frontend migrates to
-    # `read_metadata` separately (#602726).
+    # is emitted as the deprecated `read` alias for now; the rename needs frontend
+    # and backend in one change and is tracked in #623488.
+    #
+    # Write actions are keyed off the data path only: create + update gives
+    # `write` until the 20.0 removal, create alone gives `create`, and update
+    # alone gives `update`.
     def set_actions_from_capabilities(management_metadata:, management_data:, api_data:)
       self.actions = []
       actions << ACTIONS[:read] if management_metadata.include?(CAPABILITIES[:read])
 
-      if management_data.include?(CAPABILITIES[:create]) && management_data.include?(CAPABILITIES[:update])
-        actions << ACTIONS[:write]
+      if management_data.include?(CAPABILITIES[:create])
+        actions << if management_data.include?(CAPABILITIES[:update])
+                     ACTIONS[:write]
+                   else
+                     ACTIONS[:create]
+                   end
+      elsif management_data.include?(CAPABILITIES[:update])
+        actions << ACTIONS[:update]
       end
 
       actions << ACTIONS[:delete] if management_data.include?(CAPABILITIES[:delete])
@@ -129,6 +162,15 @@ module SecretsManagement
     end
 
     private
+
+    def normalize_write(value)
+      given = Array(value)
+      has_write = given.include?(ACTIONS[:write])
+      has_create_and_update = given.include?(ACTIONS[:create]) && given.include?(ACTIONS[:update])
+      return value unless has_write || has_create_and_update
+
+      (given - [ACTIONS[:create], ACTIONS[:update]]) | [ACTIONS[:write]]
+    end
 
     def validate_principal_types
       return if VALID_PRINCIPAL_TYPES.include?(principal_type)
@@ -153,6 +195,19 @@ module SecretsManagement
 
       valid_role_names = VALID_ROLES.map { |name, value| "#{name} (#{value})" }.join(', ')
       errors.add(:principal_id, "must be one of: #{valid_role_names}")
+    end
+
+    def owner_role?
+      principal_type == PRINCIPAL_TYPES[:role] && principal_id == Gitlab::Access::OWNER
+    end
+
+    # @note Owners lose the secrets list without metadata read, and all secret access once the grant expires.
+    def validate_owner_role
+      unless Array(actions).intersect?(METADATA_READ_ACTIONS)
+        errors.add(:actions, 'must include read or read_metadata for the Owner role')
+      end
+
+      errors.add(:expired_at, 'must be blank for the Owner role') if expired_at.present?
     end
 
     def expired_at_to_time
@@ -186,8 +241,6 @@ module SecretsManagement
       case principal_type
       when 'User'
         valid_user
-      when 'Group'
-        valid_group
       when 'MemberRole'
         valid_member_role
       end
@@ -197,34 +250,18 @@ module SecretsManagement
       user = User.find_by_id(principal_id)
       return errors.add(:principal_id, "user does not exist") if user.nil?
 
-      access_level = resource.max_member_access_for_user(user)
+      # Concrete membership only: an instance or organization admin counts as
+      # Owner without a membership, and the OpenBao login does not treat them so.
+      access_level = resource.max_member_access_for_user(user, only_concrete_membership: true)
 
-      # Check if user has any actual membership
       if access_level == Gitlab::Access::NO_ACCESS
         return errors.add(:principal_id,
           "user is not a member of the #{resource_type.downcase}")
       end
 
-      errors.add(:principal_id, "user must not be Owner") if access_level == Gitlab::Access::OWNER
-
       return unless access_level < MINIMUM_ACCESS_LEVEL
 
       errors.add(:principal_id, "user must have at least Reporter role")
-    end
-
-    def valid_group
-      principal_group = Group.find_by_id(principal_id)
-      return errors.add(:principal_id, "group does not exist") if principal_group.nil?
-
-      unless principal_group_has_access_to_resource?(principal_group)
-        return errors.add(:principal_id,
-          "group does not have access to this #{resource_type.downcase}")
-      end
-
-      group_link = find_group_link(principal_group)
-      return unless group_link && group_link.group_access < MINIMUM_ACCESS_LEVEL
-
-      errors.add(:principal_id, "group must have at least Reporter role")
     end
 
     def valid_member_role
@@ -235,23 +272,17 @@ module SecretsManagement
       errors.add(:principal_id, "Member Role does not have access to this #{resource_type.downcase}")
     end
 
-    def ensure_active_secrets_manager
-      errors.add(:base, "#{resource_type} secrets manager is not active.") unless secrets_manager&.active?
+    def ensure_usable_secrets_manager
+      return if secrets_manager&.usable_after_refresh?
+
+      errors.add(:base, "#{resource_type} secrets manager is not active.")
     end
 
     def resource_type
       raise NotImplementedError
     end
 
-    def principal_group_has_access_to_resource?(principal_group)
-      raise NotImplementedError
-    end
-
     def member_role_has_access_to_resource?(member_role)
-      raise NotImplementedError
-    end
-
-    def find_group_link(principal_group)
       raise NotImplementedError
     end
   end

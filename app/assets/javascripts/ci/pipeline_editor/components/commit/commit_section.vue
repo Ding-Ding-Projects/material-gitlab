@@ -24,9 +24,6 @@ export default {
     [COMMIT_FAILURE]: s__('Pipelines|The GitLab CI configuration could not be updated.'),
     [COMMIT_SUCCESS]: __('Your changes have been successfully committed.'),
   },
-  i18n: {
-    defaultCommitMessage: __('Update %{sourcePath} file'),
-  },
   components: {
     CommitForm,
   },
@@ -72,7 +69,7 @@ export default {
       return this.isNewCiConfigFile ? COMMIT_ACTION_CREATE : COMMIT_ACTION_UPDATE;
     },
     defaultCommitMessage() {
-      return sprintf(this.$options.i18n.defaultCommitMessage, { sourcePath: this.ciConfigPath });
+      return sprintf(__('Update %{sourcePath} file'), { sourcePath: this.ciConfigPath });
     },
   },
   methods: {

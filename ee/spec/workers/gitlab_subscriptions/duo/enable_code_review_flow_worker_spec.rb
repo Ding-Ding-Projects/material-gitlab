@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::Duo::EnableCodeReviewFlowWorker, feature_category: :duo_code_review do
+RSpec.describe GitlabSubscriptions::Duo::EnableCodeReviewFlowWorker, feature_category: :dap_code_review do
   let_it_be(:namespace) { create(:group) }
 
   subject(:worker) { described_class.new }

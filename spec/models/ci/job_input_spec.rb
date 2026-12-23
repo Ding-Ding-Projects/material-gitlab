@@ -23,7 +23,11 @@ RSpec.describe Ci::JobInput, feature_category: :pipeline_composition do
   end
 
   describe 'associations' do
-    it { is_expected.to belong_to(:job) }
+    it 'belongs to a job through composite keys' do
+      is_expected.to belong_to(:job).class_name('Ci::Build').inverse_of(:inputs)
+        .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id])
+    end
+
     it { is_expected.to belong_to(:project) }
   end
 
@@ -39,7 +43,7 @@ RSpec.describe Ci::JobInput, feature_category: :pipeline_composition do
     end
 
     describe 'value' do
-      context 'when the serialized length of the value is less than the maximum permitted size' do
+      context 'when the serialized size in bytes is less than the maximum permitted size' do
         it 'is valid' do
           input.value = [1, 2]
 
@@ -47,14 +51,56 @@ RSpec.describe Ci::JobInput, feature_category: :pipeline_composition do
         end
       end
 
-      context 'when the serialized length of the value is greater than the maximum permitted size' do
-        it 'is invalid' do
+      context 'when the serialized size in bytes is greater than the maximum permitted size' do
+        it 'is invalid', :aggregate_failures do
           stub_const("#{described_class}::MAX_VALUE_SIZE", 4)
 
           input.value = [1, 2]
 
           expect(input).not_to be_valid
-          expect(input.errors.full_messages).to contain_exactly('Value exceeds max serialized size: 4 characters')
+          expect(input.errors.full_messages).to contain_exactly('Value exceeds max serialized size: 4 bytes')
+        end
+      end
+
+      context 'when the value has multi-byte characters within the character limit but over the byte limit' do
+        it 'is invalid', :aggregate_failures do
+          input.value = '😀' * 300
+
+          expect(input).not_to be_valid
+          expect(input.errors.full_messages).to contain_exactly('Value exceeds max serialized size: 1024 bytes')
+        end
+      end
+
+      context 'when the value has multi-byte characters under the byte limit' do
+        it 'is valid' do
+          input.value = '😀' * 200
+
+          expect(input).to be_valid
+        end
+      end
+
+      context 'when ci_input_value_bytesize_validation is disabled' do
+        before do
+          stub_feature_flags(ci_input_value_bytesize_validation: false)
+        end
+
+        context 'when the serialized size in characters is greater than the maximum permitted size' do
+          it 'is invalid', :aggregate_failures do
+            stub_const("#{described_class}::MAX_VALUE_SIZE", 4)
+
+            input.value = [1, 2]
+
+            expect(input).not_to be_valid
+            expect(input.errors.full_messages).to contain_exactly('Value exceeds max serialized size: 4 characters')
+          end
+        end
+
+        context 'when the value has multi-byte characters within the character limit but over the byte limit' do
+          it 'is valid' do
+            input.value = '😀' * 300
+
+            expect(input).to be_valid
+          end
         end
       end
     end

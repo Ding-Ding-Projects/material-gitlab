@@ -5,7 +5,18 @@ require 'spec_helper'
 RSpec.describe API::Branches, feature_category: :source_code_management do
   let_it_be(:user) { create(:user) }
 
-  let(:project) { create(:project, :in_group, :repository, creator: user, path: 'my.project', create_branch: 'ends-with.txt') }
+  let(:project) do
+    create(
+      :project,
+      :in_group,
+      :repository,
+      creator: user,
+      path: 'my.project',
+      create_branch: 'ends-with.txt',
+      maintainers: user
+    )
+  end
+
   let(:guest) { create(:user, guest_of: project) }
   let(:branch_name) { 'feature' }
   let(:branch_sha) { '0b4bc9a49b562e85de7cc9e834518ea6828729b9' }
@@ -16,7 +27,6 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
   let(:current_user) { nil }
 
   before do
-    project.add_maintainer(user)
     stub_feature_flags(branch_list_keyset_pagination: false)
   end
 
@@ -46,9 +56,11 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
 
       def check_merge_status(json_response)
         merged, unmerged = json_response.partition { |branch| branch['merged'] }
-        merged_branches = merged.map { |branch| branch['name'] }
-        unmerged_branches = unmerged.map { |branch| branch['name'] }
-        expect(Set.new(merged_branches)).to eq(project.repository.merged_branch_names(merged_branches + unmerged_branches))
+        merged_branches = merged.pluck('name')
+        unmerged_branches = unmerged.pluck('name')
+        expect(Set.new(merged_branches)).to eq(
+          project.repository.merged_branch_names(merged_branches + unmerged_branches)
+        )
         expect(project.repository.merged_branch_names(unmerged_branches)).to be_empty
       end
 
@@ -66,12 +78,13 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
             expect(response).to have_gitlab_http_status(:ok)
             expect(response).to match_response_schema('public_api/v4/branches')
             expect(response).to include_pagination_headers
-            branch_names = json_response.map { |x| x['name'] }
+            branch_names = json_response.pluck('name')
             expect(branch_names).to match_array(project.repository.branch_names)
           end
 
           it 'determines only a limited number of merged branch names' do
-            expect(API::Entities::Branch).to receive(:represent).with(anything, has_up_to_merged_branch_names_count(2)).at_least(:once).and_call_original
+            expect(API::Entities::Branch).to receive(:represent)
+              .with(anything, has_up_to_merged_branch_names_count(2)).at_least(:once).and_call_original
 
             get api(route, current_user), params: base_params.merge(per_page: 2)
 
@@ -132,12 +145,13 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
               expect(response).to have_gitlab_http_status(:ok)
               expect(response).to match_response_schema('public_api/v4/branches')
               expect(response.headers).not_to include('Link')
-              branch_names = json_response.map { |x| x['name'] }
+              branch_names = json_response.pluck('name')
               expect(branch_names).to match_array(project.repository.branch_names)
             end
 
             it 'determines only a limited number of merged branch names' do
-              expect(API::Entities::Branch).to receive(:represent).with(anything, has_up_to_merged_branch_names_count(2)).at_least(:once).and_call_original
+              expect(API::Entities::Branch).to receive(:represent)
+                .with(anything, has_up_to_merged_branch_names_count(2)).at_least(:once).and_call_original
 
               get api(route, current_user), params: base_params.merge(per_page: 2)
 
@@ -149,7 +163,11 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
             end
 
             it 'merge status matches reality on paginated input' do
-              expected_first_branch_name = project.repository.branches_sorted_by('name').drop_while { |b| b.name <= 'feature' }.first.name
+              expected_first_branch_name = project.repository
+                .branches_sorted_by('name')
+                .drop_while { |b| b.name <= 'feature' }
+                .first
+                .name
 
               get api(route, current_user), params: base_params.merge(per_page: 20, page_token: 'feature')
 
@@ -189,7 +207,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
         it 'returns correct branches' do
           get api(route, user), params: { per_page: 100, regex: branch_name }
 
-          searched_branch_names = json_response.map { |branch| branch['name'] }
+          searched_branch_names = json_response.pluck('name')
           project_branch_names = project.repository.branch_names.grep(/#{branch_name}/)
 
           expect(searched_branch_names).to match_array(project_branch_names)
@@ -219,7 +237,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
         it 'returns correct branches' do
           get api(route, user), params: { per_page: 100, search: branch_name }
 
-          searched_branch_names = json_response.map { |branch| branch['name'] }
+          searched_branch_names = json_response.pluck('name')
           project_branch_names = project.repository.branch_names.grep(/#{branch_name}/)
 
           expect(searched_branch_names).to match_array(project_branch_names)
@@ -239,7 +257,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       it 'sorts branches' do
         get api(route, user), params: { sort: 'name_asc', per_page: 10 }
 
-        sorted_branch_names = json_response.map { |branch| branch['name'] }
+        sorted_branch_names = json_response.pluck('name')
 
         project_branch_names = project.repository.branch_names.sort.take(10)
 
@@ -253,6 +271,57 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       end
     end
 
+    context 'when pagination params are invalid' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:request) do
+        get api(route, user), params: { page: page, per_page: per_page }.compact
+      end
+
+      where(:page, :per_page, :error_message) do
+        0   | nil | 'page does not have a valid value'
+        -1  | nil | 'page does not have a valid value'
+        'a' | nil | 'page is invalid'
+        nil | 0   | 'per_page does not have a valid value'
+        nil | -1  | 'per_page does not have a valid value'
+        nil | 'a' | 'per_page is invalid'
+      end
+
+      with_them do
+        it 'returns 400 response' do
+          request
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']).to eq(error_message)
+        end
+      end
+
+      context 'when FF is off' do
+        before do
+          stub_feature_flags(only_positive_pagination_values: false)
+        end
+
+        where(:page, :per_page, :error_message, :status) do
+          0   | nil | nil                               | :success
+          -10 | nil | nil                               | :success
+          'a' | nil | 'page is invalid'                 | :bad_request
+          nil | 0   | 'per_page has a value not allowed' | :bad_request
+          nil | -1  | nil                               | :success
+          nil | 'a' | 'per_page is invalid'             | :bad_request
+        end
+
+        with_them do
+          it 'returns a response' do
+            request
+
+            expect(response).to have_gitlab_http_status(status)
+
+            expect(json_response['error']).to eq(error_message) if error_message
+          end
+        end
+      end
+    end
+
     context 'when unauthenticated', 'and project is public' do
       before do
         project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
@@ -261,6 +330,18 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       it_behaves_like 'repository branches'
 
       describe 'caching' do
+        let_it_be_with_reload(:project) do
+          create(
+            :project,
+            :in_group,
+            :repository,
+            creator: user,
+            path: 'my.project',
+            create_branch: 'ends-with.txt',
+            maintainers: user
+          )
+        end
+
         it 'caches the query' do
           get api(route), params: { per_page: 1 }
 
@@ -292,6 +373,18 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
         end
 
         context 'when the default_branch changes' do
+          let(:project) do
+            create(
+              :project,
+              :in_group,
+              :repository,
+              creator: user,
+              path: 'my.project',
+              create_branch: 'ends-with.txt',
+              maintainers: user
+            )
+          end
+
           it 'requests for new value after 30 seconds' do
             get api(route), params: { per_page: 1 }
 
@@ -319,6 +412,22 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
             get api(route), params: { per_page: 1 }
           end
         end
+
+        context 'when a fork has the same branches and commits' do
+          include ProjectForksHelper
+
+          let(:fork) { fork_project(project, user, namespace: create(:group, :public, owners: user), repository: true) }
+
+          it 'returns the web_url of the requested project' do
+            get api(route), params: { per_page: 1 }
+
+            expect(json_response.first['web_url']).to include("/#{project.full_path}/-/tree/")
+
+            get api("/projects/#{fork.id}/repository/branches"), params: { per_page: 1 }
+
+            expect(json_response.first['web_url']).to include("/#{fork.full_path}/-/tree/")
+          end
+        end
       end
     end
 
@@ -326,12 +435,13 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
 
       it 'returns the repository branches successfully' do
-        get api("/projects/#{project_id}/repository/branches", oauth_access_token: oauth_token), params: { per_page: 100 }
+        get api("/projects/#{project_id}/repository/branches", oauth_access_token: oauth_token),
+          params: { per_page: 100 }
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to match_response_schema('public_api/v4/branches')
 
-        branch_names = json_response.map { |branch| branch['name'] }
+        branch_names = json_response.pluck('name')
         expect(branch_names).to match_array(project.repository.branch_names)
       end
     end
@@ -348,7 +458,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
 
       it_behaves_like 'repository branches'
 
-      context 'requesting with the escaped project full path' do
+      context 'when requesting with the escaped project full path' do
         let(:project_id) { CGI.escape(project.full_path) }
 
         it_behaves_like 'repository branches'
@@ -375,74 +485,6 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       end
     end
 
-    context 'with group protected branches' do
-      subject(:request) { get api(route, user) }
-
-      let!(:group_protected_branch) do
-        create(:protected_branch,
-          *access_levels,
-          project: nil,
-          group: project.group,
-          name: '*'
-        )
-      end
-
-      context 'maintainers allowed to push and merge' do
-        let(:access_levels) { [] }
-
-        it 'responds with correct attributes related to push and merge' do
-          request
-
-          expect(json_response.dig(0, 'developers_can_merge')).to be_falsey
-          expect(json_response.dig(0, 'developers_can_push')).to be_falsey
-          expect(json_response.dig(0, 'can_push')).to be_truthy
-        end
-
-        context 'and there is a more permissive project level protected branch' do
-          let!(:project_level_protected_branch) do
-            create(:protected_branch,
-              :developers_can_merge,
-              :developers_can_push,
-              project: project,
-              name: '*'
-            )
-          end
-
-          it 'responds with correct attributes related to push and merge' do
-            request
-
-            expect(json_response.dig(0, 'developers_can_merge')).to be_truthy
-            expect(json_response.dig(0, 'developers_can_push')).to be_truthy
-            expect(json_response.dig(0, 'can_push')).to be_truthy
-          end
-        end
-      end
-
-      context 'when developers can push and merge' do
-        let(:access_levels) { %i[developers_can_merge developers_can_push] }
-
-        it 'responds with correct attributes related to push and merge' do
-          request
-
-          expect(json_response.dig(0, 'developers_can_merge')).to be_truthy
-          expect(json_response.dig(0, 'developers_can_push')).to be_truthy
-          expect(json_response.dig(0, 'can_push')).to be_truthy
-        end
-      end
-
-      context 'when no one can push and merge' do
-        let(:access_levels) { %i[no_one_can_merge no_one_can_push] }
-
-        it 'responds with correct attributes related to push and merge' do
-          request
-
-          expect(json_response.dig(0, 'developers_can_merge')).to be_falsey
-          expect(json_response.dig(0, 'developers_can_push')).to be_falsey
-          expect(json_response.dig(0, 'can_push')).to be_falsey
-        end
-      end
-    end
-
     context 'when authenticated', 'as a guest' do
       it_behaves_like '403 response' do
         let(:request) { get api(route, guest) }
@@ -454,7 +496,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to match_response_schema('public_api/v4/branches')
-      branch_names = json_response.map { |x| x['name'] }
+      branch_names = json_response.pluck('name')
       expect(branch_names).to match_array(project.repository.branch_names)
     end
 
@@ -473,10 +515,10 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
         expected_total_pages = (total_branches / per_page.to_f).ceil
 
         get api(route, user), params: { per_page: per_page, page: 1 }
-        first_page_names = json_response.map { |b| b['name'] }
+        first_page_names = json_response.pluck('name')
 
         get api(route, user), params: { per_page: per_page, page: 2 }
-        second_page_names = json_response.map { |b| b['name'] }
+        second_page_names = json_response.pluck('name')
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(second_page_names).not_to be_empty
@@ -503,7 +545,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
         get api(route, user), params: { per_page: requested_per_page, page: 2 }
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.map { |branch| branch['name'] }).to eq(expected_names)
+        expect(json_response.pluck('name')).to eq(expected_names)
         expect(response.headers['X-Page']).to eq('2')
         expect(response.headers['X-Total']).to eq(project.repository.branch_count.to_s)
         expect(response.headers['X-Total-Pages']).to eq(expected_total_pages.to_s)
@@ -528,12 +570,73 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
 
         get api(route, user), params: { per_page: max_per_page, page: 2, page_token: page_token }
 
-        branch_names = json_response.map { |branch| branch['name'] }
+        branch_names = json_response.pluck('name')
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(branch_names).not_to be_empty
         expect(branch_names).not_to include(*first_page_names)
         expect(branch_names).to eq(project.repository.branch_names.sort.drop(1).first(max_per_page))
+      end
+    end
+
+    context 'when page_token is passed with the new branches finder' do
+      it 'accepts the page_token of the next link', :aggregate_failures do
+        sorted_names = project.repository.branch_names.sort
+
+        get api(route, user), params: { pagination: 'keyset', per_page: 2 }
+
+        next_link = response.headers.fetch('Link')[/<([^>]+)>; rel="next"/, 1]
+        page_token = Rack::Utils.parse_query(URI.parse(next_link).query).fetch('page_token')
+
+        get api(route, user), params: { pagination: 'keyset', per_page: 2, page_token: page_token }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('name')).to eq(sorted_names.drop(2).first(2))
+      end
+
+      context 'when page_token is not a valid cursor' do
+        it_behaves_like '422 response' do
+          let(:request) { get api(route, user), params: { per_page: 5, page_token: 'unknown' } }
+          let(:message) { 'Invalid page token: unknown' }
+        end
+      end
+    end
+
+    context 'with keyset pagination when per_page exceeds the maximum page size' do
+      include PaginationHelpers
+
+      before do
+        stub_const('Gitlab::PaginationDelegate::MAX_PER_PAGE', 2)
+      end
+
+      shared_examples 'emits a next-page Link header that pages without overlap' do
+        it 'emits a next-page Link header that pages without overlap', :aggregate_failures do
+          get api(route, user), params: { pagination: 'keyset', per_page: 3 }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.size).to eq(2)
+          expect(response.headers['Link']).to match(/rel="next"/)
+          first_page = json_response.pluck('name')
+
+          get api(route, user), params: pagination_params_from_next_url(response)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          second_page = json_response.pluck('name')
+          expect(second_page.size).to eq(2)
+          expect(first_page & second_page).to be_empty
+        end
+      end
+
+      context 'with the new branches finder' do
+        it_behaves_like 'emits a next-page Link header that pages without overlap'
+      end
+
+      context 'with the legacy branches finder' do
+        before do
+          stub_feature_flags(use_new_branches_finder_api: false, branch_list_keyset_pagination: project)
+        end
+
+        it_behaves_like 'emits a next-page Link header that pages without overlap'
       end
     end
 
@@ -550,7 +653,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       it 'returns correct branches' do
         get api(route, user), params: { per_page: 100, search: branch_name }
 
-        searched_branch_names = json_response.map { |branch| branch['name'] }
+        searched_branch_names = json_response.pluck('name')
         project_branch_names = project.repository.branch_names.grep(/#{branch_name}/)
 
         expect(searched_branch_names).to match_array(project_branch_names)
@@ -588,7 +691,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       it 'sorts branches' do
         get api(route, user), params: { sort: 'name_asc', per_page: 10 }
 
-        sorted_branch_names = json_response.map { |branch| branch['name'] }
+        sorted_branch_names = json_response.pluck('name')
         project_branch_names = project.repository.branch_names.sort.take(10)
 
         expect(sorted_branch_names).to eq(project_branch_names)
@@ -602,7 +705,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
         get api(route, user), params: { per_page: 100, regex: branch_name }
 
         expect(response).to have_gitlab_http_status(:ok)
-        searched_branch_names = json_response.map { |branch| branch['name'] }
+        searched_branch_names = json_response.pluck('name')
         project_branch_names = project.repository.branch_names.grep(/#{branch_name}/)
         expect(searched_branch_names).to match_array(project_branch_names)
       end
@@ -641,7 +744,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
     end
 
     shared_examples_for 'repository branch' do
-      context 'HEAD request' do
+      context 'with HEAD request' do
         it 'returns 204 No Content' do
           head api(route, user)
 
@@ -769,7 +872,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
         it_behaves_like 'repository branch'
       end
 
-      context 'requesting with the escaped project full path' do
+      context 'when requesting with the escaped project full path' do
         let(:project_id) { CGI.escape(project.full_path) }
 
         it_behaves_like 'repository branch'
@@ -783,12 +886,8 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
     end
 
     context 'when authenticated', 'as a developer and branch is protected' do
-      let(:current_user) { create(:user) }
+      let(:current_user) { create(:user, developer_of: project) }
       let!(:protected_branch) { create(:protected_branch, project: project, name: branch_name) }
-
-      before do
-        project.add_developer(current_user)
-      end
 
       it_behaves_like 'repository branch'
 
@@ -903,6 +1002,18 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       let(:current_user) { user }
 
       context "when a protected branch doesn't already exist" do
+        let_it_be_with_reload(:project) do
+          create(
+            :project,
+            :in_group,
+            :repository,
+            creator: user,
+            path: 'my.project',
+            create_branch: 'ends-with.txt',
+            maintainers: user
+          )
+        end
+
         it_behaves_like 'repository new protected branch'
 
         context 'when branch contains a dot' do
@@ -925,7 +1036,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
           it_behaves_like 'repository new protected branch'
         end
 
-        context 'requesting with the escaped project full path' do
+        context 'when requesting with the escaped project full path' do
           let(:project_id) { CGI.escape(project.full_path) }
 
           it_behaves_like 'repository new protected branch'
@@ -944,7 +1055,15 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
         end
 
         context 'when developers can push and merge' do
-          let(:protected_branch) { create(:protected_branch, :developers_can_push, :developers_can_merge, project: project, name: 'protected_branch') }
+          let(:protected_branch) do
+            create(
+              :protected_branch,
+              :developers_can_push,
+              :developers_can_merge,
+              project: project,
+              name: 'protected_branch'
+            )
+          end
 
           it 'updates that a developer cannot push or merge' do
             put api("/projects/#{project.id}/repository/branches/#{protected_branch.name}/protect", user),
@@ -981,6 +1100,20 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
   end
 
   describe 'PUT /projects/:id/repository/branches/:branch/unprotect' do
+    let_it_be_with_reload(:project) do
+      create(
+        :project,
+        :in_group,
+        :repository,
+        creator: user,
+        path: 'my.project',
+        create_branch: 'ends-with.txt',
+        maintainers: user
+      )
+    end
+
+    let_it_be(:guest) { create(:user, guest_of: project) }
+
     let(:route) { "/projects/#{project_id}/repository/branches/#{branch_name}/unprotect" }
 
     it_behaves_like 'authorizing granular token permissions', :delete_protected_branch do
@@ -1090,7 +1223,7 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
         it_behaves_like 'repository unprotected branch'
       end
 
-      context 'requesting with the escaped project full path' do
+      context 'when requesting with the escaped project full path' do
         let(:project_id) { CGI.escape(project.full_path) }
 
         it_behaves_like 'repository unprotected branch'
@@ -1152,12 +1285,34 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       context "when a protected branch doesn't already exist" do
         it_behaves_like 'repository new branch'
 
-        context 'requesting with the escaped project full path' do
+        context 'when requesting with the escaped project full path' do
           let(:project_id) { CGI.escape(project.full_path) }
 
           it_behaves_like 'repository new branch'
         end
       end
+    end
+
+    it 'passes skip_ci: false to the repository when the parameter is omitted' do
+      expect_next_instance_of(::Branches::CreateService, project, user) do |service|
+        expect(service.project.repository).to receive(:add_branch)
+          .with(user, 'feature1', branch_sha, hash_including(skip_ci: false)).and_call_original
+      end
+
+      post api(route, user), params: { branch: 'feature1', ref: branch_sha }
+
+      expect(response).to have_gitlab_http_status(:created)
+    end
+
+    it 'passes the skip option to the repository when requested' do
+      expect_next_instance_of(::Branches::CreateService, project, user) do |service|
+        expect(service.project.repository).to receive(:add_branch)
+          .with(user, 'feature1', branch_sha, hash_including(skip_ci: true)).and_call_original
+      end
+
+      post api(route, user), params: { branch: 'feature1', ref: branch_sha, skip_ci: true }
+
+      expect(response).to have_gitlab_http_status(:created)
     end
 
     it 'returns 400 if branch name is invalid' do
@@ -1201,6 +1356,18 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
   end
 
   describe 'DELETE /projects/:id/repository/branches/:branch' do
+    let_it_be(:project) do
+      create(
+        :project,
+        :in_group,
+        :repository,
+        creator: user,
+        path: 'my.project',
+        create_branch: 'ends-with.txt',
+        maintainers: user
+      )
+    end
+
     before do
       allow_next_instance_of(Repository) do |instance|
         allow(instance).to receive(:rm_branch).and_return(true)
@@ -1247,6 +1414,20 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
   end
 
   describe 'DELETE /projects/:id/repository/merged_branches' do
+    let_it_be_with_reload(:project) do
+      create(
+        :project,
+        :in_group,
+        :repository,
+        creator: user,
+        path: 'my.project',
+        create_branch: 'ends-with.txt',
+        maintainers: user
+      )
+    end
+
+    let_it_be(:guest) { create(:user, guest_of: project) }
+
     before do
       allow_next_instance_of(Repository) do |instance|
         allow(instance).to receive(:rm_branch).and_return(true)
@@ -1273,6 +1454,74 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
       expect(response).to have_gitlab_http_status(:forbidden)
     end
 
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :delete_merged_branches do
+      let(:current_user) { user }
+      let_it_be(:other_maintainer) { create(:user, maintainer_of: project) }
+
+      def request
+        delete api("/projects/#{project.id}/repository/merged_branches", user)
+      end
+
+      def request_with_second_scope
+        delete api("/projects/#{project.id}/repository/merged_branches", other_maintainer)
+      end
+    end
+
+    context 'with the limit applied', :clean_gitlab_redis_rate_limiting do
+      let_it_be(:other_maintainer) { create(:user, maintainer_of: project) }
+
+      before do
+        stub_application_setting(delete_merged_branches_limit: 1)
+      end
+
+      it 'throttles a second request from the same user', :aggregate_failures do
+        delete api("/projects/#{project.id}/repository/merged_branches", user)
+        expect(response).to have_gitlab_http_status(:accepted)
+
+        delete api("/projects/#{project.id}/repository/merged_branches", user)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not charge one user for another', :aggregate_failures do
+        delete api("/projects/#{project.id}/repository/merged_branches", user)
+        expect(response).to have_gitlab_http_status(:accepted)
+
+        delete api("/projects/#{project.id}/repository/merged_branches", other_maintainer)
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+
+      it 'does not start the deletion once throttled', :aggregate_failures do
+        delete api("/projects/#{project.id}/repository/merged_branches", user)
+        expect(response).to have_gitlab_http_status(:accepted)
+
+        expect(::Branches::DeleteMergedService).not_to receive(:new)
+
+        delete api("/projects/#{project.id}/repository/merged_branches", user)
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      context 'when the delete_merged_branches_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(delete_merged_branches_rate_limit: false)
+        end
+
+        it 'does not throttle', :aggregate_failures do
+          delete api("/projects/#{project.id}/repository/merged_branches", user)
+          delete api("/projects/#{project.id}/repository/merged_branches", user)
+
+          expect(response).to have_gitlab_http_status(:accepted)
+        end
+      end
+    end
+
+    it 'does not consume the rate limit budget when the user cannot push' do
+      expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
+      delete api("/projects/#{project.id}/repository/merged_branches", guest)
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+    end
+
     context 'when user is not authorized and project is public' do
       before do
         project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
@@ -1283,6 +1532,35 @@ RSpec.describe API::Branches, feature_category: :source_code_management do
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
+    end
+  end
+
+  describe 'MCP tool input schemas', feature_category: :mcp_server do
+    it 'locks the full input schema of list_branches' do
+      expect(Mcp::Tools::Manager.new.get_tool(name: 'list_branches').input_schema).to eq({
+        type: 'object',
+        properties: {
+          'id' => {
+            type: 'string',
+            description: 'ID or URL-encoded path of the project.'
+          },
+          'search' => {
+            type: 'string',
+            description: 'Return branches containing the search string. Use `^term` to find branches ' \
+              'that begin with `term`, and `term$` to find branches that end with `term`.'
+          },
+          'page' => {
+            type: 'integer',
+            description: 'Page number of results to retrieve.'
+          },
+          'per_page' => {
+            type: 'integer',
+            description: 'Number of items to list per page.'
+          }
+        },
+        required: %w[id],
+        additionalProperties: false
+      })
     end
   end
 end

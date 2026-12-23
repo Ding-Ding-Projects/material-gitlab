@@ -13,6 +13,6 @@ RSpec.describe 'Admin updates integrations settings', :js, :request_store, :enab
   end
 
   it 'shows integrations table' do
-    expect(page).to have_selector '[data-testid="inactive-integrations-table"]'
+    expect(page).to have_css '[data-testid="inactive-integrations-table"]'
   end
 end

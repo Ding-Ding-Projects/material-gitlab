@@ -1,11 +1,11 @@
 import MockAdapter from 'axios-mock-adapter';
 import { createTestingPinia } from '@pinia/testing';
-import axios from '~/lib/utils/axios_utils';
 import {
   HTTP_STATUS_OK,
   HTTP_STATUS_GONE,
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+import axios from '~/lib/utils/axios_utils';
 import { useCommitDiffDiscussions } from '~/rapid_diffs/stores/commit_discussions_store';
 import { useDiffDiscussions } from '~/rapid_diffs/stores/diff_discussions';
 import { useDiffsView } from '~/rapid_diffs/stores/diffs_view';
@@ -53,7 +53,9 @@ describe('commitDiffDiscussions store', () => {
     'saveNote',
     'destroyNote',
     'toggleAwardOnNote',
-    'setPositionDiscussionsHidden',
+    'expandLineDiscussions',
+    'collapseDiscussion',
+    'expandDiscussion',
   ])('exposes %s action', (action) => {
     expect(useCommitDiffDiscussions()[action]).toEqual(expect.any(Function));
   });
@@ -79,10 +81,14 @@ describe('commitDiffDiscussions store', () => {
       expect(useCommitDiffDiscussions().timelineDiscussions[0].id).toBe('1');
     });
 
-    it('returns empty array when no matching discussions', () => {
-      useDiscussions().discussions = [{ id: '1', diff_discussion: true }];
+    describe('when no matching discussions', () => {
+      beforeEach(() => {
+        useDiscussions().discussions = [{ id: '1', diff_discussion: true }];
+      });
 
-      expect(useCommitDiffDiscussions().timelineDiscussions).toHaveLength(0);
+      it('returns empty array', () => {
+        expect(useCommitDiffDiscussions().timelineDiscussions).toHaveLength(0);
+      });
     });
   });
 
@@ -105,6 +111,56 @@ describe('commitDiffDiscussions store', () => {
           expect.arrayContaining([expect.objectContaining(discussion)]),
         );
       });
+
+      describe('when the response has none', () => {
+        beforeEach(async () => {
+          mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: {} });
+
+          await useCommitDiffDiscussions().createNewDiscussion({ note: '/tag v1.0' });
+        });
+
+        it('does not add a discussion', () => {
+          expect(useDiscussions().discussions).toHaveLength(0);
+        });
+      });
+
+      it('returns the quick actions status from the response', async () => {
+        const status = { messages: ['Tagged this commit to v1.0.'] };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: status });
+
+        await expect(
+          useCommitDiffDiscussions().createNewDiscussion({ note: '/tag v1.0' }),
+        ).resolves.toEqual(status);
+      });
+
+      describe('when the response has no quick actions status', () => {
+        beforeEach(() => {
+          mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { discussion: { id: 'd', notes: [] } });
+        });
+
+        it('returns undefined', async () => {
+          await expect(
+            useCommitDiffDiscussions().createNewDiscussion({ note: 'test' }),
+          ).resolves.toBeUndefined();
+        });
+      });
+    });
+
+    describe('createImageDiscussion', () => {
+      it('posts the note with its position and returns the quick actions status', async () => {
+        const status = { messages: ['Tagged this commit to v1.0.'] };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: status });
+
+        await expect(
+          useCommitDiffDiscussions().createImageDiscussion({
+            position: { x: 1, y: 2 },
+            noteBody: '/tag v1.0',
+          }),
+        ).resolves.toEqual(status);
+        expect(JSON.parse(mockAxios.history.post[0].data)).toEqual({
+          note: { note: '/tag v1.0', position: { x: 1, y: 2 } },
+        });
+      });
     });
 
     describe('createLineDiscussion', () => {
@@ -125,12 +181,45 @@ describe('commitDiffDiscussions store', () => {
         );
       });
 
-      it.each([
+      describe('when the response has none', () => {
+        let formDiscussion;
+
+        beforeEach(async () => {
+          formDiscussion = { id: 'form-1', isForm: true, position: { old_line: 1 } };
+          mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: {} });
+          useDiffDiscussions().discussionForms.push(formDiscussion);
+
+          await useCommitDiffDiscussions().createLineDiscussion({
+            discussion: formDiscussion,
+            noteBody: '/tag v1.0',
+          });
+        });
+
+        it('removes the form without adding a discussion', () => {
+          expect(useDiffDiscussions().discussionForms).not.toContainEqual(formDiscussion);
+          expect(useDiscussions().discussions).toHaveLength(0);
+        });
+      });
+
+      it('returns the quick actions status from the response', async () => {
+        const formDiscussion = { id: 'form-1', isForm: true, position: { old_line: 1 } };
+        const status = { messages: ['Tagged this commit to v1.0.'] };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: status });
+        useDiffDiscussions().discussionForms.push(formDiscussion);
+
+        await expect(
+          useCommitDiffDiscussions().createLineDiscussion({
+            discussion: formDiscussion,
+            noteBody: '/tag v1.0',
+          }),
+        ).resolves.toEqual(status);
+      });
+
+      describe.each([
         [true, false],
         [false, true],
-      ])(
-        'sets ignore_whitespace_change=%p on the position when showWhitespace=%p is provided',
-        async (showWhitespace, expectedIgnoreWhitespaceChange) => {
+      ])('when showWhitespace=%p is provided', (showWhitespace, expectedIgnoreWhitespaceChange) => {
+        beforeEach(async () => {
           const formDiscussion = { id: 'form-1', isForm: true, position: { old_line: 1 } };
           mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { discussion: { id: 'd', notes: [] } });
           useDiffDiscussions().discussionForms.push(formDiscussion);
@@ -140,30 +229,38 @@ describe('commitDiffDiscussions store', () => {
             noteBody: 'test',
             showWhitespace,
           });
+        });
 
+        it('sets ignore_whitespace_change on the position', () => {
           expect(JSON.parse(mockAxios.history.post[0].data).note.position).toEqual({
             old_line: 1,
             ignore_whitespace_change: expectedIgnoreWhitespaceChange,
           });
-        },
-      );
+        });
+      });
 
-      it.each([true, false])(
-        'falls back to the diffs view store showWhitespace=%p when none is provided',
-        async (globalShowWhitespace) => {
-          useDiffsView().showWhitespace = globalShowWhitespace;
-          const formDiscussion = { id: 'form-1', isForm: true, position: { old_line: 1 } };
-          mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { discussion: { id: 'd', notes: [] } });
-          useDiffDiscussions().discussionForms.push(formDiscussion);
+      describe.each([true, false])(
+        'when none is provided and the diffs view store has showWhitespace=%p',
+        (globalShowWhitespace) => {
+          beforeEach(async () => {
+            useDiffsView().showWhitespace = globalShowWhitespace;
+            const formDiscussion = { id: 'form-1', isForm: true, position: { old_line: 1 } };
+            mockAxios
+              .onPost(endpoint)
+              .reply(HTTP_STATUS_OK, { discussion: { id: 'd', notes: [] } });
+            useDiffDiscussions().discussionForms.push(formDiscussion);
 
-          await useCommitDiffDiscussions().createLineDiscussion({
-            discussion: formDiscussion,
-            noteBody: 'test',
+            await useCommitDiffDiscussions().createLineDiscussion({
+              discussion: formDiscussion,
+              noteBody: 'test',
+            });
           });
 
-          expect(JSON.parse(mockAxios.history.post[0].data).note.position).toEqual({
-            old_line: 1,
-            ignore_whitespace_change: !globalShowWhitespace,
+          it('falls back to the diffs view store showWhitespace', () => {
+            expect(JSON.parse(mockAxios.history.post[0].data).note.position).toEqual({
+              old_line: 1,
+              ignore_whitespace_change: !globalShowWhitespace,
+            });
           });
         },
       );
@@ -185,6 +282,32 @@ describe('commitDiffDiscussions store', () => {
         expect(useDiscussions().discussions[0].id).toBe('disc-1');
         expect(useDiscussions().discussions[0].notes).toHaveLength(2);
       });
+
+      describe('when the response has none', () => {
+        beforeEach(async () => {
+          const original = { id: 'disc-1', reply_id: 'reply-1', notes: [{ id: 1 }] };
+          mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: {} });
+          useDiscussions().discussions = [original];
+
+          await useCommitDiffDiscussions().replyToDiscussion(original, '/tag v1.0');
+        });
+
+        it('keeps the existing discussion', () => {
+          expect(useDiscussions().discussions).toHaveLength(1);
+          expect(useDiscussions().discussions[0].notes).toHaveLength(1);
+        });
+      });
+
+      it('returns the quick actions status from the response', async () => {
+        const original = { id: 'disc-1', reply_id: 'reply-1', notes: [{ id: 1 }] };
+        const status = { messages: ['Tagged this commit to v1.0.'] };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: status });
+        useDiscussions().discussions = [original];
+
+        await expect(
+          useCommitDiffDiscussions().replyToDiscussion(original, '/tag v1.0'),
+        ).resolves.toEqual(status);
+      });
     });
 
     describe('saveNote', () => {
@@ -201,14 +324,18 @@ describe('commitDiffDiscussions store', () => {
         );
       });
 
-      it('deletes note and resolves when server returns GONE', async () => {
-        const note = { id: 1, path: '/note/1', noteable_id: 10, discussion_id: 'disc-1' };
-        mockAxios.onPut('/note/1').reply(HTTP_STATUS_GONE);
-        useDiscussions().discussions = [{ id: 'disc-1', notes: [note] }];
+      describe('when server returns GONE', () => {
+        beforeEach(async () => {
+          const note = { id: 1, path: '/note/1', noteable_id: 10, discussion_id: 'disc-1' };
+          mockAxios.onPut('/note/1').reply(HTTP_STATUS_GONE);
+          useDiscussions().discussions = [{ id: 'disc-1', notes: [note] }];
 
-        await useCommitDiffDiscussions().saveNote(note, 'updated');
+          await useCommitDiffDiscussions().saveNote(note, 'updated');
+        });
 
-        expect(useDiscussions().discussions).toHaveLength(0);
+        it('deletes note and resolves', () => {
+          expect(useDiscussions().discussions).toHaveLength(0);
+        });
       });
 
       it('re-throws on other errors', async () => {

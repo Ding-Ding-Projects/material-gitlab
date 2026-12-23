@@ -3,9 +3,7 @@
 module SystemNotes
   class EpicsService < ::SystemNotes::BaseService
     def issue_promoted(noteable_ref, direction:)
-      unless [:to, :from].include?(direction)
-        raise ArgumentError, "Invalid direction `#{direction}`"
-      end
+      raise ArgumentError, "Invalid direction `#{direction}`" unless [:to, :from].include?(direction)
 
       project = noteable.project
 
@@ -38,7 +36,7 @@ module SystemNotes
                "removed the #{date_type}"
              end
 
-      create_note(NoteSummary.new(noteable, nil, author, body, action: 'epic_date_changed'))
+      create_note(NoteSummary.new(noteable, noteable.project, author, body, action: 'epic_date_changed'))
     end
   end
 end

@@ -9,9 +9,16 @@ class Projects::IssuesController < Projects::ApplicationController
   include RecordUserLastActivity
   include IssueBuildParameters
 
-  ISSUES_EXCEPT_ACTIONS = %i[index calendar new create bulk_update import_csv export_csv service_desk
+  rescue_from ::Issuable::Callbacks::Base::Error do |e|
+    respond_to do |format|
+      format.html { redirect_back_or_default(default: project_issues_path(project), options: { alert: e.message }) }
+      format.json { render json: { errors: [e.message] }, status: :unprocessable_entity }
+    end
+  end
+
+  ISSUES_EXCEPT_ACTIONS = %i[index calendar new create bulk_update export_csv service_desk
     can_create_branch].freeze
-  SET_ISSUABLES_INDEX_ONLY_ACTIONS = %i[index calendar service_desk].freeze
+  SET_ISSUABLES_INDEX_ONLY_ACTIONS = %i[index calendar].freeze
   WORK_ITEM_REDIRECT_EXCEPT_ACTIONS = (ISSUES_EXCEPT_ACTIONS + [
     :discussions,                # it's a JSON action, but not always passed on the tests requests
     :designs,                    # redirected on the show action
@@ -32,13 +39,13 @@ class Projects::IssuesController < Projects::ApplicationController
   before_action :issue, unless: ->(c) { ISSUES_EXCEPT_ACTIONS.include?(c.action_name.to_sym) }
   before_action :require_incident_for_incident_routes, only: :show
 
-  before_action :set_issuables_index, if: ->(c) {
-    SET_ISSUABLES_INDEX_ONLY_ACTIONS.include?(c.action_name.to_sym) && !index_html_request?
-  }
+  before_action :set_issuables_index, only: SET_ISSUABLES_INDEX_ONLY_ACTIONS, if: :issuables_feed_request?
   before_action :check_search_rate_limit!, if: ->(c) {
-    SET_ISSUABLES_INDEX_ONLY_ACTIONS.include?(c.action_name.to_sym) && !index_html_request? && params[:search].present?
+    SET_ISSUABLES_INDEX_ONLY_ACTIONS.include?(c.action_name.to_sym) && !index_html_request? &&
+      issue_view_params[:search].present?
   }
 
+  before_action :render_404, only: :update, unless: -> { request.format.json? }
   before_action :redirect_if_work_item
 
   # Allow write(create) issue
@@ -50,14 +57,13 @@ class Projects::IssuesController < Projects::ApplicationController
   # Allow create a new branch and empty WIP merge request from current issue
   before_action :authorize_create_merge_request_from!, only: [:create_merge_request]
 
-  before_action :authorize_import_issues!, only: [:import_csv]
   before_action :authorize_read_code!, only: [:related_branches]
 
   before_action do
-    push_force_frontend_feature_flag(:glql_load_on_click, !!project&.glql_load_on_click_feature_flag_enabled?)
+    push_force_frontend_feature_flag(:glql_load_on_click, Banzai::FeatureFlags.glql_load_on_click_enabled?(project))
     push_frontend_feature_flag(:hide_incident_management_features, project)
-    push_force_frontend_feature_flag(:work_item_features_field,
-      Feature.enabled?(:work_item_features_field, current_user))
+    push_frontend_feature_flag(:todo_for_comment, current_user)
+    push_frontend_feature_flag(:work_item_test_case_migration, project&.root_ancestor)
   end
 
   after_action :log_issue_show, only: :show
@@ -73,7 +79,7 @@ class Projects::IssuesController < Projects::ApplicationController
     :destroy, :move, :reorder, :designs, :toggle_subscription,
     :discussions, :bulk_update, :realtime_changes,
     :toggle_award_emoji, :mark_as_spam, :related_branches,
-    :can_create_branch, :create_merge_request
+    :can_create_branch, :create_merge_request, :export_csv
   ]
   urgency :low, [
     :index, :calendar, :show, :new, :update, :move, :reorder, :designs, :toggle_subscription,
@@ -84,17 +90,12 @@ class Projects::IssuesController < Projects::ApplicationController
 
   feature_category :service_desk, [:service_desk]
   urgency :low, [:service_desk]
-  feature_category :importers, [:import_csv, :export_csv]
-  urgency :low, [:import_csv, :export_csv]
+  urgency :low, [:export_csv]
 
   def index
     return if redirect_if_epic_params
 
-    if index_html_request?
-      set_sort_order
-    else
-      @issues = @issuables
-    end
+    @issues = @issuables
 
     respond_to do |format|
       format.html
@@ -107,21 +108,20 @@ class Projects::IssuesController < Projects::ApplicationController
   end
 
   def new
-    redirect_to new_project_work_item_url(project, params.except(
-      :controller,
-      :action,
-      :namespace_id,
-      :project_id
-    ).permit!)
+    redirect_to new_project_work_item_url(
+      project,
+      safe_params.except(:controller, :action, :namespace_id, :project_id)
+    )
   end
 
   def show
     return super if issue.require_legacy_views? || !html_request?
 
-    if params[:vueroute].present? && request.path.include?('/designs/')
+    vueroute = issue_view_params[:vueroute]
+    if vueroute.present? && request.path.include?('/designs/')
       # Only redirect to designs path if both vueroute param exists and path contains /designs/
       # Needed since designs are aliased to show in this controller
-      redirect_to designs_project_work_item_path(project, issue.iid, vueroute: params[:vueroute],
+      redirect_to designs_project_work_item_path(project, issue.iid, vueroute: vueroute,
         params: request.query_parameters)
     else
       redirect_to project_work_item_path(project, issue.iid, params: request.query_parameters)
@@ -144,9 +144,9 @@ class Projects::IssuesController < Projects::ApplicationController
   def create
     create_params = issue_params.merge(
       add_related_issue: add_related_issue,
-      merge_request_to_resolve_discussions_of: params[:merge_request_to_resolve_discussions_of],
-      observability_links: params[:observability_links],
-      discussion_to_resolve: params[:discussion_to_resolve]
+      merge_request_to_resolve_discussions_of: resolve_discussions_params[:merge_request_to_resolve_discussions_of],
+      observability_links: resolve_discussions_params[:observability_links],
+      discussion_to_resolve: resolve_discussions_params[:discussion_to_resolve]
     )
 
     service = ::Issues::CreateService.new(container: project, current_user: current_user, params: create_params)
@@ -177,10 +177,8 @@ class Projects::IssuesController < Projects::ApplicationController
   end
 
   def move
-    params.require(:move_to_project_id)
-
-    if params[:move_to_project_id].to_i > 0
-      new_project = Project.find(params[:move_to_project_id])
+    if move_to_project_id_param.to_i > 0
+      new_project = Project.find(move_to_project_id_param)
       return render_404 unless issue.can_move?(current_user, new_project)
 
       @issue = ::WorkItems::DataSync::MoveService.new(
@@ -240,10 +238,8 @@ class Projects::IssuesController < Projects::ApplicationController
   def create_merge_request
     Labkit::UserExperienceSli.start(:create_merge_request)
 
-    create_params = params.slice(:branch_name, :ref).merge(issue_iid: issue.iid)
-    create_params[:target_project_id] = params[:target_project_id]
     result = ::MergeRequests::CreateFromIssueService.new(project: project, current_user: current_user,
-      mr_params: create_params).execute
+      mr_params: create_from_issue_params).execute
 
     if result[:status] == :success
       render json: MergeRequestCreateSerializer.new.represent(result[:merge_request])
@@ -253,7 +249,9 @@ class Projects::IssuesController < Projects::ApplicationController
   end
 
   def export_csv
-    IssuableExportCsvWorker.perform_async(:issue, current_user.id, project.id, finder_options.to_h) # rubocop:disable CodeReuse/Worker
+    Issuables::ScheduleCsvExportService.new(
+      type: :issue, current_user: current_user, project: project, params: finder_options.to_h
+    ).execute
 
     index_path = project_issues_path(project)
     message = safe_format(_('Your CSV export has started. It will be emailed to %{email} when complete.'),
@@ -261,21 +259,7 @@ class Projects::IssuesController < Projects::ApplicationController
     redirect_to(index_path, notice: message)
   end
 
-  def import_csv
-    result = Issues::PrepareImportCsvService.new(project, current_user, file: params[:file]).execute
-
-    if result.success?
-      flash[:notice] = result.message
-    else
-      flash[:alert] = result.message
-    end
-
-    redirect_to project_issues_path(project)
-  end
-
-  def service_desk
-    @issues = @issuables
-  end
+  def service_desk; end
 
   def discussions
     Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/425834')
@@ -295,6 +279,12 @@ class Projects::IssuesController < Projects::ApplicationController
     action_name.to_sym == :index && html_request?
   end
 
+  def issuables_feed_request?
+    return request.formats.any?(&:ics?) if action_name.to_sym == :calendar
+
+    !index_html_request? && request.formats.any?(&:atom?)
+  end
+
   def sorting_field
     Issue::SORTING_PREFERENCE_FIELD
   end
@@ -304,7 +294,9 @@ class Projects::IssuesController < Projects::ApplicationController
     return @issue if defined?(@issue)
 
     # The Sortable default scope causes performance issues when used with find_by
-    @issuable = @noteable = @issue ||= @project.issues.inc_relations_for_view.iid_in(params[:id]).without_order.take!
+    @issue ||= @project.issues.inc_relations_for_view
+                 .iid_in(issue_lookup_params[:id]).without_order.take!
+    @issuable = @noteable = @issue
     @note = @project.notes.new(noteable: @issuable)
 
     return render_404 unless can?(current_user, :read_issue, @issue)
@@ -379,6 +371,37 @@ class Projects::IssuesController < Projects::ApplicationController
 
   private
 
+  def issue_view_params
+    params.permit(:search, :vueroute, :incident_tab)
+  end
+
+  def issue_lookup_params
+    params.permit(:id, :add_related_issue)
+  end
+
+  # :observability_links arrives as a hash of stringified JSON, one key per signal type,
+  # so it has to be permitted as a nested hash rather than a scalar.
+  def resolve_discussions_params
+    params.permit(
+      :merge_request_to_resolve_discussions_of, :discussion_to_resolve,
+      observability_links: [:metrics, :logs, :tracing]
+    )
+  end
+
+  def create_branch_params
+    params.permit(:branch_name, :ref, :target_project_id)
+  end
+
+  def move_to_project_id_param
+    params.require(:move_to_project_id)
+  end
+
+  def create_from_issue_params
+    create_branch_params
+      .slice(:branch_name, :ref)
+      .merge(issue_iid: issue.iid, target_project_id: create_branch_params[:target_project_id])
+  end
+
   def disable_show_query_limit!
     Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/544875', new_threshold: 130)
   end
@@ -410,20 +433,11 @@ class Projects::IssuesController < Projects::ApplicationController
     options[:issue_types] = Issue::TYPES_FOR_LIST
     options[:include_subepics] = true if action_name == 'export_csv'
 
-    if service_desk?
-      options.reject! { |key| key == 'author_username' || key == 'author_id' }
-      options[:author_id] = Users::Internal.in_organization(project.organization_id).support_bot
-    end
-
     options
   end
 
-  def service_desk?
-    action_name == 'service_desk'
-  end
-
   def add_related_issue
-    add_related_issue = project.issues.find_by_iid(params[:add_related_issue])
+    add_related_issue = project.issues.find_by_iid(issue_lookup_params[:add_related_issue])
     add_related_issue if Ability.allowed?(current_user, :read_issue, add_related_issue)
   end
 
@@ -458,7 +472,7 @@ class Projects::IssuesController < Projects::ApplicationController
   end
 
   def require_incident_for_incident_routes
-    return unless params[:incident_tab].present?
+    return unless issue_view_params[:incident_tab].present?
     return if issue.work_item_type&.incident?
 
     # Redirect instead of 404 to gracefully handle

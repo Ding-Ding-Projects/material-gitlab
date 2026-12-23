@@ -6,7 +6,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
   let(:merge_request) { create(:merge_request) }
   let(:pending) { ::MergeRequests::ReviewerAssignment::PendingInitialAssignment }
 
-  subject { described_class.new(merge_request).execute }
+  subject(:reload_result) { described_class.new(merge_request).execute }
 
   describe '#execute' do
     before do
@@ -28,7 +28,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
             expect(MergeRequests::SyncCodeOwnerApprovalRules).to receive(:new)
               .with(merge_request)
               .and_return(sync_service)
-            expect(subject[:status]).to eq(:success)
+            expect(reload_result[:status]).to eq(:success)
           end
         end
 
@@ -37,7 +37,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
 
           it 'does not sync code owner approval rules' do
             expect(MergeRequests::SyncCodeOwnerApprovalRules).not_to receive(:new)
-            expect(subject[:status]).to eq(:success)
+            expect(reload_result[:status]).to eq(:success)
           end
         end
       end
@@ -49,7 +49,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
 
         it 'does not sync code owner approval rules' do
           expect(MergeRequests::SyncCodeOwnerApprovalRules).not_to receive(:new)
-          expect(subject[:status]).to eq(:error)
+          expect(reload_result[:status]).to eq(:error)
         end
       end
     end
@@ -62,7 +62,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
       context 'when reloading was successful' do
         it 'does not sync code owner approval rules' do
           expect(MergeRequests::SyncCodeOwnerApprovalRules).not_to receive(:new)
-          expect(subject[:status]).to eq(:success)
+          expect(reload_result[:status]).to eq(:success)
         end
       end
     end
@@ -83,7 +83,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
         it 'enqueues the auto assign reviewers worker' do
           expect(::MergeRequests::AutoAssignReviewersWorker).to receive(:perform_async).with(merge_request.id)
 
-          subject
+          reload_result
         end
 
         context 'without the code_owners licensed feature' do
@@ -95,7 +95,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
             expect(pending).not_to receive(:consume)
             expect(::MergeRequests::AutoAssignReviewersWorker).not_to receive(:perform_async)
 
-            subject
+            reload_result
           end
         end
 
@@ -106,7 +106,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
             expect(pending).not_to receive(:consume)
             expect(::MergeRequests::AutoAssignReviewersWorker).not_to receive(:perform_async)
 
-            subject
+            reload_result
           end
         end
 
@@ -119,7 +119,7 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
             expect(pending).not_to receive(:consume)
             expect(::MergeRequests::AutoAssignReviewersWorker).not_to receive(:perform_async)
 
-            subject
+            reload_result
           end
         end
       end
@@ -132,8 +132,37 @@ RSpec.describe MergeRequests::ReloadMergeHeadDiffService, feature_category: :cod
         it 'does not enqueue the auto assign reviewers worker' do
           expect(::MergeRequests::AutoAssignReviewersWorker).not_to receive(:perform_async)
 
-          subject
+          reload_result
         end
+      end
+    end
+
+    context 'when skipping the rebuild' do
+      subject(:reload_result) { described_class.new(merge_request, skip_rebuild: true).execute }
+
+      before do
+        stub_licensed_features(code_owners: true)
+      end
+
+      it 'syncs code owner approval rules without a merge head diff' do
+        expect_next_instance_of(MergeRequests::SyncCodeOwnerApprovalRules) do |sync|
+          expect(sync).to receive(:execute) do
+            expect(merge_request.merge_head_diff).to be_nil
+          end
+        end
+
+        expect(reload_result[:status]).to eq(:success)
+      end
+
+      it 'enqueues the pending auto reviewer assignment' do
+        allow(MergeRequests::SyncCodeOwnerApprovalRules).to receive(:new).and_return(
+          instance_double(MergeRequests::SyncCodeOwnerApprovalRules, execute: nil)
+        )
+        allow(pending).to receive(:consume).with(merge_request).and_return(true)
+
+        expect(::MergeRequests::AutoAssignReviewersWorker).to receive(:perform_async).with(merge_request.id)
+
+        reload_result
       end
     end
   end

@@ -19,25 +19,25 @@ RSpec.describe 'admin/application_settings/_product_usage_data.html.haml', featu
     it 'does not show the environment override warning' do
       render
 
-      expect(rendered).not_to have_content('environment variable')
+      expect(rendered).to have_no_content('environment variable')
     end
 
     it 'enables the checkbox' do
       render
 
-      expect(rendered).not_to have_css('input[name="application_setting[gitlab_product_usage_data_enabled]"][disabled]')
+      expect(rendered).to have_no_css('input[name="application_setting[gitlab_product_usage_data_enabled]"][disabled]')
     end
 
     it 'enables the submit button' do
       render
 
-      expect(rendered).not_to have_css('button[type="submit"][disabled]')
+      expect(rendered).to have_no_css('button[type="submit"][disabled]')
     end
 
     it 'enables the Snowplow checkbox' do
       render
 
-      expect(rendered).not_to have_css('input[name="application_setting[snowplow_enabled]"][disabled]')
+      expect(rendered).to have_no_css('input[name="application_setting[snowplow_enabled]"][disabled]')
     end
   end
 
@@ -95,7 +95,7 @@ RSpec.describe 'admin/application_settings/_product_usage_data.html.haml', featu
         render
 
         checkbox_selector = 'input[name="application_setting[gitlab_product_usage_data_enabled]"][checked]'
-        expect(rendered).not_to have_css(checkbox_selector)
+        expect(rendered).to have_no_css(checkbox_selector)
       end
     end
   end

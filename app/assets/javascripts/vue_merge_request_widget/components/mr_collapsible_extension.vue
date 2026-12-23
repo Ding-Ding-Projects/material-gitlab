@@ -67,7 +67,7 @@ export default {
           @click="toggleCollapsed"
         />
         <template v-if="isCollapsed">
-          <slot name="header"></slot>
+          <slot name="header" />
           <gl-button
             category="tertiary"
             variant="confirm"
@@ -95,7 +95,7 @@ export default {
     </div>
 
     <div v-if="!isCollapsed" class="js-slot-container !gl-border-t !gl-border-t-gray-300">
-      <slot></slot>
+      <slot />
     </div>
   </div>
 </template>

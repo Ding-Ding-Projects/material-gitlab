@@ -12,8 +12,9 @@ module Security
     end
 
     def execute
-      build.unmerged_security_reports.reports.each { |report_type, report| track_scan_event(report_type, report) }
-    rescue Gitlab::Ci::Parsers::Security::Common::SecurityReportParserError
+      build.unmerged_security_reports.each { |report_type, report| track_scan_event(report_type, report) }
+    rescue Gitlab::Ci::Parsers::ParserError
+      # Tracking is best-effort: skip on any parse failure rather than fail the worker.
       nil
     end
 
@@ -24,7 +25,9 @@ module Security
     def track_scan_event(report_type, report)
       context = SnowplowTracker::SelfDescribingJson.new(SECURE_SCAN_SCHEMA_URL, data_to_track(report_type, report))
 
-      idempotency_key = [build.project_id, build.id, scan_type(report, report_type), report&.scan&.start_time || ""].join("::")
+      # SARIF fan-out reports have no scan; scanner_external_id keeps same-type runs distinct.
+      differentiator = report&.scanner_external_id.presence || report&.scan&.start_time || ""
+      idempotency_key = [build.project_id, build.id, scan_type(report, report_type), differentiator].join("::")
 
       ::Gitlab::Tracking.event(
         'secure::scan',

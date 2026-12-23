@@ -33,6 +33,19 @@ To build and launch Storybook locally, in the root directory of the `gitlab` pro
 
 Discover more details about automated accessibility tests with [Accessibility Storybook tests](accessibility/storybook_tests.md).
 
+## Storybook in merge request pipelines
+
+The `compile-storybook` job builds Storybook, and the `test-storybook` job tests every story.
+They run in these merge request pipelines:
+
+- All tiers: when the merge request changes a file in `storybook/`.
+  Below tier 3, `compile-storybook` makes a test build, which has no docs pages.
+- Tier 3: `compile-storybook` runs when the merge request changes a frontend file.
+  `test-storybook` runs only when the merge request changes a Vue component or a story.
+
+Stories that break because of a Vue component change fail only in the tier 3 pipeline.
+To find these failures before approval, run `yarn storybook:dev:test` locally.
+
 ## Adding components to Storybook
 
 Stories can be added for any Vue component in the `gitlab` repository.
@@ -56,16 +69,17 @@ To add a story:
 For instructions on how to write stories, refer to the [official Storybook instructions](https://storybook.js.org/docs/writing-stories/)
 
 > [!note]
-> Specify the `title` field of the story as the component's file path from the `javascripts/` directory, without the `/components` part.
+> Specify the `title` field of the story as the component's file path from the `javascripts/` directory, without the file extension.
 > For example, if the component is located at `app/assets/javascripts/vue_shared/components/sidebar/todo_toggle/todo_button.vue`,
-> specify the story `title` as `vue_shared/sidebar/todo_toggle/todo_button`.
-> If the component is located in the `ee/` directory, make sure to prefix the story's title with `ee/` as well.
-> This will ensure the Storybook navigation maps closely to our internal directory structure.
+> specify the story `title` as `vue_shared/components/sidebar/todo_toggle/todo_button`.
+> If the component is located in the `ee/` directory, prefix the story's title with `ee/` as well.
+> This keeps the Storybook navigation the same as our directory structure, so you can find a component's file from its story.
+> The `local-rules/storybook-title-matches-path` ESLint rule checks the title, and `--fix` corrects it.
 
 ## Mocking GraphQL queries and mutations
 
 To write a story for a component that uses Apollo Client for GraphQL, use `createMockApollo` from `helpers/mock_apollo_helper`.
-Pass it an array of `[query, handlerFn]` tuples — each handler receives the query variables and must return a `Promise` resolving to the expected response shape.
+Pass it an array of `[query, handlerFn]` tuples - each handler receives the query variables and must return a `Promise` resolving to the expected response shape.
 
 ```javascript
 import createMockApollo from 'helpers/mock_apollo_helper';

@@ -5,10 +5,50 @@ module Keeps
     class RemoveFeatureFlags
       attr_reader :logger
 
-      SKIP_PATTERNS_FOR_MARKDOWN = ['doc-locale/', 'changelog', 'graphql/reference/_index.md'].freeze
+      SKIP_PATTERNS_FOR_MARKDOWN = ['doc-locale/', 'changelog', 'graphql/reference/'].freeze
+      PLAYBOOK_PATH = 'keeps/prompts/remove_feature_flags/playbook.md'
 
       def initialize(logger)
         @logger = logger
+      end
+
+      # Goal for a single repository-wide Duo Agent Platform session, as opposed to `fetch`, which
+      # builds one prompt per already-identified file.
+      def goal(feature_flag, flag_enabled, seed_files: [])
+        camel_case_flag = feature_flag.name.camelize(:lower)
+        kept = flag_enabled ? 'enabled' : 'disabled'
+
+        <<~MARKDOWN
+          Remove the `#{feature_flag.name}` feature flag from the GitLab codebase.
+
+          The flag is #{kept} in production, so every check on it resolves to `#{flag_enabled}`. Keep the
+          code that runs when the flag is #{kept} and delete the other path.
+
+          Read `#{PLAYBOOK_PATH}` for the per-language rules before you start editing.
+
+          #{seed_files_section(seed_files)}
+
+          The files above are only a starting point. They come from a text search for `#{feature_flag.name}`
+          and `#{camel_case_flag}`, so they cannot include code that becomes dead once the flag is gone:
+          partials whose only render site you deleted, methods and components with no remaining callers,
+          imports and exports that are now unused, fixtures and constants for the removed path. Search for
+          those yourself and remove them too. This is the main reason the session exists.
+
+          Add this history note to any Markdown documentation that has a version history for the flag,
+          and leave the existing notes in place:
+
+          > - [Generally available](#{feature_flag.rollout_issue_url}) in GitLab #{milestones_helper.next_milestone}. Feature flag `#{feature_flag.name}` removed.
+
+          Before you finish, run the checks for what you changed and fix what they report:
+
+          - `bundle exec rubocop --autocorrect <file>` for Ruby and HAML
+          - `yarn prettier --write <file>` for JavaScript and Vue
+          - `bundle exec rspec <spec files>` for the specs covering the Ruby you changed
+          - `yarn jest <spec files>` for the specs covering the frontend you changed
+
+          The feature flag definition file has already been deleted, so do not delete it again. Do not
+          touch any other feature flag.
+        MARKDOWN
       end
 
       def fetch(feature_flag, file, flag_enabled)
@@ -33,6 +73,18 @@ module Keeps
       end
 
       private
+
+      def seed_files_section(seed_files)
+        return 'A text search for the flag found no files.' if seed_files.empty?
+
+        <<~MARKDOWN.chomp
+          These files mention the flag:
+
+          ```
+          #{seed_files.join("\n")}
+          ```
+        MARKDOWN
+      end
 
       def milestones_helper
         @milestones_helper ||= ::Keeps::Helpers::Milestones.new

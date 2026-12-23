@@ -4,13 +4,8 @@ fragment WorkItemAncestors on WorkItem {
   id
   title
   titleHtml
-  widgets @skip(if: $useWorkItemFeatures) {
-    type
-    ... on WorkItemWidgetHierarchy {
-      ...WorkItemAncestorsHierarchy
-    }
-  }
-  features @include(if: $useWorkItemFeatures) {
+
+  features {
     hierarchy {
       type
       ...WorkItemAncestorsHierarchy

@@ -5,6 +5,7 @@ module Mutations
     module Applications
       class Update < ::Mutations::BaseMutation
         graphql_name 'CdApplicationUpdate'
+        feature_category :continuous_delivery
         description 'Updates a continuous deployment application.'
 
         authorize :update_cd_application

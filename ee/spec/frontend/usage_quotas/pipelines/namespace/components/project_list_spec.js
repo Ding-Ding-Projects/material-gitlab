@@ -9,7 +9,7 @@ import { sprintf } from '~/locale';
 import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import { defaultProvide, defaultProjectListProps } from '../mock_data';
 
-describe('ProjectCIMinutesList', () => {
+describe('ProjectList', () => {
   /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
   let wrapper;
 
@@ -42,6 +42,12 @@ describe('ProjectCIMinutesList', () => {
         projectName: defaultProjectListProps.projects[0].project.nameWithNamespace,
         projectAvatarUrl: defaultProjectListProps.projects[0].project.avatarUrl,
       });
+    });
+
+    it('links the project name to the project path', () => {
+      const link = wrapper.findByTestId('pipelines-quota-tab-project-name');
+
+      expect(link.attributes('href')).toBe(defaultProjectListProps.projects[0].project.webPath);
     });
 
     it('renders Shared runner duration', () => {

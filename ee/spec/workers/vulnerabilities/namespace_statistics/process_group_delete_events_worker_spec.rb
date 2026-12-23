@@ -56,7 +56,6 @@ RSpec.describe Vulnerabilities::NamespaceStatistics::ProcessGroupDeleteEventsWor
       context 'when batch deleting' do
         let(:statistic) { class_double(Vulnerabilities::Statistic).as_stubbed_const }
         let(:traversal_ids) { deleted_group.traversal_ids }
-        let(:next_traversal_ids) { deleted_group.next_traversal_ids }
 
         before do
           stub_const("#{described_class}::BATCH_SIZE", 1)

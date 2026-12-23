@@ -6,19 +6,19 @@ RSpec.describe GitlabUploader, :geo, feature_category: :geo_replication do
   include ::EE::GeoHelpers
 
   before_all do
-    create_dummy_model_table
+    create_dummy_verifiable_model_tables
   end
 
   after(:all) do
-    drop_dummy_model_table
+    drop_dummy_verifiable_model_tables
   end
 
   before do
-    stub_dummy_replicator_class
-    stub_dummy_model_class
+    stub_dummy_replicator_class(model_class: 'DummyVerifiableModel')
+    stub_dummy_verifiable_model_class
   end
 
-  let(:model) { DummyModel.new }
+  let(:model) { DummyVerifiableModel.new }
   let(:uploader) { described_class.new(model) }
 
   describe '#migrate!' do

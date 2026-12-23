@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: タイムトラッキング
 description: 見積もり、費やした時間、レポート。
 ---
@@ -34,7 +34,7 @@ description: 見積もり、費やした時間、レポート。
 
 ![サイドバーのタイムトラッキング](img/time_tracking_sidebar_v18_3.png)
 
-[クイックアクション](quick_actions.md)またはUIを使用して、タイムトラッキングデータを入力および削除します。独自の行にクイックアクションを入力します。1つのコメントで同じクイックアクションを複数回使用した場合、最後に実行されたアクションのみが適用されます。
+[クイックアクション](quick_actions.md)またはユーザーインターフェースを使用して、タイムトラッキングデータを入力および削除します。独自の行にクイックアクションを入力します。1つのコメントで同じクイックアクションを複数回使用した場合、最後に実行されたアクションのみが適用されます。
 
 ## 権限 {#permissions}
 
@@ -54,7 +54,7 @@ description: 見積もり、費やした時間、レポート。
 
 ### 見積もりを追加する {#add-an-estimate}
 
-前提要件:
+前提条件:
 
 - イシューでは、少なくともプロジェクトのプランナーロールが必要です。
 - タスクでは、少なくともプロジェクトのプランナーロールが必要です。
@@ -68,7 +68,7 @@ description: 見積もり、費やした時間、レポート。
 
 ### 見積もりを削除する {#remove-an-estimate}
 
-前提要件:
+前提条件:
 
 - イシューでは、少なくともプロジェクトのプランナーロールが必要です。
 - タスクでは、少なくともプロジェクトのプランナーロールが必要です。
@@ -86,7 +86,7 @@ description: 見積もり、費やした時間、レポート。
 
 ### 費やした時間を追加する {#add-time-spent}
 
-前提要件:
+前提条件:
 
 - プロジェクトのプランナーロール以上が必要です。
 
@@ -99,7 +99,7 @@ description: 見積もり、費やした時間、レポート。
 
 {{< /history >}}
 
-UIを使用して時間エントリを追加するには、次の手順に従います:
+ユーザーインターフェースを使用して時間エントリを追加するには、次の手順に従います。
 
 1. サイドバーの**タイムトラッキング**セクションで、**時間エントリを追加**（{{< icon name="plus" >}}）を選択します。ダイアログが開きます。
 1. 次を入力します:
@@ -214,7 +214,7 @@ Fixes #41 @1h30m and fixes #40 @2h
 
 ### 費やした時間を差し引く {#subtract-time-spent}
 
-前提要件:
+前提条件:
 
 - プロジェクトのプランナーロール以上が必要です。
 
@@ -230,7 +230,7 @@ Fixes #41 @1h30m and fixes #40 @2h
 
 タイムログは、費やした時間の単一のエントリであり、正または負です。
 
-前提要件:
+前提条件:
 
 - タイムログの作成者であるか、少なくともプロジェクトのメンテナーロールを持っている必要があります。
 
@@ -241,7 +241,7 @@ Fixes #41 @1h30m and fixes #40 @2h
 
 ### 費やしたすべての時間を削除する {#delete-all-the-time-spent}
 
-前提要件:
+前提条件:
 
 - プロジェクトのプランナーロール以上が必要です。
 
@@ -274,7 +274,7 @@ Fixes #41 @1h30m and fixes #40 @2h
 
 {{< alert type="flag" >}}
 
-GitLab Self-Managedでは、デフォルトでこの機能は使用できません。管理者が`global_time_tracking_report`という名前の[機能フラグを有効にする](../../administration/feature_flags/_index.md)と、この機能を使用できるようになります。GitLab.comでは、この機能を利用できます。GitLab Dedicatedでは、この機能は利用できません。この機能は本番環境での使用には対応していません。
+GitLab Self-Managedでは、デフォルトでこの機能は使用できません。管理者が`global_time_tracking_report`[機能フラグを有効にする](../../administration/feature_flags/_index.md)と、この機能を使用できるようになります。GitLab.comでは、この機能を利用できます。GitLab Dedicatedでは、この機能は利用できません。この機能は本番環境での使用には対応していません。
 
 {{< /alert >}}
 

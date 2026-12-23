@@ -3,11 +3,7 @@
 module Integrations
   module ChatMessage
     class WikiPageMessage < BaseMessage
-      attr_reader :title
-      attr_reader :wiki_page_url
-      attr_reader :action
-      attr_reader :description
-      attr_reader :diff_url
+      attr_reader :title, :wiki_page_url, :action, :description, :diff_url
 
       def initialize(params)
         super
@@ -46,11 +42,11 @@ module Integrations
       private
 
       def message
-        "#{strip_markup(user_combined_name)} #{action} #{wiki_page_link} (#{diff_link}) in #{project_link}: *#{strip_markup(title)}*"
+        "#{strip_markup(user_combined_name)} #{action} #{wiki_page_link} (#{diff_link}) in #{project_link}: #{bold(title)}"
       end
 
       def description_message
-        [{ text: format(@description), color: attachment_color }]
+        [{ text: format_user_text(@description), color: attachment_color }]
       end
 
       def diff_link

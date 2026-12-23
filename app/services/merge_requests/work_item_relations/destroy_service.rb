@@ -20,6 +20,7 @@ module MergeRequests
         return too_many_relations_response if ids.size > MAX_RELATIONS
 
         removed_ids = delete_relations
+        GraphqlTriggers.merge_request_merge_status_updated(merge_request) if removed_ids.any?
 
         ServiceResponse.success(payload: { removed_ids: removed_ids })
       end

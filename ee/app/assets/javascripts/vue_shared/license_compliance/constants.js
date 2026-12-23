@@ -10,6 +10,8 @@ const STATUSES = {
 
 export const LICENSE_APPROVAL_STATUS = STATUSES;
 
+export const LICENSE_TYPES_UNKNOWN_FALLBACK_REASON = 'license_types_unknown_fallback';
+
 export const REPORT_GROUPS = [
   {
     name: s__('LicenseManagement|Denied'),
@@ -28,8 +30,4 @@ export const REPORT_GROUPS = [
   },
 ];
 
-export const LICENSE_LINK_TELEMETRY_EVENT =
-  'users_clicking_license_testing_visiting_external_website';
-
 export const CLICK_EXTERNAL_LINK_LICENSE_COMPLIANCE = 'click_external_link_license_compliance';
-export const LICENSE_LIST = 'licenseList';

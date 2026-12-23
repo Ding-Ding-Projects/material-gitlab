@@ -15,15 +15,6 @@ import { createAlert } from '~/alert';
 
 export default {
   name: 'MaintenanceModeSettingsApp',
-  i18n: {
-    toggleLabel: __('Enable maintenance mode'),
-    toggleHelpText: __(
-      'Non-admin users are restricted to read-only access, in both GitLab UI and API.',
-    ),
-    bannerMessagePlaceholder: __('GitLab is undergoing maintenance'),
-    buttonText: __('Save changes'),
-    bannerLabel: __('Banner message (optional)'),
-  },
   components: {
     GlForm,
     GlToggle,
@@ -128,24 +119,24 @@ export default {
     <gl-form v-else @submit.prevent="updateMaintenanceModeSettings">
       <gl-toggle
         :value="isMaintenanceEnabled"
-        :label="$options.i18n.toggleLabel"
+        :label="__('Enable maintenance mode')"
         class="gl-mb-6"
         @change="handleToggleChange"
       >
         <template #description>
-          {{ $options.i18n.toggleHelpText }}
+          {{ __('Non-admin users are restricted to read-only access, in both GitLab UI and API.') }}
         </template>
       </gl-toggle>
       <gl-form-group
         v-if="isMaintenanceEnabled"
-        :label="$options.i18n.bannerLabel"
+        :label="__('Banner message (optional)')"
         :label-for="$options.bannerInputId"
       >
         <gl-form-textarea
           :id="$options.bannerInputId"
           v-model="bannerMessage"
           :aria-describedby="$options.countTextId"
-          :placeholder="$options.i18n.bannerMessagePlaceholder"
+          :placeholder="__('GitLab is undergoing maintenance')"
           no-resize
         />
         <template #description>
@@ -160,7 +151,7 @@ export default {
         </template>
       </gl-form-group>
       <gl-button variant="confirm" type="submit" :disabled="isMessageTooLong">{{
-        $options.i18n.buttonText
+        __('Save changes')
       }}</gl-button>
     </gl-form>
     <gl-modal

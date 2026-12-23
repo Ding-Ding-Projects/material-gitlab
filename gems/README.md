@@ -8,7 +8,6 @@ The Gems created in this repository should adhere to the following rules:
 
 - MUST: Contain `.gitlab-ci.yml`.
 - MUST: Contain `.rubocop.yml` and be based on `gitlab-styles`.
-- MUST: Be added to `.gitlab/ci/gitlab-gems.gitlab-ci.yml`.
 - MUST NOT: Reference source code outside of `gems/<gem-name>/` with `require_relative "../../lib"`.
 - MUST NOT: Require other gems that would result in circular dependencies.
 - MAY: Reference other Gems in `gems/` folder or `vendor/gems/` with `gem <name>, path: "../gitlab-rspec"`.

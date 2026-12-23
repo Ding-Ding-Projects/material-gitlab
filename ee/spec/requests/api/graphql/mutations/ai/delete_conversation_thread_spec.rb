@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Delete an AI conversation thread', feature_category: :duo_chat do
+RSpec.describe 'Delete an AI conversation thread', feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -15,6 +15,43 @@ RSpec.describe 'Delete an AI conversation thread', feature_category: :duo_chat d
   let(:mutation_response) { graphql_mutation_response(:delete_conversation_thread) }
 
   context 'when the user owns the thread' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_duo_conversation do
+      let(:boundary_object) { :user }
+      let(:authz_mutation) do
+        graphql_mutation(:delete_conversation_thread, { thread_id: thread.to_global_id.to_s }, 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'with a granular token' do
+      let(:pat) { create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user), permissions: assignables) }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+      context 'when it holds the deprecated delete_conversation_thread' do
+        let(:assignables) { [:delete_conversation_thread] }
+
+        it 'deletes the thread', :aggregate_failures do
+          expect { request }.to change { Ai::Conversation::Thread.exists?(thread.id) }.from(true).to(false)
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['errors']).to be_empty
+        end
+      end
+
+      context 'when it holds only read_duo_conversation' do
+        let(:assignables) { [:read_duo_conversation] }
+
+        it 'does not delete the thread and names the new permission', :aggregate_failures do
+          expect { request }.not_to change { Ai::Conversation::Thread.exists?(thread.id) }.from(true)
+
+          expect(graphql_errors).to contain_exactly(
+            a_hash_including('message' => a_string_including('[Duo Conversation: Delete]'))
+          )
+        end
+      end
+    end
+
     it 'deletes the thread' do
       expect do
         post_graphql_mutation(mutation, current_user: current_user)

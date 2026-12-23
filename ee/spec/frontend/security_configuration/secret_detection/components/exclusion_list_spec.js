@@ -99,9 +99,14 @@ describe('ExclusionList', () => {
   });
 
   describe('Add exclusion button', () => {
-    it('emits correct event when clicked', async () => {
-      await findAddButton().vm.$emit('click');
-      expect(wrapper.emitted('add-exclusion')).toHaveLength(1);
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        await findAddButton().vm.$emit('click');
+      });
+
+      it('emits correct event', () => {
+        expect(wrapper.emitted('add-exclusion')).toHaveLength(1);
+      });
     });
   });
 
@@ -166,26 +171,36 @@ describe('ExclusionList', () => {
       expect(dropdownItems.at(1).text()).toBe('Delete');
     });
 
-    it('emits correct event when edit is clicked', async () => {
-      const actionCell = findTableRowCells(0).at(5);
-      const editButton = actionCell
-        .findAllComponents(GlDisclosureDropdownItem)
-        .at(0)
-        .find('button');
+    describe('when edit is clicked', () => {
+      beforeEach(async () => {
+        const actionCell = findTableRowCells(0).at(5);
+        const editButton = actionCell
+          .findAllComponents(GlDisclosureDropdownItem)
+          .at(0)
+          .find('button');
 
-      await editButton.trigger('click');
-      expect(wrapper.emitted('edit-exclusion')).toEqual([[mockExclusion]]);
+        await editButton.trigger('click');
+      });
+
+      it('emits correct event', () => {
+        expect(wrapper.emitted('edit-exclusion')).toEqual([[mockExclusion]]);
+      });
     });
 
-    it('calls deleteModal.show() when delete is clicked', async () => {
-      const actionCell = findTableRowCells(0).at(5);
-      const deleteButton = actionCell
-        .findAllComponents(GlDisclosureDropdownItem)
-        .at(1)
-        .find('button');
+    describe('when delete is clicked', () => {
+      beforeEach(async () => {
+        const actionCell = findTableRowCells(0).at(5);
+        const deleteButton = actionCell
+          .findAllComponents(GlDisclosureDropdownItem)
+          .at(1)
+          .find('button');
 
-      await deleteButton.trigger('click');
-      expect(modalStub.show).toHaveBeenCalled();
+        await deleteButton.trigger('click');
+      });
+
+      it('calls deleteModal.show()', () => {
+        expect(modalStub.show).toHaveBeenCalled();
+      });
     });
   });
 
@@ -208,48 +223,58 @@ describe('ExclusionList', () => {
       expect(mockToastShow).toHaveBeenCalledWith(`Exclusion disabled successfully.`);
     });
 
-    it('captures exception in Sentry when unexpected error occurs', async () => {
-      jest.spyOn(Sentry, 'captureException');
-      const mockErrorResolver = jest.fn().mockRejectedValue(new Error('Unexpected error'));
+    describe('when unexpected error occurs', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        const mockErrorResolver = jest.fn().mockRejectedValue(new Error('Unexpected error'));
 
-      wrapper = createFullComponent({ resolver: mockErrorResolver });
-      const toggle = findTableRowCells(0).at(0).findComponent(GlToggle);
-      const newStatus = !mockExclusion.active;
+        wrapper = createFullComponent({ resolver: mockErrorResolver });
+        const toggle = findTableRowCells(0).at(0).findComponent(GlToggle);
+        const newStatus = !mockExclusion.active;
 
-      await toggle.vm.$emit('change', newStatus);
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Unexpected error',
-          title: 'Failed to update the exclusion:',
-        }),
-      );
-
-      expect(Sentry.captureException).toHaveBeenCalledWith(new Error('Unexpected error'));
-    });
-
-    it('displays an error message when deletion fails', async () => {
-      const errorMessage = 'Something went wrong';
-      const mockErrorResolver = jest.fn().mockResolvedValue({
-        data: {
-          projectSecurityExclusionUpdate: {
-            errors: [errorMessage],
-            securityExclusion: null,
-          },
-        },
+        await toggle.vm.$emit('change', newStatus);
+        await waitForPromises();
       });
 
-      wrapper = createFullComponent({ resolver: mockErrorResolver });
-      const toggle = findTableRowCells(0).at(0).findComponent(GlToggle);
-      const newStatus = !mockExclusion.active;
+      it('captures exception in Sentry', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'Unexpected error',
+            title: 'Failed to update the exclusion:',
+          }),
+        );
 
-      await toggle.vm.$emit('change', newStatus);
-      await waitForPromises();
+        expect(Sentry.captureException).toHaveBeenCalledWith(new Error('Unexpected error'));
+      });
+    });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: errorMessage,
-        title: 'Failed to update the exclusion:',
+    describe('when deletion fails', () => {
+      let errorMessage;
+
+      beforeEach(async () => {
+        errorMessage = 'Something went wrong';
+        const mockErrorResolver = jest.fn().mockResolvedValue({
+          data: {
+            projectSecurityExclusionUpdate: {
+              errors: [errorMessage],
+              securityExclusion: null,
+            },
+          },
+        });
+
+        wrapper = createFullComponent({ resolver: mockErrorResolver });
+        const toggle = findTableRowCells(0).at(0).findComponent(GlToggle);
+        const newStatus = !mockExclusion.active;
+
+        await toggle.vm.$emit('change', newStatus);
+        await waitForPromises();
+      });
+
+      it('displays an error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: errorMessage,
+          title: 'Failed to update the exclusion:',
+        });
       });
     });
   });

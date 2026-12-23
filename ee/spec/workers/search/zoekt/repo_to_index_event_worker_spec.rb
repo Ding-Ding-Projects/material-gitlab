@@ -7,6 +7,8 @@ RSpec.describe Search::Zoekt::RepoToIndexEventWorker, :zoekt_settings_enabled, f
 
   it_behaves_like 'subscribes to event'
 
+  it_behaves_like 'a Zoekt worker skipping the WAL health indicator', :zoekt_rollout_skip_wal_health_check
+
   it_behaves_like 'an idempotent worker' do
     context 'when zoekt is disabled' do
       before do

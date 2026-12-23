@@ -65,7 +65,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       body: 'Please pull these awesome changes',
       head: source_branch,
       base: target_branch,
-      assignee: nil,
+      assignees: [],
       user: octocat,
       created_at: created_at,
       updated_at: updated_at,
@@ -167,7 +167,15 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
 
     context 'when it is assigned to someone' do
       context 'and the assigned user has a placeholder user in gitlab' do
-        let(:raw_data) { base_data.merge(assignee: octocat) }
+        let(:raw_data) { base_data.merge(assignees: [octocat]) }
+
+        it 'returns an existing placeholder user id' do
+          expect(pull_request.attributes.fetch(:assignee_id)).to eq(import_source_user.placeholder_user_id)
+        end
+      end
+
+      context 'and the payload only has the singular assignee field' do
+        let(:raw_data) { base_data.merge(assignees: [], assignee: octocat) }
 
         it 'returns an existing placeholder user id' do
           expect(pull_request.attributes.fetch(:assignee_id)).to eq(import_source_user.placeholder_user_id)
@@ -176,7 +184,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
 
       context 'and the assigned user does not already have a placeholder user' do
         let(:octocat_2) { { id: 999999, login: 'octocat two', email: 'octocat2@example.com' } }
-        let(:raw_data) { base_data.merge(assignee: octocat_2) }
+        let(:raw_data) { base_data.merge(assignees: [octocat_2]) }
 
         it 'creates and returns a new placeholder user id', :aggregate_failures do
           assignee_id = pull_request.attributes.fetch(:assignee_id)
@@ -187,7 +195,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       end
 
       context 'and it is assigned to a deleted gitea user' do
-        let(:raw_data) { base_data.merge(assignee: ghost_user) }
+        let(:raw_data) { base_data.merge(assignees: [ghost_user]) }
 
         it 'returns gitlab ghost user id for assignee_id' do
           expect(pull_request.attributes.fetch(:assignee_id)).to eq(internal_ghost_user.id)
@@ -196,7 +204,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
 
       context 'when importing into a personal namespace' do
         let_it_be(:user_namespace) { create(:namespace) }
-        let(:raw_data) { base_data.merge(assignee: octocat) }
+        let(:raw_data) { base_data.merge(assignees: [octocat]) }
 
         before_all do
           project.update!(namespace: user_namespace)
@@ -208,10 +216,11 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       end
 
       context 'and user contribution mapping is disabled' do
-        let(:raw_data) { base_data.merge(assignee: octocat) }
+        let(:raw_data) { base_data.merge(assignees: [octocat]) }
 
         before do
-          project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+          project.build_or_assign_import_data(data: {}).save!
+          allow(project.import_data).to receive(:user_mapping_enabled?).and_return(false)
         end
 
         it 'returns nil as assignee_id when is not a GitLab user' do
@@ -256,7 +265,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
 
       context 'when importing into a personal namespace' do
         let_it_be(:user_namespace) { create(:namespace) }
-        let(:raw_data) { base_data.merge(assignee: octocat) }
+        let(:raw_data) { base_data.merge(assignees: [octocat]) }
 
         before_all do
           project.update!(namespace: user_namespace)
@@ -271,7 +280,8 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
         let(:raw_data) { base_data.merge(user: octocat) }
 
         before do
-          project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+          project.build_or_assign_import_data(data: {}).save!
+          allow(project.import_data).to receive(:user_mapping_enabled?).and_return(false)
         end
 
         it 'returns project creator_id as author_id when is not a GitLab user' do
@@ -418,7 +428,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       let(:raw_data) { base_data }
 
       it 'returns true' do
-        expect(pull_request.valid?).to eq true
+        expect(pull_request.valid?).to be true
       end
     end
 
@@ -427,7 +437,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       let(:raw_data) { base_data }
 
       it 'returns true' do
-        expect(pull_request.valid?).to eq true
+        expect(pull_request.valid?).to be true
       end
     end
 
@@ -436,7 +446,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       let(:raw_data) { base_data }
 
       it 'returns true' do
-        expect(pull_request.valid?).to eq true
+        expect(pull_request.valid?).to be true
       end
     end
   end
@@ -446,7 +456,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       let(:raw_data) { base_data.merge(head: forked_branch) }
 
       it 'returns true' do
-        expect(pull_request.cross_project?).to eq true
+        expect(pull_request.cross_project?).to be true
       end
     end
 
@@ -454,7 +464,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       let(:raw_data) { base_data.merge(head: branch_deleted_repo) }
 
       it 'returns true' do
-        expect(pull_request.cross_project?).to eq true
+        expect(pull_request.cross_project?).to be true
       end
     end
 
@@ -462,7 +472,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       let(:raw_data) { base_data.merge(head: source_branch) }
 
       it 'returns false' do
-        expect(pull_request.cross_project?).to eq false
+        expect(pull_request.cross_project?).to be false
       end
     end
   end
@@ -471,7 +481,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
     let(:raw_data) { base_data.merge(head: forked_branch) }
 
     it 'returns false when is a cross_project' do
-      expect(pull_request.source_branch_exists?).to eq false
+      expect(pull_request.source_branch_exists?).to be false
     end
   end
 
@@ -523,7 +533,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
   end
 
   describe '#contributing_assignee_formatters' do
-    let(:raw_data) { base_data.merge(assignee: octocat) }
+    let(:raw_data) { base_data.merge(assignees: [octocat]) }
 
     it 'returns a hash containing the author UserFormatter' do
       expect(pull_request.contributing_assignee_formatters).to match(
@@ -533,7 +543,7 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
   end
 
   describe '#create!', :aggregate_failures, :clean_gitlab_redis_shared_state do
-    let(:raw_data) { base_data.merge(assignee: octocat) }
+    let(:raw_data) { base_data.merge(assignees: [octocat]) }
     let(:cached_references) { placeholder_user_references(Import::SOURCE_GITEA, project.import_state.id) }
 
     it 'saves the pull_request and assignees' do
@@ -564,8 +574,57 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
       end
     end
 
+    context 'when assignees has several users' do
+      let(:octocat_2) { { id: 999999, login: 'octocat two', email: 'octocat2@example.com' } }
+      let(:raw_data) { base_data.merge(assignees: [octocat, octocat_2]) }
+
+      it 'saves the first assignee only' do
+        pull_request.create!
+        created_pull_request = project.merge_requests.find_by_iid(pull_request.attributes[:iid])
+
+        expect(created_pull_request.assignee_id).to eq(import_source_user.placeholder_user_id)
+      end
+    end
+
+    context 'when the payload only has the singular assignee field' do
+      let(:raw_data) { base_data.merge(assignees: [], assignee: octocat) }
+
+      it 'saves the assignee' do
+        pull_request.create!
+        created_pull_request = project.merge_requests.find_by_iid(pull_request.attributes[:iid])
+
+        expect(created_pull_request.assignee_id).to eq(import_source_user.placeholder_user_id)
+      end
+    end
+
+    context 'when assignees and assignee are both present and differ' do
+      let(:octocat_2) { { id: 999999, login: 'octocat two', email: 'octocat2@example.com' } }
+      let(:raw_data) { base_data.merge(assignees: [octocat], assignee: octocat_2) }
+
+      it 'saves the first entry of assignees' do
+        pull_request.create!
+        created_pull_request = project.merge_requests.find_by_iid(pull_request.attributes[:iid])
+
+        expect(created_pull_request.assignee_id).to eq(import_source_user.placeholder_user_id)
+      end
+    end
+
+    context 'when there are no assignees' do
+      let(:raw_data) { base_data.merge(assignees: []) }
+
+      it 'saves no assignee and pushes no assignee placeholder reference' do
+        pull_request.create!
+        created_pull_request = project.merge_requests.find_by_iid(pull_request.attributes[:iid])
+
+        expect(created_pull_request.assignee_id).to be_nil
+        expect(cached_references).to contain_exactly(
+          ['MergeRequest', an_instance_of(Integer), 'author_id', import_source_user.id]
+        )
+      end
+    end
+
     context 'when the pull_request references deleted users in Gitea' do
-      let(:raw_data) { base_data.merge(user: ghost_user, assignee: ghost_user) }
+      let(:raw_data) { base_data.merge(user: ghost_user, assignees: [ghost_user]) }
 
       it 'does not push any placeholder references' do
         pull_request.create!
@@ -586,7 +645,8 @@ RSpec.describe Gitlab::LegacyGithubImport::PullRequestFormatter, :clean_gitlab_r
 
     context 'when user contribution mapping is disabled' do
       before do
-        project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+        project.build_or_assign_import_data(data: {}).save!
+        allow(project.import_data).to receive(:user_mapping_enabled?).and_return(false)
       end
 
       it 'does not push any placeholder references' do

@@ -189,7 +189,7 @@ RSpec.describe Gitlab::Auth::Saml::User, feature_category: :system_access do
             before do
               allow(ldap_user).to receive(:uid) { uid }
               allow(ldap_user).to receive(:username) { uid }
-              allow(ldap_user).to receive(:email) { %w[john@mail.com john2@example.com] }
+              allow(ldap_user).to receive(:email).and_return(%w[john@mail.com john2@example.com])
               allow(ldap_user).to receive(:dn) { dn }
               allow(Gitlab::Auth::Ldap::Adapter).to receive(:new).and_return(adapter)
               allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_uid).with(uid, adapter).and_return(ldap_user)
@@ -238,7 +238,7 @@ RSpec.describe Gitlab::Auth::Saml::User, feature_category: :system_access do
                 )
               end
 
-              shared_examples 'find LDAP person' do |uid_type, uid|
+              shared_examples 'find LDAP person' do |uid_type, _uid|
                 let(:auth_hash) { OmniAuth::AuthHash.new(auth_hash_base_attributes.merge(uid: extern_uid)) }
 
                 before do
@@ -414,7 +414,7 @@ RSpec.describe Gitlab::Auth::Saml::User, feature_category: :system_access do
             stub_omniauth_config(block_auto_created_users: false)
           end
 
-          it do
+          it 'does not block the user' do
             saml_user.save # rubocop:disable Rails/SaveBang
             expect(gl_user).to be_valid
             expect(gl_user).not_to be_blocked
@@ -426,12 +426,40 @@ RSpec.describe Gitlab::Auth::Saml::User, feature_category: :system_access do
             stub_omniauth_config(block_auto_created_users: true)
           end
 
-          it do
+          it 'does not block the already activated user' do
             saml_user.save # rubocop:disable Rails/SaveBang
             expect(gl_user).to be_valid
             expect(gl_user).not_to be_blocked
           end
         end
+      end
+    end
+  end
+
+  describe 'updating location' do
+    let_it_be(:existing_user) { create(:omniauth_user, extern_uid: 'my-uid', provider: 'saml') }
+
+    before do
+      stub_basic_saml_config
+      stub_omniauth_config(sync_profile_from_provider: ['saml'])
+      stub_omniauth_config(sync_profile_attributes: true)
+    end
+
+    context 'when the SAML response sets a location' do
+      before do
+        info_hash[:location] = 'some city, some country'
+      end
+
+      it 'updates the user location', :aggregate_failures do
+        expect(gl_user.location).to eq('some city, some country')
+        expect(gl_user.user_synced_attributes_metadata.location_synced).to be(true)
+      end
+    end
+
+    context "when the SAML response doesn't set a location" do
+      it 'does not update the user location', :aggregate_failures do
+        expect(gl_user.location).to be_blank
+        expect(gl_user.user_synced_attributes_metadata.location_synced).to be(false)
       end
     end
   end

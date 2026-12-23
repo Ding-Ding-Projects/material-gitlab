@@ -1,4 +1,4 @@
-import { withVuexStore } from 'storybook_addons/vuex_store';
+import { pinia } from '~/pinia/instance';
 import { TEST_HOST } from 'helpers/test_constants';
 import {
   pageInfo,
@@ -6,35 +6,31 @@ import {
   createLoadingChartData,
   createLoadedChartData,
 } from 'ee_jest/insights/mock_data';
+import { useInsightsStore } from '../stores';
 import InsightsPage from './insights_page.vue';
 
 export default {
   component: InsightsPage,
-  title: 'ee/insights/components/insights_page.vue',
-  decorators: [withVuexStore],
+  title: 'ee/insights/components/insights_page',
 };
 
 const createStoryWithState = ({ state, ...options } = {}) => {
-  return (_, { argTypes, createVuexStore }) => {
+  return (_, { argTypes }) => {
+    const store = useInsightsStore(pinia);
+    store.$reset();
+    store.$patch({
+      chartData: createLoadedChartData(),
+      ...state,
+    });
+    // The story only displays the seeded state, so the requests are stubbed.
+    store.initChartData = () => {};
+    store.fetchChartData = () => {};
+
     return {
       components: { InsightsPage },
       props: Object.keys(argTypes),
       template: '<insights-page v-bind="$props" />',
-      store: createVuexStore({
-        modules: {
-          insights: {
-            namespaced: true,
-            state: {
-              chartData: createLoadedChartData(),
-              ...state,
-            },
-            actions: {
-              initChartData: () => {},
-              fetchChartData: () => {},
-            },
-          },
-        },
-      }),
+      pinia,
       ...options,
     };
   };

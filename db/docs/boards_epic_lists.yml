@@ -3,7 +3,7 @@ table_name: boards_epic_lists
 classes:
 - Boards::EpicList
 feature_categories:
-- portfolio_management
+- planning_views
 description: Configuration of a single list within an epic board
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/49728
 milestone: '13.7'

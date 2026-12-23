@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Search::ElasticProjectsNotIndexedFinder, :elastic, :sidekiq_inline, feature_category: :global_search do
   describe '.execute' do
-    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let_it_be_with_reload(:project) { create(:project) }
     let_it_be_with_reload(:project_no_repository) { create(:project) }
     let_it_be_with_reload(:project_empty_repository) { create(:project, :empty_repo) }
 

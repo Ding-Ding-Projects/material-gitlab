@@ -9,6 +9,13 @@ RSpec.describe Types::Sbom::SpdxLicenseType, feature_category: :dependency_manag
 
   it { expect(described_class).to have_graphql_fields(fields) }
 
+  it 'requires read_metadata on the instance from a granular token', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:permissions]).to eq(%w[read_metadata])
+    expect(directive.arguments[:boundary_type]).to eq('instance')
+  end
+
   describe '#url' do
     subject(:url) { resolve_field(:url, license) }
 

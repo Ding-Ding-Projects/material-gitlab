@@ -121,7 +121,7 @@ module Gitlab
 
           diff_parsed_lines = []
           current_line_number = 0
-          added_content = ''
+          added_content = +''
           offset = nil
 
           diff.patch.each_line do |line|
@@ -138,13 +138,13 @@ module Gitlab
                   data: added_content.delete_suffix("\n"),
                   offset: offset
                 }
-                added_content = ''
+                added_content = +''
                 offset = nil
               end
 
             # Line added in this commit
             elsif line.start_with?(DIFF_ADDED_LINE)
-              added_content += line[1..] # Add the line content without '+'
+              added_content << line[1..] # Add the line content without '+'
               current_line_number += 1
               offset ||= current_line_number
 
@@ -156,7 +156,7 @@ module Gitlab
                   data: added_content.delete_suffix("\n"),
                   offset: offset
                 }
-                added_content = ''
+                added_content = +''
                 offset = nil
               end
 
@@ -287,8 +287,10 @@ module Gitlab
           log_changed_paths_breakdown(paths)
 
           # Make multiple DiffBlobsRequests with smaller batch sizes to prevent timeout when generating diffs
+          use_raw_info = Feature.enabled?(:secret_detection_transition_to_raw_info_gitaly_endpoint, project)
+
           paths.each_slice(PATHS_BATCH_SIZE) do |paths_slice|
-            diff_slice = if Feature.enabled?(:secret_detection_transition_to_raw_info_gitaly_endpoint, project)
+            diff_slice = if use_raw_info
                            diff_blobs_with_raw_info(paths_slice)
                          else
                            diff_blobs(paths_slice)
@@ -309,7 +311,7 @@ module Gitlab
             new_blob_id = changed_path.new_blob_id.to_s
 
             # We have to be careful here in case new_blob_id is blank (or deletions)
-            next if new_blob_id.blank? || new_blob_id == Gitlab::Git::SHA1_BLANK_SHA
+            next if new_blob_id.blank? || Gitlab::Git.blank_ref?(new_blob_id)
 
             lookup_map[new_blob_id] << {
               commit_id: changed_path.commit_id.to_s,

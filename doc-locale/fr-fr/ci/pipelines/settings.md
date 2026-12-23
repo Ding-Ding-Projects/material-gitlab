@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Personnaliser la configuration du pipeline
 description: "Configurez les paramètres de pipeline pour la visibilité, les délais d'attente, la stratégie Git, le comportement d'annulation automatique et le nettoyage automatique."
 ---

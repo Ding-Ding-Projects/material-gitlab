@@ -78,7 +78,7 @@ RSpec.describe Elastic::BulkCronWorker, feature_category: :global_search do
     describe 'execution paths' do
       it 'processes the given shard when shard number is provided' do
         worker.perform(1)
-        expect(worker).to have_received(:process_shard).with(1)
+        expect(worker).to have_received(:process_shard).with(1, nil)
         expect(worker).not_to have_received(:schedule_shards)
       end
 

@@ -11,7 +11,7 @@ RSpec.describe Sidebars::Projects::Menus::MonitorMenu, feature_category: :naviga
     Sidebars::Projects::Context.new(current_user: user, container: project, show_cluster_hint: show_cluster_hint)
   end
 
-  subject { described_class.new(context) }
+  subject(:menu) { described_class.new(context) }
 
   before do
     stub_feature_flags(hide_incident_management_features: false)
@@ -32,34 +32,34 @@ RSpec.describe Sidebars::Projects::Menus::MonitorMenu, feature_category: :naviga
       it 'renders when expected to' do
         project.project_feature.update!(monitor_access_level: monitor_level)
 
-        expect(subject.render?).to be render
+        expect(menu.render?).to be render
       end
     end
 
     context 'when menu does not have any renderable menu items' do
       it 'returns false' do
-        allow(subject).to receive(:has_renderable_items?).and_return(false)
+        allow(menu).to receive(:has_renderable_items?).and_return(false)
 
-        expect(subject.render?).to be false
+        expect(menu.render?).to be false
       end
     end
 
     context 'when menu has menu items' do
       it 'returns true' do
-        expect(subject.render?).to be true
+        expect(menu.render?).to be true
       end
     end
   end
 
   describe '#title' do
     it 'returns "Monitor"' do
-      expect(subject.title).to eq 'Monitor'
+      expect(menu.title).to eq 'Monitor'
     end
   end
 
   describe '#extra_container_html_options' do
     it 'returns "shortcuts-monitor"' do
-      expect(subject.extra_container_html_options).to eq(class: 'shortcuts-monitor')
+      expect(menu.extra_container_html_options).to eq(class: 'shortcuts-monitor')
     end
   end
 

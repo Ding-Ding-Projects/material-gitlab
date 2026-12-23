@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'grape_entity'
 
 RSpec.describe API::Entities::Nuget::Metadatum, feature_category: :package_registry do
   let(:metadatum) do
@@ -31,7 +32,7 @@ RSpec.describe API::Entities::Nuget::Metadatum, feature_category: :package_regis
   it { is_expected.to eq(expected) }
 
   %i[project_url license_url icon_url].each do |optional_field|
-    context "metadatum without #{optional_field}" do
+    context "without #{optional_field}" do
       let(:metadatum) { super().merge(optional_field => nil) }
 
       it { is_expected.not_to have_key(optional_field.to_s.camelize(:lower).to_sym) }

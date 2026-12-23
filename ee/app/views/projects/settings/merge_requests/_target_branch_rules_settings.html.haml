@@ -41,7 +41,7 @@
               = _('Cancel')
 
       - c.with_body do
-        - if @target_branch_rules&.empty?
+        - if @target_branch_rules && @target_branch_rules.empty?
           .gl-text-subtle
             = _("There are currently no merge request branch targets")
         - else

@@ -183,7 +183,10 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         expected_median = (duration_1 + duration_2).fdiv(2)
 
         expect(round_to_days(data_collector.median.seconds)).to eq(round_to_days(expected_median))
-        expect(round_to_days(aggregated_data_collector.median.seconds)).to eq(round_to_days(expected_median)) if aggregated_data_collector_enabled
+
+        if aggregated_data_collector_enabled
+          expect(round_to_days(aggregated_data_collector.median.seconds)).to eq(round_to_days(expected_median))
+        end
       end
 
       it 'loads serialized records' do
@@ -195,7 +198,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
 
   shared_examples 'test various start and end event combinations' do
     context 'when `Issue` based stage is given' do
-      context 'between issue creation time and issue first mentioned in commit time' do
+      context 'for time between issue creation time and issue first mentioned in commit time' do
         let(:start_event_identifier) { :issue_created }
         let(:end_event_identifier) { :issue_first_mentioned_in_commit }
 
@@ -203,14 +206,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           create(:issue, :opened, project: example_class.project)
         end
 
-        def create_data_for_end_event(issue, example_class)
+        def create_data_for_end_event(issue, _example_class)
           issue.metrics.update!(first_mentioned_in_commit_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue creation time and closing time' do
+      context 'for time between issue creation time and closing time' do
         let(:start_event_identifier) { :issue_created }
         let(:end_event_identifier) { :issue_closed }
 
@@ -218,14 +221,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           create(:issue, :opened, project: example_class.project)
         end
 
-        def create_data_for_end_event(resource, example_class)
+        def create_data_for_end_event(resource, _example_class)
           resource.close!
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue first mentioned in commit and first associated with milestone time' do
+      context 'for time between issue first mentioned in commit and first associated with milestone time' do
         let(:start_event_identifier) { :issue_first_mentioned_in_commit }
         let(:end_event_identifier) { :issue_first_associated_with_milestone }
 
@@ -235,14 +238,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           issue
         end
 
-        def create_data_for_end_event(resource, example_class)
+        def create_data_for_end_event(resource, _example_class)
           resource.metrics.update!(first_associated_with_milestone_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue creation time and first added to board time' do
+      context 'for time between issue creation time and first added to board time' do
         let(:start_event_identifier) { :issue_created }
         let(:end_event_identifier) { :issue_first_added_to_board }
 
@@ -250,14 +253,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           create(:issue, :opened, project: example_class.project)
         end
 
-        def create_data_for_end_event(resource, example_class)
+        def create_data_for_end_event(resource, _example_class)
           resource.metrics.update!(first_added_to_board_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue creation time and last edit time' do
+      context 'for time between issue creation time and last edit time' do
         let(:start_event_identifier) { :issue_created }
         let(:end_event_identifier) { :issue_last_edited }
 
@@ -265,14 +268,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           create(:issue, :opened, project: example_class.project)
         end
 
-        def create_data_for_end_event(resource, example_class)
+        def create_data_for_end_event(resource, _example_class)
           resource.update!(last_edited_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue created and issue first added to an iteration' do
+      context 'for time between issue created and issue first added to an iteration' do
         let_it_be(:iteration) { create(:iteration, group: group) }
 
         let(:start_event_identifier) { :issue_created }
@@ -295,7 +298,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue label added time and label removed time' do
+      context 'for time between issue label added time and label removed time' do
         let(:start_event_identifier) { :issue_label_added }
         let(:end_event_identifier) { :issue_label_removed }
         let(:start_event_label) { label }
@@ -326,7 +329,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue label added time and another issue label added time' do
+      context 'for time between issue label added time and another issue label added time' do
         let(:start_event_identifier) { :issue_label_added }
         let(:end_event_identifier) { :issue_label_added }
         let(:start_event_label) { label }
@@ -376,7 +379,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         end
       end
 
-      context 'between issue creation time and issue label added time' do
+      context 'for time between issue creation time and issue label added time' do
         let(:start_event_identifier) { :issue_created }
         let(:end_event_identifier) { :issue_label_added }
         let(:end_event_label) { label }
@@ -398,7 +401,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue first assigned at and issue closed time' do
+      context 'for time between issue first assigned at and issue closed time' do
         let(:start_event_identifier) { :issue_first_assigned_at }
         let(:end_event_identifier) { :issue_closed }
 
@@ -415,7 +418,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue first assigned at and issue label added time' do
+      context 'for time between issue first assigned at and issue label added time' do
         let(:start_event_identifier) { :issue_first_assigned_at }
         let(:end_event_identifier) { :issue_label_added }
         let(:end_event_label) { label }
@@ -439,7 +442,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between issue created and issue first assigned time' do
+      context 'for time between issue created and issue first assigned time' do
         let(:start_event_identifier) { :issue_created }
         let(:end_event_identifier) { :issue_first_assigned_at }
 
@@ -456,7 +459,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
     end
 
     context 'when `MergeRequest` based stage is given' do
-      context 'between merge request creation time and merged at time' do
+      context 'for time between merge request creation time and merged at time' do
         let(:start_event_identifier) { :merge_request_created }
         let(:end_event_identifier) { :merge_request_merged }
 
@@ -464,14 +467,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           create(:merge_request, :unique_branches, :opened, source_project: example_class.project)
         end
 
-        def create_data_for_end_event(mr, example_class)
+        def create_data_for_end_event(mr, _example_class)
           mr.metrics.update!(merged_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between merge request creation time and first reviewer assigned at time' do
+      context 'for time between merge request creation time and first reviewer assigned at time' do
         let(:start_event_identifier) { :merge_request_created }
         let(:end_event_identifier) { :merge_request_reviewer_first_assigned }
 
@@ -479,14 +482,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           create(:merge_request, :unique_branches, :opened, source_project: example_class.project)
         end
 
-        def create_data_for_end_event(mr, example_class)
+        def create_data_for_end_event(mr, _example_class)
           mr.metrics.update!(reviewer_first_assigned_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between first reviewer assigned at time and merged at time' do
+      context 'for time between first reviewer assigned at time and merged at time' do
         let(:start_event_identifier) { :merge_request_reviewer_first_assigned }
         let(:end_event_identifier) { :merge_request_merged }
 
@@ -496,14 +499,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           end
         end
 
-        def create_data_for_end_event(mr, example_class)
+        def create_data_for_end_event(mr, _example_class)
           mr.metrics.update!(merged_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between merge request merrged time and first deployed to production at time' do
+      context 'for time between merge request merged time and first deployed to production at time' do
         let(:start_event_identifier) { :merge_request_merged }
         let(:end_event_identifier) { :merge_request_first_deployed_to_production }
 
@@ -513,14 +516,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           end
         end
 
-        def create_data_for_end_event(mr, example_class)
+        def create_data_for_end_event(mr, _example_class)
           mr.metrics.update!(first_deployed_to_production_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between first commit at and merge request merged time' do
+      context 'for time between first commit at and merge request merged time' do
         let(:start_event_identifier) { :merge_request_first_commit_at }
         let(:end_event_identifier) { :merge_request_merged }
 
@@ -530,14 +533,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           end
         end
 
-        def create_data_for_end_event(mr, example_class)
+        def create_data_for_end_event(mr, _example_class)
           mr.metrics.update!(merged_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between merge request build started time and build finished time' do
+      context 'for time between merge request build started time and build finished time' do
         let(:start_event_identifier) { :merge_request_last_build_started }
         let(:end_event_identifier) { :merge_request_last_build_finished }
 
@@ -547,14 +550,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           end
         end
 
-        def create_data_for_end_event(mr, example_class)
+        def create_data_for_end_event(mr, _example_class)
           mr.metrics.update!(latest_build_finished_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between merge request creation time and close time' do
+      context 'for time between merge request creation time and close time' do
         let(:start_event_identifier) { :merge_request_created }
         let(:end_event_identifier) { :merge_request_closed }
 
@@ -562,14 +565,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           create(:merge_request, source_project: example_class.project, allow_broken: true)
         end
 
-        def create_data_for_end_event(resource, example_class)
+        def create_data_for_end_event(resource, _example_class)
           resource.metrics.update!(latest_closed_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between merge request creation time and last edit time' do
+      context 'for time between merge request creation time and last edit time' do
         let(:start_event_identifier) { :merge_request_created }
         let(:end_event_identifier) { :merge_request_last_edited }
 
@@ -577,14 +580,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           create(:merge_request, source_project: example_class.project, allow_broken: true)
         end
 
-        def create_data_for_end_event(resource, example_class)
+        def create_data_for_end_event(resource, _example_class)
           resource.update!(last_edited_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between merge request label added time and label removed time' do
+      context 'for time between merge request label added time and label removed time' do
         let(:start_event_identifier) { :merge_request_label_added }
         let(:end_event_identifier) { :merge_request_label_removed }
         let(:start_event_label) { label }
@@ -617,7 +620,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between merge request label added time and MR merged time' do
+      context 'for time between merge request label added time and MR merged time' do
         let(:start_event_identifier) { :merge_request_label_added }
         let(:end_event_identifier) { :merge_request_merged }
         let(:start_event_label) { label }
@@ -636,14 +639,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
           mr
         end
 
-        def create_data_for_end_event(mr, example_class)
+        def create_data_for_end_event(mr, _example_class)
           mr.metrics.update!(merged_at: Time.current)
         end
 
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between MR first assigned at and MR closed time' do
+      context 'for time between MR first assigned at and MR closed time' do
         let(:start_event_identifier) { :merge_request_first_assigned_at }
         let(:end_event_identifier) { :merge_request_closed }
 
@@ -660,7 +663,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between MR created and MR first assigned at time' do
+      context 'for time between MR created and MR first assigned at time' do
         let(:start_event_identifier) { :merge_request_created }
         let(:end_event_identifier) { :merge_request_first_assigned_at }
 
@@ -675,7 +678,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DataCollector, feature_categor
         it_behaves_like 'custom Value Stream Analytics Stage'
       end
 
-      context 'between MR created and MR last approved time' do
+      context 'for time between MR created and MR last approved time' do
         let(:start_event_identifier) { :merge_request_created }
         let(:end_event_identifier) { :merge_request_last_approved_at }
 

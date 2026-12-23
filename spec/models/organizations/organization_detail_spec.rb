@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Organizations::OrganizationDetail, type: :model, feature_category: :organization do
+RSpec.describe Organizations::OrganizationDetail, feature_category: :organization do
   describe 'associations' do
     it { is_expected.to belong_to(:organization).inverse_of(:organization_detail) }
   end
@@ -31,6 +31,34 @@ RSpec.describe Organizations::OrganizationDetail, type: :model, feature_category
 
         expect(organization_detail).to be_valid
       end
+    end
+  end
+
+  describe 'jsonb_accessor for ID fields' do
+    let(:organization_detail) { create(:organization_detail) }
+    # IDs on a cell start far above the 4-byte integer range
+    let(:cell_id) { 9_000_000_000_001 }
+
+    where(:field) do
+      [
+        :last_changed_by_user_id,
+        :soft_deletion_scheduled_by_user_id,
+        :confirmed_by_user_id
+      ]
+    end
+
+    with_them do
+      it 'stores and loads an ID above the 4-byte integer range' do
+        organization_detail.update!(field => cell_id)
+
+        expect(organization_detail.reload.public_send(field)).to eq(cell_id)
+      end
+    end
+
+    it 'loads an ID above the 4-byte integer range that is already stored' do
+      organization_detail.update_column(:state_metadata, { 'confirmed_by_user_id' => cell_id })
+
+      expect(organization_detail.reload.confirmed_by_user_id).to eq(cell_id)
     end
   end
 

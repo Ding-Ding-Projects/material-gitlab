@@ -2,9 +2,13 @@
 
 module SecretsManagement
   class OpenbaoTestSetup
-    SERVER_ADDRESS = '127.0.0.1:9800'
+    # Set OPENBAO_TEST_SERVER_ADDRESS to give a spec run its own server, for example in another Git worktree.
+    SERVER_ADDRESS = ENV.fetch('OPENBAO_TEST_SERVER_ADDRESS', '127.0.0.1:9800').freeze
     SERVER_ADDRESS_WITH_HTTP = "http://#{SERVER_ADDRESS}".freeze
     SERVER_URI_TO_PING = "#{SERVER_ADDRESS_WITH_HTTP}/v1/sys/health".freeze
+    ROOT_TOKEN = 'root'
+    # For client specs that exercise paths production never calls, like mounts in the root namespace
+    UNRESTRICTED_ROLE = 'unrestricted'
 
     class << self
       def install_dir
@@ -32,7 +36,7 @@ module SecretsManagement
         puts "Starting up OpenBao server..."
 
         server_pid = Process.spawn(
-          %(#{bin_path} server -dev -dev-root-token-id=root -dev-listen-address="#{SERVER_ADDRESS}"),
+          %(#{bin_path} server -dev -dev-root-token-id=#{ROOT_TOKEN} -dev-listen-address="#{SERVER_ADDRESS}"),
           [:out, :err] => "log/test-openbao-server.log"
         )
 
@@ -43,19 +47,23 @@ module SecretsManagement
         wait_for_ready
       end
 
-      def jwt_auth_enabled?
-        opts = "-address=#{SERVER_ADDRESS_WITH_HTTP}"
+      # @note The test server outlives a spec run, so a changed GitLab URL would
+      #   otherwise fail every login with "invalid issuer".
+      def jwt_auth_configured?(issuer)
         jwt_path = SecretsManagerClient::GITLAB_JWT_AUTH_PATH
+        command = [bin_path, 'read', "-address=#{SERVER_ADDRESS_WITH_HTTP}", '-field=bound_issuer',
+          "auth/#{jwt_path}/config"]
 
-        # Try to read JWT config - if it exists, auth is enabled
-        system(%(#{bin_path} read #{opts} auth/#{jwt_path}/config >/dev/null 2>&1))
+        stored_issuer = IO.popen(command, err: File::NULL, &:read)
+        $?.success? && stored_issuer.strip == issuer
       end
 
       def configure_jwt_auth(jwt_public_key)
-        return if jwt_auth_enabled?
+        return if jwt_auth_configured?(Gitlab.config.gitlab.url)
 
         opts = "-address=#{SERVER_ADDRESS_WITH_HTTP}"
-        policy_path = File.join(__dir__, 'test_jwt_policy.hcl')
+        policy_path = SecretsManagement::RakeTask::UpdateSecretsManagerPolicy::POLICY_FILE
+        unrestricted_policy_path = File.join(__dir__, 'unrestricted_policy.hcl')
 
         # Redirect both stdout and stderr to /dev/null for all commands
         # Try to enable JWT auth - fail silently if already enabled
@@ -68,31 +76,34 @@ module SecretsManagement
                 jwt_validation_pubkeys="#{jwt_public_key}" >/dev/null 2>&1))
 
         # Update role configuration
-        role = SecretsManagerClient::DEFAULT_JWT_ROLE
+        roles = { SecretsManagerClient::DEFAULT_JWT_ROLE => 'secrets_manager', UNRESTRICTED_ROLE => UNRESTRICTED_ROLE }
         # Quoting from Openbao docs below:
         # If a role parameter (e.g. bound_claims) requires a map value
         # it can't be set individually using the OpenBao CLI.
         # In these cases the best approach is to write the entire configuration as a single JSON object:
-        system(%(#{bin_path} write #{opts} auth/#{jwt_path}/role/#{role} -<<EOF
-          {
-            "role_type": "jwt",
-            "bound_audiences": "#{SERVER_ADDRESS_WITH_HTTP}",
-            "bound_claims": { "secrets_manager_scope": "privileged" },
-            "claim_mappings": {
-              "correlation_id": "correlation_id",
-              "user_id": "user_id",
-              "project_id": "project_id",
-              "group_id": "group_id",
-              "namespace_id": "namespace_id"
-            },
-            "bound_subject": "gitlab_secrets_manager",
-            "user_claim": "user_id",
-            "token_policies": "secrets_manager"
-          }
-        EOF >/dev/null 2>&1))
+        roles.each do |role, policy|
+          system(%(#{bin_path} write #{opts} auth/#{jwt_path}/role/#{role} -<<EOF
+            {
+              "role_type": "jwt",
+              "bound_audiences": "#{SERVER_ADDRESS_WITH_HTTP}",
+              "bound_claims": { "secrets_manager_scope": "privileged" },
+              "claim_mappings": {
+                "correlation_id": "correlation_id",
+                "user_id": "user_id",
+                "project_id": "project_id",
+                "group_id": "group_id",
+                "namespace_id": "namespace_id"
+              },
+              "bound_subject": "gitlab_secrets_manager",
+              "user_claim": "user_id",
+              "token_policies": "#{policy}"
+            }
+          EOF >/dev/null 2>&1))
+        end
 
         # Update policy configuration
         system(%(#{bin_path} policy write #{opts} secrets_manager #{policy_path} >/dev/null 2>&1))
+        system(%(#{bin_path} policy write #{opts} #{UNRESTRICTED_ROLE} #{unrestricted_policy_path} >/dev/null 2>&1))
       end
 
       def server_running?
@@ -125,8 +136,9 @@ module SecretsManagement
         end
       rescue Timeout::Error
         puts "Check log/test-openbao-server.log for more information."
-        puts "You may need to setup the environment variable export BAO_ADDR='http://127.0.0.1:9800'"
-        raise "Timed out waiting for OpenBao #{service} to start."
+        puts "If another process uses #{SERVER_ADDRESS} or the port after it, " \
+          "set OPENBAO_TEST_SERVER_ADDRESS to a free address."
+        raise "Timed out waiting for OpenBao server to start."
       end
     end
   end

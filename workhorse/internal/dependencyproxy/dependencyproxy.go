@@ -30,6 +30,10 @@ const dialTimeout = 10 * time.Second
 const responseHeaderTimeout = 10 * time.Second
 const uploadRequestGracePeriod = 60 * time.Second
 
+// forwardedDependencyHeaders are the only dependency response headers that Rails reads on upload.
+// An allow-list stops a dependency from replacing or deleting (via Connection) headers set by Rails.
+var forwardedDependencyHeaders = []string{"Etag", "Docker-Content-Digest", "Last-Modified"}
+
 var defaultTransportOptions = []transport.Option{
 	transport.WithDialTimeout(dialTimeout),
 	transport.WithResponseHeaderTimeout(responseHeaderTimeout),
@@ -168,6 +172,7 @@ func (p *Injector) Inject(w http.ResponseWriter, r *http.Request, sendData strin
 	saveFileRequest, err := p.newUploadRequest(ctx, params, r, teeReader)
 	if err != nil {
 		fail.Request(w, r, fmt.Errorf("dependency proxy: failed to create request: %w", err))
+		return
 	}
 
 	forwardHeaders(dependencyResponse.Header, saveFileRequest)
@@ -210,15 +215,16 @@ func handleErrorResponse(w http.ResponseWriter, dependencyResponse *http.Respons
 	_, _ = io.Copy(w, dependencyResponse.Body) // swallow errors for investigation, see https://gitlab.com/gitlab-org/gitlab/-/issues/459952.
 }
 
-// forwardHeaders forwards headers from the dependency response to the saveFileRequest.
+// forwardHeaders forwards the allow-listed headers from the dependency response to the saveFileRequest.
 func forwardHeaders(dependencyHeader http.Header, saveFileRequest *http.Request) {
-	for key, values := range dependencyHeader {
+	for _, key := range forwardedDependencyHeaders {
 		saveFileRequest.Header.Del(key)
-		for _, value := range values {
+		for _, value := range dependencyHeader.Values(key) {
 			saveFileRequest.Header.Add(key, value)
 		}
 	}
 }
+
 func (p *Injector) fetchURL(ctx context.Context, params *entryParams) (*http.Response, error) {
 	r, err := http.NewRequestWithContext(ctx, "GET", params.URL, nil)
 	if err != nil {
@@ -241,6 +247,8 @@ func (p *Injector) newUploadRequest(ctx context.Context, params *entryParams, or
 	}
 
 	request.Header = originalRequest.Header.Clone()
+	// The upload goes through a reverse proxy that deletes headers listed in Connection.
+	request.Header.Del("Connection")
 
 	for key, values := range params.UploadConfig.Headers {
 		request.Header.Del(key)

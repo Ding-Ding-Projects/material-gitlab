@@ -1,7 +1,8 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Configure OpenID Connect as an OmniAuth provider for GitLab Self-Managed, including Google, Microsoft Entra ID, Keycloak, and step-up authentication.
 title: Use OpenID Connect as an authentication provider
 ---
 
@@ -84,8 +85,8 @@ The OpenID Connect provider provides you with a client's details and secret for 
        'client_auth_method' => 'query',
        'uid_field' => '...',
        'client_options' => {
-         `identifier`: "<your_oidc_client_id>",
-         `secret`: "<your_oidc_client_secret>",
+         'identifier' => "<your_oidc_client_id>",
+         'secret' => "<your_oidc_client_secret>",
          'redirect_uri' => 'https://.../users/auth/openid_connect/callback'
       }
     }
@@ -481,7 +482,7 @@ Add the [provider's configuration](https://docs.gitlab.com/charts/charts/globals
 
 {{< /tabs >}}
 
-As you migrate from `azure_oauth2` to `omniauth_openid_connect` as part of upgrading to GitLab 17.0 or later, the `sub` claim value set for your organization can vary. `azure_oauth2` uses Microsoft V1 endpoint while `azure_activedirectory_v2` and `omniauth_openid_connect` both use Microsoft V2 endpoint with a common `sub` value.
+As you migrate from `azure_oauth2` to `omniauth_openid_connect` as part of upgrading to GitLab 17.0 or later, the `sub` claim value set for your organization can vary. `azure_oauth2` uses the Microsoft V1 endpoint while `azure_activedirectory_v2` and `omniauth_openid_connect` both use the Microsoft V2 endpoint with a common `sub` value.
 
 - **For users with an email address in Entra ID**, to allow falling back to email address and updating the user's identity,
   use one of the following methods:
@@ -581,7 +582,7 @@ but `LocalAccounts` authenticates against local Active Directory accounts. Befor
    ```
 
    The policy name is lowercase in the URL. For example, `B2C_1A_signup_signin`
-   policy appears as `b2c_1a_signup_sigin`.
+   policy appears as `b2c_1a_signup_signin`.
 
    Ensure you include the trailing forward slash.
 
@@ -781,7 +782,7 @@ For your app, complete the following steps on Casdoor:
    ensure the Casdoor app has the following
    `Redirect URI`: `https://gitlab.example.com/users/auth/openid_connect/callback`.
 
-See the [Casdoor documentation](https://casdoor.org/docs/integration/ruby/gitlab/) for more details.
+See the [Casdoor documentation](https://casdoor.ai/docs/integration/ruby/gitlab/) for more details.
 
 Example configuration for Linux package installations (file path: `/etc/gitlab/gitlab.rb`):
 
@@ -947,7 +948,7 @@ To do this, you set the `uid_field`. The following example code shows how to
 do this:
 
 ```python
-def sync_missing_provider(self, user: User, extern_uid: str)
+def sync_missing_provider(self, user: User, extern_uid: str):
   existing_identities = []
   for identity in user.identities:
       existing_identities.append(identity.get("provider"))
@@ -1263,11 +1264,17 @@ response to assign users as auditors based on group membership, configure GitLab
 ### Administrator groups
 
 Your IdP must pass group information to GitLab in the OIDC response. To use this
-response to assign users as administrator based on group membership, configure GitLab to identify:
+response to assign users as administrators based on group membership, configure GitLab to identify:
 
 - Where to look for the groups in the OIDC response, using the `groups_attribute` setting.
 - Which group memberships grant the user administrator access, using the
   `admin_groups` setting.
+
+When a user signs in with OIDC, or uses OIDC to re-authenticate for
+[Admin Mode](../settings/sign_in_restrictions.md#admin-mode),
+GitLab checks whether the user is in a group defined in `admin_groups`.
+If the user is no longer in an administrator group, they lose administrator access and cannot enter Admin Mode.
+Users who are not in the [required groups](#required-groups) also cannot enter Admin Mode.
 
 {{< tabs >}}
 
@@ -1433,7 +1440,7 @@ This feature is an [experiment](../../policy/development_stages_support.md) and 
 To enable step-up authentication for Admin Mode:
 
 1. Edit your GitLab configuration file (`gitlab.yml` or `/etc/gitlab/gitlab.rb`) to enable
-   step-up authentication for an specific OmniAuth provider.
+   step-up authentication for a specific OmniAuth provider.
 
    ```yaml
    production: &base
@@ -1625,7 +1632,7 @@ You can also add step-up authentication providers available to all groups in you
 To add a step-up authentication provider for groups:
 
 1. Edit your GitLab configuration file (`gitlab.yml` or `/etc/gitlab/gitlab.rb`) to enable
-   step-up authentication for an specific OmniAuth provider.
+   step-up authentication for a specific OmniAuth provider.
 
    ```yaml
    production: &base

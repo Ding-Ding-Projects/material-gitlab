@@ -5,7 +5,6 @@ import Vuex from 'vuex';
 import FilterDropdowns from 'ee/analytics/productivity_analytics/components/filter_dropdowns.vue';
 import { getStoreConfig } from 'ee/analytics/productivity_analytics/store';
 import ProjectsDropdownFilter from '~/analytics/shared/components/projects_dropdown_filter.vue';
-import resetStore from '../helpers';
 
 Vue.use(Vuex);
 
@@ -53,10 +52,6 @@ describe('FilterDropdowns component', () => {
 
   const findProjectsDropdownFilter = () => wrapper.findComponent(ProjectsDropdownFilter);
 
-  afterEach(() => {
-    resetStore(mockStore);
-  });
-
   describe('template', () => {
     describe('without a group selected', () => {
       beforeEach(() => {
@@ -97,7 +92,7 @@ describe('FilterDropdowns component', () => {
         });
 
         it('emits the "project-selected" event', () => {
-          expect(wrapper.emitted()['project-selected'][0][0]).toEqual({
+          expect(wrapper.emitted('project-selected')[0][0]).toEqual({
             groupNamespace,
             groupId,
             projectNamespace: projectPath,
@@ -117,7 +112,7 @@ describe('FilterDropdowns component', () => {
         });
 
         it('emits the "project-selected" event', () => {
-          expect(wrapper.emitted()['project-selected'][0][0]).toEqual({
+          expect(wrapper.emitted('project-selected')[0][0]).toEqual({
             groupNamespace,
             groupId,
             projectNamespace: null,

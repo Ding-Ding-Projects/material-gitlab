@@ -4,7 +4,6 @@ require 'spec_helper'
 
 RSpec.describe AbuseReportsController, feature_category: :insider_threat do
   let(:reporter) { create(:user) }
-  let(:current_organization) { reporter.organization }
   let(:user) { create(:user) }
   let(:abuse_category) { 'spam' }
 
@@ -30,14 +29,14 @@ RSpec.describe AbuseReportsController, feature_category: :insider_threat do
       end
 
       it 'renders new template' do
-        subject
+        request
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to render_template(:new)
       end
 
       it 'sets the instance variables' do
-        subject
+        request
 
         expect(assigns(:abuse_report)).to be_kind_of(AbuseReport)
         expect(assigns(:abuse_report)).to have_attributes(
@@ -48,7 +47,7 @@ RSpec.describe AbuseReportsController, feature_category: :insider_threat do
       end
 
       it 'tracks the snowplow event' do
-        subject
+        request
 
         expect_snowplow_event(
           category: 'ReportAbuse',
@@ -63,7 +62,7 @@ RSpec.describe AbuseReportsController, feature_category: :insider_threat do
       let(:request_params) { { user_id: user.id } }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(ActionController::ParameterMissing)
+        expect { request }.to raise_error(ActionController::ParameterMissing)
       end
     end
 
@@ -71,7 +70,7 @@ RSpec.describe AbuseReportsController, feature_category: :insider_threat do
       let(:request_params) { { abuse_report: { category: abuse_category } } }
 
       it 'redirects the reporter to root_path' do
-        subject
+        request
 
         expect(response).to redirect_to root_path
         expect(flash[:alert]).to eq(_('Cannot create the abuse report. The user has been deleted.'))
@@ -84,7 +83,7 @@ RSpec.describe AbuseReportsController, feature_category: :insider_threat do
       it 'redirects the reporter to root_path' do
         user.destroy!
 
-        subject
+        request
 
         expect(response).to redirect_to root_path
         expect(flash[:alert]).to eq(_('Cannot create the abuse report. The user has been deleted.'))
@@ -97,7 +96,7 @@ RSpec.describe AbuseReportsController, feature_category: :insider_threat do
       it 'redirects the reporter to the user\'s profile' do
         user.ban
 
-        subject
+        request
 
         expect(response).to redirect_to user
         expect(flash[:alert]).to eq(_('Cannot create the abuse report. This user has been banned.'))

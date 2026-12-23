@@ -1,15 +1,12 @@
-import { DATA_VIZ_BLUE_500, DATA_VIZ_ORANGE_600 } from '@gitlab/ui/src/tokens/build/js/tokens';
+import {
+  GL_COLOR_NEUTRAL_300,
+  DATA_VIZ_BLUE_500,
+  DATA_VIZ_ORANGE_600,
+} from '@gitlab/ui/src/tokens/build/js/tokens';
 import { uniq } from 'lodash-es';
 import valueStreamAnalyticsStages from 'test_fixtures/analytics/value_stream_analytics/stages.json';
 import tasksByType from 'test_fixtures/analytics/charts/type_of_work/tasks_by_type.json';
 import apiGroupLabels from 'test_fixtures/api/group_labels.json';
-
-import issueStageFixtures from 'test_fixtures/analytics/value_stream_analytics/stages/issue/records.json';
-import planStageFixtures from 'test_fixtures/analytics/value_stream_analytics/stages/plan/records.json';
-import reviewStageFixtures from 'test_fixtures/analytics/value_stream_analytics/stages/review/records.json';
-import codeStageFixtures from 'test_fixtures/analytics/value_stream_analytics/stages/code/records.json';
-import testStageFixtures from 'test_fixtures/analytics/value_stream_analytics/stages/test/records.json';
-import stagingStageFixtures from 'test_fixtures/analytics/value_stream_analytics/stages/staging/records.json';
 
 import issueCountFixture from 'test_fixtures/analytics/value_stream_analytics/stages/issue/count.json';
 import planCountFixture from 'test_fixtures/analytics/value_stream_analytics/stages/plan/count.json';
@@ -62,7 +59,6 @@ export const valueStreams = [
 ];
 
 export const vsaPath = '/analytics/value_stream_analytics';
-export const valueStreamPath = `${vsaPath}?value_stream_id=${valueStreams[0].id}`;
 export const newValueStreamPath = `${vsaPath}/value_streams/new`;
 export const editValueStreamPath = `${vsaPath}/value_streams/:id/edit`;
 
@@ -82,19 +78,9 @@ export const issueStage = getStageByTitle(dummyState.stages, 'issue');
 export const planStage = getStageByTitle(dummyState.stages, 'plan');
 export const reviewStage = getStageByTitle(dummyState.stages, 'review');
 export const codeStage = getStageByTitle(dummyState.stages, 'code');
-export const testStage = getStageByTitle(dummyState.stages, 'test');
 export const stagingStage = getStageByTitle(dummyState.stages, 'staging');
 
 export const allowedStages = [issueStage, planStage, codeStage];
-
-const stageFixtures = {
-  issue: issueStageFixtures,
-  plan: planStageFixtures,
-  review: reviewStageFixtures,
-  code: codeStageFixtures,
-  test: testStageFixtures,
-  staging: stagingStageFixtures,
-};
 
 const getStageId = (name) => {
   const { id } = getStageByTitle(dummyState.stages, name);
@@ -143,10 +129,6 @@ export const stageCounts = rawStageCounts.reduce((acc, { id: name, count }) => {
   };
 }, {});
 
-export const issueEvents = deepCamelCase(stageFixtures.issue);
-export const reviewEvents = deepCamelCase(stageFixtures.review);
-export const testEvents = deepCamelCase(stageFixtures.test);
-export const stagingEvents = deepCamelCase(stageFixtures.staging);
 export const rawCustomStage = {
   name: 'Coolest beans stage',
   title: 'Coolest beans stage',
@@ -215,13 +197,6 @@ export const tasksByTypeData = {
   groupBy: ['Group 1', 'Group 2', 'Group 3'],
 };
 
-export const currentGroup = {
-  id: 22,
-  name: 'Gitlab Org',
-  fullName: 'Gitlab Org',
-  fullPath: 'gitlab-org',
-};
-
 export const transformedDurationData = [
   {
     id: issueStage.id,
@@ -284,8 +259,6 @@ export const durationChartPlottableData = [
   ['2019-01-02', 3425666.6666666665],
 ];
 
-export const pathNavIssueMetric = 172800;
-
 export const aggregationData = {
   enabled: true,
   lastRunAt: '2022-03-11T04:34:59Z',
@@ -314,10 +287,10 @@ export const durationDataNullSeries = {
     ['2019-01-02', null],
   ],
   itemStyle: {
-    color: '#a4a3a8',
+    color: GL_COLOR_NEUTRAL_300,
   },
   lineStyle: {
-    color: '#a4a3a8',
+    color: GL_COLOR_NEUTRAL_300,
     type: 'dashed',
   },
   name: `${DURATION_CHART_Y_AXIS_TITLE} no data series`,
@@ -372,10 +345,10 @@ export const durationOverviewDataNullSeries = durationOverviewChartPlottableData
       ['2019-01-02', null],
     ],
     itemStyle: {
-      color: '#a4a3a8',
+      color: GL_COLOR_NEUTRAL_300,
     },
     lineStyle: {
-      color: '#a4a3a8',
+      color: GL_COLOR_NEUTRAL_300,
       type: 'dashed',
     },
     name,

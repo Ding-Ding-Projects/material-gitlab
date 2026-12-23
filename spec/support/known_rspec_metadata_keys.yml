@@ -2,6 +2,7 @@
 - :active_context_integration
 - :aggregate_failures
 - :allow_forgery_protection
+- :allow_offline_egress
 - :allow_rich_text_editor_for_new_users
 - :allow_unrouted_sidekiq_calls
 - :allowed_to_be_slow
@@ -11,6 +12,7 @@
 - :background_operation
 - :block
 - :broken_storage
+- :capture_snowplow_events
 - :capybara_ignore_server_errors
 - :ci_config_validation
 - :clean_gitlab_redis_buffered_counter
@@ -23,6 +25,7 @@
 - :clean_gitlab_redis_repository_cache
 - :clean_gitlab_redis_sessions
 - :clean_gitlab_redis_shared_state
+- :clean_gitlab_redis_concurrency_limit
 - :clean_gitlab_redis_trace_chunks
 - :clean_gitlab_redis_db_load_balancing
 - :click_house
@@ -54,6 +57,7 @@
 - :elasticsearch_adapter
 - :elasticsearch_settings_enabled
 - :enable_admin_mode
+- :es_service
 - :event_store_publisher
 - :example_group
 - :execution_result
@@ -89,6 +93,7 @@
 - :line_number
 - :location
 - :lock_recorder
+- :log_feature_flag_states
 - :lsn_tagging
 - :lsn_tagging_context
 - :mailer
@@ -145,16 +150,17 @@
 - :skip_before_request
 - :skip_disconnect
 - :skip_freeze_time
+- :skip_gitaly_mvcc
 - :skip_html_escaped_tags_check
 - :skip_openbao_setup
 - :snowplow
 - :snowplow_micro
+- :snowplow_tracking_journey
 - :stackprof
 - :stdout
 - :stub_feature_flags
 - :stub_settings_source
 - :suppress_gitlab_schemas_validate_connection
-- :suppress_partitioning_routing_analyzer
 - :system_access
 - :threat_insights
 - :time_freeze
@@ -190,6 +196,5 @@
 - :zoekt
 - :zoekt_cache_disabled
 - :zoekt_settings_enabled
-- :disable_security_manager
 - :disable_wip_custom_abilities
 - :duo_panel_auto_expand

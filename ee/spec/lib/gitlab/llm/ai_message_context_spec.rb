@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::AiMessageContext, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::AiMessageContext, feature_category: :chat_engine do
   subject(:message_context) { described_class.new(data) }
 
   let(:data) do
@@ -11,8 +11,6 @@ RSpec.describe Gitlab::Llm::AiMessageContext, feature_category: :duo_chat do
       user_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
     }
   end
-
-  let(:timestamp) { 1.year.ago }
 
   describe '#to_h' do
     it 'returns hash with all attributes' do

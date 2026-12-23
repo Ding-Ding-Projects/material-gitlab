@@ -212,6 +212,61 @@ RSpec.describe Gitlab::Database::NamespaceEachBatch, feature_category: :database
     end
   end
 
+  describe '.resumable?' do
+    def yielded_cursors(batch_size)
+      [].tap do |cursors|
+        cursor = { current_id: namespace_id, depth: [namespace_id] }
+        iterator = described_class.new(namespace_class: namespace_class, cursor: cursor)
+        iterator.each_batch(of: batch_size) { |_, new_cursor| cursors << new_cursor }
+      end
+    end
+
+    it 'accepts every cursor a walk yields before its last batch', :aggregate_failures do
+      cursors = (1..6).flat_map { |size| yielded_cursors(size) }.reject { |cursor| cursor[:depth].empty? }
+
+      # After the walk moves up levels, current_id is a descendant of the last namespace in depth.
+      expect(cursors).to include(satisfy { |cursor| cursor[:current_id] != cursor[:depth].last })
+      expect(cursors).to all(satisfy { |cursor| described_class.resumable?(cursor) })
+    end
+
+    it 'rejects the cursor after the last batch, whose depth is empty' do
+      expect(described_class.resumable?(yielded_cursors(100).last)).to be(false)
+    end
+
+    it 'accepts the starting cursor' do
+      expect(described_class.resumable?({ current_id: group.id, depth: [group.id] })).to be(true)
+    end
+
+    it 'rejects a cursor whose path was moved' do
+      cursor = { current_id: subsubgroup1.id, depth: [group.id, subgroup1.id, subsubgroup1.id] }
+
+      Group.find(subgroup1.id).update!(parent: other_group)
+
+      expect(described_class.resumable?(cursor)).to be(false)
+    end
+
+    it 'rejects a cursor whose path was moved under another group in the same hierarchy' do
+      cursor = { current_id: subsubgroup1.id, depth: [group.id, subgroup1.id, subsubgroup1.id] }
+
+      Group.find(subgroup1.id).update!(parent: subgroup2)
+
+      expect(described_class.resumable?(cursor)).to be(false)
+    end
+
+    it 'rejects a cursor whose namespace was deleted', :enable_admin_mode do
+      cursor = { current_id: subsubgroup1.id, depth: [group.id, subgroup1.id, subsubgroup1.id] }
+
+      Groups::DestroyService.new(Group.find(subsubgroup1.id), user).execute
+
+      expect(described_class.resumable?(cursor)).to be(false)
+    end
+
+    it 'rejects an empty cursor', :aggregate_failures do
+      expect(described_class.resumable?({})).to be(false)
+      expect(described_class.resumable?({ current_id: group.id, depth: [] })).to be(false)
+    end
+  end
+
   context 'when the cursor is invalid' do
     context 'when non-integer current id is given' do
       it 'raises error' do

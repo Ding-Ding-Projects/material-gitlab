@@ -6,9 +6,6 @@ export default {
   name: 'MergeTrainFailedPipelineConfirmationDialog',
   i18n: {
     title: __('Start merge train'),
-    cancel: __('Cancel'),
-    info: __('The latest pipeline failed for this merge request.'),
-    confirmation: __('Do you still want to merge?'),
   },
   components: {
     GlModal,
@@ -49,10 +46,10 @@ export default {
     @shown="focusCancelButton"
     @hide="$emit('cancel')"
   >
-    <p>{{ $options.i18n.info }}</p>
-    <p>{{ $options.i18n.confirmation }}</p>
+    <p>{{ __('The latest pipeline failed for this merge request.') }}</p>
+    <p>{{ __('Do you still want to merge?') }}</p>
     <template #modal-footer>
-      <gl-button ref="cancelButton" @click="cancel">{{ $options.i18n.cancel }}</gl-button>
+      <gl-button ref="cancelButton" @click="cancel">{{ __('Cancel') }}</gl-button>
       <gl-button variant="danger" data-testid="start-merge-train" @click="startMergeTrain">
         {{ $options.i18n.title }}
       </gl-button>

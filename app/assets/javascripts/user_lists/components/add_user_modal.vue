@@ -1,6 +1,6 @@
 <script>
 import { GlModal, GlFormGroup, GlFormTextarea } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 import { ADD_USER_MODAL_ID } from '../constants/show';
 
 export default {
@@ -20,7 +20,7 @@ export default {
   emits: ['add-users'],
   modalOptions: {
     actionPrimary: {
-      text: s__('UserLists|Add'),
+      text: __('Add'),
       attributes: { 'data-testid': 'confirm-add-user-ids', variant: 'confirm' },
     },
     actionCancel: {
@@ -29,13 +29,6 @@ export default {
     },
     modalId: ADD_USER_MODAL_ID,
     static: true,
-  },
-  translations: {
-    title: s__('UserLists|Add users'),
-    description: s__(
-      'UserLists|Enter a comma separated list of user IDs. These IDs should be the users of the system in which the feature flag is set, not GitLab IDs',
-    ),
-    userIdsLabel: s__('UserLists|User IDs'),
   },
   data() {
     return {
@@ -61,11 +54,17 @@ export default {
     @canceled="clearInput"
   >
     <template #modal-title>
-      {{ $options.translations.title }}
+      {{ s__('UserLists|Add users') }}
     </template>
     <template #default>
-      <p data-testid="add-userids-description">{{ $options.translations.description }}</p>
-      <gl-form-group label-for="add-user-ids" :label="$options.translations.userIdsLabel">
+      <p data-testid="add-userids-description">
+        {{
+          s__(
+            'UserLists|Enter a comma separated list of user IDs. These IDs should be the users of the system in which the feature flag is set, not GitLab IDs',
+          )
+        }}
+      </p>
+      <gl-form-group label-for="add-user-ids" :label="s__('UserLists|User IDs')">
         <gl-form-textarea id="add-user-ids" v-model="userIds" no-resize />
       </gl-form-group>
     </template>

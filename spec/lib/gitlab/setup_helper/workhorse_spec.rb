@@ -2,15 +2,15 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::SetupHelper::Workhorse do
+RSpec.describe Gitlab::SetupHelper::Workhorse, feature_category: :source_code_management do
   describe '.make' do
-    subject { described_class.make }
+    subject(:make_result) { described_class.make }
 
     context 'when there is a gmake' do
       it 'returns gmake' do
         expect(Gitlab::Popen).to receive(:popen).with(%w[which gmake]).and_return(['/usr/bin/gmake', 0])
 
-        expect(subject).to eq 'gmake'
+        expect(make_result).to eq 'gmake'
       end
     end
 
@@ -18,7 +18,7 @@ RSpec.describe Gitlab::SetupHelper::Workhorse do
       it 'returns make' do
         expect(Gitlab::Popen).to receive(:popen).with(%w[which gmake]).and_return(['', 1])
 
-        expect(subject).to eq 'make'
+        expect(make_result).to eq 'make'
       end
     end
   end

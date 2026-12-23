@@ -7,6 +7,8 @@ module Types
     graphql_name 'X509Issuer'
     description 'Issuer of an X.509 certificate.'
 
+    authorize_granular_token parent_authorizes: :read_commit_signature
+
     field :created_at, Types::TimeType, null: true,
       description: 'Timestamp of when the issuer was created.'
 

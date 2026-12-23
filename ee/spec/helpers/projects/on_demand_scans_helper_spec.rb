@@ -47,10 +47,20 @@ RSpec.describe Projects::OnDemandScansHelper do
         'timezones' => timezones.to_json
       )
     end
+
+    context 'when the user cannot edit on-demand scans' do
+      before do
+        stub_ability(current_user, project, edit_on_demand_dast_scan: false)
+      end
+
+      it 'returns can-edit-on-demand-scans as false' do
+        expect(helper.on_demand_scans_data(current_user, project)).to include('can-edit-on-demand-scans' => 'false')
+      end
+    end
   end
 
   describe '#on_demand_scans_form_data' do
-    let_it_be(:user) { create(:user) }
+    let(:user) { build_stubbed(:user) }
 
     before do
       allow(helper).to receive(:timezone_data).with(format: :full).and_return(timezones)
@@ -60,7 +70,7 @@ RSpec.describe Projects::OnDemandScansHelper do
 
     it 'returns proper data' do
       expect(helper.on_demand_scans_form_data(project)).to match(
-        'can_edit_runner_tags' => "false",
+        'can_read_runners' => "false",
         'default-branch' => "default-branch",
         'project-path' => "foo/bar",
         'on-demand-scans-path' => "/#{project.full_path}/-/on_demand_scans#saved",
@@ -69,6 +79,17 @@ RSpec.describe Projects::OnDemandScansHelper do
         'additional-variable-options' => Gitlab::Security::DastVariables.additional_site_variables.to_json,
         'timezones' => timezones.to_json
       )
+    end
+
+    context 'when the user can read runners in the project' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :read_runners, project).and_return(true)
+      end
+
+      it 'allows editing runner tags' do
+        expect(helper.on_demand_scans_form_data(project)).to include('can_read_runners' => 'true')
+      end
     end
   end
 end

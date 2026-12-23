@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SQL injection
 ---
 
@@ -11,8 +11,8 @@ Check for SQL and NoSQL injection vulnerabilities. A SQL injection attack
 consists of insertion or "injection" of a SQL query via the input data from the
 client to the application. A successful SQL injection exploit can read sensitive
 data from the database, modify database data (Insert/Update/Delete), execute
-administration operations on the database (such as shutdown the DBMS), recover
-the content of a given file present on the DBMS file system and in some cases
+administration operations on the database (such as shutting down the DBMS), recover
+the content of a given file present on the DBMS file system, and in some cases
 issue commands to the operating system. SQL injection attacks are a type of
 injection attack, in which SQL commands are injected into data-plane input in
 order to effect the execution of predefined SQL commands. This check modifies
@@ -42,5 +42,5 @@ distinction between the control and data planes.
 
 ## Links
 
-- [OWASP](https://owasp.org/Top10/A03_2021-Injection/)
+- [OWASP](https://top10.owasp.org/A03_2021-Injection/)
 - [CWE](https://cwe.mitre.org/data/definitions/930.html)

@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: NuGet API
 ---
 
@@ -164,7 +164,7 @@ The examples in this document all use the project-level prefix.
 
 | Attribute | Type   | Required | Description |
 | --------- | ------ | -------- | ----------- |
-| `id`      | string | yes      | The group ID or full group path. |
+| `id`      | string | yes      | The group ID or full group path. Encode `/` in a nested path as `%2F`. |
 
 ### Project-level
 
@@ -322,7 +322,7 @@ Example response:
             "packageContent": "https://gitlab.example.com/api/v4/projects/1/packages/nuget/download/MyNuGetPkg/1.3.0.17/helloworld.1.3.0.17.nupkg",
             "description": "Description of the package",
             "summary": "Description of the package",
-            "published": "2023-05-08T17:23:25Z",
+            "published": "2023-05-08T17:23:25Z"
           }
         }
       ]
@@ -365,7 +365,7 @@ Example response:
     "packageContent": "https://gitlab.example.com/api/v4/projects/1/packages/nuget/download/MyNuGetPkg/1.3.0.17/helloworld.1.3.0.17.nupkg",
     "description": "Description of the package",
     "summary": "Description of the package",
-    "published": "2023-05-08T17:23:25Z",
+    "published": "2023-05-08T17:23:25Z"
   }
 }
 ```

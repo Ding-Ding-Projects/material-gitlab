@@ -31,4 +31,14 @@ RSpec.describe Ci::VariablesHelper, feature_category: :pipeline_composition do
       expect(helper.ci_variable_maskable_regex).to eq("^[a-zA-Z0-9_+=/@:.~-]{8,}$")
     end
   end
+
+  describe '#ci_variables_secrets_manager_cta_in_variables_data' do
+    before do
+      allow(helper).to receive(:current_user).and_return(nil)
+    end
+
+    it 'returns nil' do
+      expect(helper.ci_variables_secrets_manager_cta_in_variables_data(nil)).to be_nil
+    end
+  end
 end

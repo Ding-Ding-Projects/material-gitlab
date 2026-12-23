@@ -30,10 +30,10 @@ RSpec.describe Members::Projects::CreatorService, feature_category: :groups_and_
     end
 
     context 'authorized projects update' do
-      it 'schedules a single project authorization update job when called multiple times' do
-        stub_feature_flags(do_not_run_safety_net_auth_refresh_jobs: false)
-
-        expect(AuthorizedProjectUpdate::UserRefreshFromReplicaWorker).to receive(:bulk_perform_in).once
+      it 'triggers a single low-priority safety-net refresh when called multiple times' do
+        expect_next_instances_of(UserProjectAccessChangedService, 1, false, user.id) do |service|
+          expect(service).to receive(:execute).with(priority: UserProjectAccessChangedService::LOW_PRIORITY)
+        end
 
         1.upto(3) do
           described_class.add_member(source, user, :maintainer)
@@ -50,6 +50,8 @@ RSpec.describe Members::Projects::CreatorService, feature_category: :groups_and_
       context 'when the user is not a member of the project organization' do
         before do
           personal_project.members.find_by(user_id: current_user.id)&.destroy!
+          # The home organization membership can only be removed once it is no longer the home.
+          User.find(current_user.id).update!(organization: create(:organization))
           Organizations::OrganizationUser.where(
             user_id: current_user.id,
             organization_id: personal_project.organization_id
@@ -72,6 +74,21 @@ RSpec.describe Members::Projects::CreatorService, feature_category: :groups_and_
             user: user, project: source,
             access_level: Gitlab::Access::MAINTAINER)
         ).to exist
+      end
+    end
+
+    context 'when the current user cannot create project members' do
+      let_it_be(:maintainer) { create(:user, maintainer_of: source) }
+
+      before do
+        stub_ability(maintainer, source, create_project_member: false)
+      end
+
+      it 'does not create the member' do
+        member = described_class.add_member(source, user, :developer, current_user: maintainer)
+
+        expect(member).not_to be_persisted
+        expect(member.errors.full_messages).to include(/not authorized to create member/)
       end
     end
 

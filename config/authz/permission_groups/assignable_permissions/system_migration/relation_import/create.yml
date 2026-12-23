@@ -2,6 +2,8 @@
 name: create_relation_import
 description: Grants the ability to create relation imports
 deprecated: true
+replaced_by:
+  - create_import
 boundaries:
   - project
 available_for:

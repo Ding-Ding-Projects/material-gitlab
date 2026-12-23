@@ -51,7 +51,7 @@ describe('generateRefDestinationPath', () => {
       ${`${projectRootPath}/-/tree/${currentRef}/dir1/dir2/test.js#L123`} | ${'refs/tags/prefixedByUseSymbolicRefNames'}        | ${`${projectRootPath}/-/tree/prefixedByUseSymbolicRefNames/dir1/dir2/test.js?ref_type=tags#L123`}
       ${`${projectRootPath}/-/tree/${currentRef}/dir1/dir2/test.js#L123`} | ${'refs/heads/refs/heads/branchNameContainsPrefix'} | ${`${projectRootPath}/-/tree/refs/heads/branchNameContainsPrefix/dir1/dir2/test.js?ref_type=heads#L123`}
     `(
-      'generates the correct destination path for $currentPath with ref type when it can be extracted',
+      'generates the correct destination path for $currentPath with ref type if it can be extracted',
       ({ currentPath, result, nextRef }) => {
         setWindowLocation(currentPath);
         expect(generateRefDestinationPath(projectRootPath, currentRef, nextRef)).toBe(
@@ -61,11 +61,32 @@ describe('generateRefDestinationPath', () => {
     );
   });
 
-  it('encodes the selected ref', () => {
-    const result = `${projectRootPath}/-/tree/${encodedRefWithSpecialCharMock}`;
+  describe('when the current ref contains regular expression characters', () => {
+    it.each(['feature+a', 'feat(x)', 'feat(', 'release$1', 'release-1.0'])(
+      'preserves the namespace and target path for %s',
+      (regexRef) => {
+        setWindowLocation(`${projectRootPath}/-/blob/${regexRef}/dir1/test.js`);
 
-    expect(generateRefDestinationPath(projectRootPath, currentRef, refWithSpecialCharMock)).toBe(
-      `${TEST_HOST}/${result}`,
+        expect(generateRefDestinationPath(projectRootPath, regexRef, selectedRef)).toBe(
+          `${TEST_HOST}/${projectRootPath}/-/blob/${selectedRef}/dir1/test.js`,
+        );
+      },
+    );
+  });
+
+  it.each([
+    [refWithSpecialCharMock, encodedRefWithSpecialCharMock],
+    ['branch%percent', 'branch%25percent'],
+    ['feature+a', 'feature+a'],
+    ['feat(x)', 'feat(x)'],
+    ['release-1.0', 'release-1.0'],
+    ['tag@1', 'tag@1'],
+    ['a&b', 'a&b'],
+  ])('encodes selected ref %s', (nextRef, encodedRef) => {
+    setWindowLocation(projectRootPath);
+
+    expect(generateRefDestinationPath(projectRootPath, currentRef, nextRef)).toBe(
+      `${TEST_HOST}/${projectRootPath}/-/tree/${encodedRef}`,
     );
   });
 });
@@ -81,6 +102,14 @@ describe('generateRouterParams', () => {
     ${'feature-branch'}            | ${'/feature-branch/src/components'}                   | ${{ search: 'test' }}                    | ${'feature-branch'}
     ${'refs/heads/feature-branch'} | ${'/feature-branch/src/components'}                   | ${{ search: 'test', ref_type: 'heads' }} | ${'feature-branch'}
     ${'refs/tags/v1.0.0'}          | ${'/v1.0.0/src/components'}                           | ${{ search: 'test', ref_type: 'tags' }}  | ${'v1.0.0'}
+    ${'feature/a'}                 | ${'/feature/a/src/components'}                        | ${{ search: 'test' }}                    | ${'feature/a'}
+    ${'feature/100%'}              | ${'/feature/100%25/src/components'}                   | ${{ search: 'test' }}                    | ${'feature/100%'}
+    ${'feature/#1'}                | ${'/feature/%231/src/components'}                     | ${{ search: 'test' }}                    | ${'feature/#1'}
+    ${'feature/a+b'}               | ${'/feature/a+b/src/components'}                      | ${{ search: 'test' }}                    | ${'feature/a+b'}
+    ${'feat(x)'}                   | ${'/feat(x)/src/components'}                          | ${{ search: 'test' }}                    | ${'feat(x)'}
+    ${'release-1.0'}               | ${'/release-1.0/src/components'}                      | ${{ search: 'test' }}                    | ${'release-1.0'}
+    ${'tag@1'}                     | ${'/tag@1/src/components'}                            | ${{ search: 'test' }}                    | ${'tag@1'}
+    ${'a&b'}                       | ${'/a&b/src/components'}                              | ${{ search: 'test' }}                    | ${'a&b'}
     ${refWithSpecialCharMock}      | ${`/${encodedRefWithSpecialCharMock}/src/components`} | ${{ search: 'test' }}                    | ${refWithSpecialCharMock}
   `(
     'with $selectedRef generates correct router params',
@@ -106,31 +135,45 @@ describe('generateRouterParams', () => {
     });
   });
 
-  it('removes ref_type from query when switching to non-symbolic ref', () => {
-    const routeWithRefType = {
-      params: { path: 'src' },
-      query: { ref_type: 'heads', search: 'test' },
-    };
-    const result = generateRouterParams('main', routeWithRefType);
+  describe('when switching to non-symbolic ref', () => {
+    let result;
 
-    expect(result).toEqual({
-      path: '/main/src',
-      query: { search: 'test' },
-      ref: 'main',
+    beforeEach(() => {
+      const routeWithRefType = {
+        params: { path: 'src' },
+        query: { ref_type: 'heads', search: 'test' },
+      };
+
+      result = generateRouterParams('main', routeWithRefType);
+    });
+
+    it('removes ref_type from query', () => {
+      expect(result).toEqual({
+        path: '/main/src',
+        query: { search: 'test' },
+        ref: 'main',
+      });
     });
   });
 
-  it('preserves existing query params when adding ref_type', () => {
-    const routeWithMultipleParams = {
-      params: { path: 'src' },
-      query: { search: 'test', sort: 'name', filter: 'js' },
-    };
-    const result = generateRouterParams('refs/heads/feature', routeWithMultipleParams);
+  describe('when adding ref_type', () => {
+    let result;
 
-    expect(result).toEqual({
-      path: '/feature/src',
-      query: { search: 'test', sort: 'name', filter: 'js', ref_type: 'heads' },
-      ref: 'feature',
+    beforeEach(() => {
+      const routeWithMultipleParams = {
+        params: { path: 'src' },
+        query: { search: 'test', sort: 'name', filter: 'js' },
+      };
+
+      result = generateRouterParams('refs/heads/feature', routeWithMultipleParams);
+    });
+
+    it('preserves existing query params', () => {
+      expect(result).toEqual({
+        path: '/feature/src',
+        query: { search: 'test', sort: 'name', filter: 'js', ref_type: 'heads' },
+        ref: 'feature',
+      });
     });
   });
 });

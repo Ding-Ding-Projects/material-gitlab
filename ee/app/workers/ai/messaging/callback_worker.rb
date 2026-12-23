@@ -5,14 +5,16 @@ module Ai
     # Sole EventStore subscriber for messaging-lifecycle events (@GitLabDuo note
     # replies and Slack): resolves the adapter from the workflow's
     # messaging_callback_context and fires the matching lifecycle hook inline.
+    # A delegated session's outcome goes to its parent's surface (see ChildSession).
     # Marked as having external dependencies because some adapters (e.g. Slack)
     # call third-party APIs.
     #
     # rubocop:disable Scalability/IdempotentWorker -- EventStore::Subscriber includes idempotent
     class CallbackWorker
       include Gitlab::EventStore::Subscriber
+      include ::Ai::Messaging::ResultDelivery
 
-      feature_category :duo_agent_platform
+      feature_category :runner_execution
 
       # :sticky is the preferred consistency for jobs that should run as fast as possible: replicas
       # are guaranteed caught up to the enqueue point and the job falls back to the primary otherwise,
@@ -20,14 +22,76 @@ module Ai
       data_consistency :sticky
       worker_has_external_dependencies!
 
+      # Without this the DeliveryRetryError and ApprovalRetryError raises would inherit Sidekiq's default 25.
+      sidekiq_options retry: 3
+
+      sidekiq_retries_exhausted do |job, exception|
+        # Array.wrap: Subscriber can batch the data arg. error_class says what
+        # exhausted the shared retry budget (a dropped delivery vs anything else).
+        data = Array.wrap(job['args'].second).first.to_h
+        turn = data['data'] if job['args'].first == ::Ai::DuoWorkflows::WorkflowTurnEndedEvent.name
+
+        Gitlab::AppLogger.warn(
+          message: 'Duo Messaging: retries exhausted; giving up',
+          error_class: exception&.class&.name,
+          workflow_id: turn ? turn['workflow_id'] : data['workflow_id'],
+          workload_id: data['workload_id']
+        )
+
+        next unless exception.is_a?(DeliveryRetryError)
+
+        turn ? new.report_undelivered_turn(turn) : new.report_undelivered_result(data)
+      end
+
+      # The answer never reached the surface, so tell the user instead of leaving the
+      # run looking unfinished. Sidekiq swallows raises from the exhausted hook, so
+      # errors are tracked here.
+      def report_undelivered_result(data)
+        workflow = workflow_for(data)
+        return unless workflow
+
+        with_adapter(workflow) do |adapter, callback_context|
+          deliver_failure(adapter, callback_context, workflow, :delivery_failed)
+        end
+      rescue StandardError => e
+        ::Gitlab::ErrorTracking.track_exception(e, workflow_id: data['workflow_id'], workload_id: data['workload_id'])
+      end
+
+      # @note Only while the session's callback context still answers that turn: a later turn may
+      #   already be running.
+      def report_undelivered_turn(turn)
+        workflow = ::Ai::DuoWorkflows::Workflow.find_by_id(turn['workflow_id'])
+        return unless workflow
+
+        callback_context = workflow.callback_context_for_ended_turn(turn['final_checkpoint_thread_ts'])
+        return unless callback_context
+
+        adapter = adapter_for(callback_context, workflow)
+        deliver_failure(adapter, callback_context, workflow, :delivery_failed) if adapter
+      rescue StandardError => e
+        ::Gitlab::ErrorTracking.track_exception(e, workflow_id: turn['workflow_id'])
+      end
+
       def handle_event(event)
         case event
         when ::Ci::Workloads::WorkloadFinishedEvent
           handle_workload_finished(event)
         when ::Ai::DuoWorkflows::WorkflowStartedEvent
           handle_workflow_started(event)
-        when ::Ai::DuoWorkflows::WorkflowFinishedEvent
+        when ::Ai::DuoWorkflows::WorkflowTurnEndedEvent
+          handle_turn_ended(event)
+        # Handled before it is subscribed, so a job queued by the release that moves messaging onto this event still
+        # delivers on a node that has not got it yet.
+        when ::Ai::DuoWorkflows::WorkflowFinishedEvent, ::Ai::DuoWorkflows::WorkflowFinishedCloudEvent
           handle_workflow_finished(event)
+        when ::Ai::DuoWorkflows::WorkflowFailedEvent
+          handle_workflow_terminated(event, terminal_error_for(event))
+        when ::Ai::DuoWorkflows::WorkflowStoppedEvent
+          handle_workflow_terminated(event, :flow_stopped)
+        when ::Ai::DuoWorkflows::WorkflowApprovalRequiredEvent
+          handle_workflow_approval_required(event)
+        when ::Ai::DuoWorkflows::WorkflowInputRequiredEvent
+          handle_workflow_input_required(event)
         end
       end
 
@@ -46,135 +110,166 @@ module Ai
           return
         end
 
+        # Normally delivered by the earlier turn event; this is the last event for the run,
+        # so it is the backstop when that delivery never landed. Both claim, so only one posts.
+        # A session at Idle answered, so a job that failed after the rest doesn't change the outcome.
+        if workflow.idle?
+          deliver_context_turn(workflow)
+          session = ::Ai::Messaging::ChildSession.from_workflow(workflow)
+          deliver_child_outcome(session) if session
+          return
+        end
+
         with_adapter(workflow) do |adapter, callback_context|
+          # On CI a pause ends the job cleanly; claiming here would swallow the real answer later.
+          if workflow.awaiting_user?
+            log_skip('Workload ended while the session waits on the user', workflow_id: workflow.id)
+            next
+          end
+
           if event.data[:status] == 'finished' || workflow.finished?
-            # Success normally rides the earlier WorkflowFinishedEvent; this is the last
-            # event for the run, so it is the backstop when that delivery never landed.
-            deliver_success(adapter, callback_context, workflow)
+            deliver_context_turn(workflow)
           else
+            deliver_failure(adapter, callback_context, workflow, workload_failure_for(workload, workflow))
+          end
+        end
+
+        session = ::Ai::Messaging::ChildSession.from_workflow(workflow)
+        return unless session
+
+        if workflow.awaiting_user?
+          log_skip('Workload ended while the session waits on the user', workflow_id: workflow.id)
+          return
+        end
+
+        if event.data[:status] == 'finished' || workflow.finished?
+          deliver_child_outcome(session)
+        else
+          deliver_child_outcome(session, error: workload_failure_for(workload, workflow))
+        end
+      end
+
+      # A delegated session's claim is held per kind of ending, so this must name the
+      # ending the workflow's own event did, or the outcome is posted twice. A session that has
+      # not ended yet is ended by UpdateWorkflowStatusEventWorker from the pipeline, so read it too.
+      def workload_failure_for(workload, workflow)
+        return :flow_stopped if workflow.stopped?
+        return :flow_failed if workflow.failed?
+
+        workload.pipeline.canceled? ? :flow_stopped : :flow_failed
+      end
+
+      # @note Delivers from the event's checkpoint, not the latest: the session may have moved on to the
+      #   next turn.
+      def handle_turn_ended(event)
+        thread_ts = event.event_data[:final_checkpoint_thread_ts]
+
+        with_workflow(event) do |workflow|
+          if workflow.messaging_callback_context.blank?
+            session = ::Ai::Messaging::ChildSession.from_workflow(workflow)
+            deliver_child_outcome(session, final_checkpoint_thread_ts: thread_ts) if session
+            next
+          end
+
+          callback_context = workflow.callback_context_for_ended_turn(thread_ts)
+          unless callback_context
+            log_skip(
+              'Turn ended event is for a different turn than the callback context - skipping delivery',
+              workflow_id: workflow.id
+            )
+            next
+          end
+
+          deliver_turn(workflow, final_checkpoint_thread_ts: thread_ts, callback_context: callback_context)
+        end
+      end
+
+      def handle_workflow_finished(event)
+        with_workflow(event) do |workflow|
+          with_adapter(workflow) do
+            deliver_context_turn(workflow)
+          end
+
+          session = ::Ai::Messaging::ChildSession.from_workflow(workflow)
+          deliver_child_outcome(session) if session
+        end
+      end
+
+      def handle_workflow_started(event)
+        with_workflow(event) do |workflow|
+          with_adapter(workflow) do |adapter, callback_context|
             handle_error do
-              adapter.on_flow_failed(callback_context: callback_context, error: :flow_failed, workflow: workflow)
+              adapter.on_flow_started(callback_context: callback_context, workflow: workflow)
             end
           end
         end
       end
 
-      def handle_workflow_finished(event)
-        workflow = ::Ai::DuoWorkflows::Workflow.find_by_id(event.data[:workflow_id])
-        unless workflow
-          log_skip('Workflow not found', workflow_id: event.data[:workflow_id])
-          return
-        end
+      # @note Only jobs queued with the legacy `status_event` payload still carry it.
+      # @todo Remove once no legacy `status_event` jobs remain: https://gitlab.com/gitlab-org/gitlab/-/work_items/631267
+      def terminal_error_for(event)
+        event.event_data[:status_event] == 'stop' ? :flow_stopped : :flow_failed
+      end
 
-        with_adapter(workflow) do |adapter, callback_context|
-          deliver_success(adapter, callback_context, workflow)
+      def handle_workflow_terminated(event, error)
+        with_workflow(event) do |workflow|
+          with_adapter(workflow) do |adapter, callback_context|
+            deliver_failure(adapter, callback_context, workflow, error)
+          end
+
+          session = ::Ai::Messaging::ChildSession.from_workflow(workflow)
+          deliver_child_outcome(session, error: error) if session
         end
       end
 
-      def handle_workflow_started(event)
-        workflow = ::Ai::DuoWorkflows::Workflow.find_by_id(event.data[:workflow_id])
-        unless workflow
-          log_skip('Workflow not found', workflow_id: event.data[:workflow_id])
-          return
-        end
+      def handle_workflow_approval_required(event)
+        with_workflow(event) do |workflow|
+          with_adapter(workflow) do |adapter, callback_context|
+            rendered = handle_error do
+              adapter.on_approval_required(callback_context: callback_context, workflow: workflow)
+            end
+            next if rendered
 
-        with_adapter(workflow) do |adapter, callback_context|
-          handle_error do
-            adapter.on_flow_started(callback_context: callback_context, workflow: workflow)
+            log_skip('Approval card not delivered; raising for Sidekiq retry', workflow_id: workflow.id)
+            raise ApprovalRetryError, "Approval card delivery failed for workflow #{workflow.id}"
           end
         end
       end
 
-      def with_adapter(workflow)
-        callback_context = workflow.messaging_callback_context
-        return unless callback_context.present?
+      def handle_workflow_input_required(event)
+        with_workflow(event) do |workflow|
+          with_adapter(workflow) do |adapter, callback_context|
+            handle_error do
+              adapter.on_input_required(callback_context: callback_context, workflow: workflow)
+            end
 
-        klass = ::Ai::Messaging::AdapterRegistry[callback_context['adapter']]
-        unless klass
-          Gitlab::AppLogger.warn(
-            message: 'Duo Messaging: unknown adapter in callback context',
-            adapter: callback_context['adapter'],
-            workflow_id: workflow.id
-          )
-          return
-        end
-
-        yield(klass.from_callback_context(callback_context), callback_context)
-      end
-
-      # Runs from both WorkflowFinishedEvent (the fast path) and WorkloadFinishedEvent (the
-      # backstop, up to ~90s later), so it no-ops once an outcome is recorded: the reply is
-      # never posted twice, and a job retry of either event is harmless.
-      def deliver_success(adapter, callback_context, workflow)
-        if already_delivered?(workflow)
-          log_skip('Terminal outcome already delivered', workflow_id: workflow.id)
-          return
-        end
-
-        message = extract_final_message(workflow.latest_ui_chat_log)
-
-        unless message
-          # The final checkpoint is persisted before the finish transition fires, so a
-          # message missing now stays missing: marked before the attempt because the
-          # outcome is terminal whether or not the error itself reaches the user.
-          mark_delivered!(workflow)
-
-          handle_error do
-            adapter.on_flow_failed(callback_context: callback_context, error: :no_response, workflow: workflow)
+            # A detached turn ends at this pause, and nothing else delivers its answer. The
+            # status check skips an event that arrives once the next turn is running.
+            if callback_context[::Ai::Messaging::Adapters::Base::DETACHED_TURN_KEY] && workflow.input_required?
+              deliver_context_turn(workflow)
+            end
           end
+        end
+      end
 
+      def workflow_for(data)
+        if data['workflow_id']
+          ::Ai::DuoWorkflows::Workflow.find_by_id(data['workflow_id'])
+        else
+          ::Ci::Workloads::Workload.find_by_id(data['workload_id'])&.latest_workflow
+        end
+      end
+
+      def with_workflow(event)
+        workflow_id = event.event_data[:workflow_id]
+
+        workflow = ::Ai::DuoWorkflows::Workflow.find_by_id(workflow_id)
+        unless workflow
+          log_skip('Workflow not found', workflow_id: workflow_id)
           return
         end
 
-        delivered = handle_error do
-          adapter.deliver_result(callback_context: callback_context, message: message, workflow: workflow)
-        end
-
-        unless delivered
-          # Left unmarked so the WorkloadFinishedEvent re-attempts, and on_flow_completed is
-          # held back so the surface isn't marked answered (Slack's white_check_mark) with
-          # no answer on it.
-          log_skip('Result delivery failed; leaving retry to WorkloadFinishedEvent', workflow_id: workflow.id)
-          return
-        end
-
-        mark_delivered!(workflow)
-        handle_error { adapter.on_flow_completed(callback_context: callback_context, workflow: workflow) }
-      end
-
-      def already_delivered?(workflow)
-        workflow.messaging_callback_context['delivered_at'].present?
-      end
-
-      def mark_delivered!(workflow)
-        workflow.merge_messaging_callback_context!('delivered_at' => Time.current.utc.iso8601)
-      end
-
-      # The ui_chat_log is cumulative: the latest checkpoint contains the full
-      # log. Search from the end for the last agent message with non-blank
-      # content and no tool calls, so that a trailing empty or tool-call-only
-      # agent turn (e.g. after a final tool call like marking todos complete)
-      # does not suppress the real response.
-      def extract_final_message(chat_log)
-        chat_log.reverse_each.detect do |m|
-          m['message_type'] == 'agent' && m['content'].present? && m['tool_calls'].blank?
-        end&.dig('content')
-      end
-
-      def log_skip(reason, **identifiers)
-        Gitlab::AppLogger.info(
-          message: "Duo Messaging: #{reason}",
-          **identifiers
-        )
-      end
-
-      # Returns nil once it swallows an error, so deliver_success reads a raised
-      # delivery the same way it reads an adapter reporting one: not delivered.
-      def handle_error
-        yield
-      rescue StandardError => e
-        ::Gitlab::ErrorTracking.track_exception(e)
-        nil
+        yield(workflow)
       end
     end
     # rubocop:enable Scalability/IdempotentWorker

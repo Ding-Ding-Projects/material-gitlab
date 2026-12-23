@@ -58,11 +58,13 @@ describe('discussions store', () => {
       expect(discussion.repliesExpanded).toBe(true);
     });
 
-    it('does nothing when discussion is not found', () => {
-      useDiscussions().setInitialDiscussions([{ id: 'abc', notes: [{ id: 'n1' }] }]);
-      useDiscussions().updateDiscussion({ id: 'nonexistent', notes: [] });
-      expect(useDiscussions().discussions).toHaveLength(1);
-      expect(useDiscussions().discussions[0].id).toBe('abc');
+    describe('when discussion is not found', () => {
+      it('does nothing', () => {
+        useDiscussions().setInitialDiscussions([{ id: 'abc', notes: [{ id: 'n1' }] }]);
+        useDiscussions().updateDiscussion({ id: 'nonexistent', notes: [] });
+        expect(useDiscussions().discussions).toHaveLength(1);
+        expect(useDiscussions().discussions[0].id).toBe('abc');
+      });
     });
   });
 
@@ -144,11 +146,20 @@ describe('discussions store', () => {
       expect(useDiscussions().discussions[0].notes[1]).toStrictEqual(expect.objectContaining(note));
     });
 
-    it('does not add a note when it exists', () => {
-      const note = { id: 'foo', discussion_id: 'abc' };
-      useDiscussions().discussions = [{ id: 'abc', notes: [{ id: 'foo', discussion_id: 'abc' }] }];
-      useDiscussions().addNote(note);
-      expect(useDiscussions().discussions[0].notes).toHaveLength(1);
+    describe('when the note already exists', () => {
+      let note;
+
+      beforeEach(() => {
+        note = { id: 'foo', discussion_id: 'abc' };
+        useDiscussions().discussions = [
+          { id: 'abc', notes: [{ id: 'foo', discussion_id: 'abc' }] },
+        ];
+      });
+
+      it('does not add a note', () => {
+        useDiscussions().addNote(note);
+        expect(useDiscussions().discussions[0].notes).toHaveLength(1);
+      });
     });
   });
 
@@ -271,11 +282,18 @@ describe('discussions store', () => {
       expect(useDiscussions().discussions[0].notes[0]).toStrictEqual(remainingNote);
     });
 
-    it('deletes discussion when no notes left', () => {
-      const note = { id: 'foo', discussion_id: 'abc', note: 'Hello!' };
-      useDiscussions().discussions = [{ id: 'abc', notes: [note] }];
-      useDiscussions().deleteNote(note);
-      expect(useDiscussions().discussions).toHaveLength(0);
+    describe('when no notes left', () => {
+      let note;
+
+      beforeEach(() => {
+        note = { id: 'foo', discussion_id: 'abc', note: 'Hello!' };
+        useDiscussions().discussions = [{ id: 'abc', notes: [note] }];
+      });
+
+      it('deletes discussion', () => {
+        useDiscussions().deleteNote(note);
+        expect(useDiscussions().discussions).toHaveLength(0);
+      });
     });
   });
 
@@ -287,12 +305,17 @@ describe('discussions store', () => {
       expect(useDiscussions().discussions[0].notes[0].isEditing).toBe(true);
     });
 
-    it('clears editedNote when setting editing mode to false', () => {
-      const note = { id: 'foo', isEditing: true, editedNote: 'some text' };
-      useDiscussions().discussions = [{ id: 'efg', notes: [note] }];
-      useDiscussions().setEditingMode(useDiscussions().discussions[0].notes[0], false);
-      expect(useDiscussions().discussions[0].notes[0].isEditing).toBe(false);
-      expect(useDiscussions().discussions[0].notes[0].editedNote).toBeUndefined();
+    describe('when setting editing mode to false', () => {
+      beforeEach(() => {
+        const note = { id: 'foo', isEditing: true, editedNote: 'some text' };
+        useDiscussions().discussions = [{ id: 'efg', notes: [note] }];
+      });
+
+      it('clears editedNote', () => {
+        useDiscussions().setEditingMode(useDiscussions().discussions[0].notes[0], false);
+        expect(useDiscussions().discussions[0].notes[0].isEditing).toBe(false);
+        expect(useDiscussions().discussions[0].notes[0].editedNote).toBeUndefined();
+      });
     });
   });
 
@@ -332,16 +355,30 @@ describe('discussions store', () => {
       ]);
     });
 
-    it('returns false when no notes are editable', () => {
-      useDiscussions().discussions = [
-        { id: 'abc', notes: [createOwnedNote(false), createForeignNote(false)] },
-      ];
-      expect(useDiscussions().requestLastNoteEditing(useDiscussions().discussions[0])).toBe(false);
+    describe('when no notes are editable', () => {
+      beforeEach(() => {
+        useDiscussions().discussions = [
+          { id: 'abc', notes: [createOwnedNote(false), createForeignNote(false)] },
+        ];
+      });
+
+      it('returns false', () => {
+        expect(useDiscussions().requestLastNoteEditing(useDiscussions().discussions[0])).toBe(
+          false,
+        );
+      });
     });
 
-    it('returns false when no notes are owned', () => {
-      useDiscussions().discussions = [{ id: 'abc', notes: [createForeignNote()] }];
-      expect(useDiscussions().requestLastNoteEditing(useDiscussions().discussions[0])).toBe(false);
+    describe('when no notes are owned', () => {
+      beforeEach(() => {
+        useDiscussions().discussions = [{ id: 'abc', notes: [createForeignNote()] }];
+      });
+
+      it('returns false', () => {
+        expect(useDiscussions().requestLastNoteEditing(useDiscussions().discussions[0])).toBe(
+          false,
+        );
+      });
     });
   });
 
@@ -352,29 +389,68 @@ describe('discussions store', () => {
       window.gon.current_username = 'testuser';
     });
 
-    it('adds award when it does not exist', () => {
-      const note = { id: 'foo', award_emoji: [] };
-      useDiscussions().discussions = [{ id: 'abc', notes: [note] }];
+    describe('when the emoji has not been awarded yet', () => {
+      let note;
 
-      useDiscussions().toggleAward({ note, award: 'thumbsup' });
+      beforeEach(() => {
+        note = { id: 'foo', award_emoji: [] };
+        useDiscussions().discussions = [{ id: 'abc', notes: [note] }];
+      });
 
-      expect(note.award_emoji).toHaveLength(1);
-      expect(note.award_emoji[0]).toStrictEqual({
-        name: 'thumbsup',
-        user: { id: 1, name: 'Test User', username: 'testuser' },
+      it('adds award', () => {
+        useDiscussions().toggleAward({ note, award: 'thumbsup' });
+
+        expect(note.award_emoji).toHaveLength(1);
+        expect(note.award_emoji[0]).toStrictEqual({
+          name: 'thumbsup',
+          user: { id: 1, name: 'Test User', username: 'testuser' },
+        });
       });
     });
 
-    it('removes award when current user already awarded it', () => {
-      const note = {
-        id: 'foo',
-        award_emoji: [{ name: 'thumbsup', user: { id: 1, name: 'Test User' } }],
-      };
-      useDiscussions().discussions = [{ id: 'abc', notes: [note] }];
+    describe('when the current user already awarded the emoji', () => {
+      let note;
 
-      useDiscussions().toggleAward({ note, award: 'thumbsup' });
+      beforeEach(() => {
+        note = {
+          id: 'foo',
+          award_emoji: [{ name: 'thumbsup', user: { id: 1, name: 'Test User' } }],
+        };
+        useDiscussions().discussions = [{ id: 'abc', notes: [note] }];
+      });
 
-      expect(note.award_emoji).toHaveLength(0);
+      it('removes award', () => {
+        useDiscussions().toggleAward({ note, award: 'thumbsup' });
+
+        expect(note.award_emoji).toHaveLength(0);
+      });
+    });
+
+    describe('when a tone is added with the preference on', () => {
+      let note;
+
+      beforeEach(() => {
+        window.gon.emoji_skin_tone = 'medium';
+        note = {
+          id: 'foo',
+          award_emoji: [
+            { name: 'thumbsup', user: { id: 1, name: 'Test User' } },
+            { name: 'thumbsup_tone1', user: { id: 2, name: 'Other User' } },
+            { name: 'thumbsdown', user: { id: 1, name: 'Test User' } },
+          ],
+        };
+        useDiscussions().discussions = [{ id: 'abc', notes: [note] }];
+      });
+
+      it("drops the user's other tones of the emoji", () => {
+        useDiscussions().toggleAward({ note, award: 'thumbsup_tone3' });
+
+        expect(note.award_emoji.map(({ name, user }) => [name, user.id])).toEqual([
+          ['thumbsup_tone1', 2],
+          ['thumbsdown', 1],
+          ['thumbsup_tone3', 1],
+        ]);
+      });
     });
 
     it('does not remove award from another user', () => {

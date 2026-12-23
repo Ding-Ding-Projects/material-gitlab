@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Duo add-on seat management with LDAP
 description: Automate the assignment and removal of GitLab Duo add-on seats by synchronizing seat status with user membership in specified LDAP groups.
 ---
@@ -23,14 +23,14 @@ GitLab administrators can configure automatic GitLab Duo add-on seat assignment 
 
 ## Seat management workflow
 
-1. **Configuration**: Administrators specify LDAP groups in the `duo_add_on_groups` [configuration settings](#configure-gitlab-duo-add-on-seat-management).
+1. **Configuration**: Administrators specify LDAP groups in the `duo_add_on_groups` configuration settings.
 1. **Seat synchronization**: GitLab checks LDAP group memberships in two ways:
    - **On user sign-in**: When a user signs in through LDAP, GitLab immediately checks their group memberships.
    - **Scheduled sync**: GitLab automatically syncs all LDAP users daily at 02:00 AM to ensure seat assignments are up to date even without user sign-ins.
 1. **Seat assignment**:
    - If the user belongs to any group listed in `duo_add_on_groups`, they are assigned an add-on seat (if not already assigned).
    - If the user doesn't belong to any listed group, their add-on seat is removed (if previously assigned).
-1. **Async processing**: The seat assignment and removal is handled async to ensure the main sign-in flow is not interrupted.
+1. **Async processing**: The seat assignment and removal are handled async to ensure the main sign-in flow is not interrupted.
 
 The following diagram illustrates the workflow:
 

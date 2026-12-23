@@ -20,26 +20,32 @@ module Gitlab
           def missing_partitions
             ensure_connection_set
 
-            desired_partitions - current_partitions
+            existing_partitions = current_partitions
+            desired_partitions(existing_partitions: existing_partitions) - existing_partitions
           end
 
           def extra_partitions
             ensure_connection_set
 
-            partitions = current_partitions - desired_partitions
+            existing_partitions = current_partitions
+            partitions = existing_partitions - desired_partitions(existing_partitions: existing_partitions)
             partitions.reject!(&:holds_data?) if retain_non_empty_partitions
 
             partitions
           end
 
-          def desired_partitions
+          # @param existing_partitions [Array<TimePartition>, nil]
+          # @return [Array<TimePartition>]
+          def desired_partitions(existing_partitions: nil)
             ensure_connection_set
 
-            [].tap do |parts|
-              min_date, max_date = relevant_range
+            retention = retain_for
 
-              if pruning_old_partitions? && min_date <= oldest_active_date
-                min_date = oldest_active_date.beginning_of_month
+            [].tap do |parts|
+              min_date, max_date = relevant_range(retention, existing_partitions: existing_partitions)
+
+              if pruning_old_partitions?(retention) && min_date <= oldest_active_date(retention)
+                min_date = oldest_active_date(retention).beginning_of_month
               else
                 parts << partition_for(upper_bound: min_date)
               end
@@ -60,10 +66,13 @@ module Gitlab
           # Note: We typically expect the first partition to be half-unbounded, i.e.
           #       to start from MINVALUE to a specific date `x`. The range returned
           #       does not include the range of the first, half-unbounded partition.
-          def relevant_range
+          # @param retention [ActiveSupport::Duration, nil]
+          # @param existing_partitions [Array<TimePartition>, nil] read from the catalog when nil
+          # @return [Array<Date>] min and max date
+          def relevant_range(retention = retain_for, existing_partitions: nil)
             ensure_connection_set
 
-            first_partition = current_partitions.min
+            first_partition = (existing_partitions || current_partitions).min
 
             if first_partition
               # Case 1: First partition starts with MINVALUE, i.e. from is nil -> start with first real partition
@@ -72,7 +81,7 @@ module Gitlab
               min_date = first_partition.from || first_partition.to
             end
 
-            min_date ||= oldest_active_date if pruning_old_partitions?
+            min_date ||= oldest_active_date(retention) if pruning_old_partitions?(retention)
 
             # In case we don't have a partition yet
             min_date ||= Date.current
@@ -84,8 +93,8 @@ module Gitlab
           end
 
           # no explicit connection needed since no queries are executed (pure date math on static value)
-          def oldest_active_date
-            retain_for.ago.beginning_of_month.to_date
+          def oldest_active_date(retention = retain_for)
+            retention.ago.beginning_of_month.to_date
           end
 
           # no explicit connection needed since no queries are executed (pure string formatting on static value)

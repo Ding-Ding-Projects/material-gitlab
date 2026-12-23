@@ -30,21 +30,28 @@ RSpec.describe Security::ProjectTrackedContexts::SyncTraversalIdsService, featur
       let(:project_id) { project.id }
 
       let_it_be(:project) { create(:project) }
-      let_it_be_with_reload(:tracked_context) do
-        create(:security_project_tracked_context, :tracked, project: project)
-      end
-
       let_it_be(:old_namespace) { create(:namespace) }
-
-      before do
-        tracked_context.update_column(:traversal_ids, old_namespace.traversal_ids)
+      let_it_be_with_reload(:tracked_context) do
+        create(:security_project_tracked_context, :tracked, project: project,
+          traversal_ids: old_namespace.traversal_ids)
       end
 
-      it 'changes the traversal_ids of the tracked context record' do
+      let_it_be_with_reload(:consistent_context) do
+        create(:security_project_tracked_context, project: project)
+      end
+
+      it 'changes the traversal_ids of the drifted tracked context record' do
         expect { update_traversal_ids }
           .to change {
                 tracked_context.reload.traversal_ids
               }.from(old_namespace.traversal_ids).to(project.namespace.traversal_ids)
+      end
+
+      it 'does not update already consistent tracked context records', :aggregate_failures do
+        original_attributes = consistent_context.attributes
+
+        expect(update_traversal_ids).to eq(1)
+        expect(consistent_context.reload.attributes).to eq(original_attributes)
       end
     end
   end

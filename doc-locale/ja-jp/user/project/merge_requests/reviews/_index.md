@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: マージリクエストのレビューを使用して、コードがプロジェクトにマージされる前に、コードを議論し、改善します。
 title: マージリクエストのレビュー
 ---
@@ -49,7 +49,7 @@ PremiumとUltimateでは、**レビュアーをアサインする**ドロワー�
 
 ## マージリクエストのレビュー状態を表示する {#view-the-review-status-of-a-merge-request}
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. 左側のサイドバーで、**コード** > **マージリクエスト**を選択して、マージリクエストを見つけます。
@@ -219,7 +219,7 @@ GitLabは、レビュアーの新しい[To Doアイテム](../../../todos.md)を
 
 {{< history >}}
 
-- GitLab 16.11で`mr_reviewer_requests_changes`[フラグ](../../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/430728)されました。デフォルトでは無効になっています。
+- GitLab 16.11で`mr_reviewer_requests_changes`[機能フラグ](../../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/430728)されました。デフォルトでは無効になっています。
 - GitLab 17.2の[GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/451211)および[GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/158226)でデフォルトで有効になりました。
 - [機能フラグ](https://gitlab.com/gitlab-org/gitlab/-/issues/451211)は、GitLab 17.3で削除されました。
 

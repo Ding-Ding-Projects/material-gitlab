@@ -26,6 +26,36 @@ RSpec.describe Gitlab::Tracking::EventEligibilityChecker, feature_category: :ser
     end
   end
 
+  describe '.send_frontend_events?' do
+    subject { described_class.send_frontend_events? }
+
+    around do |example|
+      described_class.instance_variable_set(:@internal_duo_events, nil)
+      example.run
+      described_class.instance_variable_set(:@internal_duo_events, nil)
+    end
+
+    where(:snowplow_enabled, :duo_event, :result) do
+      true  | false | true
+      false | true  | true
+      false | false | false
+    end
+
+    with_them do
+      before do
+        stub_application_setting(snowplow_enabled: snowplow_enabled, gitlab_product_usage_data_enabled: false)
+        event_definition = instance_double(
+          Gitlab::Tracking::EventDefinition,
+          action: 'duo_event',
+          duo_event?: duo_event
+        )
+        allow(Gitlab::Tracking::EventDefinition).to receive(:definitions).and_return([event_definition])
+      end
+
+      it { is_expected.to eq(result) }
+    end
+  end
+
   describe '#eligible?' do
     let(:checker) { described_class.new }
 
@@ -47,6 +77,8 @@ RSpec.describe Gitlab::Tracking::EventEligibilityChecker, feature_category: :ser
         'perform_completion_worker' | true | false
         'some_other_event'          | false | false
         'some_other_event'          | true | false
+        'report_duo_chat_token_usage' | false | true
+        'complete_duo_chat_response'  | false | true
       end
 
       before do

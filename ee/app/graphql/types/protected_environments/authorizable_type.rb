@@ -5,6 +5,8 @@ module Types
     # This type is authorized in the parent entity.
     # rubocop:disable Graphql/AuthorizeTypes
     class AuthorizableType < BaseObject
+      feature_category :continuous_delivery
+
       field :user, ::Types::UserType,
         description: "User details. Present if it's user specific access control."
 

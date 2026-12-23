@@ -9,7 +9,7 @@ import { useIntegrationForm } from '~/integrations/edit/store';
 
 Vue.use(PiniaVuePlugin);
 
-describe('IntegrationSectionGoogleCloudIAM', () => {
+describe('GcIamForm', () => {
   let wrapper;
 
   const createComponent = ({ fields = [], suggestedPoolId = null } = {}) => {
@@ -20,7 +20,7 @@ describe('IntegrationSectionGoogleCloudIAM', () => {
     });
 
     wrapper = shallowMount(GcIamForm, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: { fields, suggestedPoolId },
       stubs: { GlSprintf },
     });

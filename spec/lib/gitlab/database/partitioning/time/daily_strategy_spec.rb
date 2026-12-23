@@ -86,6 +86,16 @@ RSpec.describe Gitlab::Database::Partitioning::Time::DailyStrategy, feature_cate
   describe '#missing_partitions', time_travel_to: '2020-05-04' do
     subject(:missing_partitions) { daily_strategy.missing_partitions }
 
+    shared_examples 'one catalog read per missing partition check' do
+      it 'reads the partition catalog once per missing partition check' do
+        2.times do
+          queries = ActiveRecord::QueryRecorder.new(skip_cached: false) { daily_strategy.missing_partitions }
+
+          expect(queries.log.grep(/FROM "postgres_partitions"/).size).to eq(1)
+        end
+      end
+    end
+
     context 'with existing partitions' do
       before do
         connection.execute(<<~SQL)
@@ -106,6 +116,8 @@ RSpec.describe Gitlab::Database::Partitioning::Time::DailyStrategy, feature_cate
         model.create!(created_at: Date.parse('2020-04-15'))
         model.create!(created_at: Date.parse('2020-05-02'))
       end
+
+      it_behaves_like 'one catalog read per missing partition check'
 
       context 'when pruning partitions before 2020-05-02' do
         let(:retention_period) { 1.day }
@@ -166,6 +178,8 @@ RSpec.describe Gitlab::Database::Partitioning::Time::DailyStrategy, feature_cate
             PARTITION BY RANGE (created_at);
         SQL
       end
+
+      it_behaves_like 'one catalog read per missing partition check'
 
       context 'when pruning partitions before 2020-05-02' do
         let(:retention_period) { 1.day }
@@ -263,6 +277,14 @@ RSpec.describe Gitlab::Database::Partitioning::Time::DailyStrategy, feature_cate
         SQL
       end
 
+      it 'reads the partition catalog once per extra partition check' do
+        2.times do
+          queries = ActiveRecord::QueryRecorder.new(skip_cached: false) { daily_strategy.extra_partitions }
+
+          expect(queries.log.grep(/FROM "postgres_partitions"/).size).to eq(1)
+        end
+      end
+
       context 'with :ever retention' do
         it 'has no extra partitions to prune' do
           expect(extra_partitions).to be_empty
@@ -318,6 +340,19 @@ RSpec.describe Gitlab::Database::Partitioning::Time::DailyStrategy, feature_cate
         end
       end
 
+      context 'with a retention callable' do
+        let(:retention_period) { -> { 2.days } }
+
+        it 'reads the callable once per extra_partitions call' do
+          expect(retention_period).to receive(:call).once.and_call_original
+
+          expect(extra_partitions).to contain_exactly(
+            time_partition(table_name, nil, '2020-05-01', "#{model.table_name}_00000000"),
+            time_partition(table_name, '2020-05-01', '2020-05-02', "#{model.table_name}_20200501")
+          )
+        end
+      end
+
       context 'with a time retention policy of 1 day' do
         let(:retention_period) { 1.day }
 
@@ -359,6 +394,12 @@ RSpec.describe Gitlab::Database::Partitioning::Time::DailyStrategy, feature_cate
       subject { shared_model.partitioning_strategy.extra_partitions }
 
       include_examples 'shared model connection enforcement'
+    end
+  end
+
+  describe 'analyze_interval' do
+    it_behaves_like 'a partitioning strategy with a default analyze_interval' do
+      let(:strategy_args) { { retain_for: retention_period } }
     end
   end
 

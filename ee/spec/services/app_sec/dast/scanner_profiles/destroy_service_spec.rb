@@ -14,16 +14,16 @@ RSpec.describe AppSec::Dast::ScannerProfiles::DestroyService, :dynamic_analysis,
   end
 
   describe '#execute' do
-    subject do
+    subject(:result) do
       described_class.new(project, user).execute(
         id: dast_scanner_profile_id
       )
     end
 
     let(:dast_scanner_profile_id) { dast_profile.id }
-    let(:status) { subject.status }
-    let(:message) { subject.message }
-    let(:payload) { subject.payload }
+    let(:status) { result.status }
+    let(:message) { result.message }
+    let(:payload) { result.payload }
 
     context 'when a user does not have access to the project' do
       it 'returns an error status' do
@@ -45,7 +45,7 @@ RSpec.describe AppSec::Dast::ScannerProfiles::DestroyService, :dynamic_analysis,
       end
 
       it 'deletes the dast_scanner_profile' do
-        expect { subject }.to change { DastScannerProfile.count }.by(-1)
+        expect { result }.to change { DastScannerProfile.count }.by(-1)
       end
 
       it 'returns a dast_scanner_profile payload' do

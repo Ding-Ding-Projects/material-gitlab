@@ -68,13 +68,14 @@ module Members
     def allowed?
       return true if skip_authorization
 
-      can?(current_user, :activate_group_member, group)
+      Ability.allowed?(current_user, :activate_group_member, group)
     end
 
     def update_user_project_access
       affected_user_ids = affected_members.map(&:user_id).compact.uniq
 
-      UserProjectAccessChangedService.new(affected_user_ids).execute
+      UserProjectAccessChangedService.new(affected_user_ids)
+        .execute(priority: UserProjectAccessChangedService::GRANT_PRIORITY)
     end
 
     def log_event

@@ -25,25 +25,22 @@ class X509CertificateCredentialsValidator < ActiveModel::Validator
 
     # We can't validate if we don't have a private key or certificate attributes
     # in which case this validator is useless.
-    if options[:pkey].nil? || options[:certificate].nil?
-      raise 'Provide at least `certificate` and `pkey` attribute names'
-    end
+    missing_required_attributes = options[:pkey].nil? || options[:certificate].nil?
+    raise 'Provide at least `certificate` and `pkey` attribute names' if missing_required_attributes
   end
 
   def validate(record)
-    unless certificate = read_certificate(record)
-      record.errors.add(options[:certificate], _('is not a valid X509 certificate.'))
-    end
+    certificate = read_certificate(record)
+    record.errors.add(options[:certificate], _('is not a valid X509 certificate.')) unless certificate
 
-    unless private_key = read_private_key(record)
-      record.errors.add(options[:pkey], _('could not read private key, is the passphrase correct?'))
-    end
+    private_key = read_private_key(record)
+    record.errors.add(options[:pkey], _('could not read private key, is the passphrase correct?')) unless private_key
 
     return if private_key.nil? || certificate.nil?
 
-    unless certificate.check_private_key(private_key)
-      record.errors.add(options[:pkey], _('private key does not match certificate.'))
-    end
+    return if certificate.check_private_key(private_key)
+
+    record.errors.add(options[:pkey], _('private key does not match certificate.'))
   end
 
   private

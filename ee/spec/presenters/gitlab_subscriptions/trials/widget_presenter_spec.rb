@@ -34,49 +34,6 @@ RSpec.describe GitlabSubscriptions::Trials::WidgetPresenter, feature_category: :
         end
 
         it { is_expected.to match_array(trial_widget_attribute_keys) }
-
-        context 'when eligible for both duo pro and ultimate trial widget' do
-          let(:current_group) { create(:group) } # rubocop:todo RSpec/FactoryBot/AvoidCreate -- https://gitlab.com/gitlab-org/gitlab/-/issues/467062
-
-          before do
-            build(
-              :gitlab_subscription,
-              :active_trial, :ultimate_trial,
-              namespace: current_group, trial_starts_on: Time.current, trial_ends_on: 60.days.from_now
-            )
-          end
-
-          it { is_expected.to match_array(trial_widget_attribute_keys) }
-        end
-      end
-
-      context 'when eligible for duo pro widget' do
-        let(:current_group) { create(:group) } # rubocop:todo RSpec/FactoryBot/AvoidCreate -- https://gitlab.com/gitlab-org/gitlab/-/issues/467062
-        let(:duo_pro_trial_widget_attribute_keys) { [:trial_widget_data_attrs] }
-
-        before do
-          build(:gitlab_subscription, :ultimate, namespace: current_group)
-          create(:gitlab_subscription_add_on_purchase, :duo_pro, :trial, namespace: current_group) # rubocop:todo RSpec/FactoryBot/AvoidCreate -- https://gitlab.com/gitlab-org/gitlab/-/issues/467062
-        end
-
-        it { is_expected.to match_array(duo_pro_trial_widget_attribute_keys) }
-      end
-
-      context 'when eligible for duo enterprise widget' do
-        let(:current_group) { build(:group) }
-        let(:duo_enterprise_trial_widget_attribute_keys) { [:trial_widget_data_attrs] }
-        let(:add_on_purchase) do
-          build(:gitlab_subscription_add_on_purchase, :duo_enterprise, :active_trial, namespace: current_group)
-        end
-
-        before do
-          build(:gitlab_subscription, :ultimate, namespace: current_group)
-
-          allow(GitlabSubscriptions::Trials::DuoEnterprise)
-            .to receive(:any_add_on_purchase_for_namespace).with(current_group).and_return(add_on_purchase)
-        end
-
-        it { is_expected.to match_array(duo_enterprise_trial_widget_attribute_keys) }
       end
 
       context 'when on premium trial' do
@@ -94,15 +51,6 @@ RSpec.describe GitlabSubscriptions::Trials::WidgetPresenter, feature_category: :
       end
 
       context 'when not eligible for widget' do
-        let(:add_on_purchase) do
-          build(:gitlab_subscription_add_on_purchase, :duo_enterprise, :active_trial, namespace: current_group)
-        end
-
-        before do
-          allow(GitlabSubscriptions::Trials::DuoEnterprise)
-            .to receive(:any_add_on_purchase_for_namespace).with(current_group).and_return(add_on_purchase)
-        end
-
         context 'when namespace is not present' do
           let(:current_group) { nil }
 
@@ -127,9 +75,7 @@ RSpec.describe GitlabSubscriptions::Trials::WidgetPresenter, feature_category: :
           it { is_expected.to match_array([]) }
         end
 
-        context 'when not eligible for either widget' do
-          let(:add_on_purchase) { nil }
-
+        context 'when not eligible for the ultimate trial widget' do
           it { is_expected.to match_array([]) }
         end
       end

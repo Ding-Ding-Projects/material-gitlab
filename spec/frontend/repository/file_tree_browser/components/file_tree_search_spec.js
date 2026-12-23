@@ -9,11 +9,12 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { Mousetrap } from '~/lib/mousetrap';
 import { FOCUS_FILE_TREE_BROWSER_FILTER_BAR, keysFor } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { useFileTreeBrowserVisibility } from '~/repository/stores/file_tree_browser_visibility';
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import HighlightedText from '~/vue_shared/components/highlighted_text.vue';
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle');
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
 
 describe('FileTreeSearch', () => {
   let wrapper;
@@ -70,8 +71,9 @@ describe('FileTreeSearch', () => {
   const triggerFilesLoad = async (mockFiles = defaultMockFiles) => {
     createComponent();
     axiosMock.onGet(`/namespace/project/-/files/master`).reply(200, mockFiles);
-    findSearchInput().trigger('focus');
+    await findSearchInput().setValue('a');
     await waitForPromises();
+    await findSearchInput().setValue('');
   };
 
   const triggerSearch = async (searchText) => {
@@ -84,23 +86,32 @@ describe('FileTreeSearch', () => {
       createComponent();
     });
 
-    it('focuses the search input field and triggers tracking event when shortcut is triggered and is enabled', () => {
-      shouldDisableShortcuts.mockReturnValue(false);
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+    describe('when shortcut is triggered and is enabled', () => {
+      let trackEventSpy;
 
-      const mousetrapInstance = wrapper.vm.mousetrap;
-      mousetrapInstance.trigger(keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR));
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(false);
 
-      expect(document.activeElement).toBe(findSearchInput().element);
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'focus_file_tree_browser_filter_bar_on_repository_page',
-        { label: 'shortcut' },
-        undefined,
-      );
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+        const mousetrapInstance = wrapper.vm.mousetrap;
+
+        mousetrapInstance.trigger(keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR));
+      });
+
+      it('focuses the search input field and triggers tracking event', () => {
+        expect(document.activeElement).toBe(findSearchInput().element);
+
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'focus_file_tree_browser_filter_bar_on_repository_page',
+          { label: 'shortcut' },
+          undefined,
+        );
+      });
     });
 
-    it('binds and unbinds mousetrap shortcut when shortcuts are enabled', () => {
-      shouldDisableShortcuts.mockReturnValue(false);
+    it('binds and unbinds mousetrap shortcut with shortcuts enabled', () => {
+      keyboardShortcutsDisabled.mockReturnValue(false);
       const bindSpy = jest.spyOn(Mousetrap.prototype, 'bind');
       const unbindSpy = jest.spyOn(Mousetrap.prototype, 'unbind');
       createComponent();
@@ -114,66 +125,89 @@ describe('FileTreeSearch', () => {
       expect(unbindSpy).toHaveBeenCalledWith(keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR));
     });
 
-    it('does not bind mousetrap shortcut when shortcuts are disabled', () => {
-      shouldDisableShortcuts.mockReturnValue(true);
-      const bindSpy = jest.spyOn(Mousetrap.prototype, 'bind');
-      createComponent();
+    describe('when shortcuts are disabled', () => {
+      let bindSpy;
 
-      expect(bindSpy).not.toHaveBeenCalledWith();
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(true);
+
+        bindSpy = jest.spyOn(Mousetrap.prototype, 'bind');
+
+        createComponent();
+      });
+
+      it('does not bind mousetrap shortcut', () => {
+        expect(bindSpy).not.toHaveBeenCalledWith(
+          keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR),
+          expect.any(Function),
+        );
+      });
+
+      it('does not set aria-keyshortcuts attribute', () => {
+        expect(findSearchInput().attributes('aria-keyshortcuts')).toBeUndefined();
+      });
     });
 
-    it('renders shortcut key and search input with correct aria-keyshortcuts when shortcuts are enabled', () => {
-      shouldDisableShortcuts.mockReturnValue(false);
-      createComponent();
+    describe('when shortcuts are enabled', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(false);
+        createComponent();
+      });
 
-      expect(findShortcutKey().text()).toBe(keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR)[0]);
-      expect(findSearchInput().attributes('aria-keyshortcuts')).toBe(
-        keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR)[0],
-      );
+      it('renders shortcut key and search input with correct aria-keyshortcuts', () => {
+        expect(findShortcutKey().text()).toBe(keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR)[0]);
+        expect(findSearchInput().attributes('aria-keyshortcuts')).toBe(
+          keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR)[0],
+        );
+      });
     });
 
     it('hides shortcut key after user enters text in the search input field', async () => {
-      shouldDisableShortcuts.mockReturnValue(false);
+      keyboardShortcutsDisabled.mockReturnValue(false);
       createComponent();
       await triggerSearch('users');
 
       expect(findShortcutKey().exists()).toBe(false);
     });
 
-    it('does not set aria-keyshortcuts attribute when shortcuts are disabled', () => {
-      shouldDisableShortcuts.mockReturnValue(true);
-      createComponent();
-
-      expect(findSearchInput().attributes('aria-keyshortcuts')).toBeUndefined();
-    });
-
     it('renders search input field', () => {
       expect(findSearchInput().exists()).toBe(true);
     });
 
-    it('does not render clear button when search is empty', () => {
+    it('does not render clear button if search is empty', () => {
       expect(findClearButton().exists()).toBe(false);
     });
 
-    it('does not render search panel when search is empty', () => {
+    it('does not render search panel if search is empty', () => {
       expect(findSearchPanel().exists()).toBe(false);
     });
 
-    it('shows clear button when search query is entered', async () => {
-      await triggerSearch('users');
+    describe('when search query is entered', () => {
+      beforeEach(async () => {
+        await triggerSearch('users');
+      });
 
-      expect(findClearButton().exists()).toBe(true);
+      it('shows clear button', () => {
+        expect(findClearButton().exists()).toBe(true);
+      });
     });
 
-    it('triggers tracking event when search input field gets focused', () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      findSearchInput().trigger('focus');
+    describe('when search input field gets focused', () => {
+      let trackEventSpy;
 
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'focus_file_tree_browser_filter_bar_on_repository_page',
-        { label: 'click' },
-        undefined,
-      );
+      beforeEach(() => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+        findSearchInput().trigger('focus');
+      });
+
+      it('triggers tracking event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'focus_file_tree_browser_filter_bar_on_repository_page',
+          { label: 'click' },
+          undefined,
+        );
+      });
     });
   });
 
@@ -209,7 +243,7 @@ describe('FileTreeSearch', () => {
       expect(findResultItems()).toHaveLength(20);
     });
 
-    it('clears results and hides search panel when search is cleared', async () => {
+    it('clears results and hides search panel after search is cleared', async () => {
       await triggerSearch('USER');
       expect(findResultItems()).toHaveLength(5);
 
@@ -218,17 +252,21 @@ describe('FileTreeSearch', () => {
       expect(findSearchPanel().exists()).toBe(false);
     });
 
-    it('displays "No results found" message when no results', async () => {
-      await triggerSearch('aalldlldlf');
+    describe('when no results', () => {
+      beforeEach(async () => {
+        await triggerSearch('aalldlldlf');
+      });
 
-      expect(wrapper.text()).toContain('No results found');
+      it('displays "No results found" message', () => {
+        expect(wrapper.text()).toContain('No results found');
+      });
     });
 
-    it('does not show search panel when input is focused but empty', () => {
+    it('does not show search panel if input is focused but empty', () => {
       expect(findSearchPanel().exists()).toBe(false);
     });
 
-    it('hides search panel and clears input field and focuses it when clear button is clicked', async () => {
+    it('hides search panel and clears input field and focuses it on clear button click', async () => {
       await triggerSearch('aalldlldlf');
 
       expect(findSearchInput().element.value).toBe('aalldlldlf');
@@ -249,40 +287,60 @@ describe('FileTreeSearch', () => {
       expect(highlightedTexts.at(0).props('match')).toBe('user');
     });
 
-    it('navigates to file path, clears input and hides search panel when search result file is clicked', async () => {
-      await triggerSearch('user');
+    describe('when search result file is clicked', () => {
+      beforeEach(async () => {
+        await triggerSearch('user');
 
-      const firstResultItem = findResultItems().at(0);
-      firstResultItem.find('button').trigger('click');
-      await nextTick();
+        const firstResultItem = findResultItems().at(0);
 
-      expect(mockRouter.push).toHaveBeenCalledWith(
-        '/-/blob/master/app/models/user.rb?ref_type=heads',
-      );
-      expect(findSearchInput().element.value).toBe('');
-      expect(findSearchPanel().exists()).toBe(false);
+        firstResultItem.find('button').trigger('click');
+
+        await nextTick();
+      });
+
+      it('navigates to file path, clears input and hides search panel', () => {
+        expect(mockRouter.push).toHaveBeenCalledWith(
+          '/-/blob/master/app/models/user.rb?ref_type=heads',
+        );
+
+        expect(findSearchInput().element.value).toBe('');
+
+        expect(findSearchPanel().exists()).toBe(false);
+      });
     });
 
-    it('calls resetFileTreeBrowserAllStates when search result file is clicked and peek is on', async () => {
-      ftbVisibilityStore.fileTreeBrowserIsPeekOn = true;
+    describe('when search result file is clicked and peek is on', () => {
+      beforeEach(async () => {
+        ftbVisibilityStore.fileTreeBrowserIsPeekOn = true;
 
-      await triggerSearch('user');
+        await triggerSearch('user');
 
-      const firstResultItem = findResultItems().at(0);
-      firstResultItem.find('button').trigger('click');
-      await nextTick();
+        const firstResultItem = findResultItems().at(0);
 
-      expect(ftbVisibilityStore.resetFileTreeBrowserAllStates).toHaveBeenCalled();
+        firstResultItem.find('button').trigger('click');
+
+        await nextTick();
+      });
+
+      it('calls resetFileTreeBrowserAllStates', () => {
+        expect(ftbVisibilityStore.resetFileTreeBrowserAllStates).toHaveBeenCalled();
+      });
     });
 
-    it('does not call resetFileTreeBrowserAllStates when search result file is clicked but peek is off', async () => {
-      await triggerSearch('user');
+    describe('when search result file is clicked but peek is off', () => {
+      beforeEach(async () => {
+        await triggerSearch('user');
 
-      const firstResultItem = findResultItems().at(0);
-      firstResultItem.find('button').trigger('click');
-      await nextTick();
+        const firstResultItem = findResultItems().at(0);
 
-      expect(ftbVisibilityStore.resetFileTreeBrowserAllStates).not.toHaveBeenCalled();
+        firstResultItem.find('button').trigger('click');
+
+        await nextTick();
+      });
+
+      it('does not call resetFileTreeBrowserAllStates', () => {
+        expect(ftbVisibilityStore.resetFileTreeBrowserAllStates).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -320,54 +378,83 @@ describe('FileTreeSearch', () => {
       expect(document.activeElement).toBe(findResultItems().at(0).element);
     });
 
-    it('focus stays on last search result item when pressing arrow down key on it', async () => {
-      await triggerSearch('users_controller');
+    describe('when pressing arrow down key on the last search result item', () => {
+      beforeEach(async () => {
+        await triggerSearch('users_controller');
 
-      findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
-      findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
-      findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
-      await nextTick();
+        findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
 
-      expect(document.activeElement).toBe(findResultItems().at(1).element);
+        findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
+
+        findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
+
+        await nextTick();
+      });
+
+      it('focus stays on last search result item', () => {
+        expect(document.activeElement).toBe(findResultItems().at(1).element);
+      });
     });
 
-    it('focus moves to search input when pressing arrow up key on first search result item', async () => {
-      await triggerSearch('users_controller');
+    describe('when pressing arrow up key on first search result item', () => {
+      beforeEach(async () => {
+        await triggerSearch('users_controller');
 
-      findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
-      findSearchPanel().trigger('keydown', { key: 'ArrowUp' });
-      await nextTick();
+        findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
 
-      expect(document.activeElement).toBe(findSearchInput().element);
+        findSearchPanel().trigger('keydown', { key: 'ArrowUp' });
+
+        await nextTick();
+      });
+
+      it('focus moves to search input', () => {
+        expect(document.activeElement).toBe(findSearchInput().element);
+      });
     });
 
-    it('focus stays on search input when pressing arrow up key while search input is already focused', async () => {
-      await triggerSearch('users_controller');
+    describe('when pressing arrow up key while search input is already focused', () => {
+      beforeEach(async () => {
+        await triggerSearch('users_controller');
 
-      findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
-      findSearchPanel().trigger('keydown', { key: 'ArrowUp' });
-      findSearchPanel().trigger('keydown', { key: 'ArrowUp' });
-      await nextTick();
+        findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
 
-      expect(document.activeElement).toBe(findSearchInput().element);
+        findSearchPanel().trigger('keydown', { key: 'ArrowUp' });
+
+        findSearchPanel().trigger('keydown', { key: 'ArrowUp' });
+
+        await nextTick();
+      });
+
+      it('focus stays on search input', () => {
+        expect(document.activeElement).toBe(findSearchInput().element);
+      });
     });
 
-    it('navigates to file path, clears input and hides search panel when enter is clicked on result item', async () => {
-      await triggerSearch('user');
+    describe('when enter is clicked on result item', () => {
+      beforeEach(async () => {
+        await triggerSearch('user');
 
-      findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
-      findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
-      findSearchPanel().trigger('keydown', { key: 'Enter' });
-      await nextTick();
+        findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
 
-      expect(mockRouter.push).toHaveBeenCalledWith(
-        '/-/blob/master/spec/models/user_spec.rb?ref_type=heads',
-      );
-      expect(findSearchInput().element.value).toBe('');
-      expect(findSearchPanel().exists()).toBe(false);
+        findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
+
+        findSearchPanel().trigger('keydown', { key: 'Enter' });
+
+        await nextTick();
+      });
+
+      it('navigates to file path, clears input and hides search panel', () => {
+        expect(mockRouter.push).toHaveBeenCalledWith(
+          '/-/blob/master/spec/models/user_spec.rb?ref_type=heads',
+        );
+
+        expect(findSearchInput().element.value).toBe('');
+
+        expect(findSearchPanel().exists()).toBe(false);
+      });
     });
 
-    it('resets focus when search results change', async () => {
+    it('resets focus on search results change', async () => {
       await triggerSearch('user');
 
       findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
@@ -380,27 +467,42 @@ describe('FileTreeSearch', () => {
       expect(document.activeElement).not.toBe(findResultItems().at(0).element);
     });
 
-    it('clears search input, hides panel and keep focus on input on escape key press when input is focused', async () => {
-      await triggerSearch('user');
+    describe('when input is focused', () => {
+      beforeEach(async () => {
+        await triggerSearch('user');
 
-      findSearchInput().trigger('keydown', { key: 'Escape' });
-      await nextTick();
+        findSearchInput().trigger('keydown', { key: 'Escape' });
 
-      expect(findSearchInput().element.value).toBe('');
-      expect(findSearchPanel().exists()).toBe(false);
-      expect(document.activeElement).toBe(findSearchInput().element);
+        await nextTick();
+      });
+
+      it('clears search input, hides panel and keep focus on input on escape key press', () => {
+        expect(findSearchInput().element.value).toBe('');
+
+        expect(findSearchPanel().exists()).toBe(false);
+
+        expect(document.activeElement).toBe(findSearchInput().element);
+      });
     });
 
-    it('clears search input, hides panel and keep focus on input on escape key press when result item is focused', async () => {
-      await triggerSearch('user');
+    describe('when result item is focused', () => {
+      beforeEach(async () => {
+        await triggerSearch('user');
 
-      findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
-      findSearchPanel().trigger('keydown', { key: 'Escape' });
-      await nextTick();
+        findSearchPanel().trigger('keydown', { key: 'ArrowDown' });
 
-      expect(findSearchInput().element.value).toBe('');
-      expect(findSearchPanel().exists()).toBe(false);
-      expect(document.activeElement).toBe(findSearchInput().element);
+        findSearchPanel().trigger('keydown', { key: 'Escape' });
+
+        await nextTick();
+      });
+
+      it('clears search input, hides panel and keep focus on input on escape key press', () => {
+        expect(findSearchInput().element.value).toBe('');
+
+        expect(findSearchPanel().exists()).toBe(false);
+
+        expect(document.activeElement).toBe(findSearchInput().element);
+      });
     });
   });
 
@@ -417,35 +519,77 @@ describe('FileTreeSearch', () => {
       expect(axiosMock.history.get).toHaveLength(0);
     });
 
-    it('loads files on search input focus only once', async () => {
+    it('does not load files on search input focus', async () => {
+      findSearchInput().trigger('focus');
+      findSearchInput().trigger('blur');
       findSearchInput().trigger('focus');
       await waitForPromises();
 
-      findSearchInput().trigger('focus');
+      expect(axiosMock.history.get).toHaveLength(0);
+    });
+
+    it('loads files on the first search input only once', async () => {
+      await triggerSearch('u');
+      await triggerSearch('us');
+      await waitForPromises();
+
+      await triggerSearch('use');
       await waitForPromises();
 
       expect(axiosMock.history.get).toHaveLength(1);
       expect(axiosMock.history.get[0].url).toBe('/namespace/project/-/files/master');
     });
 
-    it('hides loading icon after files are loaded', async () => {
-      await findSearchInput().trigger('focus');
+    it('shows loading icon until files are loaded, then shows results for the query', async () => {
+      await triggerSearch('users');
+
+      expect(findLoadingIcon().exists()).toBe(true);
+
       await waitForPromises();
 
       expect(findLoadingIcon().exists()).toBe(false);
+      expect(findResultItems()).toHaveLength(4);
     });
 
     it('displays error message while searching if the files fails to load', async () => {
       createComponent();
 
       axiosMock.onGet(`/namespace/project/-/files/master`).reply(500);
-      findSearchInput().trigger('focus');
-      await waitForPromises();
-
       await triggerSearch('users');
+      await waitForPromises();
 
       expect(findLoadErrorMessage().text()).toBe('Something went wrong while loading the files');
       expect(findResultsList().exists()).toBe(false);
+    });
+
+    it('retries loading files on the next search input after a failure', async () => {
+      axiosMock.onGet(`/namespace/project/-/files/master`).reply(500);
+      await triggerSearch('user');
+      await waitForPromises();
+
+      axiosMock.onGet(`/namespace/project/-/files/master`).reply(200, defaultMockFiles);
+      await triggerSearch('users');
+      await waitForPromises();
+
+      expect(axiosMock.history.get).toHaveLength(2);
+      expect(findResultItems()).toHaveLength(4);
+    });
+
+    describe('with a relative URL root', () => {
+      useConfigurePathHelpers('/gitlab');
+
+      beforeEach(() => {
+        axiosMock = new AxiosMockAdapter(axios);
+        axiosMock.onGet(`/gitlab/namespace/project/-/files/master`).reply(200, defaultMockFiles);
+      });
+
+      it('requests the file list under the relative URL root', async () => {
+        await triggerSearch('users');
+        await waitForPromises();
+
+        expect(axiosMock.history.get).toHaveLength(1);
+        expect(axiosMock.history.get[0].url).toBe('/gitlab/namespace/project/-/files/master');
+      });
     });
   });
 });

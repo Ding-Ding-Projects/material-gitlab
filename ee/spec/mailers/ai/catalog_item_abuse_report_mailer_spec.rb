@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::CatalogItemAbuseReportMailer, feature_category: :workflow_catalog do
+RSpec.describe Ai::CatalogItemAbuseReportMailer, feature_category: :ai_catalog_curation do
   include EmailSpec::Matchers
 
   let_it_be(:reporter) { build_stubbed(:user, username: 'reporter_user') }
@@ -67,48 +67,73 @@ RSpec.describe Ai::CatalogItemAbuseReportMailer, feature_category: :workflow_cat
       it { is_expected.not_to have_body_text 'This item contains offensive material' }
     end
 
-    context 'when item is a flow' do
-      let_it_be(:flow_item) { build_stubbed(:ai_catalog_flow) }
+    describe 'item types' do
+      item_types = {
+        agent: { mutation: 'aiCatalogAgentDelete', url_segment: 'agents' },
+        flow: { mutation: 'aiCatalogFlowDelete', url_segment: 'flows' },
+        third_party_flow: { mutation: 'aiCatalogThirdPartyFlowDelete', url_segment: 'agents' },
+        skill: { mutation: nil, url_segment: 'skills' },
+        software_factory: { mutation: nil, url_segment: nil }
+      }
 
-      let(:args) do
-        {
-          item_id: flow_item.id,
-          reason: 'Inappropriate content'
-        }
+      it 'covers every storable item type' do
+        expect(item_types.keys.map(&:to_s))
+          .to match_array(Ai::Catalog::Item.item_types.keys - ['foundational_agent'])
       end
 
-      before do
-        allow(Ai::Catalog::Item).to receive(:find_by_id).with(flow_item.id).and_return(flow_item)
+      it 'has an item URL for every type with a delete mutation' do
+        items = described_class::MUTATION_NAMES.keys.map { |type| build_stubbed(:ai_catalog_item, type) }
+
+        expect(items).to all(satisfy { |item| Gitlab::UrlBuilder.build(item).present? })
       end
 
-      it { is_expected.to have_body_text 'aiCatalogFlowDelete' }
+      item_types.each do |item_type, expected|
+        context "when item is a #{item_type}" do
+          let(:item) { build_stubbed(:ai_catalog_item, item_type) }
+          let(:args) { { item_id: item.id, reason: 'Inappropriate content' } }
+          let(:body) { email.body.encoded }
+          let(:html_body) { email.html_part.body.encoded }
+          let(:text_body) { email.text_part.body.encoded }
 
-      it 'includes flow URL in email body' do
-        expected_url = "#{Settings.gitlab['url']}/explore/ai-catalog/flows/#{flow_item.id}"
-        expect(email.body.encoded).to include(expected_url)
-      end
-    end
+          before do
+            allow(Ai::Catalog::Item).to receive(:find_by_id).with(item.id).and_return(item)
+          end
 
-    context 'when item is a third_party_flow' do
-      let_it_be(:third_party_flow_item) { build_stubbed(:ai_catalog_third_party_flow) }
+          it 'renders both parts', :aggregate_failures do
+            expect(email).to deliver_to('admin@example.com')
+            expect(email).to have_subject("ATTENTION: #{item.name} flagged")
+            expect(html_body).to include("(ID: #{item.id})")
+            expect(text_body).to include("(ID: #{item.id})")
+          end
 
-      let(:args) do
-        {
-          item_id: third_party_flow_item.id,
-          reason: 'Inappropriate content'
-        }
-      end
+          if expected[:url_segment]
+            it 'includes the item URL in both parts', :aggregate_failures do
+              url = "#{Settings.gitlab['url']}/explore/ai-catalog/#{expected[:url_segment]}/#{item.id}"
 
-      before do
-        allow(Ai::Catalog::Item).to receive(:find_by_id).with(third_party_flow_item.id)
-          .and_return(third_party_flow_item)
-      end
+              expect(html_body).to include(url)
+              expect(text_body).to include(url)
+            end
+          else
+            it 'leaves out the item link' do
+              expect(body).not_to include('/explore/ai-catalog/')
+            end
+          end
 
-      it { is_expected.to have_body_text 'aiCatalogThirdPartyFlowDelete' }
-
-      it 'includes third party flow URL in email body' do
-        expected_url = "#{Settings.gitlab['url']}/explore/ai-catalog/agents/#{third_party_flow_item.id}"
-        expect(email.body.encoded).to include(expected_url)
+          if expected[:mutation]
+            it 'includes the delete instructions', :aggregate_failures do
+              expect(body).to include('To delete the item from the UI:', expected[:mutation])
+              expect(body).not_to include('published from the repository of the project')
+            end
+          else
+            it 'includes the repository note instead of delete instructions', :aggregate_failures do
+              expect(body).to include(
+                'published from the repository of the project',
+                Gitlab::UrlBuilder.build(item.project)
+              )
+              expect(body).not_to include('To delete the item from the UI:', 'mutation ai_catalog_item_delete')
+            end
+          end
+        end
       end
     end
 

@@ -2,7 +2,7 @@
 data_category: optional
 key_path: redis_hll_counters.testing.i_testing_full_code_quality_report_total
 description: Count of unique users who visit the full code quality report
-product_group: static_analysis
+product_group: code_scanning
 product_categories:
 - code_quality
 value_type: number

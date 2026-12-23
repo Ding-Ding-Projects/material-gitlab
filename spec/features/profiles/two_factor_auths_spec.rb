@@ -7,7 +7,6 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
   include Features::TwoFactorHelpers
 
   context 'when signed in' do
-    let(:current_organization) { user.organization }
     let(:invalid_current_pwd_msg) { 'You must provide a valid current password.' }
 
     before do
@@ -22,7 +21,7 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
 
         otp_authenticator_registration(user.current_otp, '123')
 
-        expect(page).to have_selector('.gl-alert-title', text: invalid_current_pwd_msg, count: 1)
+        expect(page).to have_css('.gl-alert-title', text: invalid_current_pwd_msg, count: 1)
 
         otp_authenticator_registration(user.reload.current_otp, user.password)
 
@@ -89,7 +88,7 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
 
           it 'does not render an alert for administrator users' do
             visit profile_two_factor_auth_path
-            expect(page).not_to have_content('Administrator users are required to enable two-factor authentication (2FA) for their account. You need to do this before ')
+            expect(page).to have_no_content('Administrator users are required to enable two-factor authentication (2FA) for their account. You need to do this before ')
           end
         end
       end
@@ -169,7 +168,7 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
         find_button(_('Delete one-time password authenticator')).click
         modal_submit('wrong_password')
 
-        expect(page).to have_selector('.gl-alert-title', text: invalid_current_pwd_msg, count: 1)
+        expect(page).to have_css('.gl-alert-title', text: invalid_current_pwd_msg, count: 1)
 
         find_button(_('Delete one-time password authenticator')).click
         modal_submit(user.password)
@@ -183,7 +182,7 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
         click_button _('Disable 2FA')
         modal_submit('wrong_password')
 
-        expect(page).to have_selector('.gl-alert-title', text: invalid_current_pwd_msg, count: 1)
+        expect(page).to have_css('.gl-alert-title', text: invalid_current_pwd_msg, count: 1)
 
         click_button _('Disable 2FA')
         modal_submit(user.password)
@@ -197,7 +196,7 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
         click_button _('Regenerate recovery codes')
         modal_submit('wrong_password')
 
-        expect(page).to have_selector('.gl-alert-title', text: invalid_current_pwd_msg, count: 1)
+        expect(page).to have_css('.gl-alert-title', text: invalid_current_pwd_msg, count: 1)
 
         click_button _('Regenerate recovery codes')
         modal_submit(user.password)
@@ -262,7 +261,13 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
           visit profile_two_factor_auth_path
           expect_user_cannot_visit_group_path_without_enabling_2fa(group_name)
 
-          click_link _('Leave group')
+          accept_gl_confirm(
+            format(s_('GroupsTree|Are you sure you want to leave "%{fullName}"?'),
+              fullName: group_require_2fa.full_name),
+            button_text: _('Leave group')
+          ) do
+            click_link _('Leave group')
+          end
 
           expect(page).to have_current_path(dashboard_groups_path, ignore_query: true)
           expect(page).to have_content(
@@ -310,7 +315,7 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
       it 'does not show the email OTP section' do
         visit profile_two_factor_auth_path
 
-        expect(page).not_to have_content('Email one-time password (email OTP)')
+        expect(page).to have_no_content('Email one-time password (email OTP)')
       end
 
       context 'when email_otp_enabled application setting is enabled' do
@@ -366,7 +371,7 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
             visit profile_two_factor_auth_path
 
             expect(page).to have_checked_field('Enable email OTP')
-            expect(page).not_to have_content('You can skip email verification for now')
+            expect(page).to have_no_content('You can skip email verification for now')
           end
         end
 
@@ -426,7 +431,7 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
       expect(page).to have_content('One or more groups require you to add 2FA to your account')
       find('summary', text: _('Review and leave groups')).click
       within_testid('two-factor-groups-notification') do
-        expect(page).to have_link(group_name)
+        expect(page).to have_text(group_name)
       end
     end
   end

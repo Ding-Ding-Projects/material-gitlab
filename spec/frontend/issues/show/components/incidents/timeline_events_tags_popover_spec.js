@@ -25,12 +25,16 @@ describe('TimelineEventsTagsPopover component', () => {
   const findDocumentationLink = () => findPopover().findComponent(GlLink);
 
   describe('question icon', () => {
-    it('should open a popover with a link when hovered', async () => {
-      findQuestionIcon().vm.$emit('hover');
-      await nextTick();
+    describe('when hovered', () => {
+      beforeEach(async () => {
+        findQuestionIcon().vm.$emit('hover');
+        await nextTick();
+      });
 
-      expect(findPopover().exists()).toBe(true);
-      expect(findDocumentationLink().exists()).toBe(true);
+      it('should open a popover with a link', () => {
+        expect(findPopover().exists()).toBe(true);
+        expect(findDocumentationLink().exists()).toBe(true);
+      });
     });
   });
 

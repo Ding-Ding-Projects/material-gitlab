@@ -23,6 +23,24 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
       get api("/projects/#{project.id}/deployments", user), params: params
     end
 
+    describe 'mcp route setting' do
+      subject { perform_request }
+
+      it_behaves_like 'an endpoint with mcp route setting', :list_deployments,
+        expected_params: [
+          :id, :environment, :status, :order_by, :sort, :updated_after, :updated_before,
+          :finished_after, :finished_before, :page, :per_page
+        ],
+        expected_response_fields: %w[
+          id iid ref sha status created_at updated_at user.username environment.id environment.name
+          deployable.id deployable.name deployable.status deployable.pipeline.id
+        ]
+    end
+
+    it 'declares every MCP response field in the deployment schema' do
+      expect(described_class::MCP_DEPLOYMENT_FIELDS).to all(be_in_response_schema('public_api/v4/deployment'))
+    end
+
     it_behaves_like 'authorizing granular token permissions', :read_deployment do
       let(:boundary_object) { project }
       let(:request) { get api("/projects/#{project.id}/deployments", personal_access_token: pat) }
@@ -176,6 +194,20 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     let_it_be(:deployment_with_bridge) { create(:deployment, :with_bridge, :success) }
     let_it_be(:deployment_with_build) { create(:deployment, :success) }
 
+    describe 'mcp route setting' do
+      subject { get api("/projects/#{project.id}/deployments/#{deployment_with_build.id}", user) }
+
+      let(:project) { deployment_with_build.environment.project }
+
+      it_behaves_like 'an endpoint with mcp route setting', :get_deployment,
+        expected_params: [:id, :deployment_id],
+        expected_response_fields: %w[
+          id iid ref sha status created_at updated_at user.username environment.id environment.name
+          deployable.id deployable.name deployable.status deployable.pipeline.id
+          pending_approval_count approval_summary
+        ]
+    end
+
     it_behaves_like 'authorizing granular token permissions', :read_deployment do
       let(:project) { deployment_with_build.environment.project }
       let(:boundary_object) { project }
@@ -198,6 +230,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
           get api("/projects/#{project.id}/deployments/#{deployment.id}", user)
 
           expect(response).to have_gitlab_http_status(:ok)
+          expect(response).to match_response_schema('public_api/v4/deployment')
           expect(json_response['sha']).to match(/\A\h{40}\z/)
           expect(json_response['id']).to eq(deployment.id)
         end
@@ -443,11 +476,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     end
 
     context 'as a developer' do
-      let(:developer) { create(:user) }
-
-      before do
-        project.add_developer(developer)
-      end
+      let(:developer) { create(:user, developer_of: project) }
 
       it 'creates a new deployment' do
         post(
@@ -634,11 +663,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     end
 
     context 'as a developer' do
-      let(:developer) { create(:user) }
-
-      before do
-        project.add_developer(developer)
-      end
+      let(:developer) { create(:user, developer_of: project) }
 
       it 'returns a 403 when updating a deployment with a build' do
         deploy.update!(deployable: build)
@@ -740,11 +765,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     end
 
     context 'as a developer' do
-      let(:developer) { create(:user) }
-
-      before do
-        project.add_developer(developer)
-      end
+      let(:developer) { create(:user, developer_of: project) }
 
       it 'is forbidden' do
         delete api("/projects/#{project.id}/deployments/#{deploy.id}", developer)
@@ -856,6 +877,70 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response).to eq([])
         end
+      end
+    end
+  end
+
+  describe 'with an ai_workflows OAuth token' do
+    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:environment) { create(:environment, project: project) }
+    let_it_be(:deployment) do
+      create(:deployment, :success, project: project, environment: environment, deployable: nil, sha: project.commit.sha)
+    end
+
+    let(:token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+    let(:deployments_path) { "/projects/#{project.id}/deployments" }
+    let(:deployment_path) { "#{deployments_path}/#{deployment.id}" }
+
+    describe 'reading deployments' do
+      it 'lists deployments' do
+        get api(deployments_path, oauth_access_token: token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(deployment.id)
+      end
+
+      it 'shows a deployment' do
+        get api(deployment_path, oauth_access_token: token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['id']).to eq(deployment.id)
+      end
+
+      it 'lists the merge requests of a deployment' do
+        get api("#{deployment_path}/merge_requests", oauth_access_token: token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to eq([])
+      end
+    end
+
+    describe 'writing deployments' do
+      it 'rejects create with insufficient_scope and creates nothing' do
+        expect do
+          post api(deployments_path, oauth_access_token: token),
+            params: { environment: 'production', sha: project.commit.sha, ref: 'master', tag: false, status: 'success' }
+        end.not_to change { Deployment.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_scope')
+      end
+
+      it 'rejects update with insufficient_scope and keeps the status' do
+        expect do
+          put api(deployment_path, oauth_access_token: token), params: { status: 'failed' }
+        end.not_to change { deployment.reload.status }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_scope')
+      end
+
+      it 'rejects delete with insufficient_scope and keeps the deployment' do
+        expect { delete api(deployment_path, oauth_access_token: token) }
+          .not_to change { Deployment.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_scope')
       end
     end
   end

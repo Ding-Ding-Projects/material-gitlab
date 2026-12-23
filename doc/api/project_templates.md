@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project templates API
 ---
 
@@ -53,7 +53,8 @@ following response attributes:
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/templates/licenses"
 ```
 
@@ -130,6 +131,7 @@ Supported attributes:
 | `fullname`                   | string            | No       | Full name of the copyright holder to use when expanding placeholders in the template. Affects only licenses. |
 | `project`                    | string            | No       | Project name to use when expanding placeholders in the template. Affects only licenses. |
 | `source_template_project_id` | integer           | No       | Project ID where a given template is being stored. Helpful when multiple templates from different projects have the same name. If multiple templates have the same name, the match from closest ancestor is returned if `source_template_project_id` is not specified. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the
 following response attributes:
@@ -147,11 +149,13 @@ following response attributes:
 | `permissions` | array    | Array of license permissions. Available for licenses only.   |
 | `popular`     | boolean  | If `true`, indicates this is a popular license. Available for licenses only. |
 | `source_url`  | string   | URL to the license source. Available for licenses only.      |
+{.sortable}
 
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/templates/dockerfiles/Binary"
 ```
 
@@ -167,7 +171,8 @@ Example response (Dockerfile):
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/templates/licenses/mit"
 ```
 

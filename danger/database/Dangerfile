@@ -20,7 +20,15 @@ changes are reviewed, take the following steps:
    If the merge request modifies database files, Danger will do this for you.
 1. Prepare your MR for database review according to the
    [docs](https://docs.gitlab.com/development/database_review/#how-to-prepare-the-merge-request-for-a-database-review).
-1. Assign and mention the database reviewer suggested by Reviewer Roulette.
+1. Assign and mention the suggested database reviewer below. If this merge request also needs a
+   backend review, request the database review after the backend reviewer approves. See
+   [when to request a database review](https://docs.gitlab.com/development/database_review/#when-to-request-a-database-review).
+MSG
+
+DB_SUGGESTION_MESSAGE = <<~MSG
+| Reviewer | Maintainer |
+| -------- | ---------- |
+| %<reviewer>s | %<maintainer>s |
 MSG
 
 DB_FILES_MESSAGE = <<~MSG
@@ -53,24 +61,30 @@ DATABASE_TESTING_RUN_LABEL = 'database-testing-automation'
 PIPELINE_ALL_E2E_LABEL = 'pipeline:run-all-e2e'
 COMMUNITY_CONTRIBUTION_LABEL = 'Community contribution'
 
-non_geo_db_schema_updated = !git.modified_files.grep(%r{\Adb/structure\.sql}).empty?
-geo_db_schema_updated = !git.modified_files.grep(%r{\Aee/db/geo/structure\.sql}).empty?
+def database_role_note(person, role)
+  person&.markdown_name(author: roulette.team_mr_author) || "No #{role} available"
+end
 
-non_geo_migration_created = !git.added_files.grep(%r{\A(db/(post_)?migrate)/}).empty?
-geo_migration_created = !git.added_files.grep(%r{\Aee/db/geo/(post_)?migrate/}).empty?
+non_geo_db_schema_updated = !helper.modified_files.grep(%r{\Adb/structure\.sql}).empty?
+geo_db_schema_updated = !helper.modified_files.grep(%r{\Aee/db/geo/structure\.sql}).empty?
 
-non_geo_migration_deleted = !git.deleted_files.grep(%r{\A(db/(post_)?migrate)/}).empty?
-geo_migration_deleted = !git.deleted_files.grep(%r{\Aee/db/geo/(post_)?migrate/}).empty?
+non_geo_migration_created = !helper.added_files.grep(%r{\A(db/(post_)?migrate)/}).empty?
+geo_migration_created = !helper.added_files.grep(%r{\Aee/db/geo/(post_)?migrate/}).empty?
+
+non_geo_migration_deleted = !helper.deleted_files.grep(%r{\A(db/(post_)?migrate)/}).empty?
+geo_migration_deleted = !helper.deleted_files.grep(%r{\Aee/db/geo/(post_)?migrate/}).empty?
 
 format_str = helper.ci? ? SCHEMA_NOT_UPDATED_MESSAGE_FULL : SCHEMA_NOT_UPDATED_MESSAGE_SHORT
 
 if stable_branch.valid_stable_branch?
-  database.check_migration_type_on_stable_branch(git.added_files)
+  database.check_migration_type_on_stable_branch(helper.added_files)
   return
 end
 
 database.check_prevent_index_creation_disabled(helper.all_changed_files)
 database.check_prevent_column_addition_disabled(helper.all_changed_files)
+database.check_not_null_column_disabled(helper.all_changed_files)
+database.check_deleted_migrations(helper.deleted_files)
 
 if non_geo_migration_created && !non_geo_db_schema_updated
   warn format(format_str, migrations: 'migrations', schema: helper.html_link("db/structure.sql"))
@@ -98,6 +112,11 @@ if helper.mr_labels.include?('database') || database.changes.any?
 
   markdown(DB_MESSAGE)
 
+  spin = database.database_reviewer_spin
+  markdown(format(DB_SUGGESTION_MESSAGE,
+    reviewer: database_role_note(spin&.reviewer, :reviewer),
+    maintainer: database_role_note(spin&.maintainer, :maintainer)))
+
   db_paths_to_review = database.changed_database_paths
 
   if db_paths_to_review.any?
@@ -111,7 +130,7 @@ end
 
 cutoff = Date.today - 21 # Three weeks ago
 
-old_migrations = database.find_migration_files_before(git.added_files, cutoff)
+old_migrations = database.find_migration_files_before(helper.added_files, cutoff)
 
 if old_migrations.any?
   warn format(DB_OLD_MIGRATIONS_MESSAGE, old_migrations: old_migrations.map { |m| "* #{m}" }.join("\n"))

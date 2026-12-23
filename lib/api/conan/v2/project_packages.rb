@@ -65,25 +65,19 @@ module API
           end
           strong_memoize_attr :package_revision
 
-          def v1_revisions_backward_compatibility_enabled?
-            Feature.enabled?(:packages_conan_v1_revisions_backward_compatibility, project)
-          end
-
           def default_recipe_revision?
             params[:recipe_revision] == ::Packages::Conan::FileMetadatum::DEFAULT_REVISION
           end
 
-          # v1 packages have files but no recipe/package revision records. We only fall back
-          # to the default "0" revision when installable v1 files exist, so files that are
-          # pending destruction or errored cannot advertise a phantom revision.
+          # @note v1 packages have files but no revision records. Fall back to the default "0" revision only
+          #   when installable v1 files exist, so files pending destruction or errored can't advertise
+          #   a phantom revision.
           def v1_recipe_revision_fallback?
-            v1_revisions_backward_compatibility_enabled? &&
-              package.installable_package_files.without_conan_recipe_revision.exists?
+            package.installable_package_files.without_conan_recipe_revision.exists?
           end
 
           def v1_package_revision_fallback?
-            v1_revisions_backward_compatibility_enabled? &&
-              default_recipe_revision? &&
+            default_recipe_revision? &&
               package.installable_package_files
                 .with_conan_package_reference(params[:conan_package_reference])
                 .without_conan_recipe_revision
@@ -113,7 +107,7 @@ module API
         end
 
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
         end
 
         resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -121,13 +115,14 @@ module API
             include ::API::Concerns::Packages::Conan::SharedEndpoints
             params do
               requires :package_name, type: String, regexp: PACKAGE_COMPONENT_REGEX,
-                desc: 'Package name', documentation: { example: 'my-package' }
+                desc: 'Name of the package.', documentation: { example: 'my-package' }
               requires :package_version, type: String, regexp: PACKAGE_COMPONENT_REGEX,
-                desc: 'Package version', documentation: { example: '1.0' }
+                desc: 'Version of the package.', documentation: { example: '1.0' }
               requires :package_username, type: String, regexp: CONAN_REVISION_USER_CHANNEL_REGEX,
-                desc: 'Package username', documentation: { example: 'my-group+my-project' }
+                desc: 'Conan username of the package. This is the `+`-separated full path of the ' \
+                  'project.', documentation: { example: 'my-group+my-project' }
               requires :package_channel, type: String, regexp: CONAN_REVISION_USER_CHANNEL_REGEX,
-                desc: 'Package channel', documentation: { example: 'stable' }
+                desc: 'Channel of the package.', documentation: { example: 'stable' }
             end
             namespace 'conans/:package_name/:package_version/:package_username/:package_channel',
               requirements: PACKAGE_REQUIREMENTS do
@@ -184,7 +179,7 @@ module API
                 end
                 params do
                   requires :recipe_revision, type: String, regexp: Gitlab::Regex.conan_revision_regex_combined,
-                    desc: 'Recipe revision', documentation: { example: 'df28fd816be3a119de5ce4d374436b25' }
+                    desc: 'Revision of the recipe.', documentation: { example: 'df28fd816be3a119de5ce4d374436b25' }
                 end
                 namespace ':recipe_revision' do
                   desc 'Delete recipe revision' do
@@ -205,7 +200,7 @@ module API
                     permissions: :delete_conan_package, boundary_type: :project
 
                   delete urgency: :low do
-                    authorize_destroy_package!(project)
+                    authorize_delete_package!(project)
 
                     not_found!('Package') unless package
 
@@ -256,7 +251,7 @@ module API
                     end
 
                     params do
-                      requires :file_name, type: String, desc: 'Package file name', values: CONAN_FILES,
+                      requires :file_name, type: String, desc: 'Name of the package file.', values: CONAN_FILES,
                         documentation: { example: 'conanfile.py' }
                     end
                     namespace ':file_name', requirements: FILE_NAME_REQUIREMENTS do
@@ -332,7 +327,9 @@ module API
 
                   desc 'Retrieve package references metadata by recipe revision' do
                     detail 'Retrieves the metadata for all package references associated with a specified recipe ' \
-                      'revision. This feature was introduced in GitLab 18.1.'
+                      'revision. The response maps each package reference to its metadata: `settings`, the build ' \
+                      'settings; `options`, the package options; `requires`, the required dependencies; and ' \
+                      '`recipe_hash`, the hash of the recipe. This feature was introduced in GitLab 18.1.'
                     success code: 200
                     failure [
                       { code: 400, message: 'Bad Request' },
@@ -363,7 +360,9 @@ module API
 
                   params do
                     requires :conan_package_reference, type: String,
-                      regexp: Gitlab::Regex.conan_package_reference_regex, desc: 'Package reference',
+                      regexp: Gitlab::Regex.conan_package_reference_regex, desc: 'Reference hash of the Conan ' \
+                                                                             'package. Conan generates this ' \
+                                                                             'value.',
                       documentation: { example: '5ab84d6acfe1f23c4fae0ab88f26e3a396351ac9' }
                   end
                   namespace 'packages/:conan_package_reference' do
@@ -426,7 +425,8 @@ module API
 
                       params do
                         requires :package_revision, type: String, regexp: Gitlab::Regex.conan_revision_regex_combined,
-                          desc: 'Package revision', documentation: { example: '3bdd2d8c8e76c876ebd1ac0469a4e72c' }
+                          desc: 'Revision of the ' \
+                            'package.', documentation: { example: '3bdd2d8c8e76c876ebd1ac0469a4e72c' }
                       end
                       namespace ':package_revision' do
                         desc 'Delete a package revision' do
@@ -448,7 +448,7 @@ module API
                           permissions: :delete_conan_package, boundary_type: :project
 
                         delete urgency: :low do
-                          authorize_destroy_package!(project)
+                          authorize_delete_package!(project)
 
                           not_found!('Package') unless package
 
@@ -494,7 +494,7 @@ module API
                           end
 
                           params do
-                            requires :file_name, type: String, desc: 'Package file name', values: CONAN_FILES,
+                            requires :file_name, type: String, desc: 'Name of the package file.', values: CONAN_FILES,
                               documentation: { example: 'conaninfo.txt' }
                           end
                           namespace ':file_name', requirements: FILE_NAME_REQUIREMENTS do

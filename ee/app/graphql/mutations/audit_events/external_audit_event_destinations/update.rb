@@ -8,6 +8,7 @@ module Mutations
 
         include ::AuditEvents::Changes
         include ::AuditEvents::LegacyDestinationSyncHelper
+        include ::Mutations::AuditEvents::DestinationRateLimitable
 
         UPDATE_EVENT_NAME = 'update_event_streaming_destination'
         AUDIT_EVENT_COLUMNS = [:destination_url, :name, :active].freeze
@@ -39,6 +40,7 @@ module Mutations
 
         def resolve(id:, destination_url: nil, name: nil, active: nil)
           destination = authorized_find!(id)
+          return destination_rate_limited_response if destination_rate_limited?
 
           destination_attributes = {
             destination_url: destination_url,

@@ -144,13 +144,17 @@ describe('ForkForm component', () => {
     wrapper.findComponentByTestId('fork-visibility-radio-group');
   const findBranchesRadioGroup = () => wrapper.findByTestId('fork-branches-radio-group');
 
-  it('will go to cancelPath when click cancel button', () => {
-    createComponent();
+  describe('cancel button', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    const { cancelPath } = DEFAULT_PROVIDE;
-    const cancelButton = wrapper.findByTestId('cancel-button');
+    it('links to cancelPath', () => {
+      const { cancelPath } = DEFAULT_PROVIDE;
+      const cancelButton = wrapper.findByTestId('cancel-button');
 
-    expect(cancelButton.attributes('href')).toBe(cancelPath);
+      expect(cancelButton.attributes('href')).toBe(cancelPath);
+    });
   });
 
   const selectedMockNamespace = {
@@ -204,20 +208,30 @@ describe('ForkForm component', () => {
       expect(findForkSlugInput().props('value')).toBe(projectPath);
     });
 
-    it('changes to kebab case when project name changes', async () => {
+    describe('when project name changes', () => {
       const newInput = `${projectPath}1`;
-      findForkNameInput().vm.$emit('input', newInput);
-      await nextTick();
 
-      expect(findForkSlugInput().props('value')).toBe(kebabCase(newInput));
+      beforeEach(async () => {
+        findForkNameInput().vm.$emit('input', newInput);
+        await nextTick();
+      });
+
+      it('changes to kebab case', () => {
+        expect(findForkSlugInput().props('value')).toBe(kebabCase(newInput));
+      });
     });
 
-    it('does not change to kebab case when project slug is changed manually', async () => {
+    describe('when project slug is changed manually', () => {
       const newInput = `${projectPath}1`;
-      findForkSlugInput().vm.$emit('input', newInput);
-      await nextTick();
 
-      expect(findForkSlugInput().props('value')).toBe(newInput);
+      beforeEach(async () => {
+        findForkSlugInput().vm.$emit('input', newInput);
+        await nextTick();
+      });
+
+      it('does not change to kebab case', () => {
+        expect(findForkSlugInput().props('value')).toBe(newInput);
+      });
     });
   });
 
@@ -280,83 +294,99 @@ describe('ForkForm component', () => {
         expect(findInternalRadio().element.checked).toBe(true);
       });
 
-      it('does not reset the visibility when current level is allowed', async () => {
-        createFullComponent({ projectVisibility: 'public' }, { namespaces });
-
-        expect(findVisibilityRadioGroup().props().checked).toBe('public');
-
-        fillForm({
-          name: 'two',
-          id: 2,
-          visibility: 'public',
+      describe('when current level is allowed', () => {
+        beforeEach(() => {
+          createFullComponent({ projectVisibility: 'public' }, { namespaces });
         });
-        await nextTick();
 
-        expect(findPublicRadio().element.checked).toBe(true);
+        it('does not reset the visibility', async () => {
+          expect(findVisibilityRadioGroup().props().checked).toBe('public');
+
+          fillForm({
+            name: 'two',
+            id: 2,
+            visibility: 'public',
+          });
+          await nextTick();
+
+          expect(findPublicRadio().element.checked).toBe(true);
+        });
       });
 
-      it('does not reset the visibility when visibility cap is increased', async () => {
-        createFullComponent({ projectVisibility: 'public' }, { namespaces });
-
-        expect(findVisibilityRadioGroup().props().checked).toBe('public');
-
-        fillForm({
-          name: 'three',
-          id: 3,
-          visibility: 'internal',
+      describe('when visibility cap is increased', () => {
+        beforeEach(() => {
+          createFullComponent({ projectVisibility: 'public' }, { namespaces });
         });
-        await nextTick();
 
-        fillForm({
-          name: 'four',
-          id: 4,
-          visibility: 'public',
+        it('does not reset the visibility', async () => {
+          expect(findVisibilityRadioGroup().props().checked).toBe('public');
+
+          fillForm({
+            name: 'three',
+            id: 3,
+            visibility: 'internal',
+          });
+          await nextTick();
+
+          fillForm({
+            name: 'four',
+            id: 4,
+            visibility: 'public',
+          });
+          await nextTick();
+
+          expect(findInternalRadio().element.checked).toBe(true);
         });
-        await nextTick();
-
-        expect(findInternalRadio().element.checked).toBe(true);
       });
 
-      it('sets the visibility to be next highest from current when restrictedVisibilityLevels is set', async () => {
-        createFullComponent(
-          { projectVisibility: 'public', restrictedVisibilityLevels: [10] },
-          { namespaces },
-        );
+      describe('when restrictedVisibilityLevels is set', () => {
+        beforeEach(async () => {
+          createFullComponent(
+            { projectVisibility: 'public', restrictedVisibilityLevels: [10] },
+            { namespaces },
+          );
 
-        await findVisibilityRadioGroup().vm.$emit('input', 'internal');
-        fillForm({
-          name: 'five',
-          id: 5,
-          visibility: 'public',
+          await findVisibilityRadioGroup().vm.$emit('input', 'internal');
+          fillForm({
+            name: 'five',
+            id: 5,
+            visibility: 'public',
+          });
+          await nextTick();
         });
-        await nextTick();
 
-        expect(findPrivateRadio().element.checked).toBe(true);
+        it('sets the visibility to be next highest from current', () => {
+          expect(findPrivateRadio().element.checked).toBe(true);
+        });
       });
 
-      it('sets the visibility to be next lowest from current when nothing lower is allowed', async () => {
-        createFullComponent(
-          { projectVisibility: 'public', restrictedVisibilityLevels: [0] },
-          { namespaces },
-        );
-
-        fillForm({
-          name: 'six',
-          id: 6,
-          visibility: 'private',
+      describe('when nothing lower is allowed', () => {
+        beforeEach(() => {
+          createFullComponent(
+            { projectVisibility: 'public', restrictedVisibilityLevels: [0] },
+            { namespaces },
+          );
         });
-        await nextTick();
 
-        expect(findPrivateRadio().element.checked).toBe(true);
+        it('sets the visibility to be next lowest from current', async () => {
+          fillForm({
+            name: 'six',
+            id: 6,
+            visibility: 'private',
+          });
+          await nextTick();
 
-        fillForm({
-          name: 'six',
-          id: 6,
-          visibility: 'public',
+          expect(findPrivateRadio().element.checked).toBe(true);
+
+          fillForm({
+            name: 'six',
+            id: 6,
+            visibility: 'public',
+          });
+          await nextTick();
+
+          expect(findInternalRadio().element.checked).toBe(true);
         });
-        await nextTick();
-
-        expect(findInternalRadio().element.checked).toBe(true);
       });
     });
 
@@ -530,39 +560,44 @@ describe('ForkForm component', () => {
       });
 
       describe('project name', () => {
-        it.each`
+        describe.each`
           value   | expectedErrorMessage
           ${'?'}  | ${START_RULE.msg}
           ${'*'}  | ${START_RULE.msg}
           ${'a?'} | ${CONTAINS_RULE.msg}
           ${'a*'} | ${CONTAINS_RULE.msg}
-        `(
-          'shows "$expectedErrorMessage" error when value is $value',
-          async ({ value, expectedErrorMessage }) => {
+        `('when value is $value', ({ value, expectedErrorMessage }) => {
+          beforeEach(async () => {
             createFullComponent();
 
             findForkNameInput().vm.$emit('input', value);
             await nextTick();
             await submitForm();
+          });
 
+          it(`shows "${expectedErrorMessage}" error`, () => {
             const formGroup = wrapper.findComponent('[data-testid="fork-name-form-group"]');
 
-            expect(formGroup.vm.$attrs['invalid-feedback']).toBe(expectedErrorMessage);
-            expect(formGroup.vm.$attrs.description).toBe(null);
-          },
-        );
+            expect(formGroup.props('invalidFeedback')).toBe(expectedErrorMessage);
+            expect(formGroup.props('description')).toBe(null);
+          });
+        });
 
-        it.each(['a', '9', 'aa', '99'])('does not show error when value is %s', async (value) => {
-          createFullComponent();
+        describe.each(['a', '9', 'aa', '99'])('when value is %s', (value) => {
+          beforeEach(async () => {
+            createFullComponent();
 
-          findForkNameInput().vm.$emit('input', value);
-          await nextTick();
-          await submitForm();
+            findForkNameInput().vm.$emit('input', value);
+            await nextTick();
+            await submitForm();
+          });
 
-          const formGroup = wrapper.findComponent('[data-testid="fork-name-form-group"]');
+          it('does not show error', () => {
+            const formGroup = wrapper.findComponent('[data-testid="fork-name-form-group"]');
 
-          expect(formGroup.vm.$attrs['invalid-feedback']).toBe('');
-          expect(formGroup.vm.$attrs.description).not.toBe(null);
+            expect(formGroup.props('invalidFeedback')).toBe('');
+            expect(formGroup.props('description')).not.toBe(null);
+          });
         });
       });
     });
@@ -602,33 +637,48 @@ describe('ForkForm component', () => {
         expect(urlUtility.visitUrl).toHaveBeenCalledWith(webUrl);
       });
 
-      it('displays an alert with message coming from server when POST is unsuccessful', async () => {
-        const error = { response: { data: { message: ['Update error'] } } };
-
-        jest.spyOn(urlUtility, 'visitUrl').mockImplementation();
-        jest.spyOn(axios, 'post').mockRejectedValue(error);
-
-        createFullComponent();
-        await submitForm();
-
-        expect(urlUtility.visitUrl).not.toHaveBeenCalled();
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'Update error',
+      describe('when POST is unsuccessful', () => {
+        beforeEach(() => {
+          jest.spyOn(urlUtility, 'visitUrl').mockImplementation();
         });
-      });
 
-      it('displays an alert with general error when POST is unsuccessful', async () => {
-        const dummyError = 'Fork project failed';
+        it('displays an alert with array message coming from server', async () => {
+          const error = { response: { data: { message: ['Update error'] } } };
+          jest.spyOn(axios, 'post').mockRejectedValue(error);
 
-        jest.spyOn(urlUtility, 'visitUrl').mockImplementation();
-        jest.spyOn(axios, 'post').mockRejectedValue(dummyError);
+          createFullComponent();
+          await submitForm();
 
-        createFullComponent();
-        await submitForm();
+          expect(urlUtility.visitUrl).not.toHaveBeenCalled();
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Update error',
+          });
+        });
 
-        expect(urlUtility.visitUrl).not.toHaveBeenCalled();
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'An error occurred while forking the project. Please try again.',
+        it('displays an alert with string message coming from server', async () => {
+          const error = { response: { data: { message: 'Cannot fork: MVCC reference backend' } } };
+          jest.spyOn(axios, 'post').mockRejectedValue(error);
+
+          createFullComponent();
+          await submitForm();
+
+          expect(urlUtility.visitUrl).not.toHaveBeenCalled();
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Cannot fork: MVCC reference backend',
+          });
+        });
+
+        it('displays an alert with general error', async () => {
+          const dummyError = 'Fork project failed';
+          jest.spyOn(axios, 'post').mockRejectedValue(dummyError);
+
+          createFullComponent();
+          await submitForm();
+
+          expect(urlUtility.visitUrl).not.toHaveBeenCalled();
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'An error occurred while forking the project. Please try again.',
+          });
         });
       });
     });

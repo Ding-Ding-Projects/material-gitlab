@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Security::ScanProfiles::PipelineEligibilityService, feature_category: :security_policy_management do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:namespace) { create(:group) }
   let_it_be_with_reload(:project) { create(:project, :small_repo, group: namespace) }
   let_it_be(:scan_profile) do
@@ -79,6 +81,18 @@ RSpec.describe Security::ScanProfiles::PipelineEligibilityService, feature_categ
 
         it { is_expected.to be false }
       end
+
+      context 'when ref is a merged results ref' do
+        let(:ref) { 'refs/merge-requests/1/merge' }
+
+        it { is_expected.to be true }
+      end
+
+      context 'when ref is a merge train ref' do
+        let(:ref) { 'refs/merge-requests/1/train' }
+
+        it { is_expected.to be true }
+      end
     end
 
     context 'when project is nil' do
@@ -92,6 +106,23 @@ RSpec.describe Security::ScanProfiles::PipelineEligibilityService, feature_categ
       let(:pipeline_source) { nil }
 
       it { is_expected.to be false }
+    end
+  end
+
+  describe '#merge_train_pipeline?' do
+    subject { service.merge_train_pipeline? }
+
+    where(:pipeline_source, :ref, :result) do
+      :merge_request_event | 'refs/merge-requests/1/train' | true
+      :merge_request_event | 'refs/merge-requests/1/merge' | false
+      :merge_request_event | 'refs/merge-requests/1/head'  | false
+      :merge_request_event | 'refs/heads/feature-branch'   | false
+      :merge_request_event | nil                           | false
+      :push                | 'refs/merge-requests/1/train' | false
+    end
+
+    with_them do
+      it { is_expected.to be result }
     end
   end
 
@@ -152,6 +183,37 @@ RSpec.describe Security::ScanProfiles::PipelineEligibilityService, feature_categ
 
       it 'returns no triggers' do
         expect(applicable_triggers).to be_empty
+      end
+    end
+
+    context 'with a business logic profile attached' do
+      let(:pipeline_source) { :merge_request_event }
+      let(:ref) { 'refs/heads/feature-branch' }
+
+      let_it_be(:bl_profile) do
+        create(:security_scan_profile, namespace: namespace, name: 'BL Profile', scan_type: :business_logic,
+          projects: [project])
+      end
+
+      let_it_be(:bl_trigger) do
+        create(:security_scan_profile_trigger,
+          namespace: namespace,
+          scan_profile: bl_profile,
+          trigger_type: :merge_request_pipeline)
+      end
+
+      it 'leaves it out, because it runs as a Duo flow rather than as CI jobs' do
+        expect(applicable_triggers).to contain_exactly(mr_trigger)
+      end
+
+      context 'when it is the only profile with a matching trigger' do
+        before do
+          mr_trigger.destroy!
+        end
+
+        it 'does not make the pipeline eligible' do
+          expect(service.eligible?).to be(false)
+        end
       end
     end
   end

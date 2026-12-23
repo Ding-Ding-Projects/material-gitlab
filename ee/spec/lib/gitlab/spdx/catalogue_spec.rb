@@ -6,7 +6,7 @@ RSpec.describe Gitlab::SPDX::Catalogue, feature_category: :software_composition_
   include StubRequests
   subject(:catalogue) { described_class.new(catalogue_hash) }
 
-  let(:spdx_json) { File.read(Rails.root.join("spec", "fixtures", "spdx.json")) }
+  let(:spdx_json) { File.read(Rails.root.join("spec/fixtures/spdx.json")) }
   let(:catalogue_hash) { Gitlab::Json.parse(spdx_json, symbolize_names: true) }
 
   describe "#version" do

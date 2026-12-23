@@ -23,8 +23,23 @@ module Geo
       false
     end
 
+    override :replica_comparison_storage_associations
+    def self.replica_comparison_storage_associations
+      [:shard]
+    end
+
     def repository
       model_record.repository
+    end
+
+    override :replica_comparison_storage
+    def replica_comparison_storage
+      model_record.shard_name
+    end
+
+    override :derived_disk_paths
+    def derived_disk_paths
+      [hashed_disk_path(::Storage::Hashed::SNIPPET_REPOSITORY_PATH_PREFIX)]
     end
 
     def org_migration_storage_ready?

@@ -1,11 +1,11 @@
 <script>
 import { GlModal, GlSprintf } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
+import { mapState, mapActions } from 'pinia';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import { __, s__ } from '~/locale';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { INITIAL_PAGE } from '../constants';
+import { useBadgeSettings } from '../store';
 import Badge from './badge.vue';
 import BadgeForm from './badge_form.vue';
 import BadgeList from './badge_list.vue';
@@ -21,15 +21,10 @@ export default {
     GlSprintf,
   },
   i18n: {
-    title: s__('Badges|Your badges'),
-    addButton: s__('Badges|Add badge'),
     addFormTitle: s__('Badges|Add new badge'),
-    deleteModalText: s__(
-      'Badges|If you delete this badge, you %{strongStart}cannot%{strongEnd} restore it.',
-    ),
   },
   computed: {
-    ...mapState(['pagination', 'badgeInModal', 'isEditing', 'isSaving']),
+    ...mapState(useBadgeSettings, ['pagination', 'badgeInModal', 'isEditing', 'isSaving']),
     saveProps() {
       return {
         text: __('Save changes'),
@@ -52,7 +47,7 @@ export default {
     this.loadBadges({ page: INITIAL_PAGE });
   },
   methods: {
-    ...mapActions(['loadBadges', 'deleteBadge', 'stopEditing']),
+    ...mapActions(useBadgeSettings, ['loadBadges', 'deleteBadge', 'stopEditing']),
     closeAddForm() {
       this.$refs.badgesCrud.hideForm();
     },
@@ -81,7 +76,7 @@ export default {
 <template>
   <crud-component
     ref="badgesCrud"
-    :title="$options.i18n.title"
+    :title="s__('Badges|Your badges')"
     icon="labels"
     :count="pagination.total"
     :toggle-text="$options.i18n.addFormTitle"
@@ -121,7 +116,11 @@ export default {
         />
       </div>
       <p>
-        <gl-sprintf :message="$options.i18n.deleteModalText">
+        <gl-sprintf
+          :message="
+            s__('Badges|If you delete this badge, you %{strongStart}cannot%{strongEnd} restore it.')
+          "
+        >
           <template #strong="{ content }">
             <strong>{{ content }}</strong>
           </template>

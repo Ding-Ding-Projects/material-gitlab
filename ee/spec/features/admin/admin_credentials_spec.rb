@@ -20,7 +20,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
 
     it "is ok and shows no personal access tokens" do
       expect(page).to have_current_path(admin_credentials_path)
-      expect(page).to have_content(s_('CredentialsInventory|No credentials found'))
+      expect(page).to have_text(s_('CredentialsInventory|No credentials found'))
     end
 
     describe 'search and filter', :js do
@@ -54,7 +54,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
 
         input_filtered_search_filter_is_only(s_('CredentialsInventory|Type'), s_('CredentialsInventory|SSH keys'))
 
-        expect(page).to have_content(s_('CredentialsInventory|No credentials found'))
+        expect(page).to have_text(s_('CredentialsInventory|No credentials found'))
       end
 
       it 'filters by state' do
@@ -132,7 +132,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
           visit admin_credentials_path(search: 'my personal access token')
 
           within_testid(filtered_search) do
-            expect(page).to have_content('my personal access token')
+            expect(page).to have_text('my personal access token')
           end
         end
 
@@ -140,7 +140,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
           visit admin_credentials_path(filter: 'personal_access_tokens')
 
           within_testid(filtered_search) do
-            expect(page).to have_content(
+            expect(page).to have_text(
               "#{s_('CredentialsInventory|Type')} = #{s_('CredentialsInventory|Personal access tokens')}")
           end
         end
@@ -149,7 +149,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
           visit admin_credentials_path(state: 'active')
 
           within_testid(filtered_search) do
-            expect(page).to have_content("#{s_('CredentialsInventory|State')} = #{s_('CredentialsInventory|Active')}")
+            expect(page).to have_text("#{s_('CredentialsInventory|State')} = #{s_('CredentialsInventory|Active')}")
           end
         end
 
@@ -157,7 +157,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
           visit admin_credentials_path(revoked: 'true')
 
           within_testid(filtered_search) do
-            expect(page).to have_content("#{s_('CredentialsInventory|Revoked')} = #{s_('CredentialsInventory|Yes')}")
+            expect(page).to have_text("#{s_('CredentialsInventory|Revoked')} = #{s_('CredentialsInventory|Yes')}")
           end
         end
 
@@ -166,7 +166,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
             visit admin_credentials_path(created_before: '2025-01-01')
 
             within_testid(filtered_search) do
-              expect(page).to have_content("#{s_('CredentialsInventory|Created date')} < 2025-01-01")
+              expect(page).to have_text("#{s_('CredentialsInventory|Created date')} < 2025-01-01")
             end
           end
 
@@ -174,7 +174,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
             visit admin_credentials_path(created_after: '2025-01-01')
 
             within_testid(filtered_search) do
-              expect(page).to have_content("#{s_('CredentialsInventory|Created date')} ≥ 2025-01-01")
+              expect(page).to have_text("#{s_('CredentialsInventory|Created date')} ≥ 2025-01-01")
             end
           end
         end
@@ -184,7 +184,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
             visit admin_credentials_path(expires_before: '2025-01-01')
 
             within_testid(filtered_search) do
-              expect(page).to have_content("#{s_('CredentialsInventory|Expiration date')} < 2025-01-01")
+              expect(page).to have_text("#{s_('CredentialsInventory|Expiration date')} < 2025-01-01")
             end
           end
 
@@ -192,7 +192,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
             visit admin_credentials_path(expires_after: '2025-01-01')
 
             within_testid(filtered_search) do
-              expect(page).to have_content("#{s_('CredentialsInventory|Expiration date')} ≥ 2025-01-01")
+              expect(page).to have_text("#{s_('CredentialsInventory|Expiration date')} ≥ 2025-01-01")
             end
           end
         end
@@ -202,7 +202,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
             visit admin_credentials_path(last_used_before: '2025-01-01')
 
             within_testid(filtered_search) do
-              expect(page).to have_content("#{s_('CredentialsInventory|Last used date')} < 2025-01-01")
+              expect(page).to have_text("#{s_('CredentialsInventory|Last used date')} < 2025-01-01")
             end
           end
 
@@ -210,7 +210,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
             visit admin_credentials_path(last_used_after: '2025-01-01')
 
             within_testid(filtered_search) do
-              expect(page).to have_content("#{s_('CredentialsInventory|Last used date')} ≥ 2025-01-01")
+              expect(page).to have_text("#{s_('CredentialsInventory|Last used date')} ≥ 2025-01-01")
             end
           end
         end
@@ -219,7 +219,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
           visit admin_credentials_path(my_filter: 'true')
 
           within_testid(filtered_search) do
-            expect(page).to have_content('')
+            expect(page).to have_text('')
           end
         end
       end
@@ -239,7 +239,7 @@ RSpec.describe 'Admin::Credentials', :with_current_organization, feature_categor
   def expect_one_row_with_content(content)
     within(content_body) do
       expect(all_rows.size).to eq(1)
-      expect(page).to have_content(content)
+      expect(page).to have_text(content)
     end
   end
 

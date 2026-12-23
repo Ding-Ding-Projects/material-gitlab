@@ -40,12 +40,33 @@ module Gitlab
           )
         end
 
+        def rate_limited_error
+          s_(
+            "DuoCodeReview|Your account, top-level group, or instance has reached the limit for " \
+              "simultaneous GitLab Duo requests. Please try again later."
+          )
+        end
+
+        def review_in_progress
+          s_("DuoCodeReview|I'm already reviewing this merge request. I'll post my feedback when I'm done.")
+        end
+
         def nothing_to_review
           s_("DuoCodeReview|:wave: There's nothing for me to review.")
         end
 
         def nothing_to_comment
           s_("DuoCodeReview|I finished my review and found nothing to comment on. Nice work! :tada:")
+        end
+
+        def changed_during_review(reviewed_sha)
+          format(
+            s_(
+              "DuoCodeReview|This merge request changed while I was reviewing it, so I didn't approve it. " \
+                "My review covers `%{sha}`. Request a new review to cover the latest changes."
+            ),
+            sha: Commit.truncate_sha(reviewed_sha)
+          )
         end
 
         def invalid_review_output
@@ -89,6 +110,13 @@ module Gitlab
               "DuoCodeReview|:warning: Code Review Flow is enabled " \
                 "but the service account needs to be verified. Contact your administrator."
             )
+          )
+        end
+
+        def service_account_setup_started
+          s_(
+            "DuoCodeReview|:warning: Code Review Flow did not start because the service account for this group " \
+              "is being set up. Request a review again in a few minutes."
           )
         end
 
@@ -208,8 +236,56 @@ module Gitlab
           "#{prefix}\n\n#{summary}"
         end
 
+        def no_new_comments_message(summary)
+          prefix = s_(
+            "DuoCodeReview|I reviewed the changes since my last review and found no new issues. " \
+              "Previous findings:"
+          )
+          "#{prefix}\n\n#{summary}"
+        end
+
         def could_not_generate_summary_error
           s_("DuoCodeReview|:warning: Something went wrong while GitLab Duo was generating a code review summary.")
+        end
+
+        def no_eligible_runner_error(tag: ::Ai::DuoWorkflows::Workflow::WORKLOAD_TAG)
+          message_with_error_code(
+            "DCR4011",
+            s_(
+              "DuoCodeReview|:warning: Code Review Flow could not start because the project has no runner " \
+                "available. It needs an instance runner or a top-level group runner with the `%{tag}` tag " \
+                "and a Docker-compatible executor."
+            ),
+            tag: tag
+          )
+        end
+
+        def namespace_ci_minutes_used_up_error
+          message_with_error_code(
+            "DCR4012",
+            s_(
+              "DuoCodeReview|:warning: Code Review Flow could not start because the namespace has run out of " \
+                "compute minutes. Ask someone with billing access to add compute minutes before trying again."
+            )
+          )
+        end
+
+        def instance_concurrent_session_limit_error
+          message_with_error_code(
+            "DCR4013",
+            s_(
+              "DuoCodeReview|:warning: Code Review Flow could not start because this GitLab instance already has " \
+                "the maximum number of GitLab Duo Agent Platform sessions running. Request a new review in a few " \
+                "minutes. If the error persists, contact your administrator."
+            )
+          )
+        end
+
+        def flow_chain_limit_error
+          s_(
+            "DuoCodeReview|:warning: Code Review Flow was not started because the flow that requested " \
+              "this review is not allowed to start it. To get a review, request it yourself."
+          )
         end
 
         def message_with_error_code(error_code, message, placeholders = {})

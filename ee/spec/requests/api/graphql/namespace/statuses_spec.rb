@@ -197,6 +197,74 @@ RSpec.describe 'Namespace.statuses', feature_category: :team_planning do
     end
   end
 
+  describe 'granular PAT authorization' do
+    # Group.statuses returns WorkItemStatus, which skips granular token authorization
+    # (skip_reason: :parent_authorizes). GroupType only gates read_group, so the field
+    # carries its own granular_scope_directive requiring read_work_item. A token therefore
+    # needs both read_group (parent type) and read_work_item (field) to reach the statuses.
+    let_it_be(:user) { create(:user, guest_of: group) }
+
+    let(:group_query) do
+      graphql_query_for(
+        :group,
+        { full_path: group.full_path },
+        query_graphql_field(:statuses, {}, 'nodes { name }')
+      )
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:read_group, :read_work_item] do
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(group_query, current_user: user, token: { personal_access_token: pat }) }
+    end
+
+    context 'when the token authorizes only the parent group' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group), permissions: %w[read_group])
+      end
+
+      it 'returns the group but not its statuses', :aggregate_failures do
+        post_graphql(group_query, current_user: user, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:group)).to be_present
+        expect(graphql_data_at(:group, :statuses)).to be_nil
+      end
+    end
+
+    context 'when querying statuses through the namespace' do
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_namespace, :read_work_item]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_namespace do
+        let(:parent_data_path) { %i[namespace] }
+        let(:field_data_path) { %i[namespace statuses] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_namespace, :read_work_item] do
+        let(:skipped_data_path) { %i[namespace statuses nodes name] }
+      end
+    end
+
+    context 'when querying statuses through a project namespace' do
+      let_it_be(:project) { create(:project, :private, group: group) }
+
+      let(:namespace) { project.project_namespace }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_namespace, :read_work_item]
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_namespace, :read_work_item] do
+        let(:skipped_data_path) { %i[namespace statuses nodes name] }
+      end
+    end
+  end
+
   def format_status(status)
     {
       'id' => status.to_global_id.to_s,

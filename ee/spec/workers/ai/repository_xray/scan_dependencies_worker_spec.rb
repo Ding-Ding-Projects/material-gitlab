@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::RepositoryXray::ScanDependenciesWorker, type: :worker, feature_category: :code_suggestions do
+RSpec.describe Ai::RepositoryXray::ScanDependenciesWorker, feature_category: :code_suggestions do
   let_it_be(:project) do
     create(:project, :custom_repo, files:
       {
@@ -31,6 +31,11 @@ RSpec.describe Ai::RepositoryXray::ScanDependenciesWorker, type: :worker, featur
       { if_deduplicated: :reschedule_once, ttl: Ai::RepositoryXray::ScanDependenciesService::LEASE_TIMEOUT })
   end
 
+  it 'defers on database health signals for the xray_reports table' do
+    expect(described_class.database_health_check_attrs).to include(
+      gitlab_schema: :gitlab_main_org, tables: [:xray_reports], delay_by: 1.minute)
+  end
+
   describe '#perform' do
     let(:project_id) { project.id }
 
@@ -47,6 +52,7 @@ RSpec.describe Ai::RepositoryXray::ScanDependenciesWorker, type: :worker, featur
     it 'logs the service response' do
       expect(worker).to receive(:log_hash_metadata_on_done)
         .with(
+          Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
           status: :success,
           message: 'Found 1 dependency config files',
           success_messages: ['Found 1 dependencies in `Gemfile.lock` (RubyGemsLock)'],

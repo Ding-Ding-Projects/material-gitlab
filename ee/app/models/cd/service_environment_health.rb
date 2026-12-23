@@ -25,6 +25,10 @@ module Cd
     # healthy result elsewhere.
     HEALTH_SEVERITY_ORDER = %w[failed degraded healthy unknown].freeze
 
+    scope :in_organization, ->(organization) { where(organization_id: organization) }
+    scope :for_environment, ->(environment) { where(environment_id: environment) }
+    scope :for_application, ->(application) { joins(:service).where(cd_services: { application_id: application }) }
+
     # Orders records from worst to best health, per HEALTH_SEVERITY_ORDER. A
     # health value not present in HEALTH_SEVERITY_ORDER (for example, if this
     # enum gains a new value in the future) sorts after all known values,
@@ -57,29 +61,38 @@ module Cd
       reorder(keyset_order)
     }
 
-    # Worst (most severe) health reported for each of the given applications,
-    # rolled up across all of that application's services and keyed by
-    # application id. Applications with no reported health are omitted, so the
-    # caller can distinguish "no signal yet" (absent) from an observed
-    # `unknown` signal (present, mapped to :unknown).
-    #
-    # `unknown` is ranked least severe (see HEALTH_SEVERITY_ORDER), so it never
-    # overrides a real signal: an application rolls up to `unknown` only when
-    # every one of its services is `unknown`, while any degraded/failed service
-    # still wins over a healthy or unknown one.
-    def self.worst_health_by_application(application_ids)
-      severity_array = severity_array_sql
-      worst_health = "(#{severity_array})[MIN(array_position(#{severity_array}, " \
-        "cd_service_environment_healths.health))]"
+    # Worst (most severe) health record per environment, per
+    # HEALTH_SEVERITY_ORDER. Environments with no reported health are absent,
+    # so callers can distinguish "no signal yet" from an observed `unknown`.
+    scope :worst_per_environment, -> {
+      select("DISTINCT ON (environment_id) #{table_name}.*")
+        .order(Arel.sql("environment_id, array_position(#{severity_array_sql}, health), id"))
+    }
 
-      # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by caller's connection page size
-      joins(:service)
-        .where(cd_services: { application_id: application_ids })
-        .group('cd_services.application_id')
-        .pluck('cd_services.application_id', Arel.sql(worst_health))
-        .to_h
-        .transform_values { |value| healths.key(value) }
-      # rubocop:enable Database/AvoidUsingPluckWithoutLimit
+    # Application counterpart of worst_per_environment. The application is
+    # reached through cd_services, so the row carries an application_id
+    # attribute projected from the join.
+    scope :worst_per_application, -> {
+      select("DISTINCT ON (cd_services.application_id) #{table_name}.*, " \
+        "cd_services.application_id AS application_id")
+        .joins(:service)
+        .order(Arel.sql(
+          "cd_services.application_id, array_position(#{severity_array_sql}, #{table_name}.health), #{table_name}.id"
+        ))
+    }
+
+    # The health filter must wrap the DISTINCT ON subquery: filtering inside
+    # it would change which row wins per environment.
+    def self.environment_ids_with_worst_health(healths, organization:)
+      worst = in_organization(organization).worst_per_environment
+
+      from(worst, table_name).where(health: healths).select(:environment_id)
+    end
+
+    def self.application_ids_with_worst_health(healths, organization:)
+      worst = in_organization(organization).worst_per_application
+
+      from(worst, table_name).where(health: healths).select(:application_id)
     end
 
     # Distinct applications with services in each environment, keyed by environment
@@ -114,12 +127,33 @@ module Cd
         .count
     end
 
+    # Stopgap until deployed applications report health themselves: a finished
+    # deployment stands in for an observation so the service shows up in its
+    # environment right away. Real reports will overwrite this row (last write
+    # wins), and this method goes away once they exist.
+    def self.record_deployment!(deployment)
+      upsert(
+        {
+          service_id: deployment.service_id,
+          environment_id: deployment.rollout_environment.environment_id,
+          organization_id: deployment.organization_id,
+          health: healths.fetch(deployment.state),
+          observed_at: deployment.finished_at
+        },
+        unique_by: [:service_id, :environment_id]
+      )
+    end
+
     def self.severity_array_sql
       "ARRAY[#{healths.values_at(*HEALTH_SEVERITY_ORDER).join(',')}]"
     end
 
-    def self.application_ids_with_health(healths, organization:)
-      joins(:service).where(health: healths, organization_id: organization).select('cd_services.application_id')
+    # Environment ids where any of the application's services has reported
+    # health. An id subquery, so an environment with several of the app's
+    # services appears once without a DISTINCT that breaks keyset pagination.
+    def self.environment_ids_for_application(application_id)
+      where(service_id: ::Cd::Service.where(application_id: application_id).select(:id))
+        .select(:environment_id)
     end
   end
 end

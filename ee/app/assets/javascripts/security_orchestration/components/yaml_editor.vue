@@ -4,6 +4,7 @@ import { EDITOR_READY_EVENT } from '~/editor/constants';
 import { SecurityPolicySchemaExtension } from '~/editor/extensions/source_editor_security_policy_schema_ext';
 
 export default {
+  name: 'YamlEditorEE',
   components: {
     SourceEditor,
   },

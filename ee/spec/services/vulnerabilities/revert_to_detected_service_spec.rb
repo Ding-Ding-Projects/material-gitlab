@@ -73,6 +73,7 @@ RSpec.describe Vulnerabilities::RevertToDetectedService, feature_category: :vuln
         include_examples 'reverts vulnerability'
         it_behaves_like 'triggering vulnerability webhook event'
         it_behaves_like 'removes dismissal feedback from associated findings'
+        it_behaves_like 'it syncs the vulnerability with ES at least once'
       end
 
       context 'when security dashboard feature is disabled' do
@@ -100,6 +101,10 @@ RSpec.describe Vulnerabilities::RevertToDetectedService, feature_category: :vuln
   end
 
   describe 'permissions' do
+    it_behaves_like 'requires the granular vulnerability permission', :revert_vulnerability do
+      let(:action) { revert_vulnerability_to_detected }
+    end
+
     context 'when admin mode is enabled', :enable_admin_mode do
       it { expect { revert_vulnerability_to_detected }.to be_allowed_for(:admin) }
     end

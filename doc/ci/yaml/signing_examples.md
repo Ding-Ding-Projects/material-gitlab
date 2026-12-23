@@ -1,7 +1,7 @@
 ---
-stage: Software Supply Chain Security
-group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Platform
+group: Build Security
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use Sigstore for keyless signing and verification
 ---
 
@@ -22,6 +22,9 @@ see Cosign [documentation](https://docs.sigstore.dev/quickstart/quickstart-cosig
 
 For details on the mapping between GitLab OIDC claims and Fulcio certificate extensions, see the GitLab column of
 [Mapping OIDC token claims to Fulcio OIDs](https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md#mapping-oidc-token-claims-to-fulcio-oids).
+
+For GitLab Self-Managed with self-hosted Sigstore infrastructure, see
+[Sign artifacts and container images with self-hosted Sigstore](signing_self_hosted.md).
 
 Prerequisites:
 
@@ -171,7 +174,7 @@ needed to make it safer to distribute and use open source software.
 
 **Related topics**:
 
-- [SLSA Provenance definition](https://slsa.dev/provenance/v1)
+- [SLSA Provenance definition](https://slsa.dev/spec/v1.1/provenance)
 - [npm documentation](https://docs.npmjs.com/generating-provenance-statements/)
 - [npm Provenance RFC](https://github.com/npm/rfcs/blob/main/accepted/0049-link-packages-to-source-and-build.md#detailed-steps-to-publish)
 

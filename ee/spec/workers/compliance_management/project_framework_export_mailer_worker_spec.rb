@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe ComplianceManagement::ProjectFrameworkExportMailerWorker,
-  :saas, feature_category: :compliance_management, type: :worker do
+  :saas, feature_category: :compliance_management do
   describe '#perform', travel_to: '2023-09-22' do
     let_it_be(:user) { create :user }
     let_it_be(:namespace) { create :group_with_plan, :private, plan: :ultimate_plan }
@@ -34,7 +34,7 @@ RSpec.describe ComplianceManagement::ProjectFrameworkExportMailerWorker,
     end
 
     context "with unknown record" do
-      let(:user) { instance_double 'User', id: nil }
+      let(:user) { instance_double User, id: nil }
 
       it 'rescues from not found error and logs exception' do
         expect(Gitlab::ErrorTracking).to receive(:log_exception).with(ActiveRecord::RecordNotFound)

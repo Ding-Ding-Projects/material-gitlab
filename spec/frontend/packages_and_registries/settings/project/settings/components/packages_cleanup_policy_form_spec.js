@@ -133,24 +133,36 @@ describe('Packages Cleanup Policy Settings Form', () => {
       });
     });
 
-    it('shows the default option when none are selected', () => {
-      mountComponent({ props: { value: {} } });
-      expect(findKeepNDuplicatedPackageFilesDropdown().props('value')).toEqual('ALL_PACKAGE_FILES');
+    describe('when none are selected', () => {
+      beforeEach(() => {
+        mountComponent({ props: { value: {} } });
+      });
+
+      it('shows the default option', () => {
+        expect(findKeepNDuplicatedPackageFilesDropdown().props('value')).toEqual(
+          'ALL_PACKAGE_FILES',
+        );
+      });
     });
 
-    it.each`
+    describe.each`
       isLoading | mutationLoading
       ${true}   | ${false}
       ${true}   | ${true}
       ${false}  | ${true}
     `(
-      'is disabled when is loading is $isLoading and mutationLoading is $mutationLoading',
+      'when isLoading is $isLoading and mutationLoading is $mutationLoading',
       ({ isLoading, mutationLoading }) => {
-        mountComponent({
-          props: { isLoading, value: {} },
-          data: { mutationLoading },
+        beforeEach(() => {
+          mountComponent({
+            props: { isLoading, value: {} },
+            data: { mutationLoading },
+          });
         });
-        expect(findKeepNDuplicatedPackageFilesDropdown().props('disabled')).toEqual(true);
+
+        it('disables the dropdown', () => {
+          expect(findKeepNDuplicatedPackageFilesDropdown().props('disabled')).toEqual(true);
+        });
       },
     );
 
@@ -163,36 +175,52 @@ describe('Packages Cleanup Policy Settings Form', () => {
   });
 
   describe('nextRunAt', () => {
-    it('when present renders time until next package cleanup', () => {
-      jest.spyOn(Date, 'now').mockImplementation(() => new Date('2063-04-04T00:42:00Z').getTime());
+    describe('when nextRunAt is present', () => {
+      beforeEach(() => {
+        jest
+          .spyOn(Date, 'now')
+          .mockImplementation(() => new Date('2063-04-04T00:42:00Z').getTime());
 
-      mountComponent({
-        props: { value: { ...defaultProps.value, nextRunAt: '2063-04-04T02:42:00Z' } },
+        mountComponent({
+          props: { value: { ...defaultProps.value, nextRunAt: '2063-04-04T02:42:00Z' } },
+        });
       });
 
-      expect(findNextRunAt().text()).toMatchInterpolatedText(
-        'Packages and assets will not be deleted until cleanup runs in about 2 hours.',
-      );
+      it('renders time until next package cleanup', () => {
+        expect(findNextRunAt().text()).toMatchInterpolatedText(
+          'Packages and assets will not be deleted until cleanup runs in about 2 hours.',
+        );
+      });
     });
 
-    it('renders message for cleanup when its before current date', () => {
-      jest.spyOn(Date, 'now').mockImplementation(() => new Date('2063-04-04T00:42:00Z').getTime());
+    describe('when nextRunAt is before the current date', () => {
+      beforeEach(() => {
+        jest
+          .spyOn(Date, 'now')
+          .mockImplementation(() => new Date('2063-04-04T00:42:00Z').getTime());
 
-      mountComponent({
-        props: { value: { ...defaultProps.value, nextRunAt: '2063-03-04T00:42:00Z' } },
+        mountComponent({
+          props: { value: { ...defaultProps.value, nextRunAt: '2063-03-04T00:42:00Z' } },
+        });
       });
 
-      expect(findNextRunAt().text()).toMatchInterpolatedText(
-        'Packages and assets cleanup is ready to be executed when the next cleanup job runs.',
-      );
+      it('renders message for cleanup', () => {
+        expect(findNextRunAt().text()).toMatchInterpolatedText(
+          'Packages and assets cleanup is ready to be executed when the next cleanup job runs.',
+        );
+      });
     });
 
-    it('when null hides time until next package cleanup', () => {
-      mountComponent({
-        props: { value: { ...defaultProps.value, nextRunAt: null } },
+    describe('when nextRunAt is null', () => {
+      beforeEach(() => {
+        mountComponent({
+          props: { value: { ...defaultProps.value, nextRunAt: null } },
+        });
       });
 
-      expect(findNextRunAt().exists()).toBe(false);
+      it('hides time until next package cleanup', () => {
+        expect(findNextRunAt().exists()).toBe(false);
+      });
     });
   });
 
@@ -205,40 +233,48 @@ describe('Packages Cleanup Policy Settings Form', () => {
           expect(findSaveButton().attributes('type')).toBe('submit');
         });
 
-        it.each`
+        describe.each`
           isLoading | mutationLoading | disabled
           ${true}   | ${true}         | ${true}
           ${true}   | ${false}        | ${true}
           ${false}  | ${true}         | ${true}
           ${false}  | ${false}        | ${false}
         `(
-          'when isLoading is $isLoading and mutationLoading is $mutationLoading is disabled',
+          'when isLoading is $isLoading and mutationLoading is $mutationLoading',
           ({ isLoading, mutationLoading, disabled }) => {
-            mountComponent({
-              props: { ...defaultProps, isLoading },
-              data: { mutationLoading },
+            beforeEach(() => {
+              mountComponent({
+                props: { ...defaultProps, isLoading },
+                data: { mutationLoading },
+              });
             });
 
-            expect(findSaveButton().props('disabled')).toBe(disabled);
-            expect(findKeepNDuplicatedPackageFilesDropdown().props('disabled')).toBe(disabled);
+            it(`sets disabled to ${disabled} on the save button and dropdown`, () => {
+              expect(findSaveButton().props('disabled')).toBe(disabled);
+              expect(findKeepNDuplicatedPackageFilesDropdown().props('disabled')).toBe(disabled);
+            });
           },
         );
 
-        it.each`
+        describe.each`
           isLoading | mutationLoading | showLoading
           ${true}   | ${true}         | ${true}
           ${true}   | ${false}        | ${true}
           ${false}  | ${true}         | ${true}
           ${false}  | ${false}        | ${false}
         `(
-          'when isLoading is $isLoading and mutationLoading is $mutationLoading is $showLoading that the loading icon is shown',
+          'when isLoading is $isLoading and mutationLoading is $mutationLoading',
           ({ isLoading, mutationLoading, showLoading }) => {
-            mountComponent({
-              props: { ...defaultProps, isLoading },
-              data: { mutationLoading },
+            beforeEach(() => {
+              mountComponent({
+                props: { ...defaultProps, isLoading },
+                data: { mutationLoading },
+              });
             });
 
-            expect(findSaveButton().props('loading')).toBe(showLoading);
+            it(`sets loading to ${showLoading} on the save button`, () => {
+              expect(findSaveButton().props('loading')).toBe(showLoading);
+            });
           },
         );
       });
@@ -295,26 +331,34 @@ describe('Packages Cleanup Policy Settings Form', () => {
         });
       });
 
-      it('show a success toast when submit succeed', async () => {
-        mountComponentWithApollo({
-          mutationResolver: jest.fn().mockResolvedValue(packagesCleanupPolicyMutationPayload()),
+      describe('when submit succeed', () => {
+        beforeEach(async () => {
+          mountComponentWithApollo({
+            mutationResolver: jest.fn().mockResolvedValue(packagesCleanupPolicyMutationPayload()),
+          });
+
+          await submitForm();
         });
 
-        await submitForm();
-
-        expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Changes saved.');
+        it('show a success toast', () => {
+          expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Changes saved.');
+        });
       });
 
-      it('shows error toast when mutation responds with errors', async () => {
-        mountComponentWithApollo({
-          mutationResolver: jest
-            .fn()
-            .mockResolvedValue(packagesCleanupPolicyMutationPayload({ errors: [new Error()] })),
+      describe('when mutation responds with errors', () => {
+        beforeEach(async () => {
+          mountComponentWithApollo({
+            mutationResolver: jest
+              .fn()
+              .mockResolvedValue(packagesCleanupPolicyMutationPayload({ errors: [new Error()] })),
+          });
+
+          await submitForm();
         });
 
-        await submitForm();
-
-        expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(UPDATE_SETTINGS_ERROR_MESSAGE);
+        it('shows error toast', () => {
+          expect(wrapper.vm.$toast.show).toHaveBeenCalledWith(UPDATE_SETTINGS_ERROR_MESSAGE);
+        });
       });
 
       describe('when submit fails', () => {

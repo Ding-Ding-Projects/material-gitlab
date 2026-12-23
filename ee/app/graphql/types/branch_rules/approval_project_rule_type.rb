@@ -8,7 +8,7 @@ module Types
       authorize :read_approval_rule
       authorize_granular_token permissions: :read_approval_rule, boundary: :project, boundary_type: :project
 
-      present_using ::ApprovalRulePresenter
+      present_using ::ApprovalRulePresenter, reuse: false
 
       field :id,
         type: ::Types::GlobalIDType,

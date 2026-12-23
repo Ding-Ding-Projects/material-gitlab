@@ -35,7 +35,7 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
             state_version3.update_column(:file, '3.tfstate')
           end
 
-          it do
+          it 'returns state versions matching the file name' do
             result = described_class.search('3')
 
             expect(result).to contain_exactly(state_version3)
@@ -77,26 +77,26 @@ RSpec.describe Terraform::StateVersion, feature_category: :infrastructure_as_cod
       let_it_be(:project_3) { create(:project, group: group_2) }
 
       # Terraform state version for the root group
-      let!(:first_replicable_and_in_selective_sync) do
-        stub_terraform_state_object_storage(enabled: false)
+      let_it_be(:first_replicable_and_in_selective_sync) do
         create(:terraform_state_version, terraform_state: create(:terraform_state, project: project_1))
       end
 
       # Terraform state version for a subgroup
-      let!(:second_replicable_and_in_selective_sync) do
-        stub_terraform_state_object_storage(enabled: false)
+      let_it_be(:second_replicable_and_in_selective_sync) do
         create(:terraform_state_version, terraform_state: create(:terraform_state, project: project_2))
       end
 
       # Terraform state version for a subgroup and on object storage
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
-        stub_terraform_state_object_storage(enabled: true)
-        create(:terraform_state_version, :object_storage, terraform_state: create(:terraform_state, project: project_1))
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
+        RSpec::Mocks.with_temporary_scope do
+          stub_terraform_state_object_storage(enabled: true)
+          create(:terraform_state_version, :object_storage,
+            terraform_state: create(:terraform_state, project: project_1))
+        end
       end
 
       # Terraform state version for a group not in selective sync
-      let!(:last_replicable_and_not_in_selective_sync) do
-        stub_terraform_state_object_storage(enabled: false)
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         create(:terraform_state_version, terraform_state: create(:terraform_state, project: project_3))
       end
 

@@ -184,7 +184,7 @@ RSpec.describe Vulnerabilities::SeverityOverrideAuditService, feature_category: 
   end
 
   def severity_override_event?(event)
-    event.is_a?(AuditEvent) && event.details[:name] == 'vulnerability_severity_override'
+    event.is_a?(AuditEvents::ProjectAuditEvent) && event.details[:name] == 'vulnerability_severity_override'
   end
 
   def verify_audit_event_details(audit_event, expected_project, expected_vulnerability)

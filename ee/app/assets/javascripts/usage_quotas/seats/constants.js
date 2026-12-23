@@ -124,3 +124,7 @@ export const seatsOwedText = __('Seats owed');
 export const seatsOwedHelpText = __('Learn more about seats owed');
 export const addSeatsText = s__('Billing|Add seats');
 export const seatsUsedDescriptionText = s__('Billing|%{plan} SaaS Plan seats used');
+export const rateLimitedAlertText = __(
+  'This endpoint has been requested too many times. Try again later.',
+);
+export const RATE_LIMITED_ERROR_TYPE = 'rate_limited';

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'seed production admin', feature_category: :organization do
+RSpec.describe 'seed production admin', :enable_admin_mode, feature_category: :organization do
   let(:admin_fixture) { Rails.root.join('db/fixtures/production/003_admin.rb') }
 
   subject(:load_fixture) { load(admin_fixture) }
@@ -20,7 +20,7 @@ RSpec.describe 'seed production admin', feature_category: :organization do
 
       admin = User.admins.order(:id).last
       expect(admin.username).to eq('root')
-      expect(default_organization.owner?(admin)).to be(true)
+      expect(::Organizations::OrganizationUser.owner?(default_organization, admin)).to be(true)
     end
   end
 
@@ -40,7 +40,7 @@ RSpec.describe 'seed production admin', feature_category: :organization do
       expect(admin.username).to match(/\Aroot-cell-2-\h{8}\z/)
       expect(organization).not_to be_default
       expect(organization.path).to match(/\Aadmin-org-cell-2-\h{8}\z/)
-      expect(organization.owner?(admin)).to be(true)
+      expect(::Organizations::OrganizationUser.owner?(organization, admin)).to be(true)
     end
 
     context 'when the admin env vars are set' do

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Oauth::ClientState, feature_category: :workflow_catalog do
+RSpec.describe Gitlab::Oauth::ClientState, feature_category: :ai_catalog_curation do
   let(:salt) { 'b9653b6aa2ff6b54' }
   # A pre-encoded token generated at `timestamp` with the above salt, return_to, and data.
   # Computed inside the around block so time is already frozen to `timestamp`.

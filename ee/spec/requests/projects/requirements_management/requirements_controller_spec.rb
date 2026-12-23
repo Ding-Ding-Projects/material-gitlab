@@ -12,7 +12,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
 
   shared_examples 'response with 404 status' do
     it 'returns 404' do
-      subject
+      perform_request
 
       expect(response).to have_gitlab_http_status(:not_found)
     end
@@ -22,27 +22,33 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
     let(:file) { fixture_file_upload('spec/fixtures/csv_comma.csv') }
     let(:params) { { namespace_id: project.namespace.id, path: 'test' } }
 
-    subject { upload_file(file, workhorse_headers, params) }
+    subject(:perform_request) { upload_file(file, workhorse_headers, params) }
 
-    context 'unauthorized' do
+    context 'when unauthorized' do
       context 'when user is not signed in' do
         it_behaves_like 'response with 404 status'
       end
 
       context 'with project member with a guest role' do
+        before_all do
+          project.add_guest(user)
+        end
+
         before do
           login_as(user)
-          project.add_guest(user)
         end
 
         it_behaves_like 'response with 404 status'
       end
     end
 
-    context 'authorized' do
+    context 'when authorized' do
+      before_all do
+        project.add_reporter(user)
+      end
+
       before do
         login_as(user)
-        project.add_reporter(user)
       end
 
       context 'when requirements feature is available and member is a reporter' do
@@ -52,7 +58,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
 
         shared_examples 'response with success status' do
           it 'returns 200 status and success message' do
-            subject
+            perform_request
 
             expect(response).to have_gitlab_http_status(:success)
             expect(json_response).to eq('message' => "Your requirements are being imported. Once finished, you'll receive a confirmation email.")
@@ -72,7 +78,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
             expect(upload_service).to receive(:execute).and_return(nil)
           end
 
-          subject
+          perform_request
 
           expect(json_response).to eq('message' => 'File upload error.')
         end
@@ -81,7 +87,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
           let(:file) { fixture_file_upload('spec/fixtures/sample_doc.md') }
 
           it 'returns error message' do
-            subject
+            perform_request
 
             expect(response).to have_gitlab_http_status(:success)
             expect(json_response).to eq('message' => "The uploaded file was invalid. Supported file extensions are .csv.")
@@ -98,6 +104,37 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
       end
     end
 
+    context 'with rate limiting' do
+      let_it_be(:other_user) { create(:user) }
+
+      let(:current_user) { user }
+
+      before_all do
+        project.add_reporter(user)
+        project.add_reporter(other_user)
+      end
+
+      before do
+        stub_licensed_features(requirements: true)
+      end
+
+      def import_as(requesting_user)
+        login_as(requesting_user)
+
+        upload_file(fixture_file_upload('spec/fixtures/csv_comma.csv'), workhorse_headers, params)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :issuable_csv_import do
+        def request
+          import_as(user)
+        end
+
+        def request_with_second_scope
+          import_as(other_user)
+        end
+      end
+    end
+
     def upload_file(file, headers = {}, params = {})
       workhorse_finalize(
         import_csv_project_requirements_management_requirements_path(project),
@@ -111,7 +148,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
   end
 
   describe 'POST #authorize' do
-    subject do
+    subject(:perform_request) do
       post import_csv_authorize_project_requirements_management_requirements_path(project),
         headers: workhorse_headers
     end
@@ -122,7 +159,7 @@ RSpec.describe Projects::RequirementsManagement::RequirementsController, feature
     end
 
     context 'with authorized user' do
-      before do
+      before_all do
         project.add_reporter(user)
       end
 

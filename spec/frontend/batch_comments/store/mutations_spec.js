@@ -53,9 +53,40 @@ describe('Batch comments mutations', () => {
 
     it('does not set `shouldAnimateReviewButton` to true if it is not a first draft', () => {
       store.drafts.push({ id: 1 }, { id: 2 });
-      store[types.ADD_NEW_DRAFT]({ id: 2, note: 'test2' });
+      store[types.ADD_NEW_DRAFT]({ id: 3, note: 'test3' });
 
       expect(store.shouldAnimateReviewButton).toBe(false);
+    });
+
+    it('does not add a draft that is already on the page', () => {
+      store.drafts.push({ id: 1, note: 'test', isDraft: true });
+      store[types.ADD_NEW_DRAFT](draft);
+
+      expect(store.drafts).toEqual([{ id: 1, note: 'test', isDraft: true }]);
+    });
+  });
+
+  describe(types.UPDATE_DRAFTS, () => {
+    it('replaces, adds and removes only the requested drafts', () => {
+      store.drafts = [
+        { id: 1, note: 'untouched', isDraft: true },
+        { id: 2, note: 'old', isDraft: true, isEditing: true, editedNote: 'unsaved' },
+        { id: 3, note: 'gone', isDraft: true },
+      ];
+
+      store[types.UPDATE_DRAFTS]({
+        ids: [2, 3, 4],
+        drafts: [
+          { id: 2, note: 'new' },
+          { id: 4, note: 'added' },
+        ],
+      });
+
+      expect(store.drafts).toEqual([
+        { id: 1, note: 'untouched', isDraft: true },
+        { id: 2, note: 'new', isDraft: true, isEditing: true, editedNote: 'unsaved' },
+        { id: 4, note: 'added', isDraft: true, isEditing: false, editedNote: null },
+      ]);
     });
   });
 
@@ -81,14 +112,36 @@ describe('Batch comments mutations', () => {
       ]);
     });
 
-    it.each([null, undefined, 'string', {}, 42])(
-      'sets drafts to empty array when given %s',
-      (input) => {
-        store[types.SET_BATCH_COMMENTS_DRAFTS](input);
+    it('keeps the editing state of drafts already on the page', () => {
+      store.drafts = [
+        { id: 1, isDraft: true, isEditing: true, editedNote: 'unsaved', note: 'old' },
+      ];
 
+      store[types.SET_BATCH_COMMENTS_DRAFTS]([{ id: 1, note: 'new' }, { id: 2 }]);
+
+      expect(store.drafts).toEqual([
+        { id: 1, note: 'new', isDraft: true, isEditing: true, editedNote: 'unsaved' },
+        { id: 2, isDraft: true, isEditing: false, editedNote: null },
+      ]);
+    });
+
+    it('keeps publish errors on drafts already on the page', () => {
+      store.drafts = [{ id: 1, isDraft: true, publish_errors: ['Line code is invalid'] }];
+
+      store[types.SET_BATCH_COMMENTS_DRAFTS]([{ id: 1 }]);
+
+      expect(store.drafts[0].publish_errors).toEqual(['Line code is invalid']);
+    });
+
+    describe.each([null, undefined, 'string', {}, 42])('when given %s', (input) => {
+      beforeEach(() => {
+        store[types.SET_BATCH_COMMENTS_DRAFTS](input);
+      });
+
+      it('sets drafts to empty array', () => {
         expect(store.drafts).toEqual([]);
-      },
-    );
+      });
+    });
   });
 
   describe(types.REQUEST_PUBLISH_REVIEW, () => {
@@ -132,12 +185,14 @@ describe('Batch comments mutations', () => {
   });
 
   describe(types.CLEAR_DRAFTS, () => {
-    it('clears drafts array', () => {
+    it('clears drafts array and the review of a batched publish', () => {
       store.drafts.push({ id: 1 });
+      store.publishReviewId = 5;
 
       store[types.CLEAR_DRAFTS]();
 
       expect(store.drafts).toEqual([]);
+      expect(store.publishReviewId).toBeNull();
     });
   });
 

@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pages
 description: Publish static websites from your repository with automatic CI/CD deployment.
 ---
@@ -14,18 +14,18 @@ description: Publish static websites from your repository with automatic CI/CD d
 {{< /details >}}
 
 GitLab Pages publishes static websites directly from a repository in GitLab.
+To publish a site, see [Getting started](#getting-started).
 
 These websites:
 
 - Deploy automatically with GitLab CI/CD pipelines.
 - Support any static site generator (like Hugo, Jekyll, or Gatsby) or plain HTML, CSS, JavaScript, and Wasm.
-- Run on GitLab-provided infrastructure at no additional cost.
+- Are available in every tier at no additional cost.
+  On GitLab.com and GitLab Dedicated, GitLab hosts them.
 - Connect with custom domains and SSL/TLS certificates.
 - Control access through built-in authentication.
 - Scale reliably for personal, business, or project documentation sites.
 
-To publish a website with Pages, use any static site generator like Gatsby, Jekyll, Hugo, Middleman, Harp, Hexo, or Brunch.
-Pages also supports websites written directly in plain HTML, CSS, JavaScript, and Wasm.
 Dynamic server-side processing (like `.php` and `.asp`) is not supported.
 For more information, see [Static vs dynamic websites](https://about.gitlab.com/blog/ssg-overview-gitlab-pages-part-1-dynamic-x-static/).
 
@@ -35,7 +35,7 @@ To create a GitLab Pages website:
 
 | Document                                                                             | Description                                                                                  |
 |--------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
-| [Use the GitLab UI to create a simple `.gitlab-ci.yml`](getting_started/pages_ui.md) | Add a Pages site to an existing project. Use the UI to set up a simple `.gitlab-ci.yml`.     |
+| [Use the GitLab UI to create a `.gitlab-ci.yml`](getting_started/pages_ui.md)        | Add a Pages site to an existing project. Use the UI to set up a `.gitlab-ci.yml`.            |
 | [Create a `.gitlab-ci.yml` file from scratch](getting_started/pages_from_scratch.md) | Add a Pages site to an existing project. Learn how to create and configure your own CI file. |
 | [Use a `.gitlab-ci.yml` template](getting_started/pages_ci_cd_template.md)           | Add a Pages site to an existing project. Use a pre-populated CI template file.               |
 | [Fork a sample project](getting_started/pages_forked_sample_project.md)              | Create a new project with Pages already configured by forking a sample project.              |
@@ -59,7 +59,7 @@ For more information, see:
 | [Modern static site generators](https://about.gitlab.com/blog/ssg-overview-gitlab-pages-part-2/) | SSG overview. |
 | [Build any SSG site with GitLab Pages](https://about.gitlab.com/blog/ssg-overview-gitlab-pages-part-3-examples-ci/) | Use SSGs for GitLab Pages. |
 
-## Using GitLab Pages
+## Use GitLab Pages
 
 To use GitLab Pages, you must create a project in GitLab to upload your website's
 files to. These projects can be either public, internal, or private.
@@ -87,11 +87,21 @@ automatically secure and available under HTTPS. If you're using your own custom
 domain, you can optionally secure it with SSL/TLS certificates.
 
 If you're using GitLab.com, your website is publicly available to the internet.
-To restrict access to your website, enable [GitLab Pages Access Control](pages_access_control.md).
+To restrict access to your website, turn on [GitLab Pages Access Control](pages_access_control.md).
 
 If you're using a GitLab Self-Managed instance, your websites are published on your
 own server, according to the [Pages settings](../../../administration/pages/_index.md)
-chosen by your sysadmin, who can make them public or internal.
+chosen by your administrator, who can make them public or internal.
+
+## Maximum size of a Pages site
+
+The maximum size of a Pages site depends on where your site is hosted:
+
+- On GitLab.com, the maximum size is 1 GB.
+  The maximum artifact size also limits the size of a site.
+  For more information, see [GitLab Pages on GitLab.com](../../gitlab_com/_index.md#gitlab-pages).
+- On GitLab Self-Managed and GitLab Dedicated, the default maximum size is 100 MiB.
+  On GitLab Self-Managed, administrators can [change this limit](../../../administration/pages/_index.md#configurable-limits).
 
 ## Pages examples
 
@@ -145,7 +155,7 @@ cookies manually with JavaScript.
 
 By default, every project in a group shares the same domain, for example, `group.gitlab.io`. This means that cookies are also shared for all projects in a group.
 
-To ensure each project uses different cookies, enable the Pages [unique domains](#unique-domains) feature for your project.
+To ensure each project uses different cookies, turn on the Pages [unique domains](#unique-domains) feature for your project.
 
 ## Unique domains
 
@@ -155,15 +165,15 @@ To ensure each project uses different cookies, enable the Pages [unique domains]
 
 {{< /history >}}
 
-By default, every new project uses pages unique domains to avoid projects on the same group
-to share cookies.
+By default, every new project uses Pages unique domains to prevent projects in the same group
+from sharing cookies.
 
-The project maintainer can disable this feature on:
+The project maintainer can turn off this feature:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Clear the **Use unique domain** checkbox.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Clear the {{< ui text="GitLabPages|Use unique domain" >}} checkbox.
+1. Select {{< ui text="GitLabPages|Save changes" >}}.
 
 For example URLs, see [GitLab Pages default domain names](getting_started_part_one.md#gitlab-pages-default-domain-names).
 
@@ -184,10 +194,10 @@ Prerequisites:
 - You must have the Maintainer or Owner role for the project.
 - A [custom domain](custom_domains_ssl_tls_certification/_index.md#set-up-a-custom-domain) must be set up.
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. From the **Primary domain** dropdown list, select the domain to redirect to.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. From the {{< ui text="GitLabPages|Primary domain" >}} dropdown list, select the domain to redirect to.
+1. Select {{< ui text="GitLabPages|Save changes" >}}.
 
 ## Expiring deployments
 
@@ -229,24 +239,24 @@ Prerequisites:
 
 To recover a stopped deployment that has not yet been deleted:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Near **Deployments** turn on the **Include stopped deployments** toggle.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Near {{< ui text="Pages|Deployments" >}} turn on the {{< ui text="Pages|Show stopped deployments" >}} toggle.
    If your deployment has not been deleted yet, it should be included in the
    list.
-1. Expand the deployment you want to recover and select **Restore**.
+1. Expand the deployment you want to recover and select {{< ui text="Pages|Restore" >}}.
 
 ### Delete a Deployment
 
 To delete a deployment:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Under **Deployments**, select any area on the deployment you wish to delete.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Under {{< ui text="Pages|Deployments" >}}, select any area on the deployment you wish to delete.
    The deployment details expand.
-1. Select **Delete**.
+1. Select {{< ui text="Pages|Delete" >}}.
 
-When you select **Delete**, your deployment is stopped immediately.
+When you select {{< ui text="Pages|Delete" >}}, your deployment is stopped immediately.
 Stopped deployments are deleted by a cron job running every 10 minutes.
 
 To restore a stopped deployment that has not been deleted yet, see

@@ -43,11 +43,6 @@ module Geo
       inverse_of: :import_export_upload_upload,
       class_name: 'Geo::ImportExportUploadUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:import_export_upload_upload_state)
-        .where(import_export_upload_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :project_id_in, ->(ids) { where(project_id: ids) }
     scope :namespace_id_in, ->(ids) { where(namespace_id: ids) }
 

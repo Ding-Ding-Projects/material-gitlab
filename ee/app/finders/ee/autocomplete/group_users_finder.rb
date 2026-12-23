@@ -12,8 +12,8 @@ module EE
       def execute
         scope = super
 
-        if group.ai_review_merge_request_allowed?(current_user)
-          duo_code_review_bot = ::Users::Internal.in_organization(current_user.organization_id).duo_code_review_bot
+        if ::Gitlab::Duo::CodeReview.enabled?(user: current_user, container: group)
+          duo_code_review_bot = ::Users::Internal.in_organization(group.organization_id).duo_code_review_bot
           scope = scope.union_with_user(duo_code_review_bot)
         end
 

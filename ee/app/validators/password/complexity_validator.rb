@@ -11,20 +11,12 @@
 
 module Password
   class ComplexityValidator < ActiveModel::EachValidator
-    def validate_each(record, attribute, value)
-      self.class.required_complexity_rules.each do |regex, error|
-        record.errors.add attribute, error unless regex.match?(value)
-      end
-    end
-
     def self.required_complexity_rules
       rules = []
 
       settings = Gitlab::CurrentSettings.current_application_settings
 
-      if settings.password_number_required?
-        rules << [/\p{N}/, s_('Password|requires at least one number')]
-      end
+      rules << [/\p{N}/, s_('Password|requires at least one number')] if settings.password_number_required?
 
       if settings.password_lowercase_required?
         rules << [/\p{Lower}/, s_('Password|requires at least one lowercase letter')]
@@ -39,6 +31,12 @@ module Password
       end
 
       rules
+    end
+
+    def validate_each(record, attribute, value)
+      self.class.required_complexity_rules.each do |regex, error|
+        record.errors.add attribute, error unless regex.match?(value)
+      end
     end
   end
 end

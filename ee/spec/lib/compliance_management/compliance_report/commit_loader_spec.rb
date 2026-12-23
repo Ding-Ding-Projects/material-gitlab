@@ -56,6 +56,12 @@ RSpec.describe ::ComplianceManagement::ComplianceReport::CommitLoader, feature_c
       end
 
       it { expect(loaded_commit_shas.uniq).to match_array [mr_sha] }
+
+      context 'when the MR was merged before the report window' do
+        let(:mr_params) { super().merge(merged_at: 2.months.ago) }
+
+        it { expect(loaded_commit_shas).to eq [nil] }
+      end
     end
 
     context 'when a project has more than the max commits' do
@@ -180,7 +186,7 @@ RSpec.describe ::ComplianceManagement::ComplianceReport::CommitLoader, feature_c
           create_commit(project1, 'more than 1 month')
         end
         travel_to(now - 1.month) do
-          2.times { |i| create_commit(project1, '1 month') }
+          2.times { |_i| create_commit(project1, '1 month') }
         end
 
         stub_const("#{described_class}::COMMITS_PER_PROJECT", 5)
@@ -241,6 +247,12 @@ RSpec.describe ::ComplianceManagement::ComplianceReport::CommitLoader, feature_c
         end
 
         it { expect(loaded_commit_shas.uniq).to match_array [mr_sha] }
+
+        context 'when the MR was merged before the report window' do
+          let(:mr_params) { super().merge(merged_at: 2.months.ago) }
+
+          it { expect(loaded_commit_shas.uniq).to match_array [mr_sha] }
+        end
       end
 
       context 'when the commit is a non-merge commit' do

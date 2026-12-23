@@ -18,7 +18,7 @@ module QA
               element 'markdown-editor-form-field'
             end
 
-            base.view 'app/assets/javascripts/work_items/components/item_title.vue' do
+            base.view 'app/assets/javascripts/work_items/components/work_item_title.vue' do
               element 'work-item-title'
             end
 

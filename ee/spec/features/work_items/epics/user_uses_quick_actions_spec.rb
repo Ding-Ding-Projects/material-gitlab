@@ -29,7 +29,7 @@ RSpec.describe 'Epics > User uses quick actions', :js, feature_category: :portfo
       fill_in('Add a reply', with: "new note \n\n/set_parent #{epic_1.to_reference}")
       click_button 'Comment'
 
-      expect(page).to have_content("added #{epic_1.work_item.to_reference} as parent item")
+      expect(page).to have_text("added #{epic_1.work_item.to_reference} as parent item")
     end
   end
 end

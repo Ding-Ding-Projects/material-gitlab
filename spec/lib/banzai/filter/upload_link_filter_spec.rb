@@ -48,7 +48,7 @@ RSpec.describe Banzai::Filter::UploadLinkFilter, feature_category: :markdown do
     expect(doc.at_css('a')['data-canonical-src']).to eq(upload_path)
   end
 
-  context 'to a project upload' do
+  context 'when linking to a project upload' do
     context 'with an absolute URL' do
       let(:absolute_path) { Gitlab.config.gitlab.url + relative_path }
       let(:only_path) { false }
@@ -118,7 +118,7 @@ RSpec.describe Banzai::Filter::UploadLinkFilter, feature_category: :markdown do
     end
   end
 
-  context 'to a group upload' do
+  context 'when linking to a group upload' do
     let(:upload_link) { link('/uploads/e90decf88d8f96fe9e1389afc2e4a91f/test.jpg') }
     let_it_be_with_reload(:group) { create(:group) }
 
@@ -165,7 +165,7 @@ RSpec.describe Banzai::Filter::UploadLinkFilter, feature_category: :markdown do
     end
   end
 
-  context 'to a personal snippet' do
+  context 'when linking to a personal snippet' do
     let(:group) { nil }
     let(:project) { nil }
     let(:relative_path) { '/uploads/-/system/personal_snippet/6/674e4f07fbf0a7736c3439212896e51a/example.tar.gz' }
@@ -229,7 +229,7 @@ RSpec.describe Banzai::Filter::UploadLinkFilter, feature_category: :markdown do
     end
   end
 
-  context 'invalid input' do
+  context 'with invalid input' do
     using RSpec::Parameterized::TableSyntax
 
     where(:name, :href) do

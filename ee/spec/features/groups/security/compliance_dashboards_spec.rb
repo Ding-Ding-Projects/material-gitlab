@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'Compliance Dashboard', :js, feature_category: :compliance_management do
   let_it_be(:current_user) { create(:user) }
   let_it_be(:user) { current_user }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, owners: user) }
   let_it_be(:subgroup) { create(:group, parent: group, path: 'c-subgroup') }
 
   let_it_be(:framework1) { create(:compliance_framework) }
@@ -22,11 +22,10 @@ RSpec.describe 'Compliance Dashboard', :js, feature_category: :compliance_manage
       group_level_compliance_dashboard: true,
       group_level_compliance_adherence_report: true,
       group_level_compliance_violations_report: true)
-    group.add_owner(user)
     sign_in(user)
   end
 
-  context 'tab selection' do
+  context 'for tab selection' do
     before do
       visit group_security_compliance_dashboard_path(group)
       wait_for_all_requests
@@ -76,17 +75,17 @@ RSpec.describe 'Compliance Dashboard', :js, feature_category: :compliance_manage
         expect(first_row).to have_content(project_2.name)
         expect(first_row).to have_content(project_2.full_path)
         expect(first_row).to have_content("No frameworks")
-        expect(first_row).to have_selector('[aria-label="Select frameworks"]')
+        expect(first_row).to have_css('[aria-label="Select frameworks"]')
 
         expect(second_row).to have_content(project.name)
         expect(second_row).to have_content(project.full_path)
         expect(second_row).to have_content(framework2.name)
-        expect(second_row).to have_selector('[aria-label="Select frameworks"]')
+        expect(second_row).to have_css('[aria-label="Select frameworks"]')
 
         expect(third_row).to have_content(subgroup_project.name)
         expect(third_row).to have_content(subgroup_project.full_path)
         expect(third_row).to have_content(framework1.name)
-        expect(third_row).to have_selector('[aria-label="Select frameworks"]')
+        expect(third_row).to have_css('[aria-label="Select frameworks"]')
       end
     end
 
@@ -101,7 +100,7 @@ RSpec.describe 'Compliance Dashboard', :js, feature_category: :compliance_manage
     end
   end
 
-  context 'overview tab' do
+  context 'on the overview tab' do
     let(:expected_path) { group_security_compliance_dashboard_path(group, vueroute: :dashboard) }
 
     before do
@@ -113,7 +112,7 @@ RSpec.describe 'Compliance Dashboard', :js, feature_category: :compliance_manage
     end
   end
 
-  context 'violations tab' do
+  context 'on the violations tab' do
     it 'shows the violations report table', :aggregate_failures do
       visit group_security_compliance_dashboard_path(group, vueroute: :violations)
 
@@ -181,12 +180,13 @@ RSpec.describe 'Compliance Dashboard', :js, feature_category: :compliance_manage
         expect(first_row).to have_content('Detected')
         expect(first_row).to have_content('At least two approvals')
         expect(first_row).to have_content(project.name)
-        expect(first_row).to have_content(1.day.ago.to_date.to_s)
+        # The UI renders dates in the browser's (OS-local) timezone.
+        expect(first_row).to have_content(1.day.ago.localtime.strftime('%b %-d, %Y'))
 
         expect(second_row).to have_content('In review')
         expect(second_row).to have_content('Default branch protected')
         expect(second_row).to have_content(project_2.name)
-        expect(second_row).to have_content(7.days.ago.to_date.to_s)
+        expect(second_row).to have_content(7.days.ago.localtime.strftime('%b %-d, %Y'))
       end
 
       it 'can sort the violations by clicking on a column header' do
@@ -206,7 +206,7 @@ RSpec.describe 'Compliance Dashboard', :js, feature_category: :compliance_manage
     end
   end
 
-  context 'exports' do
+  context 'for exports' do
     before do
       visit group_security_compliance_dashboard_path(group)
     end
@@ -216,7 +216,7 @@ RSpec.describe 'Compliance Dashboard', :js, feature_category: :compliance_manage
         click_button _('Export')
 
         expect(page).to have_content('Send email of the chosen report as CSV')
-        expect(page).to have_content('Export merge request violations report')
+        expect(page).to have_content('Export compliance violations report')
         expect(page).to have_content('Export list of project frameworks')
         expect(page).to have_content('Export custody report of a specific commit')
       end
@@ -255,8 +255,8 @@ RSpec.describe 'Compliance Dashboard', :js, feature_category: :compliance_manage
 
   def set_date_range(start_date, end_date)
     within_testid('violations-date-range-picker') do
-      all('input')[0].set(start_date)
-      all('input')[0].native.send_keys(:return)
+      first('input').set(start_date)
+      first('input').native.send_keys(:return)
       all('input')[1].set(end_date)
       all('input')[1].native.send_keys(:return)
     end

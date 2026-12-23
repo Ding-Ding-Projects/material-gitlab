@@ -11,25 +11,18 @@ import { ISSUE_MR_CHANGE_MILESTONE } from '~/behaviors/shortcuts/keybindings';
 import projectMilestonesQuery from '~/sidebar/queries/project_milestones.query.graphql';
 import groupMilestonesQuery from '~/sidebar/queries/group_milestones.query.graphql';
 import updateWorkItemMutation from '~/work_items/graphql/update_work_item.mutation.graphql';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { I18N_WORK_ITEM_ERROR_UPDATING, TRACKING_CATEGORY_SHOW, VIEW_CONTEXT } from '../constants';
 
 export default {
   name: 'WorkItemMilestone',
   i18n: {
-    milestone: s__('WorkItem|Milestone'),
-    none: s__('WorkItem|None'),
-    noMilestone: s__('WorkItem|No milestone'),
-    milestoneFetchError: s__(
-      'WorkItem|Something went wrong while fetching milestones. Please try again.',
-    ),
     expiredText: __('(expired)'),
   },
   components: {
     WorkItemSidebarDropdownWidget,
     GlLink,
   },
-  mixins: [glFeatureFlagsMixin(), Tracking.mixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -62,7 +55,7 @@ export default {
       default: false,
     },
   },
-  emits: ['error', 'milestoneUpdated', 'parentMilestone', 'update-widget-draft'],
+  emits: ['error', 'milestone-updated', 'parent-milestone', 'update-widget-draft'],
   data() {
     return {
       searchTerm: '',
@@ -84,7 +77,7 @@ export default {
       };
     },
     emptyPlaceholder() {
-      return this.canUpdate ? this.$options.i18n.noMilestone : this.$options.i18n.none;
+      return this.canUpdate ? s__('WorkItem|No milestone') : s__('WorkItem|None');
     },
     expired() {
       return this.localMilestone?.expired ? ` ${this.$options.i18n.expiredText}` : '';
@@ -137,7 +130,10 @@ export default {
         return data?.namespace?.attributes?.nodes || [];
       },
       error() {
-        this.$emit('error', this.i18n.milestoneFetchError);
+        this.$emit(
+          'error',
+          s__('WorkItem|Something went wrong while fetching milestones. Please try again.'),
+        );
       },
     },
   },
@@ -160,7 +156,7 @@ export default {
 
       if (!selectedMilestoneId) {
         this.localMilestone = null;
-        this.$emit('parentMilestone', null);
+        this.$emit('parent-milestone', null);
       }
 
       this.localMilestone = selectedMilestoneId
@@ -175,7 +171,6 @@ export default {
           milestone: this.localMilestone
             ? {
                 ...this.localMilestone,
-                webPath: this.localMilestone.webUrl,
                 startDate: '',
                 projectMilestone: false,
               }
@@ -197,14 +192,13 @@ export default {
                 milestoneId: selectedMilestoneId,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         })
         .then(({ data }) => {
           if (data.workItemUpdate.errors.length) {
             throw new Error(data.workItemUpdate.errors.join('\n'));
           }
-          this.$emit('milestoneUpdated', selectedMilestoneId);
+          this.$emit('milestone-updated', selectedMilestoneId);
         })
         .catch((error) => {
           this.localMilestone = this.workItemMilestone;
@@ -226,7 +220,7 @@ export default {
 
 <template>
   <work-item-sidebar-dropdown-widget
-    :dropdown-label="$options.i18n.milestone"
+    :dropdown-label="s__('WorkItem|Milestone')"
     :can-update="canUpdate"
     dropdown-name="milestone"
     :loading="isLoadingMilestones"
@@ -238,9 +232,9 @@ export default {
     :reset-button-label="__('Clear')"
     :shortcut="shortcut"
     data-testid="work-item-milestone"
-    @dropdownShown="onDropdownShown"
-    @searchStarted="search"
-    @updateValue="updateMilestone"
+    @dropdown-shown="onDropdownShown"
+    @search-started="search"
+    @update-value="updateMilestone"
   >
     <template #list-item="{ item }">
       <div>{{ item.text }}{{ itemExpiredText(item) }}</div>

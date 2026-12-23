@@ -8,13 +8,17 @@ module Gitlab
       def initialize(rpc_response)
         @rpc_response = rpc_response
         @diff_count = 0
+        @exhausted = false
+        @held = nil
       end
 
-      def size
-        @diff_count
+      # Only meaningful inside an #each block: true when the stream held
+      # exactly one patch.
+      def single_file?
+        @exhausted && @diff_count == 1
       end
 
-      def each
+      def each(&block)
         current_diff = nil
 
         @rpc_response.each do |diff_msg|
@@ -27,15 +31,33 @@ module Gitlab
 
             current_diff = GitalyClient::Diff.new(diff_params)
           else
-            current_diff.patch = "#{current_diff.patch}#{diff_msg.raw_patch_data}"
+            current_diff.patch << diff_msg.raw_patch_data
           end
 
           next unless diff_msg.end_of_patch
 
           @diff_count += 1
-          yield current_diff
+
+          # Each patch is held until the next one arrives, so the consumer of the
+          # first patch can tell a single-file diff from the head of a longer one.
+          # The held patch lives on the instance so a consumer that stops early
+          # does not lose a patch already read off the stream.
+          yield_held(current_diff, &block)
+
           current_diff = nil
         end
+
+        @exhausted = true
+        yield_held(nil, &block)
+      end
+
+      private
+
+      def yield_held(next_diff)
+        held = @held
+        @held = next_diff
+
+        yield held if held
       end
     end
   end

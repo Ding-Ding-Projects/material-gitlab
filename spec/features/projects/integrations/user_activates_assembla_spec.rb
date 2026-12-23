@@ -15,6 +15,6 @@ RSpec.describe 'User activates Assembla', feature_category: :team_planning do
 
     click_test_then_save_integration(expect_test_to_fail: false)
 
-    expect(page).to have_content('Assembla settings saved and active.')
+    expect(page).to have_text('Assembla settings saved and active.')
   end
 end

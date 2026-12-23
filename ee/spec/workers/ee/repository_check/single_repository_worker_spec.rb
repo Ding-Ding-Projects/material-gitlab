@@ -35,7 +35,7 @@ RSpec.describe EE::RepositoryCheck::SingleRepositoryWorker, feature_category: :s
       it 'does nothing' do
         create(:project, created_at: 1.week.ago)
 
-        expect(worker.perform(project.id)).to eq(nil)
+        expect(worker.perform(project.id)).to be_nil
       end
     end
 
@@ -50,7 +50,7 @@ RSpec.describe EE::RepositoryCheck::SingleRepositoryWorker, feature_category: :s
         end
 
         it 'does nothing' do
-          expect(worker.perform(project.id)).to eq(nil)
+          expect(worker.perform(project.id)).to be_nil
         end
       end
 

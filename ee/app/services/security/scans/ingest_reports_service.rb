@@ -18,7 +18,7 @@ module Security
 
       def execute
         return unless project.can_store_security_reports?
-        return unless all_security_jobs_complete?
+        return unless root_pipeline.security_reports_ready_for_ingestion?
         return if already_ingested?
 
         pipelines_with_security_reports.each do |pipeline_to_process|
@@ -69,10 +69,6 @@ module Security
         pipelines_in_hierarchy.select { |p| pipelines_ids_with_security_jobs.include?(p.id) }
       end
       # rubocop:enable CodeReuse/ActiveRecord
-
-      def all_security_jobs_complete?
-        root_pipeline.all_security_jobs_complete?
-      end
 
       def root_pipeline
         pipeline.root_ancestor

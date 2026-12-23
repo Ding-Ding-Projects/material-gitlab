@@ -2,6 +2,9 @@
 
 class Projects::TerraformController < Projects::ApplicationController
   before_action :authorize_can_read_terraform_state!
+  before_action do
+    push_frontend_feature_flag(:terraform_state_delayed_deletion, project)
+  end
 
   feature_category :infrastructure_as_code
   urgency :low

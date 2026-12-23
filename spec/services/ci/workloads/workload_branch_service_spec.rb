@@ -16,6 +16,20 @@ RSpec.describe Ci::Workloads::WorkloadBranchService, feature_category: :continuo
       allow(SecureRandom).to receive(:hex).and_return('abcdef12345')
     end
 
+    context 'when the project has an empty repository' do
+      let_it_be(:project) { create(:project, :empty_repo) }
+
+      it 'returns an error response with reason :repository_empty and does not touch refs' do
+        expect(project.repository).not_to receive(:create_ref)
+
+        result = execute
+
+        expect(result).to be_error
+        expect(result.message).to eq('Repository is empty')
+        expect(result.reason).to eq(:repository_empty)
+      end
+    end
+
     context 'when source branch exists' do
       before do
         project.repository.create_branch(source_branch, project.default_branch)
@@ -32,14 +46,24 @@ RSpec.describe Ci::Workloads::WorkloadBranchService, feature_category: :continuo
         result = execute
 
         expect(result).to be_success
-        expect(result.payload[:ref]).to eq(workload_ref)
+        expect(result.payload).to eq(
+          ref: workload_ref, sha: source_sha, source_branch: source_branch,
+          requested_source_branch: source_branch, fell_back_to_default_branch: false
+        )
+      end
+
+      it 'does not log a fallback warning' do
+        allow(project.repository).to receive(:create_ref).and_return(true)
+        expect(Gitlab::AppLogger).not_to receive(:warn)
+
+        execute
       end
     end
 
     context 'when source branch does not exist' do
       let(:source_branch) { 'non-existent-branch' }
 
-      it 'creates a new workload ref from the default branch' do
+      it 'creates a new workload ref from the default branch and names it' do
         workload_ref = 'refs/workloads/abcdef12345'
         default_sha = project.repository.commit(project.default_branch_or_main).sha
 
@@ -50,14 +74,33 @@ RSpec.describe Ci::Workloads::WorkloadBranchService, feature_category: :continuo
         result = execute
 
         expect(result).to be_success
-        expect(result.payload[:ref]).to eq(workload_ref)
+        expect(result.payload).to eq(
+          ref: workload_ref, sha: default_sha, source_branch: project.default_branch_or_main,
+          requested_source_branch: source_branch, fell_back_to_default_branch: true
+        )
+      end
+
+      it 'logs a structured warning that names no branch' do
+        allow(project.repository).to receive(:create_ref).and_return(true)
+
+        expect(Gitlab::AppLogger).to receive(:warn) do |payload|
+          expect(payload).to include(
+            'message' => 'Requested source branch does not exist, falling back to the default branch',
+            'workload_ref' => 'refs/workloads/abcdef12345'
+          )
+          expect(payload[Labkit::Fields::CLASS_NAME.to_s]).to eq(described_class.name)
+          expect(payload[Labkit::Fields::GL_PROJECT_ID.to_s]).to eq(project.id)
+          expect(payload.values.map(&:to_s)).not_to include(source_branch, project.default_branch_or_main)
+        end
+
+        execute
       end
     end
 
     context 'when source branch is nil' do
       let(:source_branch) { nil }
 
-      it 'creates a new workload ref from the default branch' do
+      it 'creates a new workload ref from the default branch and names it' do
         workload_ref = 'refs/workloads/abcdef12345'
         default_sha = project.repository.commit(project.default_branch_or_main).sha
 
@@ -68,7 +111,17 @@ RSpec.describe Ci::Workloads::WorkloadBranchService, feature_category: :continuo
         result = execute
 
         expect(result).to be_success
-        expect(result.payload[:ref]).to eq(workload_ref)
+        expect(result.payload).to eq(
+          ref: workload_ref, sha: default_sha, source_branch: project.default_branch_or_main,
+          requested_source_branch: nil, fell_back_to_default_branch: false
+        )
+      end
+
+      it 'does not log a fallback warning' do
+        allow(project.repository).to receive(:create_ref).and_return(true)
+        expect(Gitlab::AppLogger).not_to receive(:warn)
+
+        execute
       end
     end
 

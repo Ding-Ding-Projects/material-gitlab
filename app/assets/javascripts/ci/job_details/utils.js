@@ -31,3 +31,11 @@ export const filterAnnotations = (annotations, type) => {
 export const getLineText = (line) => {
   return line.content.map((content) => content.text).join('');
 };
+
+// `recoverable` is only present on failed jobs, so only an explicit unrecoverable
+// failure is down-ranked to the secondary `default`; every other state, including a
+// job that has not failed and so carries no `recoverable` field, keeps the primary
+// `confirm` variant.
+export const getRetryButtonVariant = (job) => {
+  return job.status && job.recoverable === false ? 'default' : 'confirm';
+};

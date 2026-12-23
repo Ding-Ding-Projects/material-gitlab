@@ -1,16 +1,26 @@
 import { GlLink, GlSprintf, GlAlert } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import Vue, { nextTick } from 'vue';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import AncestorNotice from '~/clusters_list/components/ancestor_notice.vue';
-import ClusterStore from '~/clusters_list/store';
+import { useClustersList } from '~/clusters_list/store';
+
+Vue.use(PiniaVuePlugin);
 
 describe('ClustersAncestorNotice', () => {
+  let pinia;
   let store;
   let wrapper;
 
   const createWrapper = async () => {
-    store = ClusterStore({ ancestorHelperPath: '/some/ancestor/path' });
-    wrapper = shallowMount(AncestorNotice, { store, stubs: { GlSprintf, GlAlert } });
+    pinia = createTestingPinia({ stubActions: false });
+    store = useClustersList();
+    store.setInitialState({ ancestorHelpPath: '/some/ancestor/path' });
+    wrapper = shallowMount(AncestorNotice, {
+      global: { plugins: [pinia] },
+      stubs: { GlSprintf, GlAlert },
+    });
     await nextTick();
   };
 
@@ -20,7 +30,7 @@ describe('ClustersAncestorNotice', () => {
 
   describe('when cluster does not have ancestors', () => {
     beforeEach(async () => {
-      store.state.hasAncestorClusters = false;
+      store.hasAncestorClusters = false;
       await nextTick();
     });
 
@@ -31,7 +41,7 @@ describe('ClustersAncestorNotice', () => {
 
   describe('when cluster has ancestors', () => {
     beforeEach(async () => {
-      store.state.hasAncestorClusters = true;
+      store.hasAncestorClusters = true;
       await nextTick();
     });
 

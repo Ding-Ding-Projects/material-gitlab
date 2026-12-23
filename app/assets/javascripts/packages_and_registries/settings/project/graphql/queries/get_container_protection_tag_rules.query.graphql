@@ -1,3 +1,4 @@
+# @feature_category: container_registry
 #import "ee_else_ce/packages_and_registries/settings/project/graphql/fragments/container_protection_tag_rule.fragment.graphql"
 
 query getProjectContainerProtectionTagRules($projectPath: ID!, $first: Int) {

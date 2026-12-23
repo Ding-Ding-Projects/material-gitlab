@@ -7,6 +7,8 @@ module Types
 
     implements Types::TodoableInterface
 
+    authorize_granular_token skip_reason: :parent_authorizes
+
     field :created_at, Types::TimeType, null: false,
       description: 'Timestamp of when the key was created.'
     field :expires_at, Types::TimeType, null: false,

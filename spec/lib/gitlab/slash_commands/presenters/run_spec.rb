@@ -8,8 +8,8 @@ RSpec.describe Gitlab::SlashCommands::Presenters::Run do
   describe '#present' do
     context 'when no builds are present' do
       it 'returns an error' do
-        builds = double(:builds, take: nil)
-        pipeline = double(:pipeline, builds: builds)
+        builds = instance_double(ActiveRecord::Relation, take: nil)
+        pipeline = instance_double(Ci::Pipeline, builds: builds)
 
         expect(presenter)
           .to receive(:unsupported_chat_service)
@@ -20,10 +20,10 @@ RSpec.describe Gitlab::SlashCommands::Presenters::Run do
 
     context 'when a responder could be found' do
       it 'returns the output for a scheduled pipeline' do
-        responder = double(:responder, scheduled_output: 'hello')
-        build = double(:build)
-        builds = double(:builds, take: build)
-        pipeline = double(:pipeline, builds: builds)
+        responder = instance_double(Gitlab::Chat::Responder::Slack, scheduled_output: 'hello')
+        build = instance_double(Ci::Build)
+        builds = instance_double(ActiveRecord::Relation, take: build)
+        pipeline = instance_double(Ci::Pipeline, builds: builds)
 
         allow(Gitlab::Chat::Responder)
           .to receive(:responder_for)
@@ -36,13 +36,27 @@ RSpec.describe Gitlab::SlashCommands::Presenters::Run do
 
         presenter.present(pipeline)
       end
+
+      it 'keeps an ephemeral response from the responder' do
+        responder = instance_double(
+          Gitlab::Chat::Responder::Slack,
+          scheduled_output: { response_type: :ephemeral, text: 'Running' }
+        )
+        build = instance_double(Ci::Build)
+        builds = instance_double(ActiveRecord::Relation, take: build)
+        pipeline = instance_double(Ci::Pipeline, builds: builds)
+
+        allow(Gitlab::Chat::Responder).to receive(:responder_for).with(build).and_return(responder)
+
+        expect(presenter.present(pipeline)).to include(response_type: :ephemeral, text: 'Running')
+      end
     end
 
     context 'when a responder could not be found' do
       it 'returns an error' do
-        build = double(:build)
-        builds = double(:builds, take: build)
-        pipeline = double(:pipeline, builds: builds)
+        build = instance_double(Ci::Build)
+        builds = instance_double(ActiveRecord::Relation, take: build)
+        pipeline = instance_double(Ci::Pipeline, builds: builds)
 
         allow(Gitlab::Chat::Responder)
           .to receive(:responder_for)

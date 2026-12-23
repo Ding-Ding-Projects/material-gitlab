@@ -107,12 +107,11 @@ RSpec.describe NamespaceStatistics, feature_category: :consumables_cost_manageme
     let_it_be_with_reload(:statistics) { create(:namespace_statistics, namespace: group) }
 
     before do
-      create(:virtual_registries_packages_maven_cache_entry, group: group, size: 50)
       create(:virtual_registries_packages_maven_cache_remote_entry, group: group, size: 50)
     end
 
     subject { statistics.update_dependency_proxy_size }
 
-    it { is_expected.to eq 100 }
+    it { is_expected.to eq 50 }
   end
 end

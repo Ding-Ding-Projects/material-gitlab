@@ -32,6 +32,8 @@ import { mockProjectScanResultPolicy } from '../../mocks/mock_scan_result_policy
 import { mockProjectVulnerabilityManagementPolicy } from '../../mocks/mock_vulnerability_management_policy_data';
 import { mockEnforcedDfwPolicy } from '../../mocks/mock_dependency_firewall_policy_data';
 
+Vue.use(VueApollo);
+
 describe('DrawerWrapper component', () => {
   let wrapper;
 
@@ -39,8 +41,7 @@ describe('DrawerWrapper component', () => {
     mountFn = shallowMountExtended,
     propsData,
     stubs = {},
-    provide = {},
-    apolloProvider = null,
+    apolloProvider = createMockApollo(),
   } = {}) => {
     wrapper = mountFn(DrawerWrapper, {
       propsData: {
@@ -50,10 +51,9 @@ describe('DrawerWrapper component', () => {
       provide: {
         namespaceType: NAMESPACE_TYPES.PROJECT,
         namespacePath: 'gitlab-org',
-        ...provide,
       },
       stubs: { YamlEditor: true, ...stubs },
-      ...(apolloProvider && { apolloProvider }),
+      apolloProvider,
     });
   };
 
@@ -65,7 +65,7 @@ describe('DrawerWrapper component', () => {
   const findTestRunsTab = () => wrapper.findByTestId('policy-test-runs-tab');
   const findScanExecutionDrawer = () => wrapper.findComponent(ScanExecutionDrawer);
   const findDefaultComponentPolicyEditor = () => wrapper.findComponent(YamlEditor);
-  const findTabPolicyEditor = () => wrapper.findByTestId('policy-yaml-editor-tab-content');
+  const findTabPolicyEditor = () => wrapper.findComponent({ name: 'YamlEditor' });
 
   // Shared assertions
   const itRendersEditButton = () => {
@@ -233,8 +233,10 @@ describe('DrawerWrapper component', () => {
       expect(findAllTabs()).toHaveLength(3);
     });
 
-    it('passes null activeTestRun to TestRunsTab when none is provided', () => {
-      expect(findTestRunsTabComponent().props('activeTestRun')).toBeNull();
+    describe('when no activeTestRun is provided', () => {
+      it('passes null activeTestRun to TestRunsTab', () => {
+        expect(findTestRunsTabComponent().props('activeTestRun')).toBeNull();
+      });
     });
 
     it('forwards activeTestRun to TestRunsTab', () => {
@@ -288,7 +290,6 @@ describe('DrawerWrapper component', () => {
     const mockPolicyScope = { complianceFrameworks: { nodes: [] } };
 
     const mountWithApollo = ({ policy, policyType, detailsNode }) => {
-      Vue.use(VueApollo);
       const handler = jest.fn().mockResolvedValue({
         data: {
           namespace: {
@@ -303,17 +304,21 @@ describe('DrawerWrapper component', () => {
       });
     };
 
-    it('passes the original policy when the query is skipped (scan execution)', () => {
-      factory({
-        propsData: {
-          policy: mockProjectScanExecutionPolicy,
-          policyType: POLICY_TYPE_COMPONENT_OPTIONS.scanExecution.value,
-        },
+    describe('when the query is skipped (scan execution)', () => {
+      beforeEach(() => {
+        factory({
+          propsData: {
+            policy: mockProjectScanExecutionPolicy,
+            policyType: POLICY_TYPE_COMPONENT_OPTIONS.scanExecution.value,
+          },
+        });
       });
 
-      expect(wrapper.findComponent(ScanExecutionDrawer).props('policy')).toEqual(
-        mockProjectScanExecutionPolicy,
-      );
+      it('passes the original policy', () => {
+        expect(wrapper.findComponent(ScanExecutionDrawer).props('policy')).toEqual(
+          mockProjectScanExecutionPolicy,
+        );
+      });
     });
 
     it('passes actionApprovers for approval policies, not policyBlobFilePath', async () => {

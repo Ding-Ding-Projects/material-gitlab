@@ -83,7 +83,39 @@ RSpec.describe API::Entities::ApplicationSetting, :with_current_organization, fe
     end
   end
 
-  describe 'duo_template_project_id setting', feature_category: :duo_code_review do
+  describe 'Duo token usage tracking setting', feature_category: :duo_chat do
+    before do
+      stub_licensed_features(ai_features: true)
+    end
+
+    it 'exposes the current value from Ai::Setting' do
+      ::Ai::Setting.for_organization(current_organization).update!(duo_token_usage_tracking_enabled: false)
+
+      expect(output[:duo_token_usage_tracking_enabled]).to be(false)
+    end
+
+    it 'defaults to true on a fresh instance' do
+      expect(output[:duo_token_usage_tracking_enabled]).to be(true)
+    end
+  end
+
+  describe 'Duo Chat file attachments setting', feature_category: :chat_engine do
+    before do
+      stub_licensed_features(ai_features: true)
+    end
+
+    it 'exposes the current value from Ai::Setting' do
+      ::Ai::Setting.for_organization(current_organization).update!(duo_workflow_file_attachments_enabled: false)
+
+      expect(output[:duo_workflow_file_attachments_enabled]).to be(false)
+    end
+
+    it 'defaults to true on a fresh instance' do
+      expect(output[:duo_workflow_file_attachments_enabled]).to be(true)
+    end
+  end
+
+  describe 'duo_template_project_id setting', feature_category: :dap_code_review do
     using RSpec::Parameterized::TableSyntax
 
     where(:duo_template_project_available, :duo_template_project_id) do

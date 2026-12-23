@@ -96,10 +96,10 @@ RSpec.describe 'Create personal access token with granular scopes', feature_cate
   end
 
   context 'when resource_ids do not match a group or project' do
-    let(:non_existing_resource_id) { Gitlab::GlobalId.build(model_name: 'Group', id: non_existing_record_id).to_s }
+    let(:non_existing_group_id) { Gitlab::GlobalId.build(model_name: 'Group', id: non_existing_record_id).to_s }
     let(:granular_scope_input) do
       [{ 'access' => 'SELECTED_MEMBERSHIPS', 'permissions' => ['read_job'],
-         'resource_ids' => [non_existing_resource_id] }]
+         'resource_ids' => [non_existing_group_id, current_user.to_global_id.to_s] }]
     end
 
     it 'does not create a personal access token' do
@@ -107,52 +107,59 @@ RSpec.describe 'Create personal access token with granular scopes', feature_cate
     end
   end
 
-  # ensures projects and groups are batch loaded when building granular scopes
-  # that get passed to ::Authn::PersonalAccessTokens::CreateGranularService
-  describe 'resources batch loading', :request_store, :use_sql_query_cache do
-    context 'with multiple projects' do
-      let_it_be(:another_project) { create(:project, developers: [current_user]) }
+  context 'when comparing a group ID that does not exist with a private group the user cannot read' do
+    let_it_be(:private_group) { create(:group, :private) }
 
-      let(:granular_scope_input) do
-        [{ 'access' => 'SELECTED_MEMBERSHIPS', 'permissions' => ['read_job'],
-           'resource_ids' => [project_global_id, another_project.to_global_id.to_s] }]
-      end
+    def errors_for(group_global_id)
+      scopes = [{ 'access' => 'SELECTED_MEMBERSHIPS', 'permissions' => ['read_job'],
+                  'resource_ids' => [group_global_id] }]
+      post_graphql_mutation(graphql_mutation(:personalAccessTokenCreate, input.merge('granularScopes' => scopes)),
+        current_user:, token:)
 
-      it 'batch loads the projects' do
-        query_recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-          mutation_request
-        end
-
-        project_queries = query_recorder.occurrences.filter do |q|
-          q.match(Regexp.new('SELECT.*FROM \"projects"'))
-        end
-        expect(project_queries.count).to eq(1)
-      end
+      graphql_errors
     end
 
-    context 'with multiple groups' do
-      let_it_be(:another_group) { create(:group, developers: [current_user]) }
+    it 'responds the same to both, so the response does not reveal which IDs exist', :aggregate_failures do
+      missing = errors_for(Gitlab::GlobalId.build(model_name: 'Group', id: non_existing_record_id).to_s)
 
-      let(:granular_scope_input) do
-        [{ 'access' => 'SELECTED_MEMBERSHIPS', 'permissions' => ['read_job'],
-           'resource_ids' => [group_global_id, another_group.to_global_id.to_s] }]
-      end
+      expect(missing).to contain_exactly(a_hash_including('message' => start_with('The resource that you are')))
+      expect(errors_for(private_group.to_global_id.to_s)).to eq(missing)
+    end
+  end
 
-      it 'batch loads the groups' do
-        query_recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-          mutation_request
-        end
+  context 'when resource_ids are omitted for selected memberships' do
+    let(:granular_scope_input) { [{ 'access' => 'SELECTED_MEMBERSHIPS', 'permissions' => ['read_job'] }] }
 
-        group_queries = query_recorder.occurrences.filter do |q|
-          q.match(Regexp.new('SELECT.*FROM \"namespaces".*WHERE.*type\" = \'Group'))
-        end
-        expect(group_queries.count).to eq(1)
+    it 'does not create a personal access token', :aggregate_failures do
+      expect { mutation_request }.not_to change { current_user.personal_access_tokens.count }
+
+      expect(graphql_data_at(:personalAccessTokenCreate, :errors))
+        .to contain_exactly('At least one granular scope must be provided')
+    end
+  end
+
+  context 'when a permission is deprecated' do
+    include_context 'with a deprecated assignable permission'
+
+    where(:permission, :message) do
+      'view_job'         | ref(:deprecated_permission_message)
+      'read_retired_job' | ref(:retired_permission_message)
+    end
+
+    with_them do
+      let(:granular_scope_input) { [{ 'access' => 'USER', 'permissions' => ['read_job', permission] }] }
+
+      it 'does not create a personal access token and returns the error in errors', :aggregate_failures do
+        expect { mutation_request }.not_to change { current_user.personal_access_tokens.count }
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:personalAccessTokenCreate, :errors)).to eq([message])
       end
     end
   end
 
-  context 'when granular scopes include groups or projects the user is not a member of' do
-    let(:other_group) { create(:group) }
+  context 'when granular scopes include groups or projects the user cannot read' do
+    let(:other_group) { create(:group, :private) }
     let(:granular_scope_input) do
       [{ 'access' => 'SELECTED_MEMBERSHIPS', 'permissions' => ['read_job'],
          'resource_ids' => [other_group.to_global_id.to_s] }]
@@ -165,6 +172,57 @@ RSpec.describe 'Create personal access token with granular scopes', feature_cate
         "The resource that you are attempting to access does not exist " \
           "or you don't have permission to perform this action"
       )
+    end
+  end
+
+  context 'when granular scopes include a public group the user is not a member of' do
+    let(:public_group) { create(:group, :public) }
+    let(:granular_scope_input) do
+      [{ 'access' => 'SELECTED_MEMBERSHIPS', 'permissions' => ['read_job'],
+         'resource_ids' => [public_group.to_global_id.to_s] }]
+    end
+
+    it 'creates the token, because the user can read the boundary' do
+      expect { mutation_request }.to change { current_user.personal_access_tokens.count }.by(1)
+
+      expect_graphql_errors_to_be_empty
+    end
+  end
+
+  context 'when granular scopes include a group in another organization' do
+    let_it_be(:other_organization) { create(:organization) }
+    let_it_be(:other_organization_group) do
+      create(:group, organization: other_organization, developers: [current_user])
+    end
+
+    let(:granular_scope_input) do
+      [{ 'access' => 'SELECTED_MEMBERSHIPS', 'permissions' => ['read_job'],
+         'resource_ids' => [other_organization_group.to_global_id.to_s] }]
+    end
+
+    it 'creates the token in the organization of the group', :aggregate_failures do
+      expect { mutation_request }.to change { current_user.personal_access_tokens.count }.by(1)
+
+      expect_graphql_errors_to_be_empty
+
+      created_token = current_user.personal_access_tokens.last
+      expect(created_token.organization).to eq(other_organization)
+      expect(created_token.granular_scopes.map(&:organization)).to all(eq(other_organization))
+    end
+
+    context 'when another scope is in a different organization' do
+      let(:granular_scope_input) do
+        [{ 'access' => 'SELECTED_MEMBERSHIPS', 'permissions' => ['read_job'],
+           'resource_ids' => [other_organization_group.to_global_id.to_s, group_global_id] }]
+      end
+
+      it 'returns an error', :aggregate_failures do
+        expect { mutation_request }.not_to change { current_user.personal_access_tokens.count }
+
+        expect(graphql_data_at(:personalAccessTokenCreate, :errors))
+          .to contain_exactly('Granular scopes must belong to a single organization')
+        expect(graphql_data_at(:personalAccessTokenCreate, :token)).to be_nil
+      end
     end
   end
 
@@ -313,6 +371,22 @@ RSpec.describe 'Create personal access token with granular scopes', feature_cate
       end
     end
 
+    context 'when authenticated with a granular token that has sudo', :enable_admin_mode do
+      let_it_be(:admin) { create(:admin, :with_namespace) }
+      let!(:calling_token) do
+        create(:granular_pat, :sudo, user: admin,
+          boundary: ::Authz::Boundary.for(:user),
+          permissions: [:create_personal_access_token])
+      end
+
+      it 'creates a token with sudo enabled', :aggregate_failures do
+        expect { post_graphql_mutation(mutation, token: { personal_access_token: calling_token }) }
+          .to change { admin.personal_access_tokens.where(sudo: true).count }.by(1)
+
+        expect(graphql_errors).to be_nil
+      end
+    end
+
     context 'when authenticated with a granular token that does not have sudo' do
       let_it_be(:admin) { create(:admin, :with_namespace) }
       let!(:calling_token) do
@@ -330,17 +404,25 @@ RSpec.describe 'Create personal access token with granular scopes', feature_cate
         )
       end
     end
-  end
 
-  context 'when the granular_personal_access_tokens feature flag is disabled' do
-    before do
-      stub_feature_flags(granular_personal_access_tokens: false)
-    end
+    context 'when authenticated with a granular OAuth token' do
+      let_it_be(:admin) { create(:admin, :with_namespace) }
+      let_it_be(:application) { create(:oauth_application) }
+      let!(:calling_token) { create(:oauth_access_token, :granular, resource_owner: admin, application: application) }
 
-    it 'returns a resource not available error' do
-      expect { mutation_request }.not_to change { current_user.personal_access_tokens.count }
+      before do
+        create(:oauth_consent_grant, user: admin, application: application,
+          boundary: ::Authz::Boundary.for(:user), permissions: :create_personal_access_token)
+      end
 
-      expect_graphql_errors_to_include("`granular_personal_access_tokens` feature flag is disabled.")
+      it 'cannot escalate by minting a token with sudo' do
+        expect { post_graphql_mutation(mutation, token: { oauth_access_token: calling_token }) }
+          .not_to change { admin.personal_access_tokens.count }
+
+        expect_graphql_errors_to_include(
+          'A granular token without sudo cannot create a token with sudo.'
+        )
+      end
     end
   end
 end

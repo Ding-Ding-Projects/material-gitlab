@@ -172,10 +172,15 @@ describe('Pipeline Wizard - List Widget', () => {
   });
 
   describe('form validation', () => {
-    it('does not show validation state when untouched', () => {
-      createComponent({}, mountExtended);
-      expect(findGlFormGroup().classes()).not.toContain('is-valid');
-      expect(findGlFormGroup().classes()).not.toContain('is-invalid');
+    describe('when untouched', () => {
+      beforeEach(() => {
+        createComponent({}, mountExtended);
+      });
+
+      it('does not show validation state', () => {
+        expect(findGlFormGroup().classes()).not.toContain('is-valid');
+        expect(findGlFormGroup().classes()).not.toContain('is-invalid');
+      });
     });
 
     it('shows invalid state on blur', async () => {
@@ -188,7 +193,7 @@ describe('Pipeline Wizard - List Widget', () => {
       expect(findGlFormGroup().classes()).toContain('is-invalid');
     });
 
-    it('shows invalid state when toggling `validate` prop', async () => {
+    it('shows invalid state after enabling validation', async () => {
       createComponent({ required: true, validate: false }, mountExtended);
       await setValueOnInputField(null);
       expect(findGlFormGroup().classes()).not.toContain('is-invalid');

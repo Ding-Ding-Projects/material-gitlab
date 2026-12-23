@@ -1,10 +1,17 @@
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import * as types from 'ee/vue_shared/dashboards/store/mutation_types';
 import mutations from 'ee/vue_shared/dashboards/store/mutations';
 import state from 'ee/vue_shared/dashboards/store/state';
-import { mockProjectData } from 'ee_jest/vue_shared/dashboards/mock_data';
+import {
+  mockProjectData,
+  mockRawNextPageHeaders,
+  mockRawPaginationHeaders,
+  mockRawSearchPageHeaders,
+  mockRawSearchResultsHeaders,
+} from 'ee_jest/vue_shared/dashboards/mock_data';
 import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import { createAlert, VARIANT_WARNING } from '~/alert';
-import { parseIntPagination, normalizeHeaders } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 
 jest.mock('~/alert');
 
@@ -163,14 +170,7 @@ describe('mutations', () => {
     });
 
     it('sets dashbpard pagination state', () => {
-      const headers = {
-        'x-page': 1,
-        'x-per-page': 20,
-        'x-next-page': 2,
-        'x-total': 22,
-        'x-total-pages': 2,
-        'x-prev-page': null,
-      };
+      const headers = mockRawPaginationHeaders;
 
       mutations[types.RECEIVE_PROJECTS_SUCCESS](localState, { projects, headers });
 
@@ -215,11 +215,7 @@ describe('mutations', () => {
   describe('RECEIVE_NEXT_PAGE_SUCCESS', () => {
     it('sets the nextPage and currentPage of results', () => {
       localState.projectSearchResults = [{ id: 1 }];
-      const headers = {
-        'x-next-page': '3',
-        'x-page': '2',
-      };
-      const results = { data: projects[1], headers };
+      const results = { data: projects[1], headers: mockRawNextPageHeaders };
 
       mutations[types.RECEIVE_NEXT_PAGE_SUCCESS](localState, results);
 
@@ -240,12 +236,7 @@ describe('mutations', () => {
 
       const results = {
         data: [{ id: 1 }],
-        headers: {
-          'x-next-page': '2',
-          'x-page': '1',
-          'X-Total': '37',
-          'X-Total-Pages': '2',
-        },
+        headers: mockRawSearchResultsHeaders,
       };
 
       mutations[types.RECEIVE_SEARCH_RESULTS_SUCCESS](localState, results);
@@ -282,6 +273,23 @@ describe('mutations', () => {
       expect(localState.messages.minimumQuery).toBe(false);
 
       expect(localState.pageInfo.totalResults).toEqual(0);
+    });
+
+    describe('when the response has no X-Total header', () => {
+      beforeEach(() => {
+        mutations[types.RECEIVE_SEARCH_RESULTS_SUCCESS](localState, {
+          data: [{ id: 1 }],
+          headers: mockRawSearchPageHeaders,
+        });
+      });
+
+      it('sets totalResults to 0', () => {
+        expect(localState.pageInfo.totalResults).toBe(0);
+      });
+
+      it('keeps the next page', () => {
+        expect(localState.pageInfo.nextPage).toBe(2);
+      });
     });
 
     it('decrements the search count by one', () => {

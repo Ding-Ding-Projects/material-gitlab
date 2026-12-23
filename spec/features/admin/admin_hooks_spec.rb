@@ -82,7 +82,7 @@ RSpec.describe 'Admin::Hooks', :with_current_organization, feature_category: :we
       expect(page).to have_content('Recent events')
       click_link 'Close'
       expect(page).to have_content('Add new webhook')
-      expect(page).not_to have_content('Save changes')
+      expect(page).to have_no_content('Save changes')
     end
   end
 

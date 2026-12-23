@@ -51,6 +51,15 @@ RSpec.shared_examples 'ee protected branch access' do
           expect(access_level.errors.full_messages).to contain_exactly('Member role has already been taken')
         end
       end
+
+      context 'when there is no protected ref' do
+        subject(:access_level) { build(described_factory, protected_ref_name => nil, member_role: member_role) }
+
+        it 'is not valid instead of raising', :aggregate_failures do
+          is_expected.to be_invalid
+          expect(access_level.errors.full_messages).to include('Member role is not licensed for the root namespace')
+        end
+      end
     end
 
     describe 'namespace validation' do
@@ -63,18 +72,6 @@ RSpec.shared_examples 'ee protected branch access' do
 
         context 'when custom roles is unlicensed' do
           let(:custom_roles_enabled) { false }
-
-          it 'is not valid', :aggregate_failures do
-            is_expected.to be_invalid
-            expect(access_level.errors.full_messages)
-              .to include('Member role is not licensed for the root namespace')
-          end
-        end
-
-        context 'when feature flag is disabled' do
-          before do
-            stub_feature_flags(custom_roles_for_protected_branches: false)
-          end
 
           it 'is not valid', :aggregate_failures do
             is_expected.to be_invalid
@@ -96,6 +93,71 @@ RSpec.shared_examples 'ee protected branch access' do
           is_expected.to be_invalid
           expect(access_level.errors.full_messages)
             .to include('Member role must belong to the same root namespace as the project or group')
+        end
+      end
+
+      context 'when the protected ref has no project or group' do
+        subject(:access_level) do
+          orphan_protected_ref = build(protected_ref_name, project: nil)
+
+          build(described_factory, protected_ref_name => orphan_protected_ref, member_role: member_role)
+        end
+
+        it 'is not valid', :aggregate_failures do
+          is_expected.to be_invalid
+          expect(access_level.errors.full_messages)
+            .to include('Member role must belong to the same root namespace as the project or group')
+        end
+      end
+
+      context 'when member_role is an instance-level role' do
+        let_it_be(:instance_member_role) { create(:member_role, :instance) }
+
+        subject(:access_level) do
+          build(described_factory, protected_ref_name => protected_ref, member_role: instance_member_role)
+        end
+
+        context 'when not on GitLab.com' do
+          before do
+            stub_saas_features(gitlab_com_subscriptions: false)
+          end
+
+          it { is_expected.to be_valid }
+
+          context 'when custom roles is unlicensed' do
+            let(:custom_roles_enabled) { false }
+
+            it 'is not valid', :aggregate_failures do
+              is_expected.to be_invalid
+              expect(access_level.errors.full_messages)
+                .to include('Member role is not licensed for the root namespace')
+            end
+          end
+        end
+
+        context 'when on GitLab.com' do
+          before do
+            stub_saas_features(gitlab_com_subscriptions: true)
+          end
+
+          it 'is not valid', :aggregate_failures do
+            is_expected.to be_invalid
+            expect(access_level.errors.full_messages)
+              .to include('Member role must belong to the same root namespace as the project or group')
+          end
+        end
+      end
+
+      context 'when member_role is an admin role' do
+        let_it_be(:admin_member_role) { create(:member_role, :admin) }
+
+        subject(:access_level) do
+          build(described_factory, protected_ref_name => protected_ref, member_role: admin_member_role)
+        end
+
+        it 'is not valid', :aggregate_failures do
+          is_expected.to be_invalid
+          expect(access_level.errors.full_messages).to include('Member role cannot be an admin role')
         end
       end
 
@@ -208,14 +270,6 @@ RSpec.shared_examples 'ee protected branch access' do
 
             it { is_expected.to be(false) }
           end
-
-          context 'when feature flag is disabled' do
-            before do
-              stub_feature_flags(custom_roles_for_protected_branches: false)
-            end
-
-            it { is_expected.to be(false) }
-          end
         end
 
         context 'when current_project is not passed' do
@@ -228,14 +282,41 @@ RSpec.shared_examples 'ee protected branch access' do
 
             it { is_expected.to be(false) }
           end
+        end
+      end
 
-          context 'when feature flag is disabled' do
-            before do
-              stub_feature_flags(custom_roles_for_protected_branches: false)
-            end
+      context 'when user has an instance-level custom role assigned via project membership' do
+        let_it_be(:instance_member_role) { create(:member_role, :instance) }
+
+        let(:access_level) do
+          build(described_factory, protected_ref_name => protected_ref, member_role: instance_member_role)
+            .tap { |record| record.save!(validate: false) }
+        end
+
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+
+          create(
+            :project_member, :developer, project: project, user: current_user, member_role: instance_member_role
+          )
+        end
+
+        context 'when current_project is passed' do
+          let(:current_project) { project }
+
+          it { is_expected.to be(true) }
+
+          context 'when custom roles is unlicensed' do
+            let(:custom_roles_enabled) { false }
 
             it { is_expected.to be(false) }
           end
+        end
+
+        context 'when current_project is not passed' do
+          let(:current_project) { nil }
+
+          it { is_expected.to be(true) }
         end
       end
 
@@ -308,14 +389,6 @@ RSpec.shared_examples 'ee protected branch access' do
 
             it { is_expected.to be(false) }
           end
-
-          context 'when feature flag is disabled' do
-            before do
-              stub_feature_flags(custom_roles_for_protected_branches: false)
-            end
-
-            it { is_expected.to be(false) }
-          end
         end
 
         context 'when current_project is not passed' do
@@ -325,14 +398,6 @@ RSpec.shared_examples 'ee protected branch access' do
 
           context 'when custom roles is unlicensed' do
             let(:custom_roles_enabled) { false }
-
-            it { is_expected.to be(false) }
-          end
-
-          context 'when feature flag is disabled' do
-            before do
-              stub_feature_flags(custom_roles_for_protected_branches: false)
-            end
 
             it { is_expected.to be(false) }
           end
@@ -378,14 +443,6 @@ RSpec.shared_examples 'ee protected branch access' do
 
             it { is_expected.to be(false) }
           end
-
-          context 'when feature flag is disabled' do
-            before do
-              stub_feature_flags(custom_roles_for_protected_branches: false)
-            end
-
-            it { is_expected.to be(false) }
-          end
         end
 
         context 'when current_project is passed' do
@@ -398,14 +455,38 @@ RSpec.shared_examples 'ee protected branch access' do
 
             it { is_expected.to be(false) }
           end
+        end
+      end
 
-          context 'when feature flag is disabled' do
-            before do
-              stub_feature_flags(custom_roles_for_protected_branches: false)
-            end
+      context 'when user has an instance-level custom role via group membership' do
+        let_it_be(:instance_member_role) { create(:member_role, :instance) }
 
-            it { is_expected.to be(false) }
-          end
+        let(:access_level) do
+          build(described_factory, protected_ref_name => group_protected_ref, member_role: instance_member_role)
+            .tap { |record| record.save!(validate: false) }
+        end
+
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+
+          create(
+            :group_member, :developer,
+            group: group_for_branch,
+            user: current_user,
+            member_role: instance_member_role
+          )
+        end
+
+        context 'when current_project is not passed' do
+          let(:current_project) { nil }
+
+          it { is_expected.to be(true) }
+        end
+
+        context 'when current_project is passed' do
+          let(:current_project) { project_in_group }
+
+          it { is_expected.to be(true) }
         end
       end
 
@@ -432,14 +513,6 @@ RSpec.shared_examples 'ee protected branch access' do
 
           context 'when custom roles is unlicensed' do
             let(:custom_roles_enabled) { false }
-
-            it { is_expected.to be(false) }
-          end
-
-          context 'when feature flag is disabled' do
-            before do
-              stub_feature_flags(custom_roles_for_protected_branches: false)
-            end
 
             it { is_expected.to be(false) }
           end

@@ -75,7 +75,7 @@ RSpec.describe PageLayoutHelper do
 
   describe 'page_description' do
     it 'defaults to nil' do
-      expect(helper.page_description).to eq nil
+      expect(helper.page_description).to be_nil
     end
 
     it 'returns the last-pushed description' do
@@ -214,7 +214,7 @@ RSpec.describe PageLayoutHelper do
   describe '#page_canonical_link' do
     let(:user) { build(:user) }
 
-    subject { helper.page_canonical_link(link) }
+    subject(:canonical_link) { helper.page_canonical_link(link) }
 
     before do
       allow(helper).to receive(:current_user).and_return(user)
@@ -224,7 +224,7 @@ RSpec.describe PageLayoutHelper do
       let(:link) { 'https://gitlab.com' }
 
       it 'stores and returns the link value' do
-        expect(subject).to eq link
+        expect(canonical_link).to eq link
         expect(helper.page_canonical_link(nil)).to eq link
       end
     end
@@ -247,11 +247,11 @@ RSpec.describe PageLayoutHelper do
       end
 
       shared_examples 'generates the canonical url using the params in the context' do
-        specify { expect(subject).to eq 'http://test.host/foo' }
+        specify { expect(canonical_link).to eq 'http://test.host/foo' }
       end
 
       shared_examples 'does not return a canonical url' do
-        specify { expect(subject).to be_nil }
+        specify { expect(canonical_link).to be_nil }
       end
 
       it_behaves_like 'generates the canonical url using the params in the context' do
@@ -273,7 +273,7 @@ RSpec.describe PageLayoutHelper do
   end
 
   describe '#page_itemtype' do
-    subject { helper.page_itemtype(itemtype) }
+    subject(:itemtype_attrs) { helper.page_itemtype(itemtype) }
 
     context 'when itemtype is passed' do
       let(:itemtype) { 'http://schema.org/Person' }
@@ -281,7 +281,7 @@ RSpec.describe PageLayoutHelper do
       it 'stores and returns the itemtype value' do
         attrs = { itemscope: true, itemtype: itemtype }
 
-        expect(subject).to eq attrs
+        expect(itemtype_attrs).to eq attrs
         expect(helper.page_itemtype(nil)).to eq attrs
       end
     end
@@ -290,7 +290,7 @@ RSpec.describe PageLayoutHelper do
       let(:itemtype) { nil }
 
       it 'returns an empty hash' do
-        expect(subject).to eq({})
+        expect(itemtype_attrs).to eq({})
       end
     end
   end
@@ -311,10 +311,41 @@ RSpec.describe PageLayoutHelper do
     end
   end
 
+  describe '#panel_sidebar' do
+    it 'sets the panel sidebar options' do
+      helper.panel_sidebar(label: 'Docs', storage_key: 'docs_sidebar')
+
+      expect(helper.instance_variable_get(:@panel_sidebar_options))
+        .to eq(label: 'Docs', title: nil, storage_key: 'docs_sidebar', min_width: nil)
+    end
+
+    it 'passes a minimum width' do
+      helper.panel_sidebar(label: 'Docs', storage_key: 'docs_sidebar', min_width: 256)
+
+      expect(helper.instance_variable_get(:@panel_sidebar_options)).to include(min_width: 256)
+    end
+
+    it 'stores the block as the panel sidebar content' do
+      helper.panel_sidebar(label: 'Docs', storage_key: 'docs_sidebar') { 'Sidebar content' }
+
+      expect(helper.content_for(:static_panel_sidebar)).to eq('Sidebar content')
+    end
+
+    it 'leaves the content empty without a block, for Vue pages to fill' do
+      helper.panel_sidebar(label: 'Docs', storage_key: 'docs_sidebar')
+
+      expect(helper.content_for?(:static_panel_sidebar)).to be(false)
+    end
+
+    it 'requires a storage key' do
+      expect { helper.panel_sidebar(label: 'Docs') }.to raise_error(ArgumentError, /storage_key/)
+    end
+  end
+
   describe '#user_status_properties' do
     let(:user) { build(:user) }
 
-    subject { helper.user_status_properties(user) }
+    subject(:status_properties) { helper.user_status_properties(user) }
 
     context 'when the user has no status' do
       it 'returns default properties' do

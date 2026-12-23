@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pages custom domains
+description: Set up custom domains and SSL/TLS certificates for a GitLab Pages site.
 ---
 
 {{< details >}}
@@ -32,7 +33,7 @@ To set up Pages with a custom domain, complete the following steps.
 
 ### Prerequisites
 
-- An administrator has configured the server for [GitLab Pages custom domains](../../../../administration/pages/_index.md#advanced-configuration).
+- An administrator has configured the server for [GitLab Pages custom domains](../../../../administration/pages/_index.md#configure-custom-domains).
 - A GitLab Pages website up and running, served under the default Pages domain
   (`*.gitlab.io`, for GitLab.com).
 - A custom domain name `example.com` or subdomain `subdomain.example.com`.
@@ -47,12 +48,12 @@ For an overview on DNS records, see [GitLab Pages DNS records](dns_concepts.md).
 
 To add your custom domain to GitLab Pages:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. In the upper-right corner, select **New Domain**.
-1. In **Domain**, enter the domain name.
-1. Optional. In **Certificate**, turn off the **Automatic certificate management using Let's Encrypt** toggle to add an [SSL/TLS certificate](#add-an-ssltls-certificate-to-pages). You can also add the certificate and key later.
-1. Select **Create New Domain**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. In the upper-right corner, select {{< ui text="GitLabPages|Add domain" >}}.
+1. In {{< ui text="Domain" >}}, enter the domain name.
+1. Optional. In {{< ui text="Certificate" >}}, turn off the {{< ui text="Automatic certificate management using Let's Encrypt" >}} toggle to add an [SSL/TLS certificate](#add-an-ssltls-certificate-to-pages). You can also add the certificate and key later.
+1. Select {{< ui text="Create new domain" >}}.
 
 ### Step 2: Get the verification code
 
@@ -61,7 +62,7 @@ and paste them in your domain's control panel as a `TXT` record in the next step
 
 ![GitLab Pages showing the generated verification code for a new domain.](img/get_domain_verification_code_v18_8.png)
 
-The structure of the **Verification status** field is:
+The verification code has this structure:
 
 - Name/Host:
   - For root domains: `_gitlab-pages-verification-code.example.com`
@@ -156,7 +157,7 @@ Additionally:
   `domain.com` to your GitLab Pages site. Use an `A` record instead.
 - Do not add any special chars after the default Pages
   domain. For example, do not point `subdomain.domain.com` to
-  or `namespace.gitlab.io/`. Some domain hosting providers may request a trailing dot (`namespace.gitlab.io.`).
+  or `namespace.gitlab.io/`. Some domain hosting providers might request a trailing dot (`namespace.gitlab.io.`).
 - [Changed](https://about.gitlab.com/blog/gcp-move-update/#gitlab-pages-and-custom-domains) GitLab Pages IP on GitLab.com
   from `52.167.214.135` to `35.185.44.232` in 2018.
 - [Added](https://gitlab.com/gitlab-org/gitlab/-/issues/214718) IPv6 support
@@ -166,37 +167,37 @@ Additionally:
 
 After you have added all the DNS records:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Next to the domain name, select **Edit** ({{< icon name="pencil" >}}).
-1. In **Verification status**, select **Retry verification** ({{< icon name="retry" >}}).
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Next to the domain name, select {{< ui text="GitLabPages|Edit" >}} ({{< icon name="pencil" >}}).
+1. In {{< ui text="Verification status" >}}, select {{< ui text="Retry verification" >}} ({{< icon name="retry" >}}).
 
 ![GitLab Pages settings showing the Retry verification option for a domain.](img/retry_domain_verification_v18_8.png)
 
 When your domain becomes active, your website is available through your domain name.
 
 > [!warning]
-> On GitLab instances with domain verification enabled,
+> On GitLab instances with domain verification turned on,
 > GitLab removes unverified domains from the project after 7 days.
 
 Additionally:
 
-- Domain verification is **required for GitLab.com users**.
+- Domain verification is required for GitLab.com users.
   For GitLab Self-Managed, your GitLab administrator has the option
-  to [disabled custom domain verification](../../../../administration/pages/_index.md#custom-domain-verification).
-- [DNS propagation may take some time (up to 24 hours)](https://www.inmotionhosting.com/support/domain-names/dns-nameserver-changes/complete-guide-to-dns-records/),
+  to [turn off custom domain verification](../../../../administration/pages/_index.md#custom-domain-verification).
+- [DNS propagation might take some time (up to 24 hours)](https://www.inmotionhosting.com/support/domain-names/dns-nameserver-changes/complete-guide-to-dns-records/),
   although it's usually a matter of minutes to complete. Until it does, verification
   fails, and attempts to visit your domain result in a 404.
 - After your domain is verified, leave the verification record
-  in place. Your domain is periodically reverified, and may be
-  disabled if the record is removed.
+  in place. Your domain is periodically reverified, and might be
+  turned off if the record is removed.
 
 ## Add more domain aliases
 
 You can add more than one alias (custom domains and subdomains) to the same project.
 An alias can be understood as having many doors leading to the same room.
 
-All the aliases you've set to your site are listed on **Setting** > **Pages**.
+All the aliases you've set to your site are listed on {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
 From that page, you can view, add, and remove them.
 
 ## Redirect `www.domain.com` to `domain.com` with Cloudflare
@@ -212,11 +213,11 @@ without adding both domains to GitLab:
 1. In GitLab, verify your domain.
 1. In Cloudflare, create a DNS `CNAME` record pointing `www` to `domain.com`.
 1. In Cloudflare, add a Page Rule pointing `www.domain.com` to `domain.com`:
-   1. Go to your domain's dashboard. On the top navigation, select **Page Rules**.
-   1. Select **Create Page Rule**.
-   1. Enter the domain `www.domain.com` and select **+ Add a Setting**.
-   1. From the dropdown list, choose **Forwarding URL**, then select the
-      status code **301 - Permanent Redirect**.
+   1. Go to your domain's dashboard. On the top navigation, select {{< external-ui text="Page Rules" >}}.
+   1. Select {{< external-ui text="Create Page Rule" >}}.
+   1. Enter the domain `www.domain.com` and select {{< external-ui text="+ Add a Setting" >}}.
+   1. From the dropdown list, choose {{< external-ui text="Forwarding URL" >}}, then select the
+      status code {{< external-ui text="301 - Permanent Redirect" >}}.
    1. Enter the destination URL `https://domain.com`.
 
 ## Add an SSL/TLS certificate to Pages
@@ -245,26 +246,26 @@ Prerequisites:
 
 To add a certificate when you create a new domain:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. In the upper-right corner, select **New Domain**.
-1. In **Domain**, enter the domain name.
-1. In **Certificate**, turn off the **Automatic certificate management using Let's Encrypt** toggle.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. In the upper-right corner, select {{< ui text="GitLabPages|Add domain" >}}.
+1. In {{< ui text="Domain" >}}, enter the domain name.
+1. In {{< ui text="Certificate" >}}, turn off the {{< ui text="Automatic certificate management using Let's Encrypt" >}} toggle.
 1. Complete the certificate fields.
-1. Select **Create New Domain**.
+1. Select {{< ui text="Create new domain" >}}.
 
 To add a certificate to an existing domain:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Next to the domain name, select **Edit** ({{< icon name="pencil" >}}).
-1. In **Certificate**, turn off the **Automatic certificate management using Let's Encrypt** toggle.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Next to the domain name, select {{< ui text="GitLabPages|Edit" >}} ({{< icon name="pencil" >}}).
+1. In {{< ui text="Certificate" >}}, turn off the {{< ui text="Automatic certificate management using Let's Encrypt" >}} toggle.
 1. Complete the certificate fields.
-1. Select **Save changes**.
+1. Select {{< ui text="Save changes" >}}.
 
 When you complete the certificate fields:
 
-- In **Certificate (PEM)**, paste the PEM certificate. If your certificate requires
+- In {{< ui text="Certificate (PEM)" >}}, paste the PEM certificate. If your certificate requires
   a separate intermediate certificate, paste it in the same field, separated by a blank line.
   For more information, see
   [setting up GitLab Pages with Cloudflare certificates](https://about.gitlab.com/blog/setting-up-gitlab-pages-with-cloudflare-certificates/).
@@ -282,10 +283,10 @@ with a valid certificate.
 
 To force HTTPS:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Select the **Force HTTPS (requires valid certificates)** checkbox.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Select the {{< ui text="GitLabPages|Force HTTPS (requires valid certificates)" >}} checkbox.
+1. Select {{< ui text="GitLabPages|Save changes" >}}.
 
 If you use Cloudflare CDN in front of GitLab Pages, set the SSL connection setting to
 `full` instead of `flexible`. For more information, see the
@@ -297,15 +298,15 @@ You can edit a custom domain to:
 
 - View the custom domain.
 - View the DNS record to add.
-- View the TXT verification entry.
+- View the `TXT` verification entry.
 - Retry verification.
 - Edit the certificate settings.
 
 To edit a custom domain:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Next to the domain name, select **Edit** ({{< icon name="pencil" >}}).
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Next to the domain name, select {{< ui text="GitLabPages|Edit" >}} ({{< icon name="pencil" >}}).
 
 ## Delete a custom domain
 
@@ -313,10 +314,10 @@ After a custom domain is deleted, the domain is no longer verified in GitLab and
 
 To delete and remove a custom domain:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Next to the domain name, select **Remove domain** ({{< icon name="remove" >}}).
-1. When prompted, select **Remove domain**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Next to the domain name, select {{< ui text="GitLabPages|Remove domain" >}} ({{< icon name="remove" >}}).
+1. When prompted, select {{< ui text="GitLabPages|Remove domain" >}}.
 
 ## Troubleshooting
 

@@ -106,13 +106,13 @@ export default {
       @close="closeDrawer"
     >
       <template #title>
-        <h4 class="gl-m-0">{{ s__('MemberRole|Role details') }}</h4>
+        <h2 class="gl-heading-scale-500 gl-m-0">{{ s__('MemberRole|Role details') }}</h2>
       </template>
 
       <!-- Do not remove this div, it's needed because every top-level element in the drawer's body will get padding and
            a bottom border applied to it, and we don't want that to be applied to everything. -->
       <div>
-        <h5 class="gl-mr-6">{{ __('Account') }}</h5>
+        <h3 class="gl-heading-scale-300 gl-mr-6 gl-mt-3">{{ __('Account') }}</h3>
 
         <member-avatar
           :member-type="memberType"
@@ -188,7 +188,7 @@ export default {
         </dl>
       </div>
 
-      <template #footer>
+      <template v-if="permissions.canUpdate" #footer>
         <role-updater
           v-if="alert || isRoleChanged"
           #default="{ saveRole }"

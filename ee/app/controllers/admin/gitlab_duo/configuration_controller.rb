@@ -13,6 +13,9 @@ module Admin
 
       before_action do
         push_frontend_feature_flag(:dap_instance_customizable_permissions, :instance, type: :wip)
+        push_frontend_feature_flag(:duo_admin_access_rules_subgroups, :instance)
+        push_frontend_feature_flag(:duo_auto_mode, :instance)
+        push_frontend_feature_flag(:duo_developer_model_routing, current_user)
       end
 
       def index; end

@@ -1,8 +1,7 @@
 <script>
 import { GlAccordion } from '@gitlab/ui';
 import { isEmpty } from 'lodash-es';
-import { s__ } from '~/locale';
-import { getBaseURL, joinPaths } from '~/lib/utils/url_utility';
+import { getBaseURL, joinPaths } from '@gitlab/frontend-utils';
 import {
   MERGE_REQUEST_CONFIGURATION_KEYS,
   PROJECT_WIDE_CONFIGURATION_KEYS,
@@ -14,21 +13,6 @@ import SettingsItem from './settings_item.vue';
 
 export default {
   name: 'SettingsSection',
-  i18n: {
-    emptyMessage: s__('ScanResultPolicy|No settings available for this policy'),
-    protectedBranchTitle: s__('ScanResultPolicy|Protected branch settings'),
-    mergeRequestTitle: s__('ScanResultPolicy|Merge request approval settings'),
-    protectedBranchesDescription: s__(
-      'ScanResultPolicy|If selected, the following choices will overwrite %{linkStart}project settings%{linkEnd} but only affect the branches selected in the policy.',
-    ),
-    mergeRequestDescription: s__(
-      'ScanResultPolicy|If selected, the following choices will overwrite %{linkStart}project settings%{linkEnd} for approval rules created by this policy.',
-    ),
-    projectWideTitle: s__('ScanResultPolicy|Project-wide settings'),
-    projectWideDescription: s__(
-      'ScanResultPolicy|Always applied while this policy is active, regardless of branches or violations.',
-    ),
-  },
   components: {
     GlAccordion,
     SettingsItem,
@@ -111,14 +95,18 @@ export default {
   <div class="gl-mb-3">
     <gl-accordion :header-level="3">
       <div v-if="areAllSettingsEmpty" data-testid="empty-state">
-        {{ $options.i18n.emptyMessage }}
+        {{ s__('ScanResultPolicy|No settings available for this policy') }}
       </div>
       <settings-item
         v-if="!isSettingsEmpty(protectedBranchSettings)"
         data-testid="protected-branches-setting"
-        :description="$options.i18n.protectedBranchesDescription"
+        :description="
+          s__(
+            'ScanResultPolicy|If selected, the following choices will overwrite %{linkStart}project settings%{linkEnd} but only affect the branches selected in the policy.',
+          )
+        "
         :link="protectedBranchesSettingLink"
-        :title="$options.i18n.protectedBranchTitle"
+        :title="s__('ScanResultPolicy|Protected branch settings')"
         :rules="rules"
         :settings="protectedBranchSettings"
         @update="updateSetting"
@@ -126,17 +114,25 @@ export default {
       <settings-item
         v-if="!isSettingsEmpty(mergeRequestSettings)"
         data-testid="merge-request-setting"
-        :description="$options.i18n.mergeRequestDescription"
+        :description="
+          s__(
+            'ScanResultPolicy|If selected, the following choices will overwrite %{linkStart}project settings%{linkEnd} for approval rules created by this policy.',
+          )
+        "
         :link="mergeRequestSettingLink"
-        :title="$options.i18n.mergeRequestTitle"
+        :title="s__('ScanResultPolicy|Merge request approval settings')"
         :settings="mergeRequestSettings"
         @update="updateSetting"
       />
       <settings-item
         v-if="!isSettingsEmpty(projectWideSettings)"
         data-testid="project-wide-setting"
-        :description="$options.i18n.projectWideDescription"
-        :title="$options.i18n.projectWideTitle"
+        :description="
+          s__(
+            'ScanResultPolicy|Always applied while this policy is active, regardless of branches or violations.',
+          )
+        "
+        :title="s__('ScanResultPolicy|Project-wide settings')"
         :settings="projectWideSettings"
         @update="updateSetting"
       />

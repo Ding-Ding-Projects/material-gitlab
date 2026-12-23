@@ -163,5 +163,43 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::AppendBySeverityService,
         expect(response.reason).to eq(:not_found)
       end
     end
+
+    shared_examples 'rejects the append' do
+      it 'returns an already started error without appending', :aggregate_failures do
+        expect(response).to be_error
+        expect(response.message).to eq('Execution already started')
+        expect(response.reason).to eq(:already_started)
+        expect(execution).not_to have_received(:append_to_stage!)
+      end
+    end
+
+    context 'when the execution is already running' do
+      before do
+        allow(execution).to receive(:status).and_return(Vulnerabilities::BulkDuoWorkflow::ExecutionState::STATUS_RUNNING)
+      end
+
+      it_behaves_like 'rejects the append'
+    end
+
+    context 'when the execution records an initiator' do
+      before do
+        allow(execution).to receive(:initiator_id).and_return(initiator_id)
+      end
+
+      context 'when the initiator is the current user' do
+        let(:initiator_id) { current_user.id }
+
+        it 'appends findings' do
+          expect(response).to be_success
+          expect(execution).to have_received(:append_to_stage!).exactly(3).times
+        end
+      end
+
+      context 'when the initiator is another user' do
+        let(:initiator_id) { non_existing_record_id }
+
+        it_behaves_like 'rejects the append'
+      end
+    end
   end
 end

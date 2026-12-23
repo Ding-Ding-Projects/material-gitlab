@@ -13,7 +13,7 @@ module Banzai
         end
       end
 
-      def referenced_by(nodes, options = {})
+      def referenced_by(nodes, _options = {})
         records = records_for_nodes(nodes)
 
         nodes.map { |node| records[node] }.compact.uniq

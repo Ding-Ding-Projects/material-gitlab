@@ -12,12 +12,12 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
     group.add_owner(user)
   end
 
-  subject { described_class.new(group, user, {}) }
+  subject(:service) { described_class.new(group, user, {}) }
 
   context 'audit events' do
     include_examples 'audit event logging' do
-      let(:operation) { subject.execute }
-      let(:fail_condition!) do
+      let(:operation) { service.execute }
+      def fail_condition!
         expect(group).to receive(:destroy).and_return(group)
       end
 
@@ -43,11 +43,67 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
     end
   end
 
+  context 'group_permanent_deletion_requested audit event' do
+    before do
+      stub_licensed_features(extended_audit_events: true)
+    end
+
+    def requested_events
+      AuditEventReader.all.select { |e| e.details[:event_name] == 'group_permanent_deletion_requested' }
+    end
+
+    describe '#async_execute' do
+      it 'logs the event once with the correct attributes', :aggregate_failures do
+        service.async_execute
+
+        expect(requested_events.size).to eq(1)
+        expect(requested_events.first).to have_attributes(
+          author_id: user.id,
+          entity_id: group.id,
+          entity_type: 'Group',
+          details: hash_including(
+            remove: 'group',
+            author_name: user.name,
+            event_name: 'group_permanent_deletion_requested',
+            target_details: group.full_path,
+            custom_message: 'Group permanent deletion requested'
+          )
+        )
+      end
+
+      context 'when the user is not authorized to remove the group' do
+        subject(:service) { described_class.new(group, create(:user), {}) }
+
+        it 'does not log the event', :aggregate_failures do
+          expect(service.async_execute).to eq(described_class::UnauthorizedError)
+          expect(requested_events).to be_empty
+        end
+      end
+
+      context 'when the user is blocked' do
+        subject(:service) { described_class.new(group, create(:user, :blocked), {}) }
+
+        it 'does not log the event', :aggregate_failures do
+          expect { service.async_execute }.to raise_error(described_class::DestroyError)
+          expect(requested_events).to be_empty
+        end
+      end
+    end
+
+    describe '#execute' do
+      it 'does not log the event' do
+        service.execute
+
+        expect(requested_events).to be_empty
+      end
+    end
+  end
+
   context 'streaming audit event for sub group' do
     let_it_be(:parent_group, freeze: false) { create :group }
     let(:group) { create :group, parent: parent_group }
 
-    subject { described_class.new(group, user, {}).execute }
+    subject(:result) { described_class.new(group, user, {}).execute }
 
     before_all do
       parent_group.add_owner(user)
@@ -64,20 +120,72 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
         nil,
         a_string_including("group_entity_id\":#{parent_group.id}"))
 
-      subject
+      result
     end
   end
 
-  context 'dependency_proxy_blobs' do
+  context 'with dependency proxy blobs and manifests' do
     let_it_be(:blob, freeze: false) { create(:dependency_proxy_blob) }
     let_it_be(:group, freeze: false) { blob.group }
+    let_it_be(:manifest, freeze: false) { create(:dependency_proxy_manifest, group: group) }
 
     before_all do
       group.add_owner(user)
     end
 
-    it 'destroys the dependency proxy blobs' do
-      expect { subject.execute }.to change { DependencyProxy::Blob.count }.by(-1)
+    it 'destroys the records and their files' do
+      blob_path = blob.file.path
+      manifest_path = manifest.file.path
+
+      expect { service.execute }.to change { DependencyProxy::Blob.count }.by(-1)
+        .and change { DependencyProxy::Manifest.count }.by(-1)
+        .and change { File.exist?(blob_path) }.from(true).to(false)
+        .and change { File.exist?(manifest_path) }.from(true).to(false)
+    end
+  end
+
+  context 'with AI catalog item consumer variables' do
+    let!(:item_consumer) { create(:ai_catalog_item_consumer, :for_flow, group: group, project: nil) }
+    let!(:variables) { create_list(:ai_catalog_item_consumer_variable, 2, item_consumer: item_consumer) }
+    let!(:other_group_variable) do
+      other_consumer = create(:ai_catalog_item_consumer, :parent_item_consumer)
+      create(:ai_catalog_item_consumer_variable, item_consumer: other_consumer)
+    end
+
+    it 'deletes the variables in batches before the group is destroyed', :aggregate_failures do
+      # The FKs are ON DELETE CASCADE, so the rows must be gone before destroy runs to prove the explicit delete.
+      stub_const('EE::Groups::DestroyService::ITEM_CONSUMER_VARIABLES_BATCH_SIZE', 1)
+      variables_count_at_destroy = nil
+      allow(group).to receive(:destroy).and_wrap_original do |original, *args|
+        variables_count_at_destroy = ::Ai::Catalog::ItemConsumerVariable.for_group(group.id).count
+        original.call(*args)
+      end
+
+      expect { service.execute }.to change { ::Ai::Catalog::ItemConsumerVariable.count }.by(-2)
+
+      expect(variables_count_at_destroy).to eq(0)
+      expect(other_group_variable.group_id).not_to be_nil
+      expect(::Ai::Catalog::ItemConsumerVariable.exists?(other_group_variable.id)).to be(true)
+    end
+  end
+
+  context 'with AI catalog external MCP server tools' do
+    let(:mcp_server) { create(:ai_catalog_mcp_server, organization: group.organization) }
+    let!(:tools) { create_list(:ai_catalog_external_mcp_server_tool, 2, namespace: group, mcp_server: mcp_server) }
+    let!(:other_group_tool) { create(:ai_catalog_external_mcp_server_tool, mcp_server: mcp_server) }
+
+    it 'deletes the tools in batches before the group is destroyed', :aggregate_failures do
+      stub_const('EE::Groups::DestroyService::EXTERNAL_MCP_SERVER_TOOLS_BATCH_SIZE', 1)
+      tools_count_at_destroy = nil
+      allow(group).to receive(:destroy).and_wrap_original do |original, *args|
+        tools_count_at_destroy = ::Ai::Catalog::ExternalMcpServerTool.for_namespace(group).count
+        original.call(*args)
+      end
+
+      expect { service.execute }.to change { ::Ai::Catalog::ExternalMcpServerTool.count }.by(-2)
+
+      expect(tools_count_at_destroy).to eq(0)
+      expect(::Ai::Catalog::ExternalMcpServerTool.exists?(other_group_tool.id)).to be(true)
     end
   end
 
@@ -92,7 +200,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       it 'does not call replicator to update Geo' do
         expect_next_instance_of(Geo::GroupWikiRepositoryReplicator).never
 
-        subject.execute
+        service.execute
       end
     end
 
@@ -101,7 +209,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
 
       expect(group.group_wiki_repository.replicator).to receive(:geo_handle_after_destroy)
 
-      subject.execute
+      service.execute
     end
   end
 
@@ -111,7 +219,72 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
 
       expect(group.group_wiki_repository.replicator).not_to receive(:geo_handle_after_destroy)
 
-      subject.execute
+      service.execute
+    end
+  end
+
+  context 'with a workforce hierarchy' do
+    let!(:hierarchy) { create(:workforce_hierarchy, group: group) }
+    let!(:people) { create_list(:workforce_person, 2, hierarchy: hierarchy) }
+    let!(:other_person) { create(:workforce_person) }
+    let!(:membership) do
+      create(:workforce_unit_membership, person: people.first, unit: create(:workforce_unit, hierarchy: hierarchy))
+    end
+
+    let!(:other_membership) do
+      create(:workforce_unit_membership, person: other_person,
+        unit: create(:workforce_unit, hierarchy: other_person.hierarchy))
+    end
+
+    it 'deletes the hierarchy and its rows before the group' do
+      expect(::Workforce::Hierarchy).to receive(:delete_for_tenant).with(group: group).ordered.and_call_original
+      expect(group).to receive(:destroy).ordered.and_call_original
+
+      service.execute
+
+      expect(::Workforce::Hierarchy.exists?(hierarchy.id)).to be(false)
+      expect(::Workforce::Person.all).to contain_exactly(other_person)
+      expect(::Workforce::Unit.all).to contain_exactly(other_membership.unit)
+      expect(::Workforce::UnitMembership.all).to contain_exactly(other_membership)
+    end
+  end
+
+  context 'with rows in every handles_removal_of table' do
+    # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- only groups of the default organization can be linked
+    let!(:group) { create(:group, organization: create(:organization, :default)) }
+    # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+
+    before do
+      hierarchy = create(:workforce_hierarchy, group: group)
+      person = create(:workforce_person, hierarchy: hierarchy)
+      create(:workforce_unit_membership, person: person, unit: create(:workforce_unit, hierarchy: hierarchy))
+      create(:workforce_sync_defect, hierarchy: hierarchy)
+      create(:organization_linked_group, group: group)
+      create(:ai_catalog_item_consumer_variable,
+        item_consumer: create(:ai_catalog_item_consumer, group: group, project: nil,
+          item: create(:ai_catalog_flow, organization: group.organization)))
+      create(:ai_model_boundary, namespace: group)
+      create(:ai_catalog_external_mcp_server_tool, namespace: group,
+        mcp_server: create(:ai_catalog_mcp_server, organization: group.organization))
+    end
+
+    it_behaves_like 'a service that removes its handles_removal_of rows' do
+      let(:removal_service) { service }
+      let(:removal_parent) { group }
+    end
+  end
+
+  context 'with model boundaries' do
+    let!(:boundary) { create(:ai_model_boundary, namespace: group) }
+    let!(:other_boundary) { create(:ai_model_boundary, :for_group) }
+
+    it 'deletes the group boundary before the group' do
+      expect(::Ai::ModelBoundary).to receive(:delete_for_tenant).with(group: group).ordered.and_call_original
+      expect(group).to receive(:destroy).ordered.and_call_original
+
+      service.execute
+
+      expect(::Ai::ModelBoundary.all).to contain_exactly(other_boundary)
     end
   end
 
@@ -140,7 +313,102 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
         expect(ids.flatten).to match_array([parent_epic1.id, parent_epic2.id, parent_epic3.id])
       end.once
 
-      subject.execute
+      service.execute
+    end
+  end
+
+  context 'when work items of the group are blocked by issues outside it' do
+    let_it_be(:other_group) { create(:group) }
+    let_it_be(:other_project) { create(:project, group: other_group) }
+    let_it_be_with_reload(:blocking_issue) { create(:issue, project: other_project) }
+    let_it_be_with_reload(:closed_blocking_issue) { create(:issue, :closed, project: other_project) }
+    let_it_be_with_reload(:blocking_epic) { create(:work_item, :epic, namespace: other_group) }
+    let_it_be_with_reload(:subgroup_blocker) { create(:issue, project: other_project) }
+    let_it_be_with_reload(:blocker_of_closed_work_item) { create(:issue, project: other_project) }
+    let_it_be_with_reload(:related_issue) { create(:issue, project: other_project) }
+    let_it_be(:other_blocked_issue) { create(:issue, project: other_project) }
+
+    let!(:subgroup) { create(:group, parent: group) }
+    let!(:blocked_work_item) { create(:work_item, :group_level, namespace: group) }
+    let!(:blocked_epic) { create(:work_item, :epic, namespace: group) }
+    let!(:closed_work_item) { create(:work_item, :group_level, :closed, namespace: group) }
+    let!(:subgroup_work_item) { create(:work_item, :group_level, namespace: subgroup) }
+
+    before do
+      [
+        [blocking_issue, blocked_work_item],
+        [blocking_issue, other_blocked_issue],
+        [closed_blocking_issue, blocked_work_item],
+        [blocking_epic, blocked_epic],
+        [subgroup_blocker, subgroup_work_item],
+        [blocker_of_closed_work_item, closed_work_item]
+      ].each do |source, target|
+        create(:issue_link, source: source, target: target, link_type: IssueLink::TYPE_BLOCKS)
+      end
+
+      create(:issue_link, source: related_issue, target: blocked_work_item, link_type: IssueLink::TYPE_RELATES_TO)
+    end
+
+    it 'enqueues the recount in batches once each group is deleted' do
+      stub_const('::WorkItems::UpdateBlockingIssuesCountWorker::BATCH_SIZE', 2)
+      enqueued = []
+
+      expect(::WorkItems::UpdateBlockingIssuesCountWorker).to receive(:bulk_perform_async) do |args_list|
+        enqueued << {
+          ids: args_list.flatten,
+          batch_sizes: args_list.map { |(ids)| ids.size },
+          work_items_left: WorkItem.id_in([subgroup_work_item.id, blocked_work_item.id]).pluck(:id)
+        }
+      end.twice
+
+      service.execute
+
+      expect(enqueued).to match([
+        { ids: [subgroup_blocker.id], batch_sizes: [1], work_items_left: [blocked_work_item.id] },
+        {
+          ids: match_array([blocking_issue.id, closed_blocking_issue.id, blocking_epic.id]),
+          batch_sizes: [2, 1],
+          work_items_left: []
+        }
+      ])
+    end
+
+    it 'refreshes the blocking issues count of the issues outside the group that blocked its work items',
+      :sidekiq_inline do
+      stub_const('EE::WorkItems::RelatedWorkItemLink::BLOCKED_WORK_ITEM_BATCH_SIZE', 1)
+      stub_const('::WorkItems::UpdateBlockingIssuesCountWorker::BATCH_SIZE', 1)
+
+      expect { service.execute }
+        .to change { blocking_issue.reload.blocking_issues_count }.from(2).to(1)
+        .and change { closed_blocking_issue.reload.blocking_issues_count }.from(1).to(0)
+        .and change { blocking_epic.reload.blocking_issues_count }.from(1).to(0)
+        .and change { subgroup_blocker.reload.blocking_issues_count }.from(1).to(0)
+        .and change { WorkItem.exists?(blocked_work_item.id) }.from(true).to(false)
+    end
+
+    it 'does not refresh the issues that were only related to its work items or blocked only closed ones',
+      :sidekiq_inline do
+      related_issue.update_column(:blocking_issues_count, 5)
+      blocker_of_closed_work_item.update_column(:blocking_issues_count, 5)
+
+      expect { service.execute }
+        .to not_change { related_issue.reload.blocking_issues_count }
+        .and not_change { blocker_of_closed_work_item.reload.blocking_issues_count }
+    end
+  end
+
+  context 'when work items of the group are blocked only by work items of the group' do
+    it 'enqueues no recount' do
+      create(
+        :issue_link,
+        source: create(:work_item, :group_level, namespace: group),
+        target: create(:work_item, :group_level, namespace: group),
+        link_type: IssueLink::TYPE_BLOCKS
+      )
+
+      expect(::WorkItems::UpdateBlockingIssuesCountWorker).not_to receive(:bulk_perform_async)
+
+      service.execute
     end
   end
 
@@ -150,7 +418,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
     let!(:provisioned_user) { create(:user, provisioned_by_group: group) }
 
     it 'deletes group serviced accounts and user bots', :sidekiq_inline do
-      subject.execute
+      service.execute
 
       expect(
         Users::GhostUserMigration.where(user: service_account, initiator_user: user)
@@ -161,6 +429,143 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       expect(
         Users::GhostUserMigration.where(user: provisioned_user, initiator_user: user)
       ).to be_empty
+    end
+  end
+
+  context 'when the group is the sole approver on a protected environment it does not own' do
+    let!(:protected_environment) { create(:protected_environment) }
+    let!(:approval_rule) do
+      create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
+    end
+
+    it 'destroys the group and reassigns the rule to a maintainer-level fallback', :aggregate_failures do
+      expect { service.execute }.not_to raise_error
+
+      expect(Group.exists?(group.id)).to be(false)
+
+      approval_rule.reload
+      expect(approval_rule.group_id).to be_nil
+      expect(approval_rule.access_level).to eq(Gitlab::Access::MAINTAINER)
+    end
+
+    it 'audit logs the approval rule reassignment' do
+      allow(::Gitlab::Audit::Auditor).to receive(:audit)
+
+      service.execute
+
+      expect(::Gitlab::Audit::Auditor).to have_received(:audit).with(
+        name: 'protected_environment_approval_rule_reassigned',
+        author: user,
+        scope: protected_environment.project,
+        target: protected_environment,
+        target_details: protected_environment.name,
+        message: "Sole approver group #{group.full_path} was permanently deleted; " \
+          "approval rule reassigned to require any Maintainer's approval",
+        additional_details: {
+          action: 'reassign_sole_approver',
+          removed_group_id: group.id,
+          protected_environment_id: protected_environment.id,
+          new_access_level: Gitlab::Access::MAINTAINER
+        }
+      )
+    end
+  end
+
+  context 'when the group is the sole approver on a group-level protected environment it does not own' do
+    let!(:owning_group) { create(:group) }
+    let!(:protected_environment) { create(:protected_environment, :group_level, group: owning_group) }
+    let!(:approval_rule) do
+      create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
+    end
+
+    it 'destroys the group and reassigns the rule', :aggregate_failures do
+      expect { service.execute }.not_to raise_error
+
+      expect(Group.exists?(group.id)).to be(false)
+
+      approval_rule.reload
+      expect(approval_rule.group_id).to be_nil
+    end
+  end
+
+  context 'when the group is the sole approver on its own group-level protected environment' do
+    let!(:protected_environment) { create(:protected_environment, :group_level, group: group) }
+    let!(:approval_rule) do
+      create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
+    end
+
+    it 'destroys the group - the environment is removed by the FK cascade, not left dangling' do
+      expect { service.execute }.not_to raise_error
+
+      expect(Group.exists?(group.id)).to be(false)
+    end
+  end
+
+  context 'when the group is the sole approver on a protected environment owned by its own subgroup' do
+    let!(:subgroup) { create(:group, parent: group) }
+    let!(:subproject) { create(:project, group: subgroup) }
+    let!(:protected_environment) { create(:protected_environment, project: subproject) }
+    let!(:approval_rule) do
+      create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
+    end
+
+    it 'destroys the group, subgroup, subproject, and environment together, with nothing left to reassign',
+      :aggregate_failures do
+      expect { service.execute }.not_to raise_error
+
+      expect(Group.exists?(group.id)).to be(false)
+      expect(Group.exists?(subgroup.id)).to be(false)
+      expect(Project.exists?(subproject.id)).to be(false)
+      expect(ProtectedEnvironment.exists?(protected_environment.id)).to be(false)
+      expect(ProtectedEnvironments::ApprovalRule.exists?(approval_rule.id)).to be(false)
+    end
+  end
+
+  context 'when a subgroup (not the group being destroyed) is the sole approver on an unrelated environment' do
+    let!(:subgroup) { create(:group, parent: group) }
+    let!(:protected_environment) { create(:protected_environment) }
+    let!(:approval_rule) do
+      create(:protected_environment_approval_rule, protected_environment: protected_environment, group: subgroup)
+    end
+
+    it 'reassigns and audit-logs the subgroup rule even though it is reached only via recursion',
+      :aggregate_failures do
+      # CE's own child recursion destroys subgroups by calling
+      # unsafe_execute directly, bypassing execute/after_destroy entirely -
+      # this is the path a naive fix could miss.
+      allow(::Gitlab::Audit::Auditor).to receive(:audit)
+
+      service.execute
+
+      expect(Group.exists?(subgroup.id)).to be(false)
+
+      approval_rule.reload
+      expect(approval_rule.group_id).to be_nil
+      expect(approval_rule.access_level).to eq(Gitlab::Access::MAINTAINER)
+
+      expect(::Gitlab::Audit::Auditor).to have_received(:audit).with(hash_including(
+        name: 'protected_environment_approval_rule_reassigned',
+        additional_details: hash_including(removed_group_id: subgroup.id)
+      ))
+    end
+  end
+
+  context 'when the group is a redundant (non-sole) approver on a protected environment it does not own' do
+    let!(:protected_environment) { create(:protected_environment) }
+    let!(:approval_rule) do
+      create(:protected_environment_approval_rule, protected_environment: protected_environment, group: group)
+    end
+
+    let!(:other_approval_rule) do
+      create(:protected_environment_approval_rule, protected_environment: protected_environment, user: create(:user))
+    end
+
+    it 'proceeds with the destroy - deleting this group would not drop the environment to zero approvers' do
+      expect { service.execute }.not_to raise_error
+
+      expect(Group.exists?(group.id)).to be(false)
+      expect(ProtectedEnvironments::ApprovalRule.exists?(approval_rule.id)).to be(false)
+      expect(ProtectedEnvironments::ApprovalRule.exists?(other_approval_rule.id)).to be(true)
     end
   end
 
@@ -178,7 +583,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       it 'lets CASCADE + the trigger enqueue the deprovision task; no service call' do
         expect(SecretsManagement::GroupSecretsManagers::InitiateDeprovisionService).not_to receive(:new)
 
-        expect { subject.execute }
+        expect { service.execute }
           .to change { SecretsManagement::GroupSecretsManager.where(group_id: group.id).count }.from(1).to(0)
           .and change {
                  SecretsManagement::GroupSecretsManagerMaintenanceTask.where(group_id: group.id,
@@ -193,7 +598,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       it 'still cascade-deletes the SM and creates a deprovision task' do
         expect(SecretsManagement::GroupSecretsManagers::InitiateDeprovisionService).not_to receive(:new)
 
-        expect { subject.execute }
+        expect { service.execute }
           .to change { SecretsManagement::GroupSecretsManager.where(group_id: group.id).count }.from(1).to(0)
           .and change {
                  SecretsManagement::GroupSecretsManagerMaintenanceTask.where(group_id: group.id,
@@ -213,7 +618,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       it "the trigger's ON CONFLICT skips the dup; the existing task drains as usual" do
         expect(SecretsManagement::DeprovisionGroupSecretsManagerWorker).not_to receive(:perform_async)
 
-        expect { subject.execute }
+        expect { service.execute }
           .to change { SecretsManagement::GroupSecretsManager.where(group_id: group.id).count }.from(1).to(0)
           .and not_change { SecretsManagement::GroupSecretsManagerMaintenanceTask.where(group_id: group.id, action: :deprovision).count }
       end
@@ -224,7 +629,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
     it 'completes the destroy without touching SM state' do
       expect(SecretsManagement::GroupSecretsManagers::InitiateDeprovisionService).not_to receive(:new)
 
-      expect { subject.execute }
+      expect { service.execute }
         .to not_change { SecretsManagement::GroupSecretsManagerMaintenanceTask.count }
     end
 
@@ -236,7 +641,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       let!(:subgroup_sm) { create(:group_secrets_manager, :active, group: subgroup) }
 
       it 'creates a deprovision task for the descendant SM via the trigger' do
-        expect { subject.execute }
+        expect { service.execute }
           .to change {
                 SecretsManagement::GroupSecretsManagerMaintenanceTask.where(group_id: subgroup.id,
                   action: :deprovision).count
@@ -249,7 +654,7 @@ RSpec.describe Groups::DestroyService, feature_category: :groups_and_projects do
       let!(:project_sm) { create(:project_secrets_manager, :active, project: descendant_project) }
 
       it 'creates a deprovision task for the descendant project SM via the trigger' do
-        expect { subject.execute }
+        expect { service.execute }
           .to change {
                 SecretsManagement::ProjectSecretsManagerMaintenanceTask.where(project_id: descendant_project.id,
                   action: :deprovision).count

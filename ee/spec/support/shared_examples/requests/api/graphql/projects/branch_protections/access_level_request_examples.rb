@@ -76,4 +76,74 @@ RSpec.shared_examples 'AccessLevel type objects contains user and group' do |acc
       end
     end
   end
+
+  describe 'granular PAT authorization of the access level group' do
+    let_it_be(:access_level_group) { create(:group, :private, developers: current_user) }
+
+    let(:fields) { 'group { id }' }
+    let(:project_permissions) { %w[read_project read_branch_rule read_protected_branch] }
+    let(:access_level_group_ids) { access_levels_data.filter_map { |data| data.dig('group', 'id') } }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }, variables: variables) }
+
+    before do
+      create(:project_group_link, project: project, group: access_level_group)
+      create(
+        "protected_branch_#{access_level_kind}_access_level",
+        protected_branch: protected_branch,
+        group: access_level_group
+      )
+    end
+
+    context 'when the token does not cover the group' do
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: project_permissions)
+      end
+
+      it 'returns the access levels without their group', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(access_levels_data).to be_present
+        expect(access_level_group_ids).to be_empty
+      end
+
+      context 'when more groups have access levels' do
+        include_context 'when user tracking is disabled'
+
+        it 'avoids N+1 queries', :use_sql_query_cache do
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+            post_graphql(query, token: { personal_access_token: pat }, variables: variables)
+          end
+
+          another_group = create(:group, :private, developers: current_user)
+          create(:project_group_link, project: project, group: another_group)
+          create(
+            "protected_branch_#{access_level_kind}_access_level",
+            protected_branch: protected_branch,
+            group: another_group
+          )
+
+          expect do
+            post_graphql(query, token: { personal_access_token: pat }, variables: variables)
+          end.not_to exceed_all_query_limit(control)
+        end
+      end
+    end
+
+    context 'when the token also reads the group' do
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: project_permissions,
+          additional_scopes: [{ boundary: ::Authz::Boundary.for(access_level_group), permissions: %w[read_group] }])
+      end
+
+      it 'returns the group of the access level', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(access_level_group_ids).to contain_exactly(access_level_group.to_global_id.to_s)
+      end
+    end
+  end
 end

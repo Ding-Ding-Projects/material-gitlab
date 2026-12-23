@@ -84,7 +84,7 @@ RSpec.describe Groups::InsightsController, feature_category: :value_stream_manag
       end
 
       describe 'GET #show.json' do
-        subject { get :show, params: params.merge(group_id: nested_group.to_param), format: :json }
+        subject(:get_show_json) { get :show, params: params.merge(group_id: nested_group.to_param), format: :json }
 
         # The following expectation should be changed to
         # it_behaves_like '404 status'
@@ -94,7 +94,7 @@ RSpec.describe Groups::InsightsController, feature_category: :value_stream_manag
         # The following expectation should be removed
         # once https://gitlab.com/gitlab-org/gitlab/issues/11340 is implemented.
         it 'does return the default config' do
-          subject
+          get_show_json
 
           expect(response.parsed_body).to eq(parent_group.default_insights_config.as_json)
         end
@@ -130,9 +130,24 @@ RSpec.describe Groups::InsightsController, feature_category: :value_stream_manag
       end
 
       describe 'POST #query.json' do
-        subject { post :query, params: params.merge(query_params.merge(group_id: parent_group.to_param)), format: :json }
+        subject(:post_query) do
+          post :query, params: params.merge(query_params.merge(group_id: parent_group.to_param)), format: :json
+        end
 
         it_behaves_like '200 status'
+
+        it 'forwards only the keys the loader and validator read' do
+          captured = nil
+
+          allow(::Gitlab::Insights::Loader).to receive(:new).and_wrap_original do |original, **kwargs|
+            captured = kwargs[:params]
+            original.call(**kwargs)
+          end
+
+          post_query
+
+          expect(captured.keys).to match_array(%w[type query])
+        end
       end
 
       describe 'GET #show' do

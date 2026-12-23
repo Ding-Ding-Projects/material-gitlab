@@ -77,14 +77,18 @@ describe('ExpirationDropdown', () => {
       });
     });
 
-    it('emits input event when form-select emits input', () => {
-      const emittedValue = 'barfoo';
+    describe('when form-select emits input', () => {
+      let emittedValue;
 
-      mountComponent();
+      beforeEach(() => {
+        emittedValue = 'barfoo';
+        mountComponent();
+        findFormSelect().vm.$emit('input', emittedValue);
+      });
 
-      findFormSelect().vm.$emit('input', emittedValue);
-
-      expect(wrapper.emitted('input')).toEqual([[emittedValue]]);
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toEqual([[emittedValue]]);
+      });
     });
   });
 });

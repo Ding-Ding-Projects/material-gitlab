@@ -20,6 +20,6 @@ class ContainerTagEntity < Grape::Entity
   def can_destroy?
     # TODO: We check permission against @project, not tag,
     # as tag is no AR object that is attached to project
-    can?(request.current_user, :update_container_image, project)
+    Ability.allowed?(request.current_user, :update_container_image, project)
   end
 end

@@ -26,7 +26,7 @@ RSpec.describe RequirementsManagement::ImportCsvService, feature_category: :requ
   end
 
   context 'when user can create requirements' do
-    include_examples 'issuable import csv service', 'requirement' do
+    include_examples 'issuable import csv service' do
       let(:issuables) { project.requirements }
       let(:email_method) { :import_requirements_csv_email }
     end

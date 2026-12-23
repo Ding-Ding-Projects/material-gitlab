@@ -5,10 +5,12 @@
 # user.
 class BulkImport < ApplicationRecord
   include AfterCommitQueue
+  include Gitlab::InternalEventsTracking
 
   MIN_MAJOR_VERSION = 14
   MIN_MINOR_VERSION_FOR_PROJECT = 4
   PURGE_CONFIGURATION_DELAY = 24.hours
+  TRACKER_COUNT_BATCH_SIZE = 100
 
   belongs_to :user, optional: false
   belongs_to :organization, class_name: 'Organizations::Organization'
@@ -16,6 +18,8 @@ class BulkImport < ApplicationRecord
   has_one :configuration, class_name: 'BulkImports::Configuration'
   has_one :offline_configuration, class_name: 'Import::Offline::Configuration', inverse_of: :bulk_import
   has_many :entities, class_name: 'BulkImports::Entity'
+  has_many :failures, through: :entities
+  has_many :trackers, through: :entities
 
   validates :source_type, :status, presence: true
 
@@ -25,6 +29,7 @@ class BulkImport < ApplicationRecord
   scope :order_by_updated_at_and_id, ->(direction) { order(updated_at: direction, id: :asc) }
   scope :order_by_created_at, ->(direction) { order(created_at: direction) }
   scope :with_configuration, -> { includes(:configuration) }
+  scope :with_offline_configuration, -> { preload(:offline_configuration) }
 
   state_machine :status, initial: :created do
     state :created, value: 0
@@ -52,19 +57,65 @@ class BulkImport < ApplicationRecord
     end
 
     event :cancel do
-      transition any => :canceled
+      transition [:created, :started] => :canceled
     end
 
     after_transition any => [:finished, :failed, :timeout] do |bulk_import|
       bulk_import.update_has_failures
-      bulk_import.send_completion_notification
       bulk_import.run_after_commit { bulk_import.schedule_configuration_purge }
     end
+
+    after_transition any => :finished, do: :send_completion_notification
+    after_transition any => :failed, do: :send_failed_notification
+    after_transition any => :timeout, do: :send_timeout_notification
+
     after_transition any => [:canceled] do |bulk_import|
       bulk_import.run_after_commit do
         bulk_import.propagate_cancel
         bulk_import.schedule_configuration_purge
       end
+    end
+
+    # Registered after the has_failures update above so the label reflects the final state.
+    after_transition any => :finished do |bulk_import|
+      next unless bulk_import.offline?
+
+      bulk_import.run_after_commit do
+        bulk_import.track_internal_event(
+          'complete_offline_transfer_import',
+          user: bulk_import.user,
+          additional_properties: { label: bulk_import.has_failures? ? 'with_failures' : 'without_failures' }
+        )
+      end
+    end
+
+    after_transition any => :failed do |bulk_import|
+      next unless bulk_import.offline?
+
+      bulk_import.run_after_commit do
+        bulk_import.track_internal_event('fail_offline_transfer_import', user: bulk_import.user)
+      end
+    end
+
+    after_transition on: :start do |bulk_import|
+      bulk_import.track_job_import_event('start_gitlab_migration')
+    end
+
+    after_transition any => :finished do |bulk_import|
+      bulk_import.track_job_import_event('finish_gitlab_migration')
+    end
+
+    # fail_op is allowed from any state, so only count imports that were still running.
+    after_transition [:created, :started] => :failed do |bulk_import|
+      bulk_import.track_job_import_event('fail_gitlab_migration')
+    end
+
+    after_transition [:created, :started] => :canceled do |bulk_import|
+      bulk_import.track_job_import_event('cancel_gitlab_migration')
+    end
+
+    after_transition on: :cleanup_stale do |bulk_import|
+      bulk_import.track_job_import_event('timeout_gitlab_migration')
     end
   end
 
@@ -106,12 +157,29 @@ class BulkImport < ApplicationRecord
   end
 
   def send_completion_notification
-    run_after_commit do
-      if offline?
-        Notify.bulk_import_offline_complete(user.id, id).deliver_later
+    deliver_notification do
+      if has_failures?
+        Notify.bulk_import_offline_complete_with_errors(user.id, id)
       else
-        Notify.bulk_import_complete(user.id, id).deliver_later
+        Notify.bulk_import_offline_complete(user.id, id)
       end
+    end
+  end
+
+  def send_failed_notification
+    deliver_notification { Notify.bulk_import_offline_failed(user.id, id) }
+  end
+
+  def send_timeout_notification
+    deliver_notification { Notify.bulk_import_offline_timeout(user.id, id) }
+  end
+
+  # Direct transfer sends the same email for every outcome; offline transfer
+  # sends the email built by the given block.
+  def deliver_notification(&)
+    run_after_commit do
+      email = offline? ? yield : Notify.bulk_import_complete(user.id, id)
+      email.deliver_later
     end
   end
 
@@ -137,6 +205,7 @@ class BulkImport < ApplicationRecord
   end
 
   def source_equals_destination?
+    return offline_source_equals_destination? if offline?
     return false unless configuration
 
     source_uri = URI.parse(configuration.url.to_s)
@@ -162,4 +231,91 @@ class BulkImport < ApplicationRecord
   end
 
   alias_method :offline?, :offline_export?
+
+  # Fires the job-level *_gitlab_migration events, covering both Direct Transfer
+  # and Offline Transfer. No import_source: a single request can touch several
+  # unrelated top-level namespaces on the same source instance, so there's no
+  # single path to attach.
+  def track_job_import_event(action)
+    run_after_commit do
+      track_internal_event(action, user: user, additional_properties: job_import_event_additional_properties(action))
+    end
+  end
+
+  private
+
+  def job_import_event_additional_properties(action)
+    properties = { label: import_source.to_s }
+    # Measured from created_at, not from the started transition, so this
+    # includes any time the request spent queued before actually starting.
+    duration_seconds = (Time.current - created_at).to_i
+
+    case action
+    when 'start_gitlab_migration'
+      properties[:same_instance] = source_equals_destination?.to_s
+    when 'finish_gitlab_migration'
+      imported_objects_count, source_objects_count, imported_with_tracked_source_count = tracker_object_counts
+
+      properties.merge!(
+        {
+          total_failure_count: failures.count,
+          duration_seconds: duration_seconds,
+          imported_objects_count: imported_objects_count,
+          fidelity_rate: fidelity_rate(imported_with_tracked_source_count, source_objects_count),
+          migrated_entities_count: entities.with_status(:finished).count
+        }.compact
+      )
+    else # fail_gitlab_migration, cancel_gitlab_migration, timeout_gitlab_migration
+      properties.merge!(total_failure_count: failures.count, duration_seconds: duration_seconds)
+    end
+
+    properties
+  end
+
+  # Sums tracker object counts across every entity of the import, in batches.
+  # Not every pipeline records a source count, so the values used for fidelity_rate
+  # filter for trackers whose source_objects_count is at least 1.
+  #
+  # @return [Array(Integer, Integer, Integer)] imported_count across all trackers,
+  #   source_objects_count and imported_with_tracked_source_count across trackers with a tracked source count
+  def tracker_object_counts
+    imported_count = 0
+    source_objects_count = 0
+    imported_with_tracked_source_count = 0
+
+    entities.each_batch(of: TRACKER_COUNT_BATCH_SIZE) do |batch|
+      batch_imported_count, batch_source_objects_count, batch_imported_with_tracked_source_count =
+        BulkImports::Tracker
+          .where(bulk_import_entity_id: batch.select(:id))
+          .pick(Arel.sql(<<~SQL.squish))
+            SUM(imported_objects_count),
+            SUM(source_objects_count) FILTER (WHERE source_objects_count >= 1),
+            SUM(imported_objects_count) FILTER (WHERE source_objects_count >= 1)
+          SQL
+
+      imported_count += batch_imported_count.to_i
+      source_objects_count += batch_source_objects_count.to_i
+      imported_with_tracked_source_count += batch_imported_with_tracked_source_count.to_i
+    end
+
+    [imported_count, source_objects_count, imported_with_tracked_source_count]
+  end
+
+  def fidelity_rate(imported_with_tracked_source_count, source_objects_count)
+    return if source_objects_count == 0
+
+    imported_with_tracked_source_count.fdiv(source_objects_count)
+  end
+
+  # For Offline Transfer, "source" is a file uploaded from another instance, so
+  # compare the hostname it was exported from (recorded on the import-side
+  # offline_configuration) to this instance's own host.
+  def offline_source_equals_destination?
+    hostname = offline_configuration&.source_hostname
+    return false if hostname.blank?
+
+    URI.parse(hostname).host == Settings.gitlab.host
+  rescue URI::InvalidURIError
+    false
+  end
 end

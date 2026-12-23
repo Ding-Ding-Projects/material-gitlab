@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Understand how repository size is calculated and displayed, size limits, and methods to reduce Git repository storage.
 title: Repository size
 ---
@@ -87,12 +87,14 @@ collect objects that are shared between forks.
 ### Workaround: Archive the project
 
 If you [archive](../working_with_projects.md#archive-a-project) before doing the
-cleanup, the repository will be read-only. This will ensure no one will make
+cleanup, the repository will be read-only. This ensures no one can make
 changes while the cleanup is in progress.
 
-Archiving a repository will also remove the fork relation. This would allow you
-the clean up data. But if the data was pulled up into a fork, cleanup would need
-to happen there as well.
+Archiving a repository also removes the fork relation, unless the
+`keep_fork_relationship_on_archive` feature flag is enabled. If the flag is enabled,
+[remove the fork relationship](forking_workflow.md#unlink-a-fork) before the cleanup.
+After the fork relation is removed, you can clean up the data. But if the data was pulled
+up into a fork, cleanup would need to happen there as well.
 
 ## Methods to reduce repository size
 
@@ -151,7 +153,7 @@ This process:
 Prerequisites:
 
 - The list of objects to remove. Use the [`git filter-repo`](https://github.com/newren/git-filter-repo)
-  to produce a list of objects in a`commit-map` file.
+  to produce a list of objects in a `commit-map` file.
 
 To clean up a repository:
 
@@ -333,7 +335,8 @@ To redact text from your repository:
 1. In the left sidebar, select **Settings** > **Repository**.
 1. Expand **Repository maintenance**.
 1. Select **Redact text**.
-1. On the drawer, enter the text to redact. Regexes and glob patterns are accepted.
+1. On the drawer, enter the text to redact. Only exact matches are redacted.
+   Regular expressions and glob patterns are not supported.
 1. Select **Redact matching strings**.
 1. On the confirmation dialog, enter your project path.
 1. Select **Yes, redact matching strings**.
@@ -348,6 +351,35 @@ To redact text from your repository:
 > complete this redaction process to maintain the integrity of the special object pool repository
 > [which contains the forked data](../../../administration/housekeeping.md#object-pool-repositories).
 > For help, contact GitLab Support.
+
+### Copies that remain after you remove blobs or redact text
+
+After you run housekeeping and prune unreachable objects,
+the repository no longer contains the removed blobs or redacted text.
+Removing blobs or redacting text does not delete copies of the data outside the repository.
+Revoke or rotate any exposed secret.
+These copies can still contain the secret:
+
+- Job logs and job artifacts created before the removal can still contain the data.
+  To remove these copies, [delete the job log and artifacts](../../../ci/jobs/job_artifacts.md#delete-job-log-and-artifacts).
+- Merge request diffs created before the removal still contain the data,
+  and the merge request diffs API returns it.
+- Comments on merge request diff lines store the diff lines around the comment,
+  and still show the data.
+- A project export created before the removal still contains the data.
+  Later exports still include the merge request diffs and diff comments.
+- A backup created before the removal still contains the data.
+  This includes the full backup you should create before you reduce repository size.
+  Later backups still contain merge request diffs, job logs, and job artifacts on the file system.
+  Data in object storage stays in the bucket and in any backups of the bucket.
+- The advanced search and exact code search indexes still return matches from the removed data.
+  This continues until GitLab indexes the project again,
+  for example after the next push to the default branch.
+- Secret detection findings store the detected secret.
+  The vulnerabilities API returns it until a
+  [full scan](../../application_security/secret_detection/pipeline/_index.md#secrets-removed-from-the-code)
+  on the default branch no longer detects the secret.
+  The API then redacts the value, but the finding still stores it.
 
 ## Troubleshooting
 

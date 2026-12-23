@@ -19,7 +19,9 @@ FactoryBot.define do
 
   factory :approval_merge_request_rule_source do
     approval_merge_request_rule
-    approval_project_rule
+    approval_project_rule do
+      association(:approval_project_rule, **{ project: approval_merge_request_rule&.project }.compact)
+    end
   end
 
   factory :code_owner_rule, parent: :approval_merge_request_rule do
@@ -40,7 +42,7 @@ FactoryBot.define do
     end
 
     trait :license_scanning do
-      name { ApprovalRuleLike::DEFAULT_NAME_FOR_LICENSE_REPORT }
+      name { 'License-Check' }
       report_type { :license_scanning }
     end
 
@@ -83,7 +85,7 @@ FactoryBot.define do
     end
 
     trait :license_scanning do
-      sequence(:name) { |n| "#{ApprovalRuleLike::DEFAULT_NAME_FOR_LICENSE_REPORT}-#{n}" }
+      sequence(:name) { |n| "License-Check-#{n}" }
       rule_type { :report_approver }
       report_type { :license_scanning }
     end
@@ -110,7 +112,7 @@ FactoryBot.define do
 
   factory :approval_project_rules_protected_branch do
     approval_project_rule
-    protected_branch
+    protected_branch { association(:protected_branch, **{ project: approval_project_rule&.project }.compact) }
   end
 
   factory :approval_project_rules_user do

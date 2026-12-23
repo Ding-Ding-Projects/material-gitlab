@@ -6,283 +6,454 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import updateAiFeatureSettings from 'ee/ai/instance_model_selection/feature_settings/graphql/mutations/update_ai_feature_setting.mutation.graphql';
 import getAiFeatureSettingsQuery from 'ee/ai/instance_model_selection/feature_settings/graphql/queries/get_ai_feature_settings.query.graphql';
-import DuoSelfHostedBatchSettingsUpdater from 'ee/ai/instance_model_selection/feature_settings/components/batch_settings_updater.vue';
-import BatchUpdateButton from 'ee/ai/shared/feature_settings/batch_update_button.vue';
-import { mockDuoChatFeatureSettings, mockGitlabManagedModels } from './mock_data';
+import InstanceModelSelectionBatchSettingsUpdater from 'ee/ai/instance_model_selection/feature_settings/components/batch_settings_updater.vue';
+import ModelSelectDropdown from 'ee/ai/shared/feature_settings/model_select_dropdown.vue';
+import GitlabManagedModelsDisclaimerModal from 'ee/ai/instance_model_selection/feature_settings/components/gitlab_managed_models_disclaimer_modal.vue';
+import {
+  mockDuoChatFeatureSettings,
+  mockInstanceModelSelectionFeatureSettings,
+  mockGitlabManagedModels,
+  mockLoadBalancedDefaultModel,
+  mockModelsWithLoadBalancedDefault,
+} from './mock_data';
 
 Vue.use(VueApollo);
 jest.mock('~/alert');
 
-describe('DuoSelfHostedBatchSettingsUpdater', () => {
+describe('InstanceModelSelectionBatchSettingsUpdater', () => {
   let wrapper;
   let mockApollo;
 
-  const selectedFeatureSetting = mockDuoChatFeatureSettings[0];
   const mockToastShow = jest.fn();
 
-  const updateFeatureSettingsSuccessHandler = jest.fn().mockResolvedValue({
-    data: {
-      aiFeatureSettingUpdate: {
-        errors: [],
-      },
-    },
+  const updateSuccessHandler = jest.fn().mockResolvedValue({
+    data: { aiFeatureSettingUpdate: { errors: [], errorCodes: [] } },
   });
 
-  const getFeatureSettingsSuccessHandler = jest.fn().mockResolvedValue({
-    data: {
-      aiFeatureSettings: {
-        nodes: mockDuoChatFeatureSettings,
-      },
-    },
+  const refetchHandler = jest.fn().mockResolvedValue({
+    data: { aiFeatureSettings: { nodes: mockDuoChatFeatureSettings } },
   });
 
   const createComponent = ({
     apolloHandlers = [
-      [updateAiFeatureSettings, updateFeatureSettingsSuccessHandler],
-      [getAiFeatureSettingsQuery, getFeatureSettingsSuccessHandler],
+      [updateAiFeatureSettings, updateSuccessHandler],
+      [getAiFeatureSettingsQuery, refetchHandler],
     ],
     props = {},
+    provide = {},
   } = {}) => {
     mockApollo = createMockApollo([...apolloHandlers]);
-    wrapper = mountExtended(DuoSelfHostedBatchSettingsUpdater, {
+    wrapper = mountExtended(InstanceModelSelectionBatchSettingsUpdater, {
       apolloProvider: mockApollo,
       propsData: {
-        selectedFeatureSetting,
         aiFeatureSettings: mockDuoChatFeatureSettings,
+        mainFeature: 'GitLab Duo Chat',
         ...props,
       },
-      mocks: {
-        $toast: {
-          show: mockToastShow,
-        },
+      provide: {
+        canUpdateModelSelection: true,
+        ...provide,
       },
+      mocks: { $toast: { show: mockToastShow } },
     });
   };
 
-  const findBatchUpdateButton = () => wrapper.findComponent(BatchUpdateButton);
-  const findUnassignedFeatureIcon = () => wrapper.findByTestId('warning-icon');
-  const findUnassignedFeatureTooltip = () => wrapper.findByTestId('unassigned-feature-tooltip');
+  const findDropdown = () => wrapper.findComponent(ModelSelectDropdown);
+  const findResetButton = () => wrapper.findComponentByTestId('reset-to-default-button');
+  const findDisclaimerModal = () => wrapper.findComponent(GitlabManagedModelsDisclaimerModal);
+  const selectModel = (value) => findDropdown().vm.$emit('select', value);
 
-  it('renders `BatchUpdateButton` component', () => {
-    createComponent();
+  describe('bulk update dropdown', () => {
+    it('renders a "Bulk update" dropdown with no latched selection', () => {
+      createComponent();
 
-    expect(findBatchUpdateButton().text()).toBe('Apply to all');
-    expect(findBatchUpdateButton().props()).toEqual({
-      tooltipTitle: 'Apply to all GitLab Duo Chat sub-features',
-      disabled: false,
-    });
-  });
-
-  describe('with GitLab managed models', () => {
-    beforeEach(() => {
-      const unassignedFeatureSetting = {
-        feature: 'duo_chat',
-        title: 'General Chat',
-        provider: 'unassigned',
-        validGitlabModels: { nodes: mockGitlabManagedModels },
-      };
-
-      createComponent({ props: { selectedFeatureSetting: unassignedFeatureSetting } });
+      expect(findDropdown().props('placeholderDropdownText')).toBe('Bulk update');
+      expect(findDropdown().props('selectedOption')).toBe(null);
+      expect(findDropdown().props('block')).toBe(false);
     });
 
-    it('does not show batch update button', () => {
-      expect(findBatchUpdateButton().exists()).toBe(false);
+    it('groups self-hosted and GitLab-managed models', () => {
+      createComponent({ props: { aiFeatureSettings: mockInstanceModelSelectionFeatureSettings } });
+
+      const groupNames = findDropdown()
+        .props('items')
+        .map((group) => group.text);
+
+      expect(groupNames).toEqual(['Self-hosted models', 'GitLab-managed models']);
     });
 
-    it('does not show warning tooltip and icon', () => {
-      expect(findUnassignedFeatureIcon().exists()).toBe(false);
-      expect(findUnassignedFeatureTooltip().exists()).toBe(false);
-    });
-  });
+    it('carries releaseState on self-hosted options so Beta models can be badged', () => {
+      createComponent();
 
-  describe('when the selected feature setting is unassigned', () => {
-    beforeEach(() => {
-      const unassignedFeatureSetting = {
-        feature: 'duo_chat',
-        title: 'General Chat',
-        provider: 'unassigned',
-      };
+      const [selfHostedGroup] = findDropdown().props('items');
 
-      createComponent({ props: { selectedFeatureSetting: unassignedFeatureSetting } });
+      expect(selfHostedGroup.options).toContainEqual(
+        expect.objectContaining({
+          value: 'gid://gitlab/Ai::SelfHostedModel/2',
+          text: 'Model 2 (Code Llama)',
+          releaseState: 'BETA',
+        }),
+      );
     });
 
-    it('disables the batch update button', () => {
-      expect(findBatchUpdateButton().props()).toEqual({
-        tooltipTitle: 'Assign a model to General Chat before applying to all',
-        disabled: true,
+    it('carries provider, description, and costIndicator on GitLab-managed options', () => {
+      createComponent({ props: { aiFeatureSettings: mockInstanceModelSelectionFeatureSettings } });
+
+      const gitlabManagedGroup = findDropdown()
+        .props('items')
+        .find((group) => group.text === 'GitLab-managed models');
+
+      expect(gitlabManagedGroup.options).toContainEqual({
+        value: 'claude_sonnet_4_20250514',
+        text: 'Claude Sonnet 4.0',
+        provider: 'Anthropic',
+        description: 'Fast, cost-effective responses',
+        costIndicator: '$$$',
       });
     });
 
-    it('renders a warning tooltip and icon', () => {
-      expect(findUnassignedFeatureIcon().exists()).toBe(true);
-      expect(findUnassignedFeatureTooltip().attributes('title')).toBe(
-        'Assign a model to enable this feature',
+    describe('when no models are available for the section', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            aiFeatureSettings: [
+              {
+                feature: 'f1',
+                title: 'F1',
+                validModels: { nodes: [] },
+                validGitlabModels: { nodes: [] },
+                defaultGitlabModel: null,
+              },
+            ],
+          },
+        });
+      });
+
+      it('disables the dropdown', () => {
+        expect(findDropdown().props('disabled')).toBe(true);
+      });
+    });
+  });
+
+  describe('with a load-balanced default model', () => {
+    const loadBalancedFeature = {
+      feature: 'duo_agent_platform_agentic_chat',
+      title: 'GitLab Duo Agentic Chat',
+      mainFeature: 'GitLab Duo Agent Platform',
+      provider: 'vendored',
+      selfHostedModel: null,
+      validModels: { nodes: [] },
+      gitlabModel: mockLoadBalancedDefaultModel,
+      defaultGitlabModel: mockLoadBalancedDefaultModel,
+      validGitlabModels: { nodes: mockModelsWithLoadBalancedDefault },
+    };
+
+    const findGitlabManagedOptions = () =>
+      findDropdown()
+        .props('items')
+        .find((group) => group.text === 'GitLab-managed models').options;
+
+    beforeEach(() => {
+      createComponent({
+        props: { aiFeatureSettings: [loadBalancedFeature] },
+      });
+    });
+
+    it('does not offer the load-balanced default as a dropdown option', () => {
+      const values = findGitlabManagedOptions().map(({ value }) => value);
+
+      // The GitLab default is applied through "Reset to default", not the dropdown.
+      expect(values).not.toContain('__default__duo_agent_platform_agentic_chat');
+      expect(values).not.toContain('');
+    });
+
+    it('still offers the other GitLab-managed models', () => {
+      expect(findGitlabManagedOptions().map(({ text }) => text)).toEqual(
+        mockGitlabManagedModels.map(({ name }) => name),
       );
     });
-  });
 
-  it('disables batch update button if selected model is not compatible with all feature settings', () => {
-    const incompatibleModel = { id: 'gid://gitlab/Ai::SelfHostedModel/999' };
-    const featureSetting = {
-      feature: 'duo_chat',
-      title: 'General Chat',
-      mainFeature: 'GitLab Duo Chat',
-      provider: 'self_hosted',
-      selfHostedModel: incompatibleModel,
-    };
+    describe('when the section mixes load-balanced and normal sub-features', () => {
+      // Section mixes a load-balanced sub-feature with a normal one whose default
+      // GitLab-managed model (claude_sonnet_4_20250514) is also one of its valid
+      // models. That model must not be treated as a load-balanced pseudo default,
+      // so bulk updating to it still includes the normal sub-feature.
+      const normalFeature = {
+        feature: 'duo_chat',
+        title: 'General Chat',
+        mainFeature: 'GitLab Duo Chat',
+        provider: 'vendored',
+        selfHostedModel: null,
+        validModels: { nodes: [] },
+        gitlabModel: mockGitlabManagedModels[0],
+        defaultGitlabModel: mockGitlabManagedModels[0],
+        validGitlabModels: { nodes: mockGitlabManagedModels },
+      };
 
-    createComponent({ props: { selectedFeatureSetting: featureSetting } });
+      beforeEach(() => {
+        createComponent({
+          props: { aiFeatureSettings: [loadBalancedFeature, normalFeature] },
+        });
+      });
 
-    expect(findBatchUpdateButton().props()).toEqual({
-      tooltipTitle: 'This model cannot be applied to all GitLab Duo Chat sub-features',
-      disabled: true,
+      it('applies a normal sub-feature model whose ref equals its own default', async () => {
+        selectModel('claude_sonnet_4_20250514');
+        findDisclaimerModal().vm.$emit('confirm', 'claude_sonnet_4_20250514');
+        await waitForPromises();
+
+        expect(updateSuccessHandler).toHaveBeenCalledWith({
+          input: {
+            features: ['DUO_AGENT_PLATFORM_AGENTIC_CHAT', 'DUO_CHAT'],
+            provider: 'VENDORED',
+            aiSelfHostedModelId: null,
+            offeredModelRef: 'claude_sonnet_4_20250514',
+          },
+        });
+      });
+    });
+
+    describe('when reset to default is confirmed', () => {
+      beforeEach(async () => {
+        await findResetButton().vm.$emit('click');
+        findDisclaimerModal().vm.$emit('confirm', '');
+        await waitForPromises();
+      });
+
+      it('applies the GitLab default (empty ref) to the feature', () => {
+        expect(updateSuccessHandler).toHaveBeenCalledWith({
+          input: {
+            features: ['DUO_AGENT_PLATFORM_AGENTIC_CHAT'],
+            provider: 'VENDORED',
+            aiSelfHostedModelId: null,
+            offeredModelRef: '',
+          },
+        });
+      });
     });
   });
 
-  it('disables batch update button if selected feature setting is disabled', () => {
-    const disabledFeatureSetting = {
-      feature: 'duo_chat',
-      title: 'General Chat',
-      provider: 'disabled',
-    };
-
-    createComponent({ props: { selectedFeatureSetting: disabledFeatureSetting } });
-
-    expect(findBatchUpdateButton().props()).toEqual({
-      tooltipTitle: 'Assign a model to General Chat before applying to all',
-      disabled: true,
-    });
-  });
-
-  describe('onClick', () => {
+  describe('when a self-hosted model is selected', () => {
     beforeEach(async () => {
       createComponent();
 
-      findBatchUpdateButton().vm.$emit('batch-update');
+      selectModel('gid://gitlab/Ai::SelfHostedModel/1');
       await waitForPromises();
     });
 
-    it('emits update-batch-saving-state events', () => {
-      expect(wrapper.emitted('update-batch-saving-state')).toHaveLength(2);
-    });
-
-    it('invokes update mutation with correct input', () => {
-      const features = mockDuoChatFeatureSettings.map((fs) => fs.feature.toUpperCase());
-
-      expect(updateFeatureSettingsSuccessHandler).toHaveBeenCalledWith({
+    it('applies the self-hosted model to every compatible sub-feature', () => {
+      expect(updateSuccessHandler).toHaveBeenCalledWith({
         input: {
-          features,
+          features: ['DUO_CHAT_TROUBLESHOOT_JOB', 'DUO_CHAT', 'DUO_CHAT_EXPLAIN_CODE'],
           provider: 'SELF_HOSTED',
           aiSelfHostedModelId: 'gid://gitlab/Ai::SelfHostedModel/1',
+          offeredModelRef: null,
         },
       });
     });
 
-    describe('when the update succeeds', () => {
-      it('refetches feature settings data', () => {
-        expect(getFeatureSettingsSuccessHandler).toHaveBeenCalled();
+    it('shows a success toast', () => {
+      expect(mockToastShow).toHaveBeenCalledWith('All GitLab Duo Chat features updated');
+    });
+
+    it('re-enables the controls once the request settles', () => {
+      expect(findDropdown().props('disabled')).toBe(false);
+      expect(findDropdown().props('isLoading')).toBe(false);
+    });
+
+    it('does not HTML-escape special characters in the toast message', async () => {
+      createComponent({ props: { mainFeature: 'Agents & flows' } });
+
+      selectModel('gid://gitlab/Ai::SelfHostedModel/1');
+      await waitForPromises();
+
+      expect(mockToastShow).toHaveBeenCalledWith('All Agents & flows features updated');
+    });
+  });
+
+  describe('while a bulk update is in flight', () => {
+    beforeEach(() => {
+      createComponent();
+
+      selectModel('gid://gitlab/Ai::SelfHostedModel/1');
+    });
+
+    it('disables the dropdown and shows it loading', () => {
+      expect(findDropdown().props('disabled')).toBe(true);
+      expect(findDropdown().props('isLoading')).toBe(true);
+    });
+  });
+
+  describe('when a GitLab-managed model is selected', () => {
+    beforeEach(() => {
+      createComponent({ props: { aiFeatureSettings: mockInstanceModelSelectionFeatureSettings } });
+
+      selectModel(mockGitlabManagedModels[0].ref);
+    });
+
+    it('opens the disclaimer modal instead of applying immediately', () => {
+      expect(updateSuccessHandler).not.toHaveBeenCalled();
+    });
+
+    describe('when the disclaimer is confirmed', () => {
+      beforeEach(async () => {
+        findDisclaimerModal().vm.$emit('confirm', mockGitlabManagedModels[0].ref);
+        await waitForPromises();
       });
 
-      it('triggers a success toast', () => {
-        expect(mockToastShow).toHaveBeenCalledWith(
-          'Successfully updated all GitLab Duo Chat features',
-        );
-      });
-
-      it('does not HTML-escape special characters in the toast message', async () => {
-        createComponent({
-          props: {
-            selectedFeatureSetting: {
-              ...selectedFeatureSetting,
-              mainFeature: 'Agents & flows',
-            },
+      it('applies the GitLab-managed model as a vendored provider', () => {
+        expect(updateSuccessHandler).toHaveBeenCalledWith({
+          input: {
+            features: mockInstanceModelSelectionFeatureSettings.map((fs) =>
+              fs.feature.toUpperCase(),
+            ),
+            provider: 'VENDORED',
+            aiSelfHostedModelId: null,
+            offeredModelRef: mockGitlabManagedModels[0].ref,
           },
         });
+      });
+    });
+  });
 
-        findBatchUpdateButton().vm.$emit('batch-update');
-        await waitForPromises();
+  describe('when a model only fits some sub-features', () => {
+    beforeEach(async () => {
+      const partialFeature = {
+        feature: 'partial_feature',
+        title: 'Partial',
+        validModels: { nodes: [] },
+        validGitlabModels: { nodes: [] },
+        defaultGitlabModel: null,
+      };
 
-        expect(mockToastShow).toHaveBeenCalledWith(
-          'Successfully updated all Agents & flows features',
-        );
+      createComponent({
+        props: { aiFeatureSettings: [...mockDuoChatFeatureSettings, partialFeature] },
+      });
+
+      selectModel('gid://gitlab/Ai::SelfHostedModel/1');
+      await waitForPromises();
+    });
+
+    it('applies only to the compatible subset', () => {
+      expect(updateSuccessHandler).toHaveBeenCalledWith({
+        input: {
+          features: ['DUO_CHAT_TROUBLESHOOT_JOB', 'DUO_CHAT', 'DUO_CHAT_EXPLAIN_CODE'],
+          provider: 'SELF_HOSTED',
+          aiSelfHostedModelId: 'gid://gitlab/Ai::SelfHostedModel/1',
+          offeredModelRef: null,
+        },
       });
     });
 
-    describe('when the update does not succeed', () => {
-      describe('due to a general error', () => {
-        it('displays an error message', async () => {
-          createComponent({
-            apolloHandlers: [
-              [updateAiFeatureSettings, jest.fn().mockRejectedValue('ERROR')],
-              [getAiFeatureSettingsQuery, getFeatureSettingsSuccessHandler],
-            ],
-          });
+    it('shows a partial-apply toast', () => {
+      expect(mockToastShow).toHaveBeenCalledWith('3 of 4 GitLab Duo Chat features updated');
+    });
+  });
 
-          findBatchUpdateButton().vm.$emit('batch-update');
-          await waitForPromises();
-
-          expect(createAlert).toHaveBeenCalledWith(
-            expect.objectContaining({
-              message:
-                'An error occurred while updating the GitLab Duo Chat sub-feature settings. Please try again.',
-            }),
-          );
-        });
-
-        it('does not HTML-escape special characters in the error message', async () => {
-          createComponent({
-            apolloHandlers: [
-              [updateAiFeatureSettings, jest.fn().mockRejectedValue('ERROR')],
-              [getAiFeatureSettingsQuery, getFeatureSettingsSuccessHandler],
-            ],
-            props: {
-              selectedFeatureSetting: {
-                ...selectedFeatureSetting,
-                mainFeature: 'Agents & flows',
-              },
-            },
-          });
-
-          findBatchUpdateButton().vm.$emit('batch-update');
-          await waitForPromises();
-
-          expect(createAlert).toHaveBeenCalledWith(
-            expect.objectContaining({
-              message:
-                'An error occurred while updating the Agents & flows sub-feature settings. Please try again.',
-            }),
-          );
+  describe('reset to default', () => {
+    describe('when every sub-feature has a default GitLab model', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { aiFeatureSettings: mockInstanceModelSelectionFeatureSettings },
         });
       });
 
-      describe('due to a business logic error', () => {
-        const updateFeatureSettingsErrorHandler = jest.fn().mockResolvedValue({
-          data: {
-            aiFeatureSettingUpdate: {
-              errors: ['An error occured'],
-            },
-          },
-        });
+      it('renders the reset button', () => {
+        expect(findResetButton().exists()).toBe(true);
+        expect(findResetButton().props('category')).toBe('tertiary');
+      });
+    });
 
-        it('displays an error message', async () => {
-          createComponent({
-            apolloHandlers: [
-              [updateAiFeatureSettings, updateFeatureSettingsErrorHandler],
-              [getAiFeatureSettingsQuery, getFeatureSettingsSuccessHandler],
-            ],
-          });
+    describe('when a sub-feature has no default GitLab model', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-          findBatchUpdateButton().vm.$emit('batch-update');
-          await waitForPromises();
+      it('does not render the reset button', () => {
+        expect(findResetButton().exists()).toBe(false);
+      });
+    });
 
-          expect(createAlert).toHaveBeenCalledWith(
-            expect.objectContaining({
-              message:
-                'An error occurred while updating the GitLab Duo Chat sub-feature settings. Please try again.',
-            }),
-          );
+    describe('when the user cannot update model selection', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { aiFeatureSettings: mockInstanceModelSelectionFeatureSettings },
+          provide: { canUpdateModelSelection: false },
         });
       });
+
+      it('does not render the reset button', () => {
+        expect(findResetButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { aiFeatureSettings: mockInstanceModelSelectionFeatureSettings },
+        });
+
+        await findResetButton().vm.$emit('click');
+      });
+
+      it('opens the disclaimer modal instead of resetting immediately', () => {
+        expect(updateSuccessHandler).not.toHaveBeenCalled();
+      });
+
+      describe('when the disclaimer is confirmed', () => {
+        beforeEach(async () => {
+          findDisclaimerModal().vm.$emit('confirm', '');
+          await waitForPromises();
+        });
+
+        it('resets all sub-features to the GitLab default (vendored, empty ref)', () => {
+          expect(updateSuccessHandler).toHaveBeenCalledWith({
+            input: {
+              features: mockInstanceModelSelectionFeatureSettings.map((fs) =>
+                fs.feature.toUpperCase(),
+              ),
+              provider: 'VENDORED',
+              aiSelfHostedModelId: null,
+              offeredModelRef: '',
+            },
+          });
+        });
+      });
+    });
+  });
+
+  describe('when the update fails', () => {
+    it('shows an error alert on a network error', async () => {
+      createComponent({
+        apolloHandlers: [[updateAiFeatureSettings, jest.fn().mockRejectedValue('ERROR')]],
+      });
+
+      selectModel('gid://gitlab/Ai::SelfHostedModel/1');
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            'An error occurred while updating the GitLab Duo Chat sub-feature settings. Please try again.',
+        }),
+      );
+    });
+
+    it('shows an error alert on a business logic error', async () => {
+      const errorHandler = jest.fn().mockResolvedValue({
+        data: { aiFeatureSettingUpdate: { errors: ['nope'], errorCodes: [] } },
+      });
+
+      createComponent({ apolloHandlers: [[updateAiFeatureSettings, errorHandler]] });
+
+      selectModel('gid://gitlab/Ai::SelfHostedModel/1');
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            'An error occurred while updating the GitLab Duo Chat sub-feature settings. Please try again.',
+        }),
+      );
     });
   });
 });

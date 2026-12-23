@@ -59,6 +59,42 @@ RSpec.describe "Converts a work item to a new type", feature_category: :team_pla
       )
     end
 
+    it 'checks the request for spam' do
+      expect(::WorkItems::ConvertService).to receive(:new)
+        .with(work_item, hash_including(perform_spam_check: true)).and_call_original
+
+      post_graphql_mutation(mutation, current_user: current_user)
+    end
+
+    context 'when converting to a ticket' do
+      let(:new_type) { build(:work_item_system_defined_type, :ticket) }
+
+      it 'returns an error and does not convert the work item' do
+        expect do
+          post_graphql_mutation(mutation, current_user: current_user)
+        end.not_to change { work_item.reload.work_item_type_id }
+
+        expect(graphql_errors).to include(
+          a_hash_including('message' => 'Work items cannot be converted to Ticket.')
+        )
+      end
+
+      context 'when the work item is already a ticket' do
+        let_it_be(:work_item) { create(:work_item, :ticket, project: project) }
+
+        before do
+          allow(::ServiceDesk).to receive(:enabled?).and_return(true)
+        end
+
+        it 'does not return an error' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(mutation_response['workItem']).to include('id' => work_item.to_global_id.to_s)
+        end
+      end
+    end
+
     it_behaves_like 'has spam protection' do
       let(:mutation_class) { ::Mutations::WorkItems::Convert }
     end

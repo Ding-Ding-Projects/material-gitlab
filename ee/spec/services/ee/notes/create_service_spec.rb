@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Notes::CreateService, feature_category: :team_planning do
-  context 'note with commands' do
+  context 'with note with commands' do
     let(:project) { create(:project) }
     let(:note_params) { opts }
 
@@ -14,7 +14,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       let(:opts) { { noteable_type: 'Issue', noteable_id: issuable.id } }
 
       it_behaves_like 'issuable quick actions' do
-        let(:quick_actions) do
+        def quick_actions
           [
             QuickAction.new(
               action_text: '/weight 5',
@@ -71,7 +71,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       let(:opts) { { noteable_type: 'MergeRequest', noteable_id: issuable.id } }
 
       it_behaves_like 'issuable quick actions' do
-        let(:quick_actions) do
+        def quick_actions
           [
             QuickAction.new(
               before_action: -> {
@@ -232,7 +232,9 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
       stub_ee_application_setting(duo_features_enabled: true)
-      allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+      end
     end
 
     it 'records a created link from the workflow to the new note' do
@@ -246,6 +248,14 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       )
     end
 
+    it 'records the link before NewNoteWorker is queued' do
+      expect(NewNoteWorker).to receive(:perform_async) do |note_id|
+        expect(Ai::DuoWorkflows::WorkflowNote.where(workflow: workflow, note_id: note_id)).to exist
+      end
+
+      created_note
+    end
+
     context 'when no Duo workflow id is in the request context' do
       around do |example|
         ::Gitlab::ApplicationContext.with_context(duo_workflow_id: nil) { example.run }
@@ -253,6 +263,67 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
 
       it 'does not record a link' do
         expect { created_note }.not_to change { Ai::DuoWorkflows::WorkflowNote.count }
+      end
+
+      context 'when the caller passes the workflow' do
+        let(:workflow) { create(:duo_workflows_workflow, project: project, user: create(:user)) }
+        let(:opts) { super().merge(workflow: workflow) }
+
+        it 'records a created link before NewNoteWorker is queued', :aggregate_failures do
+          expect(NewNoteWorker).to receive(:perform_async) do |note_id|
+            expect(Ai::DuoWorkflows::WorkflowNote.where(workflow: workflow, note_id: note_id)).to exist
+          end
+
+          expect(created_note).to be_persisted
+          expect(Ai::DuoWorkflows::WorkflowNote.sole).to have_attributes(note_id: created_note.id,
+            link_type: 'created')
+        end
+      end
+
+      context 'when the caller passes the session author' do
+        let_it_be(:service_account) { create(:user, :service_account, developer_of: project) }
+
+        let(:opts) { super().merge(session_author: user) }
+
+        subject(:created_note) { described_class.new(project, service_account, opts).execute }
+
+        it 'stores it as the author without linking a session', :aggregate_failures do
+          expect(created_note).to be_persisted
+          expect(created_note.author).to eq(user)
+          expect(Ai::DuoWorkflows::WorkflowNote.where(note_id: created_note.id)).not_to exist
+        end
+      end
+
+      context 'when a human passes the session author' do
+        let(:opts) { super().merge(session_author: create(:user)) }
+
+        it 'keeps the human as the author' do
+          expect(created_note.author).to eq(user)
+        end
+      end
+
+      context 'when a service account skips NewNoteWorker' do
+        let_it_be(:service_account) { create(:user, :service_account, developer_of: project) }
+
+        let(:opts) { super().merge(skip_new_note_worker: true) }
+
+        subject(:created_note) { described_class.new(project, service_account, opts).execute }
+
+        it 'saves the note without queuing the worker' do
+          expect(NewNoteWorker).not_to receive(:perform_async)
+
+          expect(created_note).to be_persisted
+        end
+      end
+
+      context 'when a human skips NewNoteWorker' do
+        let(:opts) { super().merge(skip_new_note_worker: true) }
+
+        it 'queues the worker anyway' do
+          expect(NewNoteWorker).to receive(:perform_async)
+
+          expect(created_note).to be_persisted
+        end
       end
     end
 
@@ -264,11 +335,337 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       end
     end
 
+    context 'when the session runs as a service account' do
+      let_it_be(:service_account) { create(:user, :ai_service_account, developer_of: project) }
+
+      let(:workflow) do
+        create(:duo_workflows_workflow, project: project, user: user, service_account: service_account)
+      end
+
+      context 'when the person who started the session sends the header with their own token' do
+        it 'does not record a link', :aggregate_failures do
+          expect { created_note }.not_to change { Ai::DuoWorkflows::WorkflowNote.count }
+
+          expect(created_note).to be_persisted
+          expect(created_note.agent_session).to be_nil
+        end
+      end
+
+      context 'when the service account posts with the header', :request_store do
+        subject(:created_note) { described_class.new(project, service_account, opts).execute }
+
+        before do
+          stub_licensed_features(ai_workflows: true)
+          ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, user, context: :authentication)
+        end
+
+        it 'records a created link' do
+          expect { created_note }.to change { Ai::DuoWorkflows::WorkflowNote.count }.by(1)
+
+          expect(created_note.agent_session).to eq(workflow)
+        end
+      end
+    end
+
+    it 'does not fail note creation when finding the workflow raises' do
+      allow(::Ai::DuoWorkflows::Workflow).to receive(:find_by_id).and_raise(StandardError)
+      allow(::Gitlab::ErrorTracking).to receive(:track_exception)
+      expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+        .with(an_instance_of(StandardError), workflow_id: workflow.id.to_s)
+
+      expect { created_note }.not_to change { Ai::DuoWorkflows::WorkflowNote.count }
+      expect(created_note).to be_persisted
+    end
+
     it 'does not fail note creation when linking raises' do
       allow(::Ai::DuoWorkflows::LinkArtifactService).to receive(:new).and_raise(StandardError)
       expect(::Gitlab::ErrorTracking).to receive(:track_exception)
 
       expect(created_note).to be_persisted
+    end
+
+    describe 'authorship' do
+      let_it_be(:service_account) do
+        create(:user, :service_account, composite_identity_enforced: true, developer_of: project)
+      end
+
+      let(:workflow) do
+        create(:duo_workflows_workflow, project: project, user: user, service_account: service_account)
+      end
+
+      context 'when the request carries the composite identity of a flow service account', :request_store do
+        before do
+          ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, user, context: :authentication)
+        end
+
+        it 'stores the human who started the session as the author' do
+          expect(created_note.author).to eq(user)
+        end
+
+        it 'still links the note to the session' do
+          expect(Ai::DuoWorkflows::WorkflowNote.where(note_id: created_note.id, workflow: workflow)).to exist
+        end
+
+        context 'when agent_presence_note_author is disabled' do
+          before do
+            stub_feature_flags(agent_presence_note_author: false)
+          end
+
+          it 'stores the service account as the author' do
+            expect(created_note.author).to eq(service_account)
+          end
+        end
+
+        context 'when the current user cannot update the workflow' do
+          let(:workflow) { create(:duo_workflows_workflow, project: project, user: create(:user)) }
+
+          it 'stores the service account as the author' do
+            expect(created_note.author).to eq(service_account)
+          end
+        end
+
+        context 'when no Duo workflow id is in the request context' do
+          around do |example|
+            ::Gitlab::ApplicationContext.with_context(duo_workflow_id: nil) { example.run }
+          end
+
+          it 'stores the service account as the author' do
+            expect(created_note.author).to eq(service_account)
+          end
+        end
+
+        context 'when the discussion to reply to cannot be found' do
+          let(:opts) { super().merge(in_reply_to_discussion_id: 'missing') }
+
+          it 'returns the note with its errors', :aggregate_failures do
+            expect(created_note).not_to be_persisted
+            expect(created_note.errors[:base]).to include('Discussion to reply to cannot be found')
+          end
+        end
+      end
+
+      context 'when a service account acting for another human sends the session id', :request_store do
+        let_it_be(:other_human) { create(:user, developer_of: project) }
+
+        subject(:created_note) { described_class.new(project, service_account, opts).execute }
+
+        before do
+          ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, other_human, context: :authentication)
+        end
+
+        it 'neither stores the session user as the author nor links the note', :aggregate_failures do
+          expect(created_note).to be_persisted
+          expect(created_note.author).to eq(service_account)
+          expect(Ai::DuoWorkflows::WorkflowNote.where(note_id: created_note.id)).not_to exist
+        end
+      end
+
+      context 'when the caller passes the session but the note is not posted by its service account' do
+        let_it_be(:review_bot) { create(:user, developer_of: project) }
+
+        subject(:created_note) do
+          described_class.new(project, review_bot, opts.merge(workflow: workflow)).execute
+        end
+
+        it 'keeps the posting user as the author', :aggregate_failures do
+          expect(created_note).to be_persisted
+          expect(created_note.author).to eq(review_bot)
+        end
+      end
+
+      context 'when the session was triggered without a human' do
+        let(:workflow) do
+          create(:duo_workflows_workflow, project: project, user: service_account, service_account: service_account)
+        end
+
+        subject(:created_note) { described_class.new(project, service_account, opts).execute }
+
+        it 'stores the triggering service account as the author' do
+          expect(created_note.author).to eq(service_account)
+        end
+      end
+    end
+
+    context 'when a workplan flow posts a clarifying question' do
+      let_it_be(:service_account) { create(:user, :service_account, developer_of: project) }
+
+      let(:workflow) do
+        create(:duo_workflows_workflow, project: project, user: service_account, service_account: service_account,
+          workflow_definition: 'workplan/v1')
+      end
+
+      let(:payload) { { type: 'closed', question: 'Which provider?', options: [{ id: 'okta', label: 'Okta' }] } }
+      let(:opts) do
+        { note: "Which provider?\n\n```json:duo-question\n#{payload.to_json}\n```\n", noteable_type: 'Issue',
+          noteable_id: issue.id }
+      end
+
+      subject(:created_note) { described_class.new(project, service_account, opts).execute }
+
+      before do
+        stub_licensed_features(ai_workflows: true)
+      end
+
+      it 'records the question as an open decision on the thread' do
+        expect { created_note }.to change { WorkItems::Decision.count }.by(1)
+
+        expect(WorkItems::Decision.order(:id).last).to have_attributes(
+          title: 'Which provider?',
+          discussion_id: created_note.discussion_id,
+          workflow: workflow,
+          resolved_at: nil
+        )
+      end
+
+      it 'does not fail note creation when recording the decision raises' do
+        allow(::WorkItems::Decisions::CreateFromDuoQuestionService).to receive(:new).and_raise(StandardError)
+        expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(an_instance_of(StandardError), hash_including(workflow_id: workflow.id))
+
+        expect(created_note).to be_persisted
+      end
+
+      context 'when the request is made with the session token', :request_store do
+        before do
+          ::Current.token_info = { token_scopes: [:ai_workflows, :"duo_workflow:#{workflow.id}"] }
+        end
+
+        it 'records the question as an open decision' do
+          expect { created_note }.to change { WorkItems::Decision.count }.by(1)
+        end
+      end
+
+      context 'when a human started the session', :request_store do
+        let_it_be(:service_account) do
+          create(:user, :service_account, composite_identity_enforced: true, developer_of: project)
+        end
+
+        let(:workflow) do
+          create(:duo_workflows_workflow, project: project, user: user, service_account: service_account,
+            workflow_definition: 'workplan/v1')
+        end
+
+        subject(:created_note) { described_class.new(project, user, opts).execute }
+
+        before do
+          ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, user, context: :authentication)
+        end
+
+        it 'stores the human as the author and still records the decision', :aggregate_failures do
+          expect { created_note }.to change { WorkItems::Decision.count }.by(1)
+
+          expect(created_note.author).to eq(user)
+          expect(WorkItems::Decision.order(:id).last).to have_attributes(workflow: workflow)
+        end
+      end
+    end
+  end
+
+  context 'when a type changing quick action is rejected' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:user) { create(:user, developer_of: project) }
+    let_it_be(:epic) { create(:work_item, :epic, namespace: group) }
+    let_it_be(:issue, freeze: false) { create(:work_item, :issue, project: project) }
+
+    before_all do
+      create(:parent_link, work_item: issue, work_item_parent: epic)
+    end
+
+    before do
+      stub_licensed_features(epics: true, subepics: true)
+    end
+
+    it 'reports the error without the promote_to_incident success message', :aggregate_failures do
+      note = described_class.new(project, user, noteable: issue, note: '/promote_to_incident').execute
+
+      expect(issue.reload.work_item_type.name).to eq('Issue')
+      expect(note.quick_actions_status.error?).to be(true)
+      expect(note.quick_actions_status.messages).to be_empty
+      expect(note.quick_actions_status.error_messages)
+        .to eq(['Work item type cannot be changed to incident when linked to a parent epic.'])
+    end
+
+    it 'keeps the type error when promote_to_incident is also rejected', :aggregate_failures do
+      note = described_class.new(project, user, noteable: issue,
+        note: "/type Nonexistent\n/promote_to_incident").execute
+
+      expect(note.quick_actions_status.messages)
+        .to eq(['Failed to convert this work item: Provided type is not supported.'])
+    end
+  end
+
+  describe 'IP of the request that created the note' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:user) { create(:user, developer_of: project) }
+    let_it_be(:issue) { create(:issue, project: project) }
+
+    let(:client_ip) { '203.0.113.7' }
+    let(:current_user) { user }
+    let(:opts) { { note: 'a comment', noteable_type: 'Issue', noteable_id: issue.id } }
+
+    subject(:create_note) do
+      ::Gitlab::IpAddressState.with(client_ip) { described_class.new(project, current_user, opts).execute }
+    end
+
+    shared_examples 'queues NewNoteWorker without it' do
+      it 'queues NewNoteWorker without it' do
+        expect(NewNoteWorker).to receive(:perform_async).with(an_instance_of(Integer))
+
+        expect(create_note).to be_persisted
+      end
+    end
+
+    it 'queues NewNoteWorker with it, so the flows the note mentions sign it' do
+      expect(NewNoteWorker).to receive(:perform_async).with(an_instance_of(Integer), { 'client_ip' => client_ip })
+
+      expect(create_note).to be_persisted
+    end
+
+    context 'when the request has no IP' do
+      let(:client_ip) { nil }
+
+      it_behaves_like 'queues NewNoteWorker without it'
+    end
+
+    context 'when duo_workflow_execute_forward_client_ip is disabled for the user' do
+      before do
+        stub_feature_flags(duo_workflow_execute_forward_client_ip: create(:user))
+      end
+
+      it_behaves_like 'queues NewNoteWorker without it'
+    end
+
+    context 'when an integration creates the note on the user\'s behalf' do
+      let(:opts) { super().merge(on_behalf_of_user: true) }
+
+      it_behaves_like 'queues NewNoteWorker without it'
+    end
+
+    context 'when the request carries the composite identity of a flow service account', :request_store do
+      let_it_be(:service_account) do
+        create(:user, :service_account, composite_identity_enforced: true, developer_of: project)
+      end
+
+      before do
+        ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, user, context: :authentication)
+      end
+
+      it_behaves_like 'queues NewNoteWorker without it'
+    end
+
+    context 'when a flow posts the note' do
+      let(:opts) do
+        super().merge(workflow: create(:duo_workflows_workflow, project: project, user: user))
+      end
+
+      it_behaves_like 'queues NewNoteWorker without it'
+    end
+
+    context 'when a service account posts the note' do
+      let(:current_user) { create(:user, :service_account, developer_of: project) }
+
+      it_behaves_like 'queues NewNoteWorker without it'
     end
   end
 end

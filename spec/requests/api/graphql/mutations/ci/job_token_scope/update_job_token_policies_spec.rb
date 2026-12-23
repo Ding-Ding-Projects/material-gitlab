@@ -107,6 +107,20 @@ RSpec.describe 'CiJobTokenScopeUpdatePolicies', feature_category: :continuous_in
           let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
         end
 
+        it 'returns the allowlist entry to a token that can also read the allowlist' do
+          pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+            permissions: %w[update_job_token_scope read_job_token_scope_allowlist])
+          entry_mutation = graphql_mutation(:ci_job_token_scope_update_policies,
+            { project_path: project.full_path, target_path: target_path,
+              default_permissions: true, job_token_policies: policies },
+            'errors ciJobTokenScopeAllowlistEntry { direction }')
+
+          post_graphql_mutation(entry_mutation, token: { personal_access_token: pat })
+
+          expect(graphql_errors).to be_nil
+          expect(mutation_response.dig('ciJobTokenScopeAllowlistEntry', 'direction')).to eq('inbound')
+        end
+
         context 'when target path is invalid' do
           before do
             variables[:target_path] = 'unknown/project'
@@ -123,6 +137,33 @@ RSpec.describe 'CiJobTokenScopeUpdatePolicies', feature_category: :continuous_in
           end
         end
       end
+    end
+  end
+
+  context 'when the current project is reset to default permissions without policies' do
+    let_it_be(:current_user) { create(:user, maintainer_of: project) }
+
+    let(:target_path) { project.full_path }
+    let(:policies) { [] }
+
+    before do
+      create(
+        :ci_job_token_project_scope_link,
+        source_project: project,
+        target_project: project,
+        default_permissions: false,
+        job_token_policies: %w[read_deployments],
+        direction: :inbound
+      )
+    end
+
+    it 'removes the job token scope for the current project', :aggregate_failures do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(mutation_response['errors']).to be_empty
+      expect(mutation_response['ciJobTokenScopeAllowlistEntry']).to be_nil
+      expect(Ci::JobToken::ProjectScopeLink.for_source_and_target(project, project)).to be_nil
     end
   end
 

@@ -14,6 +14,8 @@ module Resolvers
         type ::Types::GoogleCloud::ArtifactRegistry::ArtifactDetailsType, null: true
 
         authorize :read_google_cloud_artifact_registry
+        authorize_granular_token permissions: :read_google_cloud_artifact_registry, boundary_argument: :project_path,
+          boundary_type: :project, assignable_when: [:saas]
 
         argument :google_cloud_project_id,
           GraphQL::Types::String,
@@ -72,7 +74,7 @@ module Resolvers
 
         def resolve(google_cloud_project_id:, location:, repository:, image:, project_path:)
           name = "projects/#{google_cloud_project_id}/locations/#{location}/repositories/#{repository}/" \
-                 "dockerImages/#{image}"
+            "dockerImages/#{image}"
 
           response = ::GoogleCloud::ArtifactRegistry::GetDockerImageService.new(
             current_user: current_user,

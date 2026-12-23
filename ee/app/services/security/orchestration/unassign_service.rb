@@ -14,6 +14,8 @@ module Security
 
         old_policy_project = security_orchestration_policy_configuration.security_policy_management_project
 
+        soft_delete_policies(security_orchestration_policy_configuration)
+
         remove_bot if delete_bot
 
         if should_delete_configuration?(delete_bot)
@@ -55,6 +57,10 @@ module Security
 
       def should_delete_configuration?(delete_bot)
         project? || (container.is_a?(Namespace) && !delete_bot)
+      end
+
+      def soft_delete_policies(configuration)
+        configuration.soft_delete_all_policies
       end
     end
   end

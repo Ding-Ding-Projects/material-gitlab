@@ -37,15 +37,17 @@ module EE
       ULTIMATE_TRIAL_PLANS = [ULTIMATE_TRIAL, ULTIMATE_TRIAL_PAID_CUSTOMER].freeze
       ALL_ULTIMATE_PLANS = [ULTIMATE, *ULTIMATE_TRIAL_PLANS].freeze
 
+      # A tier is the bucket a plan sells into, so every plan collapses onto one of
+      # three. Ordered, because callers rank tiers by TIERS.index.
+      TIERS = [FREE, PREMIUM, ULTIMATE].freeze
+      ULTIMATE_TIER_PLANS = (TOP_PLANS + ULTIMATE_TRIAL_PLANS).freeze
+      PREMIUM_TIER_PLANS = (PAID_HOSTED_PLANS - ULTIMATE_TIER_PLANS).freeze
+
       has_many :hosted_subscriptions, class_name: 'GitlabSubscription', foreign_key: 'hosted_plan_id'
-      has_many :gitlab_subscription_histories, inverse_of: :hosted_plan,
-        class_name: 'GitlabSubscriptions::SubscriptionHistory', foreign_key: 'hosted_plan_id'
 
       EE::Plan.private_constant :EE_ALL_PLANS, :EE_DEFAULT_PLANS
 
-      scope :with_subscriptions, -> { joins(:hosted_subscriptions) }
       scope :by_namespace, ->(namespace) { where(gitlab_subscriptions: { namespace_id: namespace }) }
-      scope :by_distinct_names, ->(names) { by_name(names).distinct }
     end
 
     class_methods do
@@ -59,6 +61,13 @@ module EE
       override :default_plans
       def default_plans
         EE_DEFAULT_PLANS
+      end
+
+      def tier_for(plan_name)
+        return ULTIMATE if ULTIMATE_TIER_PLANS.include?(plan_name)
+        return PREMIUM if PREMIUM_TIER_PLANS.include?(plan_name)
+
+        FREE
       end
 
       # This always returns an object if running on GitLab.com

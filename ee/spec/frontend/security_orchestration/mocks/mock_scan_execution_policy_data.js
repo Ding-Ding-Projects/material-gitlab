@@ -29,7 +29,7 @@ name: Scheduled Dast/SAST scan
 description: This policy enforces pipeline configuration to have a job with DAST scan
 enabled: false`;
 
-export const defaultMockScanExecutionObject = {
+const defaultMockScanExecutionObject = {
   type: SCAN_EXECUTION_POLICY_TYPE,
   name: 'Scheduled Dast/SAST scan',
   description: 'This policy enforces pipeline configuration to have a job with DAST scan',
@@ -48,7 +48,7 @@ export const mockScanExecutionPolicyManifestWithWrapper = `scan_execution_policy
       - scan: secret_detection
 `;
 
-export const mockScanExecutionWithConfigurationManifest = `scan_execution_policy:
+const mockScanExecutionWithConfigurationManifest = `scan_execution_policy:
   - name: Scheduled Dast/SAST scan
     description: This policy enforces pipeline configuration to have a job with DAST scan
     enabled: true
@@ -120,6 +120,8 @@ export const mockScanExecutionWithDefaultVariablesManifest = `scan_execution_pol
     actions:
       - scan: secret_detection
         template: latest
+        scan_settings:
+          ignore_default_before_after_script: true
         variables:
           SECURE_ENABLE_LOCAL_CONFIGURATION: 'false'
     skip_ci:
@@ -274,6 +276,12 @@ export const mockProjectScanExecutionPolicy = {
   enabled: true,
   ...POLICY_SCOPE_MOCK,
   deprecatedProperties: [],
+  source: {
+    __typename: 'ProjectSecurityPolicySource',
+    project: {
+      fullPath: 'project/path',
+    },
+  },
 };
 
 export const mockProjectScanExecutionPolicyList = {
@@ -498,6 +506,11 @@ export const mockInvalidActionScanExecutionObject = {
 export const mockInvalidRuleScanExecutionObject = {
   ...mockDastScanExecutionObject,
   rules: [{ type: 'pipeline', branch_type: '', branches: ['main'], id: ruleId }],
+};
+
+export const mockUnsupportedCadenceScanExecutionObject = {
+  ...mockDastScanExecutionObject,
+  rules: [{ type: 'schedule', cadence: '0 0 */2 * *', branches: ['main'], id: ruleId }],
 };
 
 export const mockInvalidTemplateScanExecutionObject = {

@@ -22,13 +22,13 @@ RSpec.describe Groups::GroupLinks::UpdateService, '#execute', feature_category: 
     group.add_developer(group_member_user)
   end
 
-  subject { described_class.new(link, user).execute(group_link_params) }
+  subject(:execute) { described_class.new(link, user).execute(group_link_params) }
 
   it 'updates existing link' do
     expect(link.group_access).to eq(Gitlab::Access::DEVELOPER)
     expect(link.expires_at).to be_nil
 
-    subject
+    execute
 
     link.reload
 
@@ -37,7 +37,7 @@ RSpec.describe Groups::GroupLinks::UpdateService, '#execute', feature_category: 
   end
 
   it 'updates project permissions', :sidekiq_inline do
-    expect { subject }.to change { group_member_user.can?(:create_release, project) }.from(true).to(false)
+    expect { execute }.to change { Ability.allowed?(group_member_user, :create_release, project) }.from(true).to(false)
   end
 
   it 'schedules worker with medium priority' do
@@ -50,7 +50,12 @@ RSpec.describe Groups::GroupLinks::UpdateService, '#execute', feature_category: 
         }
       ).and_call_original
 
-    subject
+    execute
+  end
+
+  it_behaves_like 'leaves the membership refresh to the refresh queue' do
+    let(:refresh_action) { execute }
+    let(:queued_refresh_event) { { target_type: :group_group_link, target_id: group.id, scope_id: shared_group.id } }
   end
 
   context 'with only param not requiring authorization refresh' do
@@ -59,7 +64,7 @@ RSpec.describe Groups::GroupLinks::UpdateService, '#execute', feature_category: 
     it 'does not execute UserProjectAccessChangedService', :sidekiq_inline do
       expect(UserProjectAccessChangedService).not_to receive(:new)
 
-      subject
+      execute
     end
   end
 end

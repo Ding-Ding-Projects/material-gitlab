@@ -1,7 +1,7 @@
 ---
 key_path: count_distinct_user_id_from_user_viewed_dashboard_designer_28d
 description: Count of distinct users who visted the dashboard designer in the last 28d.
-product_group: platform_insights
+product_group: optimize
 product_categories:
 - custom_dashboards_foundation
 performance_indicator_type: []

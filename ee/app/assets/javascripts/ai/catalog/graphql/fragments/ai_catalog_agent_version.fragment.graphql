@@ -11,8 +11,8 @@ fragment BaseAiCatalogAgentVersion on AiCatalogAgentVersion {
       description
     }
   }
-  mcpTools @gl_introduced(version: "18.11.0")
-  mcpServers @gl_introduced(version: "18.9.0") {
+  mcpTools
+  mcpServers {
     nodes {
       id
       name

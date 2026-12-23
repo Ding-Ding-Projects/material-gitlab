@@ -194,6 +194,8 @@ module EventsHelper
       design_url(event.design)
     elsif event.project?
       project_url(event.project)
+    elsif event.transferred_group_action?
+      group_url(event.group)
     else
       polymorphic_url(event.target_link_options)
     end
@@ -212,8 +214,8 @@ module EventsHelper
   end
 
   def event_feed_summary(event)
-    if event.issue?
-      render "events/event_issue", issue: event.issue
+    if event.issue? || event.work_item?
+      render "events/event_issue", issue: event.target
     elsif event.push_action?
       render "events/event_push", event: event
     elsif event.merge_request?
@@ -317,12 +319,12 @@ module EventsHelper
   end
 
   def inline_event_icon(event)
-    unless current_controller?('users')
-      content_tag :span, class: "system-note-image-inline gl-flex gl-mr-2 gl-mt-1 #{event.action_name.parameterize}-icon" do
-        next design_event_icon(event.action, size: 14) if event.design?
+    return if current_controller?('users')
 
-        icon_for_event(event.action_name, size: 14)
-      end
+    content_tag :span, class: "system-note-image-inline gl-flex gl-mr-2 gl-mt-1 #{event.action_name.parameterize}-icon" do
+      next design_event_icon(event.action, size: 14) if event.design?
+
+      icon_for_event(event.action_name, size: 14)
     end
   end
 

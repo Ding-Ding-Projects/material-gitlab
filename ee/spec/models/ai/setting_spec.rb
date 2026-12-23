@@ -18,14 +18,265 @@ RSpec.describe Ai::Setting, feature_category: :ai_abstraction_layer do
     it 'has expected associations' do
       is_expected.to belong_to(:amazon_q_oauth_application).class_name('Authn::OauthApplication').optional
       is_expected.to belong_to(:amazon_q_service_account_user).class_name('User').optional
+      is_expected.to belong_to(:claude_oauth_application).class_name('Authn::OauthApplication').optional
       is_expected.to belong_to(:organization).class_name('Organizations::Organization').optional(false)
     end
   end
 
   describe 'validations', :aggregate_failures do
+    describe 'claude_oauth_application' do
+      let(:setting) { create(:ai_settings, organization: organization) }
+      let_it_be(:other_organization) { create(:organization) }
+
+      let_it_be(:instance_app) do
+        create(:oauth_application, :without_owner, organization: organization, scopes: 'mcp')
+      end
+
+      let_it_be(:user_app) { create(:oauth_application, organization: organization, scopes: 'mcp') }
+      let_it_be(:group_app) { create(:oauth_application, :group_owned, organization: organization, scopes: 'mcp') }
+      let_it_be(:dynamic_app) { create(:oauth_application, :dynamic, organization: organization, scopes: 'mcp') }
+      let_it_be(:cimd_app) do
+        create(:oauth_application, :without_owner, organization: organization, scopes: 'mcp', confidential: false,
+          cimd_url: 'https://client.example.com/metadata.json')
+      end
+
+      let_it_be(:other_organization_app) do
+        create(:oauth_application, :without_owner, organization: other_organization, scopes: 'mcp')
+      end
+
+      let_it_be(:api_app) { create(:oauth_application, :without_owner, organization: organization, scopes: 'api') }
+      let_it_be(:api_and_mcp_app) do
+        create(:oauth_application, :without_owner, organization: organization, scopes: 'api mcp')
+      end
+
+      let_it_be(:blank_scopes_app) do
+        create(:oauth_application, :without_owner, organization: organization, scopes: '')
+      end
+
+      let(:in_organization_error) { s_('AiSettings|The Claude OAuth application must belong to this organization.') }
+      let(:instance_wide_error) do
+        s_('AiSettings|The Claude OAuth application must be an instance-wide application added by an administrator.')
+      end
+
+      let(:mcp_scope_error) { s_('AiSettings|The Claude OAuth application must have only the mcp scope.') }
+
+      it 'is valid when not set' do
+        expect(setting.claude_oauth_application_id).to be_nil
+        expect(setting).to be_valid
+      end
+
+      it 'is valid with an instance-wide mcp-only application in the same organization' do
+        setting.claude_oauth_application = instance_app
+
+        expect(setting).to be_valid
+      end
+
+      where(:application, :error) do
+        ref(:user_app)               | ref(:instance_wide_error)
+        ref(:group_app)              | ref(:instance_wide_error)
+        ref(:dynamic_app)            | ref(:instance_wide_error)
+        ref(:cimd_app)               | ref(:instance_wide_error)
+        ref(:other_organization_app) | ref(:in_organization_error)
+        ref(:api_app)                | ref(:mcp_scope_error)
+        ref(:api_and_mcp_app)        | ref(:mcp_scope_error)
+        ref(:blank_scopes_app)       | ref(:mcp_scope_error)
+      end
+
+      with_them do
+        it 'is invalid' do
+          setting.claude_oauth_application = application
+
+          expect(setting).not_to be_valid
+          expect(setting.errors[:base]).to contain_exactly(error)
+        end
+      end
+
+      it 'is invalid when the application does not exist' do
+        setting.claude_oauth_application_id = non_existing_record_id
+
+        expect(setting).not_to be_valid
+        expect(setting.errors[:base]).to contain_exactly(in_organization_error)
+      end
+
+      it 'allows updating other columns after the stored application stops passing the checks' do
+        application = create(:oauth_application, :without_owner, organization: organization, scopes: 'mcp')
+        setting.update!(claude_oauth_application: application)
+        application.update!(scopes: 'api')
+
+        expect { setting.reload.update!(duo_cli_enabled: false) }.not_to raise_error
+        expect(setting.reload.claude_oauth_application_id).to eq(application.id)
+      end
+
+      it 'is set to null when the application is deleted' do
+        setting.update!(claude_oauth_application: instance_app)
+
+        instance_app.destroy!
+
+        expect(setting.reload.claude_oauth_application_id).to be_nil
+      end
+    end
+
     context 'when validating duo_cli_enabled' do
       it 'defaults to true' do
         expect(described_class.for_organization(organization).duo_cli_enabled).to be(true)
+      end
+    end
+
+    context 'when validating duo_project_memory_enabled' do
+      it 'defaults to false' do
+        expect(described_class.new.duo_project_memory_enabled).to be(false)
+      end
+
+      it 'persists boolean updates' do
+        setting = create(:ai_settings)
+
+        setting.update!(duo_project_memory_enabled: true)
+
+        expect(setting.reload.duo_project_memory_enabled).to be(true)
+      end
+    end
+
+    context 'when validating web_search_enabled' do
+      it 'defaults to false' do
+        expect(described_class.new.web_search_enabled).to be(false)
+      end
+
+      it 'persists boolean updates' do
+        setting = create(:ai_settings)
+
+        setting.update!(web_search_enabled: true)
+
+        expect(setting.reload.web_search_enabled).to be(true)
+      end
+    end
+
+    context 'when validating duo_token_usage_tracking_enabled' do
+      it 'defaults to true' do
+        expect(described_class.new.duo_token_usage_tracking_enabled).to be(true)
+      end
+
+      it 'persists boolean updates' do
+        setting = create(:ai_settings)
+
+        setting.update!(duo_token_usage_tracking_enabled: false)
+        expect(setting.reload.duo_token_usage_tracking_enabled).to be(false)
+
+        setting.update!(duo_token_usage_tracking_enabled: true)
+        expect(setting.reload.duo_token_usage_tracking_enabled).to be(true)
+      end
+
+      it 'accepts the key in feature_settings' do
+        setting = build(:ai_settings)
+
+        setting.feature_settings = setting.feature_settings.merge('duo_token_usage_tracking_enabled' => false)
+
+        expect(setting).to be_valid
+      end
+
+      it 'keeps a stored value when a sibling key saves' do
+        setting = create(:ai_settings)
+        setting.update!(feature_settings: setting.feature_settings.merge('duo_token_usage_tracking_enabled' => false))
+
+        described_class.find(setting.id).update!(ai_audit_events_streaming_enabled: true)
+
+        expect(setting.reload.feature_settings).to include(
+          'duo_token_usage_tracking_enabled' => false,
+          'ai_audit_events_streaming_enabled' => true
+        )
+      end
+
+      it 'rejects a non-boolean value' do
+        setting = build(:ai_settings)
+
+        setting.feature_settings = setting.feature_settings.merge('duo_token_usage_tracking_enabled' => 'false')
+
+        expect(setting).not_to be_valid
+      end
+    end
+
+    context 'when validating duo_agent_platform_token_usage_tracking_enabled' do
+      let(:key) { 'duo_agent_platform_token_usage_tracking_enabled' }
+
+      it 'accepts true and false in feature_settings' do
+        [true, false].each do |value|
+          setting = build(:ai_settings)
+
+          setting.feature_settings = setting.feature_settings.merge(key => value)
+
+          expect(setting).to be_valid
+        end
+      end
+
+      it 'keeps a stored value when a sibling key saves' do
+        setting = create(:ai_settings)
+        setting.update!(feature_settings: setting.feature_settings.merge(key => false))
+
+        described_class.find(setting.id).update!(ai_audit_events_streaming_enabled: true)
+
+        expect(setting.reload.feature_settings).to include(
+          key => false,
+          'ai_audit_events_streaming_enabled' => true
+        )
+      end
+
+      it 'rejects a non-boolean value' do
+        setting = build(:ai_settings)
+
+        setting.feature_settings = setting.feature_settings.merge(key => 'false')
+
+        expect(setting).not_to be_valid
+      end
+    end
+
+    context 'when validating duo_workflow_file_attachments_enabled' do
+      let(:key) { 'duo_workflow_file_attachments_enabled' }
+
+      it 'defaults to true' do
+        expect(described_class.new.duo_workflow_file_attachments_enabled).to be(true)
+      end
+
+      it 'stores the default when the record is created' do
+        expect(create(:ai_settings).reload.feature_settings[key]).to be(true)
+      end
+
+      it 'persists boolean updates' do
+        setting = create(:ai_settings)
+
+        setting.update!(duo_workflow_file_attachments_enabled: true)
+        expect(setting.reload.duo_workflow_file_attachments_enabled).to be(true)
+
+        setting.update!(duo_workflow_file_attachments_enabled: false)
+        expect(setting.reload.duo_workflow_file_attachments_enabled).to be(false)
+      end
+
+      it 'accepts true and false in feature_settings' do
+        [true, false].each do |value|
+          setting = build(:ai_settings)
+
+          setting.feature_settings = setting.feature_settings.merge(key => value)
+
+          expect(setting).to be_valid
+        end
+      end
+
+      it 'keeps a stored value when a sibling key saves' do
+        setting = create(:ai_settings)
+        setting.update!(feature_settings: setting.feature_settings.merge(key => true))
+
+        described_class.find(setting.id).update!(ai_audit_events_streaming_enabled: true)
+
+        expect(setting.reload.feature_settings).to include(
+          key => true,
+          'ai_audit_events_streaming_enabled' => true
+        )
+      end
+
+      it 'rejects a non-boolean value' do
+        setting = build(:ai_settings)
+
+        setting.feature_settings = setting.feature_settings.merge(key => 'true')
+
+        expect(setting).not_to be_valid
       end
     end
 
@@ -86,6 +337,14 @@ RSpec.describe Ai::Setting, feature_category: :ai_abstraction_layer do
     end
 
     it { is_expected.to validate_length_of(:amazon_q_role_arn).is_at_most(2048).allow_nil }
+
+    it_behaves_like 'settings with domain list limits' do
+      let(:setting) { described_class.for_organization(organization) }
+    end
+
+    it_behaves_like 'settings with a web search denylist' do
+      let(:setting) { described_class.for_organization(organization) }
+    end
 
     context 'for organization_id' do
       let_it_be(:other_organization) { create(:organization) }
@@ -262,6 +521,41 @@ RSpec.describe Ai::Setting, feature_category: :ai_abstraction_layer do
     it 'raises ArgumentError when organization is nil' do
       expect { described_class.for_organization_read_only(nil) }
         .to raise_error(ArgumentError, 'organization is required')
+    end
+
+    context 'when read more than once in the same request', :request_store do
+      it 'queries the record once' do
+        described_class.for_organization(organization)
+        described_class.for_organization_read_only(organization)
+
+        expect { described_class.for_organization_read_only(organization) }.not_to exceed_query_limit(0)
+      end
+
+      it 'returns the values of an update between the reads' do
+        persisted_setting = described_class.for_organization(organization)
+        described_class.for_organization_read_only(organization)
+
+        persisted_setting.update!(duo_cli_enabled: false)
+
+        expect(described_class.for_organization_read_only(organization).duo_cli_enabled).to be(false)
+      end
+
+      it 'returns a record that was created between the reads' do
+        described_class.for_organization_read_only(organization)
+
+        described_class.for_organization(organization)
+
+        expect(described_class.for_organization_read_only(organization)).to be_persisted
+      end
+
+      it 'returns defaults when the record was destroyed between the reads' do
+        persisted_setting = described_class.for_organization(organization)
+        described_class.for_organization_read_only(organization)
+
+        persisted_setting.destroy!
+
+        expect(described_class.for_organization_read_only(organization)).not_to be_persisted
+      end
     end
   end
 

@@ -3,9 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe ButtonHelper do
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
+
   describe 'http_clone_button' do
-    let(:user) { create(:user) }
-    let(:project) { build_stubbed(:project) }
     let(:has_tooltip_class) { 'has-tooltip' }
 
     def element
@@ -26,7 +27,7 @@ RSpec.describe ButtonHelper do
       end
 
       context 'when user has password automatically set' do
-        let(:user) { create(:user, password_automatically_set: true) }
+        let(:user) { build_stubbed(:user, password_automatically_set: true) }
 
         it 'shows the password text on the dropdown' do
           description = element.search('.dropdown-menu-inner-content').first
@@ -50,6 +51,8 @@ RSpec.describe ButtonHelper do
       end
 
       context 'when user has personal access tokens' do
+        let(:user) { create(:user) }
+
         before do
           create(:personal_access_token, user: user)
         end
@@ -72,9 +75,6 @@ RSpec.describe ButtonHelper do
   end
 
   describe 'ssh_button' do
-    let(:user) { create(:user) }
-    let(:project) { build_stubbed(:project) }
-
     def element
       element = helper.ssh_clone_button(project)
 
@@ -106,6 +106,8 @@ RSpec.describe ButtonHelper do
     end
 
     context 'with an ssh key on the user' do
+      let(:user) { create(:user) }
+
       before do
         create(:key, user: user)
       end
@@ -113,15 +115,12 @@ RSpec.describe ButtonHelper do
       it 'there is no warning on the dropdown description' do
         description = element.search('.dropdown-menu-inner-content').first
 
-        expect(description).to eq nil
+        expect(description).to be_nil
       end
     end
   end
 
   describe 'ssh and http clone buttons' do
-    let(:user) { create(:user) }
-    let(:project) { build_stubbed(:project) }
-
     def http_button_element
       element = helper.http_clone_button(project, append_link: false)
 
@@ -140,17 +139,14 @@ RSpec.describe ButtonHelper do
 
     it 'only shows the title of any of the clone buttons when append_link is false' do
       expect(http_button_element.text).to eq('HTTP')
-      expect(http_button_element.search('.dropdown-menu-inner-content').first).to eq(nil)
+      expect(http_button_element.search('.dropdown-menu-inner-content').first).to be_nil
       expect(ssh_button_element.text).to eq('SSH')
-      expect(ssh_button_element.search('.dropdown-menu-inner-content').first).to eq(nil)
+      expect(ssh_button_element.search('.dropdown-menu-inner-content').first).to be_nil
     end
   end
 
   describe 'clipboard_button' do
     include IconsHelper
-
-    let_it_be(:user) { create(:user) }
-    let(:project) { build_stubbed(:project) }
 
     def element(data = {})
       element = helper.clipboard_button(data)
@@ -173,9 +169,9 @@ RSpec.describe ButtonHelper do
           expect(element.attr('aria-live')).to eq('polite')
           expect(element.attr('data-toggle')).to eq('tooltip')
           expect(element.attr('data-placement')).to eq('bottom')
-          expect(element.attr('data-container')).to eq('body')
-          expect(element.attr('data-clipboard-text')).to eq(nil)
-          expect(element.attr('itemprop')).to eq(nil)
+          expect(element.attr('data-no-fade')).to eq('true')
+          expect(element.attr('data-clipboard-text')).to be_nil
+          expect(element.attr('itemprop')).to be_nil
           expect(element.inner_text.strip).to eq('')
 
           expect(element.to_html).to match('svg#copy-to-clipboard')
@@ -207,9 +203,10 @@ RSpec.describe ButtonHelper do
 
     context 'with `hide_tooltip` attribute provided' do
       it 'shows copy to clipboard button without tooltip support' do
-        expect(element(hide_tooltip: true).attr('data-placement')).to eq(nil)
-        expect(element(hide_tooltip: true).attr('data-toggle')).to eq(nil)
-        expect(element(hide_tooltip: true).attr('data-container')).to eq(nil)
+        expect(element(hide_tooltip: true).attr('data-placement')).to be_nil
+        expect(element(hide_tooltip: true).attr('data-toggle')).to be_nil
+        expect(element(hide_tooltip: true).attr('data-no-fade')).to be_nil
+        expect(element(hide_tooltip: true).attr('data-container')).to be_nil
       end
     end
 

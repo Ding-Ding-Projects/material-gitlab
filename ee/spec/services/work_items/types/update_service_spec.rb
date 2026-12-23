@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe WorkItems::Types::UpdateService, feature_category: :team_planning do
+  include I18nHelper
+
   let_it_be(:organization) { create(:organization) }
   let_it_be(:root_group) { create(:group) }
   let_it_be(:subgroup) { create(:group, parent: root_group) }
@@ -83,6 +85,16 @@ RSpec.describe WorkItems::Types::UpdateService, feature_category: :team_planning
     let(:expected_error_message) { 'Work item types can only be modified at the root group level' }
 
     it_behaves_like 'returns error response'
+
+    it 'translates the error in the active locale' do
+      response = with_stubbed_translations('de', {
+        'WorkItem|Work item types can only be modified at the root group level' => 'translated error'
+      }) do
+        result
+      end
+
+      expect(response.message).to eq('translated error')
+    end
   end
 
   RSpec.shared_examples 'returns invalid container error for self-managed' do
@@ -302,6 +314,14 @@ RSpec.describe WorkItems::Types::UpdateService, feature_category: :team_planning
       let(:expected_error_message) { 'Work item type not found' }
 
       it_behaves_like 'returns error response'
+
+      it 'translates the error in the active locale' do
+        response = with_stubbed_translations('de', { 'WorkItem|Work item type not found' => 'translated error' }) do
+          result
+        end
+
+        expect(response.message).to eq('translated error')
+      end
     end
 
     context 'when name is invalid' do

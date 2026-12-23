@@ -3,6 +3,7 @@
 module Types
   class BoardType < BaseObject
     graphql_name 'Board'
+    feature_category :planning_views
     description 'Represents a project or group issue board'
     accepts ::Board
     authorize :read_issue_board

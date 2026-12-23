@@ -9,7 +9,7 @@ FactoryBot.modify do
     trait :group_managed do
       association :managing_group, factory: :group_with_managed_accounts
 
-      after(:create) do |user, evaluator|
+      after(:create) do |user, _evaluator|
         create(:group_saml_identity,
           user: user,
           saml_provider: user.managing_group.saml_provider

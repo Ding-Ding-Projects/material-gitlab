@@ -1,6 +1,8 @@
 import { GlBadge, GlCard } from '@gitlab/ui';
 import TracingHeader from 'ee/tracing/details/tracing_header.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { setLanguage } from 'jest/__helpers__/locale_helper';
+import { localeDateFormat } from '~/lib/utils/datetime_utility';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import RelatedIssuesBadge from '~/observability/components/related_issues_badge.vue';
 import { createMockTrace } from '../mock_data';
@@ -43,16 +45,15 @@ describe('TracingHeader', () => {
     expect(findHeading().text()).not.toContain('In progress');
   });
 
-  it('shows the in progress label when incomplete=true', () => {
-    createComponent(
-      {
-        ...defaultTrace,
-      },
-      true,
-    );
+  describe('when incomplete=true', () => {
+    beforeEach(() => {
+      createComponent(defaultTrace, true);
+    });
 
-    expect(findHeading().findComponent(GlBadge).exists()).toBe(true);
-    expect(findHeading().text()).toContain('In progress');
+    it('shows the in progress label', () => {
+      expect(findHeading().findComponent(GlBadge).exists()).toBe(true);
+      expect(findHeading().text()).toContain('In progress');
+    });
   });
 
   it('renders the relate issues badge', () => {
@@ -94,10 +95,37 @@ describe('TracingHeader', () => {
     );
   });
 
-  it('renders the correct trace date', () => {
-    expect(wrapper.findByTestId('trace-date-card').text()).toMatchInterpolatedText(
-      'Trace start Aug 14, 2023 14:05:37.219 UTC',
-    );
+  describe('trace start', () => {
+    const findTraceDateCard = () => wrapper.findByTestId('trace-date-card');
+    const findTraceDate = () => findTraceDateCard().findAll('span').at(0);
+    const findTraceTime = () => findTraceDateCard().findAll('span').at(1);
+
+    afterEach(() => {
+      setLanguage(null);
+      localeDateFormat.reset();
+    });
+
+    it('renders the correct trace date and time', () => {
+      expect(findTraceDateCard().text()).toMatchInterpolatedText(
+        'Trace start Aug 14, 2023 14:05:37.219 UTC',
+      );
+    });
+
+    it('renders the time with milliseconds and timezone', () => {
+      expect(findTraceTime().text()).toBe('14:05:37.219 UTC');
+    });
+
+    it.each`
+      language   | expectedDate
+      ${'en-US'} | ${'Aug 14, 2023'}
+      ${'de-DE'} | ${'14.08.2023'}
+    `('renders the date formatted for the $language locale', ({ language, expectedDate }) => {
+      setLanguage(language);
+      localeDateFormat.reset();
+      createComponent();
+
+      expect(findTraceDate().text()).toBe(expectedDate);
+    });
   });
 
   it('renders the correct trace duration', () => {

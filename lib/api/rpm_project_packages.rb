@@ -22,7 +22,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       namespace ':id/packages/rpm' do
@@ -51,6 +51,7 @@ module API
           present_carrierwave_file!(repository_file.file)
         end
 
+        # rubocop:todo API/DescriptionSuccessResponse -- not implemented yet, always answers 404: https://gitlab.com/gitlab-org/gitlab/-/issues/371863
         desc 'Download RPM package files' do
           detail 'This feature was introduced in GitLab 15.7'
           failure [
@@ -60,6 +61,7 @@ module API
           ]
           tags %w[packages_rpm]
         end
+        # rubocop:enable API/DescriptionSuccessResponse
         params do
           requires :package_file_id, type: Integer, desc: 'RPM package file id'
           requires :file_name, type: String, desc: 'RPM package file name'
@@ -69,13 +71,13 @@ module API
           track_package_event(
             'pull_package',
             :rpm,
-            category: self.class.name,
             project: authorized_user_project,
             namespace: authorized_user_project.namespace
           )
           not_found!
         end
 
+        # rubocop:todo API/DescriptionSuccessResponse -- not implemented yet, always answers 400 or 404: https://gitlab.com/gitlab-org/gitlab/-/issues/371863
         desc 'Upload a RPM package' do
           detail 'This feature was introduced in GitLab 15.7'
           failure [
@@ -86,6 +88,7 @@ module API
           ]
           tags %w[packages_rpm]
         end
+        # rubocop:enable API/DescriptionSuccessResponse
         route_setting :authorization, permissions: :upload_rpm_package, boundary_type: :project
         post do
           authorize_create_package!(authorized_user_project)
@@ -101,7 +104,6 @@ module API
           track_package_event(
             'push_package',
             :rpm,
-            category: self.class.name,
             project: authorized_user_project,
             namespace: authorized_user_project.namespace
           )
@@ -109,6 +111,7 @@ module API
           not_found!
         end
 
+        # rubocop:todo API/DescriptionSuccessResponse -- not implemented yet, always answers 404: https://gitlab.com/gitlab-org/gitlab/-/issues/371863
         desc 'Authorize package upload from workhorse' do
           detail 'This feature was introduced in GitLab 15.7'
           failure [
@@ -118,6 +121,7 @@ module API
           ]
           tags %w[packages_rpm]
         end
+        # rubocop:enable API/DescriptionSuccessResponse
         route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization
         post 'authorize' do
           not_found!

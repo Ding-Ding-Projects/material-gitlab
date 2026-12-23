@@ -21,9 +21,14 @@ describe('Contribution Analytics Pushes Chart', () => {
     });
   };
 
-  it('renders the empty description when there is no table data', () => {
-    createWrapper([]);
-    expect(findDescription()).toBe('No pushes for the selected time period.');
+  describe('when there is no table data', () => {
+    beforeEach(() => {
+      createWrapper([]);
+    });
+
+    it('renders the empty description', () => {
+      expect(findDescription()).toBe('No pushes for the selected time period.');
+    });
   });
 
   it('renders the description based on the table data', () => {

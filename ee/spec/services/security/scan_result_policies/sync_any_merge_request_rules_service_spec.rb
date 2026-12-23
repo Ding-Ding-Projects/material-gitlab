@@ -18,8 +18,9 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
     subject(:execute) { service.execute }
 
     let(:approvals_required) { 1 }
-    let(:signed_commit) { instance_double(Commit, has_signature?: true, short_id: 'abcd1234') }
-    let(:unsigned_commit) { instance_double(Commit, has_signature?: false, short_id: 'dcba5678') }
+    let(:unsigned_commit_sha) { 'dcba5678' * 5 }
+    let(:signed_commit) { instance_double(Commit, has_signature?: true, id: 'abcd1234' * 5) }
+    let(:unsigned_commit) { instance_double(Commit, has_signature?: false, id: unsigned_commit_sha) }
     let_it_be(:protected_branch, freeze: false) do
       create(:protected_branch, name: merge_request.target_branch, project: project)
     end
@@ -107,9 +108,21 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
             let(:archived_project) { merge_request.project }
           end
 
+          it 'triggers the merge request subscriptions only when approvals_required changes' do
+            expect(GraphqlTriggers).to receive(:merge_request_approval_state_updated).with(merge_request).once
+
+            2.times { described_class.new(merge_request).execute }
+          end
+
           it 'logs only the evaluation and not a violated rule' do
             expect(Gitlab::AppJsonLogger).to receive(:info).with(
-              hash_including(message: 'Evaluating any_merge_request rules from approval policies')
+              hash_including(
+                message: 'Evaluating any_merge_request rules from approval policies',
+                scan_result_policy_reads_count: 1,
+                violated_policies_count: 0,
+                violated_approval_rules_count: 0,
+                unviolated_approval_rules_count: 1
+              )
             )
 
             execute
@@ -145,31 +158,14 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
         end
 
         describe 'branch exceptions' do
-          let(:approval_policy) do
-            build(:approval_policy,
-              rules: [{
-                type: Security::ScanResultPolicy::ANY_MERGE_REQUEST,
-                branches: ['protected'],
-                branch_exceptions: branch_exceptions,
-                commits: 'any'
-              }])
-          end
-
-          let(:policy_yaml) do
-            build(:orchestration_policy_yaml, approval_policy: [approval_policy])
-          end
-
           subject(:violation_exists?) do
             Security::ScanResultPolicyViolation
               .exists?(merge_request_id: merge_request.id, scan_result_policy_id: scan_result_policy_read.id)
           end
 
           before do
-            scan_result_policy_read.update!(rule_idx: 0)
-
-            allow_next_instance_of(Repository) do |repository|
-              allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
-            end
+            any_mr_approval_policy_rule.update!(
+              content: any_mr_approval_policy_rule.content.merge('branch_exceptions' => branch_exceptions))
 
             execute
           end
@@ -187,29 +183,94 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
           end
         end
 
-        describe 'skipping the branch computation when the policy already has approval rules' do
-          let(:branch_service) { Security::SecurityOrchestrationPolicies::PolicyBranchesService }
+        context 'when an earlier policy is scoped away and a later policy excepts the target branch' do
+          let(:scoped_away_policy) do
+            build(:approval_policy, :any_merge_request,
+              policy_scope: { projects: { including: [{ id: non_existing_record_id }] } })
+          end
 
-          let(:approval_policy) do
+          let(:excepting_policy) do
             build(:approval_policy,
               rules: [{
                 type: Security::ScanResultPolicy::ANY_MERGE_REQUEST,
-                branches: [],
+                branches: ['protected'],
+                branch_exceptions: [merge_request.target_branch],
                 commits: 'any'
               }])
           end
 
           let(:policy_yaml) do
-            build(:orchestration_policy_yaml, approval_policy: [approval_policy])
+            build(:orchestration_policy_yaml,
+              approval_policy: [scoped_away_policy, build(:approval_policy, :any_merge_request), excepting_policy])
           end
 
           before do
-            scan_result_policy_read.update!(rule_idx: 0)
+            scan_result_policy_read.update!(orchestration_policy_idx: 1, rule_idx: 0)
 
             allow_next_instance_of(Repository) do |repository|
               allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
             end
           end
+
+          it_behaves_like 'does not update approval rules'
+          it_behaves_like 'merge request with scan result violations'
+        end
+
+        context 'when the policy rule cannot be resolved' do
+          before do
+            scan_result_policy_read.update!(approval_policy_rule: nil, orchestration_policy_idx: 1)
+            # The MR rule still links the rule this read no longer has; drop it so the result ignores id sequences.
+            approver_rule.destroy!
+          end
+
+          it 'treats the policy as violated' do
+            execute
+
+            expect(merge_request.scan_result_policy_violations.pluck(:scan_result_policy_id))
+              .to include(scan_result_policy_read.id)
+          end
+        end
+
+        context 'when a legacy read id equals the approval policy rule id of an unviolated approval rule' do
+          let(:colliding_id) { non_existing_record_id }
+          let!(:legacy_read) do
+            create(:scan_result_policy_read, id: colliding_id, project: project, commits: :any,
+              orchestration_policy_idx: 1, security_orchestration_policy_configuration: policy_configuration)
+          end
+
+          before do
+            unviolated_policy_rule = create(:approval_policy_rule, :any_merge_request, id: colliding_id,
+              security_policy: security_policy, rule_index: 1)
+            create(:report_approver_rule, :any_merge_request, merge_request: merge_request,
+              approvals_required: 1, approval_policy_rule: unviolated_policy_rule)
+          end
+
+          it 'keeps the legacy read violation' do
+            execute
+
+            expect(merge_request.scan_result_policy_violations.pluck(:scan_result_policy_id))
+              .to include(legacy_read.id)
+          end
+        end
+
+        context 'when both the read and the merge request approval rule are legacy' do
+          before do
+            scan_result_policy_read.update!(approval_policy_rule: nil, orchestration_policy_idx: 1)
+            approver_rule.update!(approval_policy_rule: nil)
+          end
+
+          it_behaves_like 'does not update approval rules'
+
+          it 'keeps the legacy read violation' do
+            execute
+
+            expect(merge_request.scan_result_policy_violations.pluck(:scan_result_policy_id))
+              .to include(scan_result_policy_read.id)
+          end
+        end
+
+        describe 'skipping the branch computation when the policy already has approval rules' do
+          let(:branch_service) { Security::SecurityOrchestrationPolicies::PolicyBranchesService }
 
           context 'when the current merge request already has an approval rule for the policy' do
             it 'short-circuits and does not compute the policy branches' do
@@ -283,8 +344,8 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
         end
 
         where(:policy_commits, :merge_request_commits, :expected_violation) do
-          :unsigned | [ref(:unsigned_commit)] | ['dcba5678']
-          :unsigned | [ref(:signed_commit), ref(:unsigned_commit)] | ['dcba5678']
+          :unsigned | [ref(:unsigned_commit)] | [ref(:unsigned_commit_sha)]
+          :unsigned | [ref(:signed_commit), ref(:unsigned_commit)] | [ref(:unsigned_commit_sha)]
           :any      | [ref(:signed_commit)] | true
           :any      | [ref(:unsigned_commit)] | true
         end
@@ -313,14 +374,98 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
             it_behaves_like 'does not update approval rules'
           end
         end
+      end
 
-        context 'when deprecate_scan_result_policies is disabled' do
-          before do
-            stub_feature_flags(deprecate_scan_result_policies: false)
+      # Regression test for https://gitlab.com/gitlab-org/gitlab/-/issues/617882: a leftover legacy
+      # approval rule (predating the approval_policy_rule_id addressing scheme, so
+      # approval_policy_rule_id is nil) can never be matched by `policy_ids` here, so it must not be
+      # force-zeroed as a side effect of being unmatchable - that would silently disable a policy's
+      # approval requirement on it, while a correctly-linked duplicate stays required.
+      context 'when a legacy approval rule with no approval_policy_rule_id duplicates a current rule' do
+        let(:merge_request_commits) { [unsigned_commit] }
+
+        let_it_be(:legacy_scan_result_policy_read) do
+          create(:scan_result_policy_read, project: project,
+            security_orchestration_policy_configuration: policy_configuration)
+        end
+
+        let_it_be(:legacy_approval_project_rule) do
+          create(:approval_project_rule, :any_merge_request, project: project, approvals_required: 1,
+            applies_to_all_protected_branches: true, protected_branches: [protected_branch],
+            scan_result_policy_read: legacy_scan_result_policy_read)
+        end
+
+        let!(:legacy_approver_rule) do
+          create(:report_approver_rule, :any_merge_request, merge_request: merge_request,
+            approval_project_rule: legacy_approval_project_rule, approvals_required: 1,
+            scan_result_policy_read: legacy_scan_result_policy_read)
+        end
+
+        before do
+          scan_result_policy_read.update!(commits: :any)
+          any_mr_approval_policy_rule.update!(content: any_mr_approval_policy_rule.content.merge('commits' => 'any'))
+          allow(merge_request).to receive(:commits).and_return(merge_request_commits)
+        end
+
+        it 'does not force-zero the unmatchable legacy rule while the current rule stays required',
+          :aggregate_failures do
+          execute
+
+          expect(approver_rule.reload).to have_attributes(approvals_required: 1, overridden?: false)
+          expect(legacy_approver_rule.reload.approvals_required).to eq(1)
+
+          expect(merge_request.scan_result_policy_violations.count).to eq(1)
+        end
+
+        context 'when FF is enabled and a second unviolated rule has approval_policy_rule_id present' do
+          # A second policy on the same configuration (distinct policy_index avoids uniqueness conflict).
+          let_it_be(:second_security_policy) do
+            create(:security_policy,
+              security_orchestration_policy_configuration: policy_configuration,
+              policy_index: 1)
           end
 
-          it_behaves_like 'does not update approval rules'
-          it_behaves_like 'merge request with scan result violations'
+          # Targets unsigned commits; with only signed commits in the MR this source is unviolated.
+          let_it_be(:second_approval_policy_rule) do
+            rule = create(:approval_policy_rule, :any_merge_request, security_policy: second_security_policy,
+              rule_index: 0,
+              content: { 'type' => 'any_merge_request', 'branches' => [], 'commits' => 'unsigned' })
+            create(:approval_policy_rule_project_link, project: project, approval_policy_rule: rule)
+            rule
+          end
+
+          let_it_be(:second_scan_result_policy_read) do
+            create(:scan_result_policy_read, project: project,
+              approval_policy_rule: second_approval_policy_rule,
+              security_orchestration_policy_configuration: policy_configuration,
+              commits: :unsigned,
+              orchestration_policy_idx: 1)
+          end
+
+          let_it_be(:second_approval_project_rule) do
+            create(:approval_project_rule, :any_merge_request, project: project, approvals_required: 1,
+              applies_to_all_protected_branches: true, protected_branches: [protected_branch],
+              scan_result_policy_read: second_scan_result_policy_read,
+              approval_policy_rule: second_approval_policy_rule)
+          end
+
+          let!(:second_approver_rule) do
+            create(:report_approver_rule, :any_merge_request, merge_request: merge_request,
+              approval_project_rule: second_approval_project_rule, approvals_required: 1,
+              scan_result_policy_read: second_scan_result_policy_read,
+              approval_policy_rule: second_approval_policy_rule)
+          end
+
+          # Only signed commits: second policy (unsigned) is unviolated; outer policy (any) stays violated.
+          let(:merge_request_commits) { [signed_commit] }
+
+          it 'zeroes only the rule addressable by approval_policy_rule_id, not the nil-id legacy rule',
+            :aggregate_failures do
+            execute
+
+            expect(second_approver_rule.reload.approvals_required).to eq(0)
+            expect(legacy_approver_rule.reload.approvals_required).to eq(1)
+          end
         end
       end
 
@@ -336,7 +481,7 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
               policy_index: 2)
           end
 
-          let_it_be(:commits_approval_policy_rule) do
+          let_it_be(:commits_approval_policy_rule, reload: true) do
             rule = create(:approval_policy_rule, :any_merge_request,
               security_policy: commits_security_policy, rule_index: 0,
               content: { 'type' => 'any_merge_request', 'branches' => [], 'commits' => 'unsigned' })
@@ -361,7 +506,21 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
             expect { execute }.to change { merge_request.scan_result_policy_violations.count }.by(1)
             expect(violation.scan_result_policy_read).to(eq scan_result_policy_read_with_commits)
             expect(violation.violation_data)
-              .to match('violations' => { 'any_merge_request' => { 'commits' => ['dcba5678'] } })
+              .to match('violations' => { 'any_merge_request' => { 'commits' => [unsigned_commit_sha] } })
+          end
+
+          it 'logs the violated policy that has no approval rule to enforce it' do
+            allow(Gitlab::AppJsonLogger).to receive(:info)
+
+            execute
+
+            expect(Gitlab::AppJsonLogger).to have_received(:info).with(hash_including(
+              message: 'Evaluating any_merge_request rules from approval policies',
+              merge_request_id: merge_request.id,
+              scan_result_policy_reads_count: 1,
+              violated_policies_count: 1,
+              violated_approval_rules_count: 0
+            ))
           end
 
           context 'with previous violation for policy that is now unviolated' do
@@ -381,18 +540,10 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
           end
 
           context 'when target branch is not protected' do
-            let(:approval_policy) { build(:approval_policy, :any_merge_request, branches: ['protected']) }
-            let(:dummy_policy) { build(:approval_policy, :any_merge_request, branches: []) }
-            let(:policy_yaml) do
-              # commits_security_policy has policy_index: 2, so the approval_policy must be at index 2
-              build(:orchestration_policy_yaml, approval_policy: [dummy_policy, dummy_policy, approval_policy])
-            end
-
             before do
               merge_request.update!(target_branch: 'non-protected')
-              allow_next_instance_of(Repository) do |repository|
-                allow(repository).to receive(:blob_data_at).and_return(policy_yaml)
-              end
+              commits_approval_policy_rule.update!(
+                content: commits_approval_policy_rule.content.merge('branches' => ['protected']))
             end
 
             it_behaves_like 'triggers policy bot comment', false
@@ -447,6 +598,17 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
           end
 
           it_behaves_like 'merge request without scan result violations', previous_violation: false
+
+          it 'logs that no policy reads were found' do
+            expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
+              message: 'Skipping any_merge_request rules: no scan_result_policy_reads targeting commits',
+              merge_request_id: merge_request.id,
+              merge_request_iid: merge_request.iid,
+              scan_result_policy_reads_count: 0
+            ))
+
+            execute
+          end
         end
       end
     end
@@ -469,7 +631,7 @@ RSpec.describe Security::ScanResultPolicies::SyncAnyMergeRequestRulesService, fe
         execute
 
         detail = Security::ScanResultPolicyViolationDetail.order(:id).last
-        expect(detail.commit_shas).to eq(merge_request_commits.first(max_array_limit).map(&:short_id))
+        expect(detail.commit_shas).to eq(merge_request_commits.first(max_array_limit).map(&:id))
       end
 
       it 'stores total commit count in violation detail metadata' do

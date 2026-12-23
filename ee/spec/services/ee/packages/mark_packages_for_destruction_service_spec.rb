@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Packages::MarkPackagesForDestructionService, :aggregate_failures, feature_category: :package_registry do
   let_it_be(:project) { create(:project) }
-  let_it_be_with_reload(:packages) { create_list(:nuget_package, 2, project: project) }
+  let_it_be_with_reload(:packages) { create_list(:nuget_package, 2, project: project, without_package_files: true) }
 
   let(:user) { project.owner }
 

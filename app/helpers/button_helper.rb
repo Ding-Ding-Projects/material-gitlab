@@ -45,9 +45,11 @@ module ButtonHelper
 
     # This supports code in app/assets/javascripts/copy_to_clipboard.js that
     # works around ClipboardJS limitations to allow the context-specific copy/pasting of plain text or GFM.
-    if text = data.delete(:text)
+    text = data.delete(:text)
+    if text
+      gfm = data.delete(:gfm)
       data[:clipboard_text] =
-        if gfm = data.delete(:gfm)
+        if gfm
           { text: text, gfm: gfm }
         else
           text
@@ -57,7 +59,9 @@ module ButtonHelper
     target = data.delete(:target)
     data[:clipboard_target] = target if target
 
-    data = { toggle: 'tooltip', placement: 'bottom', container: 'body', html: 'true' }.merge(data) unless hide_tooltip
+    # No fade: copy_to_clipboard.js puts the original title back once the tooltip is hidden, which would
+    # be visible during the fade-out.
+    data = { toggle: 'tooltip', placement: 'bottom', html: 'true', no_fade: 'true' }.merge(data) unless hide_tooltip
 
     render ::Pajamas::ButtonComponent.new(
       icon: hide_button_icon ? nil : 'copy-to-clipboard',

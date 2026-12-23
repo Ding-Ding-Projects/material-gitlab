@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure the bundled Puma instance of the GitLab package
 ---
 
@@ -18,6 +18,12 @@ features of GitLab.
 
 ## Tuning memory use
 
+The memory limit, the worker count, and the procedures in this topic apply to the Linux package.
+The GitLab Helm chart does not enforce the memory limit by default, because `puma.disableWorkerKiller` is `true`.
+Instead, the memory watchdog restarts workers whose unique memory grows beyond a multiple of the unique memory
+of the primary process, by default three times.
+For more information, see [Puma worker memory watchdog](https://docs.gitlab.com/charts/charts/gitlab/webservice/#puma-worker-memory-watchdog).
+
 To reduce memory use, Puma forks worker processes. Each time a worker is created,
 it shares memory with the primary process. The worker uses additional memory only
 when it changes or adds to its memory pages. This can lead to Puma workers using
@@ -29,13 +35,164 @@ To stop uncontrolled memory growth, the GitLab Rails application runs a supervis
 that automatically restarts workers if they exceed a given resident set size (RSS) threshold
 for a certain amount of time.
 
-GitLab sets a default of `1500Mb` for the memory limit. To override the default value,
-set `per_worker_max_memory_mb` to the new RSS limit in megabytes:
+GitLab sets a default of `1500` MB for the memory limit.
+
+The RSS of a worker includes memory that the worker shares with the Puma primary process.
+An idle worker already has an RSS close to that of the primary process.
+If you set the memory limit below this value, GitLab restarts workers every few minutes,
+regardless of load.
+
+To check the RSS of each Puma worker in kilobytes, run:
+
+```shell
+ps -eo rss,args | grep '[p]uma: cluster worker'
+```
+
+Worker count is calculated automatically as the minimum of:
+
+- The number of CPUs available to the process, detected using `nproc`.
+  This respects cgroup CPU limits, so deployments in containers such as
+  LXC or Docker use the container's CPU quota rather than the host's
+  physical core count.
+- The number of workers that fit in the total RAM, reserving 1.5 GB for
+  other processes and allowing approximately 1 GB per Puma worker.
+
+The 1 GB is an estimate of the memory that each additional worker uses on its own.
+The RSS of a worker is higher, because it also counts memory shared with the primary process.
+
+If the automatically produced result is less than two, the worker count is set to 2 workers, which is
+required for the web editor.
+If auto-detection produces incorrect results, set `puma['worker_processes']`
+explicitly in `/etc/gitlab/gitlab.rb`.
+
+### Monitor worker restarts
+
+When GitLab restarts a worker because of high memory use, GitLab writes a log event to
+`/var/log/gitlab/gitlab-rails/application_json.log`.
+For example:
+
+```json
+{
+  "severity": "WARN",
+  "time": "2023-01-04T09:45:16.173Z",
+  "correlation_id": null,
+  "pid": 2725,
+  "worker_id": "puma_0",
+  "memwd_handler_class": "Gitlab::Memory::Watchdog::Handlers::PumaHandler",
+  "memwd_sleep_time_s": 60,
+  "memwd_rss_bytes": 1677721600,
+  "memwd_max_rss_bytes": 1572864000,
+  "memwd_max_strikes": 5,
+  "memwd_cur_strikes": 6,
+  "message": "rss memory limit exceeded"
+}
+```
+
+`memwd_rss_bytes` is the actual amount of memory consumed, and `memwd_max_rss_bytes` is the
+RSS limit set through `per_worker_max_memory_mb` or defined by
+[`DEFAULT_PUMA_WORKER_RSS_LIMIT_MB`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/memory/watchdog/configurator.rb).
+
+To list the time of each restart in the current and the rotated log files, run:
+
+```shell
+sudo sh -c 'zgrep -h "rss memory limit exceeded" /var/log/gitlab/gitlab-rails/application_json.log*' | grep -o '"time":"[^"]*"' | sort
+```
+
+If you monitor GitLab with Prometheus, count the start of new Puma worker processes.
+For example, to count the Puma worker restarts in the last hour:
+
+```plaintext
+sum(changes(ruby_process_start_time_seconds{job="gitlab-rails",pid=~"puma_[0-9]+"}[1h]))
+```
+
+This query counts every new worker process, including workers that restart for other reasons,
+for example after a reconfigure.
+
+Occasional restarts are expected, for example after a request that used an unusual amount of memory.
+After a restart, the node has one fewer worker until the new worker has started.
+If workers restart every few minutes, response times increase, especially on nodes with few workers.
+
+To decide what to change, check the memory of the node at peak load:
+
+```shell
+free -m
+```
+
+Then, based on the `available` value and the swap use:
+
+- If little memory is available or the node uses swap, do not raise the limit.
+  Instead, add memory to the node, or reduce the number of workers.
+- Otherwise, a higher limit can reduce the restarts.
+  All workers must fit in the memory of the node at the new limit.
+
+### Change the memory limit and worker count
+
+The `puma['per_worker_max_memory_mb']` setting sets the RSS limit of each worker in megabytes.
+At a higher limit, workers can use more memory than the approximately 1 GB per worker
+that the automatic worker count allows.
+Before you raise the limit, calculate how many workers fit in the memory of the node,
+and set the worker count together with the limit.
+
+The memory limit applies to the RSS of a worker, which includes the memory that the worker
+shares with the primary process.
+At the limit, the unique memory of a worker, which no other process shares, is the limit minus the shared memory.
+A worker can stay above the limit for several minutes before GitLab restarts the worker,
+so keep a reserve of free memory.
+
+To change the memory limit and worker count:
+
+1. Let the workers run for a few hours.
+   Then, at peak load, check the memory of each Puma worker and of the node at the same time:
+
+   ```shell
+   for pid in $(pgrep -f 'puma: cluster worker'); do
+     sudo awk '/^Rss:/ {rss = $2} /^Private_(Clean|Dirty):/ {own += $2}
+       END {printf "%d MB RSS, %d MB unique, %d MB shared with other processes\n", rss / 1024, own / 1024, (rss - own) / 1024}' "/proc/$pid/smaps_rollup"
+   done; free -m
+   ```
+
+   Note these values:
+
+   - The lowest value of memory shared with other processes.
+   - The sum of the `unique` values of all workers.
+   - The `available` value of `free`.
+
+   Workers that started recently share more memory with the primary process than workers that have run for a while.
+
+1. Calculate the memory for Puma workers.
+   Add the `available` value and the sum of the `unique` values.
+   Then subtract a reserve, for example 10% of the `total` value.
+
+   Use the `available` value, not the `used` value.
+   Depending on the version of `free`, the `used` value does not include shared memory,
+   such as the shared buffers of a PostgreSQL database on the same node.
+
+1. Choose a memory limit and calculate the number of workers:
+
+   ```plaintext
+   workers = memory for Puma workers / (per_worker_max_memory_mb - shared memory)
+   ```
+
+   Round down, and use no more workers than the node has CPUs.
+   If the result is less than two, lower the limit or add memory to the node.
+
+   For example, a node has eight CPUs and 15900 MB of total memory, so it runs eight workers.
+   At peak load, the values are:
+
+   - Available memory: 3000 MB.
+   - Unique memory of all workers together: 5600 MB.
+   - Reserve, 10% of the total memory: 1590 MB.
+   - Memory for Puma workers: 3000 + 5600 - 1590 = 7010 MB.
+   - Shared memory of a worker: 850 MB.
+   - Chosen limit: 1800 MB, which leaves 950 MB of unique memory for each worker.
+
+   7010 / 950 rounds down to seven workers.
 
 1. Edit `/etc/gitlab/gitlab.rb`:
 
    ```ruby
-   puma['per_worker_max_memory_mb'] = 1200 # 1.2 GB
+   puma['worker_processes'] = 7
+   puma['per_worker_max_memory_mb'] = 1800
    ```
 
 1. Reconfigure GitLab:
@@ -44,27 +201,9 @@ set `per_worker_max_memory_mb` to the new RSS limit in megabytes:
    sudo gitlab-ctl reconfigure
    ```
 
-When workers are restarted, capacity to run GitLab is reduced for a short
-period of time. Set `per_worker_max_memory_mb` to a higher value if workers are replaced too often.
-
-Worker count is calculated automatically as the minimum of:
-
-- The number of CPUs available to the process, detected using `nproc`.
-  This respects cgroup CPU limits, so deployments in containers such as
-  LXC or Docker use the container's CPU quota rather than the host's
-  physical core count.
-- The number of workers that fit in available RAM, reserving 1.5 GB for
-  other processes and allowing approximately 1 GB per Puma worker.
-
-If the automatically produced result is less than two, the worker count is set to 2 workers, which is
-required for the web editor.
-If auto-detection produces incorrect results, set `puma['worker_processes']`
-explicitly in `/etc/gitlab/gitlab.rb`.
-
-A small GitLab deployment with 4-8 workers might experience performance issues
-if workers are being restarted too often (once or more per minute).
-
-A higher `per_worker_max_memory_mb` value could be beneficial if the server has free memory.
+After the change, check the worker restarts and the available memory again.
+Memory use changes between GitLab versions, and a set worker count does not follow changes to the node.
+Repeat these checks after you upgrade GitLab or change the CPU or memory of the node.
 
 ## Worker and thread sizing
 
@@ -101,33 +240,6 @@ This value is not the same as PostgreSQL `max_connections`, which is bounded by 
 For guidance on sizing `max_connections`, see [Determine your database host capacity](../postgresql/tune.md#determine-your-database-host-capacity-max_connections).
 
 For detailed connection planning and calculations, see the [Tune PostgreSQL](../postgresql/tune.md) page.
-
-### Monitor worker restarts
-
-GitLab emits log events if workers are restarted due to high memory use.
-
-The following is an example of one of these log events in `/var/log/gitlab/gitlab-rails/application_json.log`:
-
-```json
-{
-  "severity": "WARN",
-  "time": "2023-01-04T09:45:16.173Z",
-  "correlation_id": null,
-  "pid": 2725,
-  "worker_id": "puma_0",
-  "memwd_handler_class": "Gitlab::Memory::Watchdog::PumaHandler",
-  "memwd_sleep_time_s": 5,
-  "memwd_rss_bytes": 1077682176,
-  "memwd_max_rss_bytes": 629145600,
-  "memwd_max_strikes": 5,
-  "memwd_cur_strikes": 6,
-  "message": "rss memory limit exceeded"
-}
-```
-
-`memwd_rss_bytes` is the actual amount of memory consumed, and `memwd_max_rss_bytes` is the
-RSS limit set through `per_worker_max_memory_mb` or defined by
-[`DEFAULT_PUMA_WORKER_RSS_LIMIT_MB`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/memory/watchdog/configurator.rb).
 
 ## Change the worker timeout
 
@@ -248,7 +360,7 @@ configure this:
    openssl rsa -aes256 -in /path/to/ssl-key.pem -out /path/to/encrypted-ssl-key.pem
    ```
 
-   Enter in a password twice to write the encrypted file. In this
+   Enter a password twice to write the encrypted file. In this
    example, we use `some-password-here`.
 
 1. Create a script or executable that prints the password. For
@@ -297,64 +409,6 @@ configure this:
 
 1. If GitLab comes up successfully, you should be able to remove the
    unencrypted SSL key that was stored on the GitLab instance.
-
-## Switch from Unicorn to Puma
-
-> [!note]
-> For Helm-based deployments, see the
-> [`webservice` chart documentation](https://docs.gitlab.com/charts/charts/gitlab/webservice/).
-
-Puma is the default web server and Unicorn is no longer supported.
-
-Puma has a multi-thread architecture that uses less memory than a multi-process
-application server like Unicorn. On GitLab.com, we saw a 40% reduction in memory
-consumption. Most Rails application requests usually include a proportion of I/O wait time.
-
-During I/O wait time, MRI Ruby releases the GVL to other threads.
-Multi-threaded Puma can therefore still serve more requests than a single process.
-
-When switching to Puma, any Unicorn server configuration does not carry over
-automatically, due to differences between the two application servers.
-
-To switch from Unicorn to Puma:
-
-1. Determine suitable Puma [worker and thread settings](../../install/requirements.md#puma).
-1. Convert any custom Unicorn settings to Puma in `/etc/gitlab/gitlab.rb`.
-
-   The table below summarizes which Unicorn configuration keys correspond to those
-   in Puma when using the Linux package, and which ones have no corresponding counterpart.
-
-   | Unicorn                              | Puma                               |
-   | ------------------------------------ | ---------------------------------- |
-   | `unicorn['enable']`                  | `puma['enable']`                   |
-   | `unicorn['worker_timeout']`          | `puma['worker_timeout']`           |
-   | `unicorn['worker_processes']`        | `puma['worker_processes']`         |
-   | Not applicable                       | `puma['ha']`                       |
-   | Not applicable                       | `puma['min_threads']`              |
-   | Not applicable                       | `puma['max_threads']`              |
-   | `unicorn['listen']`                  | `puma['listen']`                   |
-   | `unicorn['port']`                    | `puma['port']`                     |
-   | `unicorn['socket']`                  | `puma['socket']`                   |
-   | `unicorn['pidfile']`                 | `puma['pidfile']`                  |
-   | `unicorn['tcp_nopush']`              | Not applicable                     |
-   | `unicorn['backlog_socket']`          | Not applicable                     |
-   | `unicorn['somaxconn']`               | `puma['somaxconn']`                |
-   | Not applicable                       | `puma['state_path']`               |
-   | `unicorn['log_directory']`           | `puma['log_directory']`            |
-   | `unicorn['worker_memory_limit_min']` | Not applicable                     |
-   | `unicorn['worker_memory_limit_max']` | `puma['per_worker_max_memory_mb']` |
-   | `unicorn['exporter_enabled']`        | `puma['exporter_enabled']`         |
-   | `unicorn['exporter_address']`        | `puma['exporter_address']`         |
-   | `unicorn['exporter_port']`           | `puma['exporter_port']`            |
-
-1. Reconfigure GitLab:
-
-   ```shell
-   sudo gitlab-ctl reconfigure
-   ```
-
-1. Optional. For multi-node deployments, configure the load balancer to use the
-   [readiness check](../load_balancer.md#readiness-check).
 
 ## Troubleshooting Puma
 
@@ -458,10 +512,24 @@ something in the check fails. This issue might occur for the following reasons:
 
 To diagnose this problem, try to reproduce the problem and then see if there
 is a Puma worker that is spinning via `top`. Try to use the `gdb`
-techniques documented previously. In addition, using `strace` might help isolate issues:
+techniques documented previously. In addition, using `strace` might help isolate issues.
+If the `strace` command is not installed, install it:
 
 ```shell
-strace -ttTfyyy -s 1024 -p <PID of puma worker> -o /tmp/puma.txt
+# Debian or Ubuntu
+sudo apt-get install strace
+
+# AlmaLinux, RHEL, Oracle Linux, or Amazon Linux 2023
+sudo dnf install strace
+
+# SUSE
+sudo zypper install strace
+```
+
+Then run `strace` on the Puma worker:
+
+```shell
+sudo strace -ttTfyyy -s 1024 -p <PID of puma worker> -o /tmp/puma.txt
 ```
 
 If you cannot isolate which Puma worker is the issue, try to run `strace`
@@ -469,7 +537,7 @@ on all the Puma workers to see where the
 `/internal/allowed` endpoint gets stuck:
 
 ```shell
-ps auwx | grep puma | awk '{ print " -p " $2}' | xargs  strace -ttTfyyy -s 1024 -o /tmp/puma.txt
+ps auwx | grep puma | awk '{ print " -p " $2}' | xargs sudo strace -ttTfyyy -s 1024 -o /tmp/puma.txt
 ```
 
 The output in `/tmp/puma.txt` might help diagnose the root cause.

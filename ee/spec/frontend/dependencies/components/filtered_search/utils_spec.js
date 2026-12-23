@@ -15,27 +15,35 @@ describe('project dependencies filtered search utils', () => {
       vulnerabilitiesAcrossContexts: true,
       projectDependencyTrackedRef: true,
     },
+    glAbilities: { readAdvancedDependencyManagement: true },
     projectFullPath: 'gitlab-org/my-project',
     defaultBranchContext,
   };
 
   describe('isTrackedRefFilterEnabled', () => {
-    it('returns true when all conditions are met', () => {
-      expect(isTrackedRefFilterEnabled(enabledArgs)).toBe(true);
+    describe('when all conditions are met', () => {
+      it('returns true', () => {
+        expect(isTrackedRefFilterEnabled(enabledArgs)).toBe(true);
+      });
     });
 
-    it('returns false when called without arguments', () => {
-      expect(isTrackedRefFilterEnabled()).toBe(false);
+    describe('when called without arguments', () => {
+      it('returns false', () => {
+        expect(isTrackedRefFilterEnabled()).toBe(false);
+      });
     });
 
-    it.each`
+    describe.each`
       scenario                                  | overrides
       ${'vulnerabilitiesAcrossContexts is off'} | ${{ glFeatures: { vulnerabilitiesAcrossContexts: false, projectDependencyTrackedRef: true } }}
       ${'projectDependencyTrackedRef is off'}   | ${{ glFeatures: { vulnerabilitiesAcrossContexts: true, projectDependencyTrackedRef: false } }}
       ${'projectFullPath is missing'}           | ${{ projectFullPath: '' }}
       ${'defaultBranchContext is null'}         | ${{ defaultBranchContext: null }}
-    `('returns false when $scenario', ({ overrides }) => {
-      expect(isTrackedRefFilterEnabled({ ...enabledArgs, ...overrides })).toBe(false);
+      ${'the ability is missing'}               | ${{ glAbilities: { readAdvancedDependencyManagement: false } }}
+    `('when $scenario', ({ overrides }) => {
+      it('returns false', () => {
+        expect(isTrackedRefFilterEnabled({ ...enabledArgs, ...overrides })).toBe(false);
+      });
     });
   });
 
@@ -52,12 +60,14 @@ describe('project dependencies filtered search utils', () => {
       ]);
     });
 
-    it.each`
+    describe.each`
       scenario       | context
       ${'null'}      | ${null}
       ${'undefined'} | ${undefined}
-    `('returns an empty array when defaultBranchContext is $scenario', ({ context }) => {
-      expect(buildDefaultTrackedRefFilter(context)).toEqual([]);
+    `('when defaultBranchContext is $scenario', ({ context }) => {
+      it('returns an empty array', () => {
+        expect(buildDefaultTrackedRefFilter(context)).toEqual([]);
+      });
     });
   });
 });

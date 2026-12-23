@@ -25,7 +25,7 @@ GitLabプロジェクトを使用して、[AWS CodePipeline](https://aws.amazon.
 
 ## AWS CodePipelineからGitLabへの接続を作成する {#create-a-connection-from-aws-codepipeline-to-gitlab}
 
-前提要件: 
+前提条件: 
 
 - AWS CodePipelineに接続しているGitLabプロジェクトでオーナーロールを持っている必要があります。
 - AWSで接続を作成するための適切な認可を持っている必要があります。

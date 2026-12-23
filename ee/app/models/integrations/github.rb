@@ -81,7 +81,7 @@ module Integrations
     end
 
     def testable?
-      project&.ci_pipelines&.any?
+      project && ::Ci::ProjectPipelines.new(project).any_ci_pipelines?
     end
 
     def execute(data)
@@ -128,9 +128,7 @@ module Integrations
     end
 
     def external_pull_request_pipelines
-      @external_pull_request_pipelines ||= project
-        .ci_pipelines
-        .external_pull_request_event
+      @external_pull_request_pipelines ||= ::Ci::ProjectPipelines.new(project).external_pull_request_pipelines
     end
 
     def remote_project

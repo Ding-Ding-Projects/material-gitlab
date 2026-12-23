@@ -52,44 +52,56 @@ RSpec.describe Resolvers::Boards::BoardListEpicsResolver, feature_category: :pla
 
       subject(:results) { resolve(described_class, ctx: { current_user: user }, obj: list1, args: args) }
 
-      context 'by label' do
+      context 'when filtering by label' do
         let(:args) { { filters: { label_name: [production_label.title] } } }
 
         it { is_expected.to contain_exactly(list1_epic3) }
       end
 
-      context 'by author' do
+      context 'when filtering by author' do
         let(:args) { { filters: { author_username: list1_epic4.author.username } } }
 
         it { is_expected.to contain_exactly(list1_epic4) }
       end
 
-      context 'by reaction emoji' do
+      context 'when filtering by reaction emoji' do
         let(:args) { { filters: { my_reaction_emoji: awarded_emoji.name } } }
 
         it { is_expected.to contain_exactly(list1_epic1) }
       end
 
-      context 'by title and description' do
+      context 'when filtering by title and description' do
         let(:args) { { filters: { search: 'filter_this' } } }
 
         it { is_expected.to contain_exactly(list1_epic3, list1_epic4) }
       end
 
       context 'with negated filters' do
-        context 'by label' do
+        context 'when filtering by label' do
           let(:args) { { filters: { not: { label_name: [production_label.title] } } } }
 
           it { is_expected.to contain_exactly(list1_epic1, list1_epic2, list1_epic4) }
         end
 
-        context 'by author' do
+        context 'when filtering by author' do
           let(:args) { { filters: { not: { author_username: list1_epic2.author.username } } } }
 
           it { is_expected.to contain_exactly(list1_epic1, list1_epic3, list1_epic4) }
         end
 
-        context 'by emoji' do
+        context 'when filtering by multiple author usernames' do
+          let(:args) do
+            {
+              filters: {
+                not: { author_usernames: [list1_epic2.author.username, list1_epic4.author.username] }
+              }
+            }
+          end
+
+          it { is_expected.to contain_exactly(list1_epic1, list1_epic3) }
+        end
+
+        context 'when filtering by emoji' do
           let(:args) { { filters: { not: { my_reaction_emoji: awarded_emoji.name } } } }
 
           it { is_expected.to contain_exactly(list1_epic2, list1_epic3, list1_epic4) }

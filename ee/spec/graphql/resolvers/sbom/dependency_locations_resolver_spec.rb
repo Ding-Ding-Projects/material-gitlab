@@ -51,5 +51,22 @@ RSpec.describe Resolvers::Sbom::DependencyLocationsResolver, feature_category: :
 
       it { is_expected.to match_array([gemfile_occurrence]) }
     end
+
+    context 'with a lookahead that selects every field' do
+      let(:args) { { component_version_id: component_version.to_gid } }
+
+      subject(:result) do
+        sync(resolve(described_class, obj: group, args: args, lookahead: positive_lookahead,
+          ctx: { current_user: user }))
+      end
+
+      it 'preloads the project of each occurrence' do
+        expect(result.map { |occurrence| occurrence.association(:project).loaded? }).to all(be(true))
+      end
+
+      it 'preloads the source of each occurrence' do
+        expect(result.map { |occurrence| occurrence.association(:source).loaded? }).to all(be(true))
+      end
+    end
   end
 end

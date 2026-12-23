@@ -6,7 +6,6 @@ module SecretsManagement
       claims = super
       claims[:sub] = "user:#{current_user.username}"
       claims[:member_role_id] = member_role_id
-      claims[:groups] = group_ids
       claims[:role_id] = role_id
       claims[:secrets_manager_scope] = 'user'
       claims
@@ -26,15 +25,6 @@ module SecretsManagement
       end
 
       nil
-    end
-
-    def group_ids
-      user_groups = current_user.authorized_groups
-      project_group_hierarchy = project.namespace.self_and_ancestors
-      shared_groups = project.invited_groups
-      all_project_related_group_ids = (project_group_hierarchy.pluck(:id) + shared_groups.pluck(:id)).uniq # rubocop:disable CodeReuse/ActiveRecord -- We are using .where here because the models are ActiveRecord classes.
-
-      user_groups.where(id: all_project_related_group_ids).pluck(:id).map(&:to_s) # rubocop:disable CodeReuse/ActiveRecord -- We are using .where here because the models are ActiveRecord classes.
     end
 
     def role_id

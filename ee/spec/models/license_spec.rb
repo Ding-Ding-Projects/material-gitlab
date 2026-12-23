@@ -489,7 +489,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
         end
       end
 
-      context 'downgrade' do
+      context 'when downgrading' do
         context 'when more users were added in previous period' do
           before do
             create(:historical_data, recorded_at: described_class.current.starts_at + 1.month, active_user_count: 15)
@@ -556,6 +556,63 @@ RSpec.describe License, feature_category: :plan_provisioning do
         end
 
         it { is_expected.to be_valid }
+      end
+    end
+
+    describe '#not_replacing_credits_only_license' do
+      let(:gl_license) { build(:gitlab_license, :trial) }
+      let(:current_license) { build_stubbed(:license) }
+      let(:error_message) do
+        s_("SuperSonics|Trial licenses can't be added to an instance with a GitLab Credits subscription.")
+      end
+
+      def stub_current_license(credits_only:)
+        allow(current_license).to receive(:credits_only?).and_return(credits_only)
+        allow(described_class).to receive(:current).and_return(current_license)
+      end
+
+      context 'when the current license is credits-only' do
+        before do
+          stub_current_license(credits_only: true)
+        end
+
+        it 'adds an error', :aggregate_failures do
+          expect(license).not_to be_valid
+          expect(license.errors.full_messages).to include(error_message)
+        end
+
+        context 'when the new license is not a trial' do
+          let(:gl_license) { build(:gitlab_license) }
+
+          it { is_expected.to be_valid }
+        end
+      end
+
+      context 'when the current license is not credits-only' do
+        before do
+          stub_current_license(credits_only: false)
+        end
+
+        it { is_expected.to be_valid }
+      end
+
+      context 'when there is no current license' do
+        before do
+          allow(described_class).to receive(:current).and_return(nil)
+        end
+
+        it { is_expected.to be_valid }
+      end
+
+      context 'when the trial license is already saved' do
+        subject(:license) { create(:license, data: gl_license.export) }
+
+        it 'does not add an error' do
+          license
+          stub_current_license(credits_only: true)
+
+          expect(license).to be_valid
+        end
       end
     end
   end
@@ -672,10 +729,48 @@ RSpec.describe License, feature_category: :plan_provisioning do
       end
 
       context 'when there is no license' do
-        it 'returns nil' do
+        before do
           allow(described_class).to receive(:last_hundred).and_return([])
+        end
 
+        def current_in_a_new_request
+          Gitlab::SafeRequestStore.delete(:current_license)
+          described_class.current
+        end
+
+        it 'returns nil' do
           expect(described_class.current).to be_nil
+        end
+
+        it 'remembers the absence for a short time' do
+          expect(described_class).to receive(:load_license).once.and_call_original
+
+          expect(current_in_a_new_request).to be_nil
+          expect(current_in_a_new_request).to be_nil
+
+          travel_to((described_class::NO_LICENSE_CACHE_TTL + 1.second).from_now) do
+            expect(described_class).to receive(:load_license).once.and_call_original
+
+            expect(current_in_a_new_request).to be_nil
+          end
+        end
+
+        it 'queries again after reset_current' do
+          expect(current_in_a_new_request).to be_nil
+
+          described_class.reset_current
+
+          expect(described_class).to receive(:load_license).once.and_call_original
+          expect(current_in_a_new_request).to be_nil
+        end
+
+        it 'returns a license uploaded after the absence was remembered' do
+          expect(current_in_a_new_request).to be_nil
+
+          allow(described_class).to receive(:last_hundred).and_call_original
+          license = create(:license)
+
+          expect(current_in_a_new_request).to eq(license)
         end
       end
 
@@ -987,6 +1082,23 @@ RSpec.describe License, feature_category: :plan_provisioning do
     end
   end
 
+  describe '#trial_expired?' do
+    subject { license.trial_expired? }
+
+    where(:trial, :expired, :result) do
+      true  | true  | true
+      true  | false | false
+      false | true  | false
+      false | false | false
+    end
+
+    with_them do
+      let(:license) { build(:license, trial: trial, expired: expired) }
+
+      it { is_expected.to be(result) }
+    end
+  end
+
   describe "#data_filename" do
     subject { license.data_filename }
 
@@ -1142,6 +1254,24 @@ RSpec.describe License, feature_category: :plan_provisioning do
       create_license(plan: License::PREMIUM_PLAN)
 
       expect(described_class.feature_available?(:auditor_user)).to be(true)
+    end
+
+    describe 'github_continuous_sync' do
+      it 'is available with a Premium license' do
+        create_license(plan: License::PREMIUM_PLAN)
+
+        expect(described_class.feature_available?(:github_continuous_sync)).to be(true)
+      end
+
+      it 'is available with an Ultimate license' do
+        create_license(plan: License::ULTIMATE_PLAN)
+
+        expect(described_class.feature_available?(:github_continuous_sync)).to be(true)
+      end
+
+      it 'is not available without a license' do
+        expect(described_class.feature_available?(:github_continuous_sync)).to be(false)
+      end
     end
 
     it 'returns false if add-on exists but have a quantity of 0' do
@@ -1404,8 +1534,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
     end
 
     it 'returns the difference using daily_billable_users_count as user_count if no user_count argument provided' do
-      allow(license).to receive(:daily_billable_users_count).and_return(110)
-      allow(license).to receive(:seats).and_return(100)
+      allow(license).to receive_messages(daily_billable_users_count: 110, seats: 100)
 
       expect(license.overage).to eq(10)
     end
@@ -1706,6 +1835,23 @@ RSpec.describe License, feature_category: :plan_provisioning do
           expect(described_class.eligible_for_trial?).to be_falsey
         end
       end
+
+      context 'when the trial date was saved after the settings were cached', :request_store do
+        let(:yesterday) { Date.yesterday }
+
+        before do
+          gl_license.restrictions = { trial: true }
+          gl_license.expires_at = Date.tomorrow
+          ApplicationSetting.current
+          ApplicationSetting.current_without_cache.update_columns(license_trial_ends_on: yesterday)
+        end
+
+        it 'does not overwrite the saved trial date' do
+          license.save!
+
+          expect(ApplicationSetting.current_without_cache.license_trial_ends_on).to eq(yesterday)
+        end
+      end
     end
   end
 
@@ -1764,8 +1910,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
 
         before do
           allow(free_license).to receive(:paid?).and_return(false)
-          allow(described_class).to receive(:current).and_return(free_license)
-          allow(described_class).to receive(:has_active_gitlab_credits_add_on?).and_return(true)
+          allow(described_class).to receive_messages(current: free_license, has_active_gitlab_credits_add_on?: true)
         end
 
         it 'returns the current license' do
@@ -1778,8 +1923,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
 
         before do
           allow(free_license).to receive(:paid?).and_return(false)
-          allow(described_class).to receive(:current).and_return(free_license)
-          allow(described_class).to receive(:has_active_gitlab_credits_add_on?).and_return(false)
+          allow(described_class).to receive_messages(current: free_license, has_active_gitlab_credits_add_on?: false)
         end
 
         it 'returns nil' do
@@ -1820,9 +1964,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
         let!(:prior_trial) { create(:license, :ultimate_trial) }
 
         before do
-          allow(described_class).to receive(:current).and_return(create(:license, :ultimate_trial))
-          allow(described_class).to receive(:recent).and_return(described_class.where(id: prior_trial.id))
-          allow(described_class).to receive(:has_active_gitlab_credits_add_on?).and_return(false)
+          allow(described_class).to receive_messages(current: create(:license, :ultimate_trial), recent: described_class.where(id: prior_trial.id), has_active_gitlab_credits_add_on?: false)
         end
 
         it 'returns nil' do
@@ -1834,9 +1976,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
         let!(:prior_license) { create(:license, plan: License::PREMIUM_PLAN, expired: true) }
 
         before do
-          allow(described_class).to receive(:current).and_return(create(:license, :ultimate_trial))
-          allow(described_class).to receive(:recent).and_return(described_class.where(id: prior_license.id))
-          allow(described_class).to receive(:has_active_gitlab_credits_add_on?).and_return(false)
+          allow(described_class).to receive_messages(current: create(:license, :ultimate_trial), recent: described_class.where(id: prior_license.id), has_active_gitlab_credits_add_on?: false)
         end
 
         it 'returns nil' do
@@ -1846,9 +1986,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
 
       context 'when no prior paid license exists but a credits add-on is active' do
         before do
-          allow(described_class).to receive(:current).and_return(create(:license, :ultimate_trial))
-          allow(described_class).to receive(:recent).and_return(described_class.none)
-          allow(described_class).to receive(:has_active_gitlab_credits_add_on?).and_return(true)
+          allow(described_class).to receive_messages(current: create(:license, :ultimate_trial), recent: described_class.none, has_active_gitlab_credits_add_on?: true)
         end
 
         it 'returns the current license' do
@@ -1858,9 +1996,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
 
       context 'when no prior licenses exist and no add-on' do
         before do
-          allow(described_class).to receive(:current).and_return(create(:license, :ultimate_trial))
-          allow(described_class).to receive(:recent).and_return(described_class.none)
-          allow(described_class).to receive(:has_active_gitlab_credits_add_on?).and_return(false)
+          allow(described_class).to receive_messages(current: create(:license, :ultimate_trial), recent: described_class.none, has_active_gitlab_credits_add_on?: false)
         end
 
         it 'returns nil' do
@@ -1871,8 +2007,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
 
     context 'when there is no current license' do
       before do
-        allow(described_class).to receive(:current).and_return(nil)
-        allow(described_class).to receive(:has_active_gitlab_credits_add_on?).and_return(false)
+        allow(described_class).to receive_messages(current: nil, has_active_gitlab_credits_add_on?: false)
       end
 
       it 'returns nil' do
@@ -1961,9 +2096,30 @@ RSpec.describe License, feature_category: :plan_provisioning do
 
       subject { license.paid? }
 
-      it do
+      it 'reports the license as paid' do
         is_expected.to eq(paid_result)
       end
+    end
+  end
+
+  describe '#credits_only?' do
+    where(:plan, :trial, :purchased_credits, :result) do
+      'free'                 | false | true  | true
+      'free'                 | false | false | false
+      'free'                 | true  | true  | false
+      License::PREMIUM_PLAN  | false | true  | false
+      License::ULTIMATE_PLAN | false | true  | false
+    end
+
+    with_them do
+      let(:license) { build(:license, plan: plan, trial: trial) }
+
+      before do
+        allow(GitlabSubscriptions::AddOnPurchase).to receive(:purchased_gitlab_credits_exist?)
+          .with(:instance).and_return(purchased_credits)
+      end
+
+      it { expect(license.credits_only?).to eq(result) }
     end
   end
 
@@ -1979,7 +2135,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
 
       subject { license.started? }
 
-      it do
+      it 'returns whether the start date has been reached' do
         is_expected.to eq(result)
       end
     end
@@ -1997,7 +2153,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
 
       subject { license.future_dated? }
 
-      it do
+      it 'returns whether the license starts after today' do
         is_expected.to eq(result)
       end
     end
@@ -2296,8 +2452,7 @@ RSpec.describe License, feature_category: :plan_provisioning do
 
     with_them do
       before do
-        allow(license).to receive(:daily_billable_users_count).and_return(daily_billable_users_count)
-        allow(license).to receive(:seats).and_return(seats)
+        allow(license).to receive_messages(daily_billable_users_count: daily_billable_users_count, seats: seats)
       end
 
       it { is_expected.to eq(result) }
@@ -2420,25 +2575,25 @@ RSpec.describe License, feature_category: :plan_provisioning do
       end
 
       context 'when license is not a trial' do
-        context 'when license expiration is more than 15 days from today' do
+        context 'when license expiration is more than 30 days from today' do
           before do
-            gl_license.expires_at = Date.current + 16.days
+            gl_license.expires_at = Date.current + 31.days
           end
 
           it { is_expected.to be(false) }
         end
 
-        context 'when license expiration is 15 days from today' do
+        context 'when license expiration is 30 days from today' do
           before do
-            gl_license.expires_at = Date.current + 15.days
+            gl_license.expires_at = Date.current + 30.days
           end
 
           it { is_expected.to be(true) }
         end
 
-        context 'when license expiration is less than 15 days from today' do
+        context 'when license expiration is less than 30 days from today' do
           before do
-            gl_license.expires_at = Date.current + 14.days
+            gl_license.expires_at = Date.current + 29.days
           end
 
           it { is_expected.to be(true) }
@@ -2471,6 +2626,72 @@ RSpec.describe License, feature_category: :plan_provisioning do
         create_license
 
         expect(::Analytics::UsageTrends::CounterJobWorker).not_to have_received(:perform_async)
+      end
+    end
+  end
+
+  describe '#schedule_add_on_purchases_provisioning' do
+    subject(:schedule_add_on_purchases_provisioning) { license.schedule_add_on_purchases_provisioning }
+
+    let(:license) { create(:license, data: gl_license.export) }
+
+    let(:restrictions) do
+      {
+        subscription_id: '0000001',
+        subscription_name: 'SUB-001',
+        add_on_products: {
+          duo_pro: [
+            {
+              quantity: 1,
+              started_on: Date.current.to_s,
+              expires_on: 1.year.from_now.to_date.to_s,
+              purchase_xid: 'A-S000001',
+              trial: false
+            }
+          ]
+        }
+      }
+    end
+
+    before do
+      allow(::GitlabSubscriptions::AddOnPurchases::OfflineCloudLicenseProvisionWorker).to receive(:perform_async)
+    end
+
+    context 'when the license is an offline cloud license' do
+      let(:gl_license) { build(:gitlab_license, :offline, restrictions: restrictions) }
+
+      it 'enqueues the provisioning worker' do
+        schedule_add_on_purchases_provisioning
+
+        expect(::GitlabSubscriptions::AddOnPurchases::OfflineCloudLicenseProvisionWorker)
+          .to have_received(:perform_async).with(no_args).once
+      end
+
+      it 'is not enqueued by creating the license alone' do
+        license
+
+        expect(::GitlabSubscriptions::AddOnPurchases::OfflineCloudLicenseProvisionWorker).not_to have_received(:perform_async)
+      end
+    end
+
+    context 'when the license is an online cloud license' do
+      let(:gl_license) { build(:gitlab_license, :online, restrictions: restrictions) }
+
+      it 'does not enqueue the provisioning worker' do
+        schedule_add_on_purchases_provisioning
+
+        expect(::GitlabSubscriptions::AddOnPurchases::OfflineCloudLicenseProvisionWorker).not_to have_received(:perform_async)
+      end
+    end
+
+    context 'when the license is a legacy license' do
+      let(:gl_license) { build(:gitlab_license, :legacy, restrictions: restrictions) }
+
+      it 'enqueues the provisioning worker' do
+        schedule_add_on_purchases_provisioning
+
+        expect(::GitlabSubscriptions::AddOnPurchases::OfflineCloudLicenseProvisionWorker)
+          .to have_received(:perform_async).with(no_args).once
       end
     end
   end

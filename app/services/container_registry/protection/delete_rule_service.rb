@@ -3,7 +3,6 @@
 module ContainerRegistry
   module Protection
     class DeleteRuleService
-      include Gitlab::Allowable
       include ContainerRegistry::Protection::InternalEventsTracking
 
       def initialize(container_registry_protection_rule, current_user:)
@@ -17,7 +16,8 @@ module ContainerRegistry
       end
 
       def execute
-        unless can?(current_user, :admin_container_image, container_registry_protection_rule.project)
+        unless Ability.allowed?(current_user, :delete_container_repository_protection_rule,
+          container_registry_protection_rule.project)
           error_message = _('Unauthorized to delete a container registry protection rule')
           return service_response_error(message: error_message)
         end

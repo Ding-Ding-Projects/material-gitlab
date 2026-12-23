@@ -1,7 +1,7 @@
 import { GlModal } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import createMockApollo from 'helpers/mock_apollo_helper';
+import createMockApollo, { createControlledMockApollo } from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { visitUrl } from '~/lib/utils/url_utility';
@@ -71,17 +71,17 @@ describe('Job actions cell', () => {
     confirmAction.mockResolvedValueOnce(confirmed);
   };
 
-  const createMockApolloProvider = (requestHandlers) => {
-    return createMockApollo(requestHandlers);
-  };
-
-  const createComponent = (job, requestHandlers, props = {}) => {
+  const createComponent = (
+    job,
+    requestHandlers,
+    { apolloProvider = createMockApollo(requestHandlers), ...props } = {},
+  ) => {
     wrapper = shallowMountExtended(ActionsCell, {
       propsData: {
         job,
         ...props,
       },
-      apolloProvider: createMockApolloProvider(requestHandlers),
+      apolloProvider,
       mocks: {
         $toast,
       },
@@ -163,7 +163,7 @@ describe('Job actions cell', () => {
     ${findUnscheduleButton} | ${'unschedule'} | ${scheduledJob}  | ${JobUnscheduleMutation} | ${unscheduleMutationHandler}
     ${findCancelButton}     | ${'cancel'}     | ${cancelableJob} | ${JobCancelMutation}     | ${cancelMutationHandler}
   `(
-    'the mutation action $action emits the jobActionPerformed event',
+    'the mutation action $action emits the `job-action-performed` event',
     async ({ button, jobType, mutationFile, handler }) => {
       jest.spyOn(eventHub, '$emit').mockImplementation(() => {});
 
@@ -173,7 +173,7 @@ describe('Job actions cell', () => {
 
       await waitForPromises();
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('jobActionPerformed');
+      expect(eventHub.$emit).toHaveBeenCalledWith('job-action-performed');
       expect(visitUrl).not.toHaveBeenCalled();
     },
   );
@@ -197,6 +197,82 @@ describe('Job actions cell', () => {
       expect(eventHub.$emit).not.toHaveBeenCalled();
     },
   );
+
+  it.each`
+    action        | mutation            | payloadType          | button             | jobType
+    ${'jobPlay'}  | ${JobPlayMutation}  | ${'JobPlayPayload'}  | ${findPlayButton}  | ${playableJob}
+    ${'jobRetry'} | ${JobRetryMutation} | ${'JobRetryPayload'} | ${findRetryButton} | ${retryableJob}
+  `(
+    'refreshes the jobs after $action succeeds without a details path',
+    async ({ action, mutation, payloadType, button, jobType }) => {
+      jest.spyOn(eventHub, '$emit').mockImplementation(() => {});
+      const job = { ...jobType, id: 'gid://gitlab/Ci::Bridge/1986' };
+      const handler = jest.fn().mockReturnValue({
+        data: {
+          [action]: {
+            __typename: payloadType,
+            errors: [],
+            job: {
+              __typename: 'CiJob',
+              id: job.id,
+              detailedStatus: {
+                __typename: 'DetailedStatus',
+                id: 'pending-1986-1986',
+                detailsPath: null,
+              },
+            },
+          },
+        },
+      });
+      const { apolloProvider, resolveMutation } = createControlledMockApollo([[mutation, handler]]);
+      createComponent(job, undefined, { apolloProvider });
+
+      button().vm.$emit('click');
+      await waitForPromises();
+      expect(handler).toHaveBeenCalledWith({ id: job.id });
+      await resolveMutation(mutation);
+
+      expect(eventHub.$emit).toHaveBeenCalledWith('job-action-performed');
+      expect(visitUrl).not.toHaveBeenCalled();
+      expect($toast.show).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [
+      'the mutation returns errors',
+      ({ resolveMutation }) =>
+        resolveMutation(JobPlayMutation, {
+          data: {
+            jobPlay: {
+              __typename: 'JobPlayPayload',
+              errors: ['Job cannot be played'],
+              job: null,
+            },
+          },
+        }),
+    ],
+    [
+      'the request fails',
+      ({ rejectMutation }) => rejectMutation(JobPlayMutation, new Error('Network error')),
+    ],
+  ])('shows a play error after %s', async (_, settleMutation) => {
+    jest.spyOn(eventHub, '$emit').mockImplementation(() => {});
+    const handler = jest.fn();
+    const apollo = createControlledMockApollo([[JobPlayMutation, handler]]);
+    createComponent(playableJob, undefined, { apolloProvider: apollo.apolloProvider });
+
+    findPlayButton().vm.$emit('click');
+    await waitForPromises();
+    expect(handler).toHaveBeenCalledWith({ id: playableJob.id });
+    await settleMutation(apollo);
+
+    expect($toast.show).toHaveBeenCalledWith('An error occurred while making the request.', {
+      variant: 'danger',
+    });
+    expect(eventHub.$emit).not.toHaveBeenCalled();
+    expect(visitUrl).not.toHaveBeenCalled();
+  });
 
   it('retry job button goes into loading state after click', async () => {
     createComponent(retryableJob);
@@ -228,16 +304,24 @@ describe('Job actions cell', () => {
   });
 
   describe('Retry button title', () => {
-    it('displays retry title when job has failed and is retryable', () => {
-      createComponent(failedJob);
+    describe('when job has failed and is retryable', () => {
+      beforeEach(() => {
+        createComponent(failedJob);
+      });
 
-      expect(findRetryButton().attributes('title')).toBe('Retry');
+      it('displays retry title', () => {
+        expect(findRetryButton().attributes('title')).toBe('Retry');
+      });
     });
 
-    it('displays run again title when job has passed and is retryable', () => {
-      createComponent(retryableJob);
+    describe('when job has passed and is retryable', () => {
+      beforeEach(() => {
+        createComponent(retryableJob);
+      });
 
-      expect(findRetryButton().attributes('title')).toBe('Run again');
+      it('displays run again title', () => {
+        expect(findRetryButton().attributes('title')).toBe('Run again');
+      });
     });
   });
 

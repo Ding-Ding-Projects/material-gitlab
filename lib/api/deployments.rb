@@ -3,7 +3,12 @@
 module API
   # Deployments RESTful API endpoints
   class Deployments < ::API::Base
+    include ::API::Concerns::McpAccess
     include PaginationParams
+    include APIGuard
+
+    allow_mcp_access_read
+    allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
     deployments_tags = %w[deploy_resources]
     before { authenticate! }
@@ -11,12 +16,25 @@ module API
     feature_category :continuous_delivery
     urgency :low
 
+    MCP_DEPLOYMENT_FIELDS = %w[
+      id iid ref sha status created_at updated_at user.username environment.id environment.name
+      deployable.id deployable.name deployable.status deployable.pipeline.id
+    ].freeze
+    MCP_DEPLOYMENT_DETAIL_FIELDS = (MCP_DEPLOYMENT_FIELDS + %w[pending_approval_count approval_summary]).freeze
+
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
+      helpers Helpers::MergeRequestsHelpers
+
       desc 'List all project deployments' do
-        detail 'Lists all deployments in a project.'
+        detail 'Lists all deployments in a project. Some filters, sort orders, and statuses work only in certain ' \
+          'combinations. Returns `400 Bad Request` when a request filters by `updated_after` or `updated_before` ' \
+          'without `order_by=updated_at`, filters by `finished_after` or `finished_before` without both ' \
+          '`order_by=finished_at` and `status=success`, sets `order_by=finished_at` without filtering by ' \
+          '`finished_after`, `finished_before`, or a `status` of `success`, `failed`, or `canceled`, or combines ' \
+          '`updated_after` or `updated_before` with `finished_after` or `finished_before`.'
         success Entities::Deployment
         failure [
           { code: 400, message: 'Bad request' },
@@ -33,40 +51,57 @@ module API
           type: String,
           values: DeploymentsFinder::ALLOWED_SORT_VALUES,
           default: DeploymentsFinder::DEFAULT_SORT_VALUE,
-          desc: 'Return deployments ordered by either one of `id`, `iid`, `created_at`, `updated_at` or `ref` fields. Default is `id`'
+          desc: 'Sort results by the specified field. `order_by=finished_at` requires `finished_after`, ' \
+            '`finished_before`, or a `status` of `success`, `failed`, or `canceled`.'
 
         optional :sort,
           type: String,
           values: DeploymentsFinder::ALLOWED_SORT_DIRECTIONS,
           default: DeploymentsFinder::DEFAULT_SORT_DIRECTION,
-          desc: 'Return deployments sorted in `asc` or `desc` order. Default is `asc`'
+          desc: 'Sort results in ascending or descending order.'
 
         optional :updated_after,
           type: DateTime,
-          desc: 'Return deployments updated after the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`)'
+          desc: 'Return deployments updated after the specified ISO 8601 date, such as `2019-03-15T08:00:00Z`. ' \
+            'Requires `order_by=updated_at`. Cannot be combined with `finished_after` or `finished_before`.'
 
         optional :updated_before,
           type: DateTime,
-          desc: 'Return deployments updated before the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`)'
+          desc: 'Return deployments updated before the specified ISO 8601 date, such as `2019-03-15T08:00:00Z`. ' \
+            'Requires `order_by=updated_at`. Cannot be combined with `finished_after` or `finished_before`.'
 
         optional :finished_after,
           type: DateTime,
-          desc: 'Return deployments finished after the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`)'
+          desc: 'Return deployments finished after the specified ISO 8601 date, such as `2019-03-15T08:00:00Z`. ' \
+            'Requires `order_by=finished_at` and `status=success`. ' \
+            'Cannot be combined with `updated_after` or `updated_before`.'
 
         optional :finished_before,
           type: DateTime,
-          desc: 'Return deployments finished before the specified date. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`)'
+          desc: 'Return deployments finished before the specified ISO 8601 date, such as `2019-03-15T08:00:00Z`. ' \
+            'Requires `order_by=finished_at` and `status=success`. ' \
+            'Cannot be combined with `updated_after` or `updated_before`.'
 
         optional :environment,
           type: String,
-          desc: 'The name of the environment to filter deployments by'
+          desc: 'Name of the [environment](https://docs.gitlab.com/ci/environments/) to filter deployments by.'
 
         optional :status,
           type: String,
           values: Deployment.statuses.keys,
-          desc: 'The status to filter deployments by. One of `created`, `running`, `success`, `failed`, `canceled`, or `blocked`'
+          desc: 'Filter deployments by status.'
       end
 
+      route_setting :mcp,
+        tool_name: :list_deployments,
+        toolset: :ci,
+        params: [
+          :id, :environment, :status, :order_by, :sort, :updated_after, :updated_before,
+          :finished_after, :finished_before, :page, :per_page
+        ],
+        response_fields: MCP_DEPLOYMENT_FIELDS,
+        annotations: { title: 'List deployments', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+        resource_name: "project"
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :read_deployment, boundary_type: :project,
         job_token_policies: :read_deployments,
@@ -84,7 +119,8 @@ module API
       end
 
       desc 'Retrieve a deployment' do
-        detail 'Retrieves a specified deployment.'
+        detail 'Retrieves a specified deployment. When multiple approval rules are configured, the response ' \
+          'includes the `approval_summary` property.'
         success Entities::DeploymentExtended
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -93,8 +129,15 @@ module API
         tags deployments_tags
       end
       params do
-        requires :deployment_id, type: Integer, desc: 'The ID of the deployment'
+        requires :deployment_id, type: Integer, desc: 'ID of the deployment.'
       end
+      route_setting :mcp,
+        tool_name: :get_deployment,
+        toolset: :ci,
+        params: [:id, :deployment_id],
+        response_fields: MCP_DEPLOYMENT_DETAIL_FIELDS,
+        annotations: { title: 'Get deployment', readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+        resource_name: "deployment"
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :read_deployment, boundary_type: :project,
         job_token_policies: :read_deployments,
@@ -104,11 +147,12 @@ module API
 
         deployment = user_project.deployments.find(params[:deployment_id])
 
-        present deployment, with: Entities::DeploymentExtended
+        present deployment, with: Entities::DeploymentExtended, current_user: current_user
       end
 
       desc 'Create a deployment' do
-        detail 'Creates a deployment.'
+        detail 'Creates a deployment. The response includes the `approvals` and `pending_approval_count` ' \
+          'properties.'
         success Entities::DeploymentExtended
         failure [
           { code: 400, message: 'Bad request' },
@@ -121,25 +165,25 @@ module API
         requires :environment,
           type: String,
           allow_blank: false,
-          desc: 'The name of the environment to create the deployment for'
+          desc: 'Name of the [environment](https://docs.gitlab.com/ci/environments/) to create the deployment for.'
 
         requires :sha,
           type: String,
           allow_blank: false,
-          desc: 'The SHA of the commit that is deployed'
+          desc: 'SHA of the commit that is deployed.'
 
         requires :ref,
           type: String,
           allow_blank: false,
-          desc: 'The name of the branch or tag that is deployed'
+          desc: 'Name of the branch or tag that is deployed.'
 
         requires :tag,
           type: Boolean,
-          desc: 'A boolean that indicates if the deployed ref is a tag (`true`) or not (`false`)'
+          desc: 'If `true`, the deployed ref is a tag.'
 
         requires :status,
           type: String,
-          desc: 'The status of the deployment that is created. One of `running`, `success`, `failed`, or `canceled`',
+          desc: 'Status of the deployment that is created.',
           values: %w[running success failed canceled]
       end
       route_setting :authentication, job_token_allowed: true
@@ -150,15 +194,16 @@ module API
         authorize!(:create_environment, user_project)
 
         render_api_error!({ sha: ["The commit does not exist"] }, 400) unless user_project.commit(declared_params[:sha])
-        render_api_error!({ ref: ["The branch or tag does not exist"] }, 400) unless user_project.commit(declared_params[:ref])
+
+        unless user_project.commit(declared_params[:ref])
+          render_api_error!({ ref: ["The branch or tag does not exist"] }, 400)
+        end
 
         environment = user_project
           .environments
           .find_or_create_by_name(params[:environment])
 
-        unless environment.persisted?
-          render_validation_error!(environment)
-        end
+        render_validation_error!(environment) unless environment.persisted?
 
         authorize!(:create_deployment, environment)
 
@@ -175,7 +220,8 @@ module API
       end
 
       desc 'Update a deployment' do
-        detail 'Updates a specified deployment.'
+        detail 'Updates a specified deployment. The response includes the `approvals` and ' \
+          '`pending_approval_count` properties.'
         success Entities::DeploymentExtended
         failure [
           { code: 400, message: 'Bad request' },
@@ -188,7 +234,7 @@ module API
       params do
         requires :status,
           type: String,
-          desc: 'The new status of the deployment. One of `running`, `success`, `failed`, or `canceled`',
+          desc: 'New status of the deployment.',
           values: %w[running success failed canceled]
       end
       route_setting :authentication, job_token_allowed: true
@@ -199,9 +245,7 @@ module API
 
         authorize!(:update_deployment, deployment)
 
-        if deployment.deployable
-          forbidden!('Deployments created using GitLab CI can not be updated using the API')
-        end
+        forbidden!('Deployments created using GitLab CI can not be updated using the API') if deployment.deployable
 
         service = ::Deployments::UpdateService.new(deployment, declared_params)
 
@@ -223,31 +267,28 @@ module API
         tags deployments_tags
       end
       params do
-        requires :deployment_id, type: Integer, desc: 'The ID of the deployment'
+        requires :deployment_id, type: Integer, desc: 'ID of the deployment.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :delete_deployment, boundary_type: :project,
         job_token_policies: :admin_deployments
       delete ':id/deployments/:deployment_id' do
-        check_rate_limit!(:deployment_delete, scope: current_user)
+        check_rate_limit!(:deployment_delete, scope: { user: current_user })
 
         deployment = user_project.deployments.find(params[:deployment_id])
 
-        authorize!(:destroy_deployment, deployment)
+        authorize!(:delete_deployment, deployment)
 
         destroy_conditionally!(deployment) do
           result = ::Ci::Deployments::DestroyService.new(user_project, current_user).execute(deployment)
 
-          if result[:status] == :error
-            render_api_error!(result[:message], result[:http_status] || 400)
-          end
+          render_api_error!(result[:message], result[:http_status] || 400) if result[:status] == :error
         end
       end
 
-      helpers Helpers::MergeRequestsHelpers
-
       desc 'List all merge requests associated with a deployment' do
-        detail 'Lists all merge requests shipped with a specified deployment.'
+        detail 'Lists all merge requests shipped with a specified deployment. Not all deployments can be ' \
+          'associated with merge requests.'
         success Entities::MergeRequestBasic
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -259,7 +300,7 @@ module API
       params do
         use :pagination
 
-        requires :deployment_id, type: Integer, desc: 'The ID of the deployment'
+        requires :deployment_id, type: Integer, desc: 'ID of the deployment.'
 
         use :merge_requests_base_params
       end
@@ -273,7 +314,7 @@ module API
         mr_params = declared_params.merge(deployment_id: params[:deployment_id])
         merge_requests = MergeRequestsFinder.new(current_user, mr_params).execute
 
-        present paginate(merge_requests), { with: Entities::MergeRequestBasic, current_user: current_user }
+        present paginate(merge_requests), with: Entities::MergeRequestBasic, current_user: current_user
       end
     end
   end

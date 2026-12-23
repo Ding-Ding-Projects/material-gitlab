@@ -5,7 +5,7 @@ import RunnerSingleStat from '~/ci/runner/components/stat/runner_single_stat.vue
 import { INSTANCE_TYPE } from '~/ci/runner/constants';
 import { UPGRADE_STATUS_AVAILABLE, UPGRADE_STATUS_RECOMMENDED } from 'ee/ci/runner/constants';
 
-describe('RunnerStats', () => {
+describe('RunnerUpgradeStatusStats', () => {
   let wrapper;
 
   const findRunnerSingleStatAt = (i) => wrapper.findAllComponents(RunnerSingleStat).at(i);

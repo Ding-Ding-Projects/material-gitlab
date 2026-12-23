@@ -11,6 +11,7 @@ module Types
       SHELL_SCRIPT_TEMPLATE_PATH = 'ee/lib/api/templates/gke_integration_grit_provisioning_setup.sh.erb'
 
       authorize :read_runner_gke_provisioning_info
+      authorize_granular_token parent_authorizes: :read_runner_gke_provisioning_info
 
       field :project_setup_shell_script, GraphQL::Types::String, null: true,
         description: 'Instructions for setting up a Google Cloud project.'

@@ -11,7 +11,7 @@ module Security
 
       idempotent!
       data_consistency :sticky
-      feature_category :security_policy_management
+      feature_category :security_testing_configuration
       deduplicate :until_executing, including_scheduled: true
 
       def perform(scan_profile_ids, namespace_id = nil)

@@ -2,9 +2,12 @@
 
 module Releases
   class CreateEvidenceService
+    attr_reader :size_limit
+
     def initialize(release, pipeline: nil)
       @release = release
       @pipeline = pipeline
+      @size_limit = ::Releases::EvidenceSizeLimit.new(release, pipeline: pipeline)
     end
 
     def execute
@@ -23,7 +26,9 @@ module Releases
     attr_reader :release, :pipeline
 
     def evidence_options
-      {}
+      return {} unless size_limit.enabled?
+
+      { milestone_issues: size_limit.milestone_issues }
     end
   end
 end

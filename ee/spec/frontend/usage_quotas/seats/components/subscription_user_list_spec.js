@@ -29,6 +29,7 @@ import RemoveBillableMemberModal from 'ee/usage_quotas/seats/components/remove_b
 import waitForPromises from 'helpers/wait_for_promises';
 import * as GroupsApi from 'ee/api/groups_api';
 import { createAlert } from '~/alert';
+import { HTTP_STATUS_TOO_MANY_REQUESTS } from '~/lib/utils/http_status';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 jest.mock('~/alert');
@@ -117,7 +118,7 @@ describe('SubscriptionUserList', () => {
       tooltip: emailWrapper.find('span').attributes('title'),
       removeUserButtonExists: extendedRowWrapper.findByTestId('remove-user').exists(),
       removeUserButtonDisabled:
-        extendedRowWrapper.findByTestId('remove-user').attributes('disabled') === 'disabled',
+        extendedRowWrapper.findByTestId('remove-user').attributes('aria-disabled') === 'true',
       removeUserButtonTooltip: extendedRowWrapper.findByTestId('remove-user-tooltip').exists()
         ? extendedRowWrapper.findByTestId('remove-user-tooltip').text()
         : undefined,
@@ -294,11 +295,13 @@ describe('SubscriptionUserList', () => {
       });
 
       it('disables the related remove button', () => {
-        expect(findAllRemoveUserItems().at(selectedItem).attributes().disabled).toBe('disabled');
+        expect(findAllRemoveUserItems().at(selectedItem).attributes()['aria-disabled']).toBe(
+          'true',
+        );
       });
 
       it('does not disable unrelated remove button', () => {
-        expect(findAllRemoveUserItems().at(2).attributes().disabled).toBeUndefined();
+        expect(findAllRemoveUserItems().at(2).attributes()['aria-disabled']).toBeUndefined();
       });
 
       it('shows a tooltip for related users', () => {
@@ -326,11 +329,13 @@ describe('SubscriptionUserList', () => {
       });
 
       it('disables the related remove button', () => {
-        expect(findAllRemoveUserItems().at(selectedItem).attributes().disabled).toBe('disabled');
+        expect(findAllRemoveUserItems().at(selectedItem).attributes()['aria-disabled']).toBe(
+          'true',
+        );
       });
 
       it('does not disable unrelated remove button', () => {
-        expect(findAllRemoveUserItems().at(3).attributes().disabled).toBeUndefined();
+        expect(findAllRemoveUserItems().at(3).attributes()['aria-disabled']).toBeUndefined();
       });
 
       it('shows a tooltip for related users', () => {
@@ -354,7 +359,9 @@ describe('SubscriptionUserList', () => {
         });
 
         it('does not disable the related remove button', () => {
-          expect(findAllRemoveUserItems().at(selectedItem).attributes().disabled).toBeUndefined();
+          expect(
+            findAllRemoveUserItems().at(selectedItem).attributes()['aria-disabled'],
+          ).toBeUndefined();
         });
 
         it('removes the local storage key', () => {
@@ -370,7 +377,9 @@ describe('SubscriptionUserList', () => {
         });
 
         it('does not disable the related remove button', () => {
-          expect(findAllRemoveUserItems().at(selectedItem).attributes().disabled).toBeUndefined();
+          expect(
+            findAllRemoveUserItems().at(selectedItem).attributes()['aria-disabled'],
+          ).toBeUndefined();
         });
       });
 
@@ -382,7 +391,9 @@ describe('SubscriptionUserList', () => {
         });
 
         it('does not disable the related remove button', () => {
-          expect(findAllRemoveUserItems().at(selectedItem).attributes().disabled).toBeUndefined();
+          expect(
+            findAllRemoveUserItems().at(selectedItem).attributes()['aria-disabled'],
+          ).toBeUndefined();
         });
       });
 
@@ -395,7 +406,9 @@ describe('SubscriptionUserList', () => {
         });
 
         it('does not disable any remove button', () => {
-          expect(findAllRemoveUserItems().at(selectedItem).attributes().disabled).toBeUndefined();
+          expect(
+            findAllRemoveUserItems().at(selectedItem).attributes()['aria-disabled'],
+          ).toBeUndefined();
         });
       });
     });
@@ -452,15 +465,14 @@ describe('SubscriptionUserList', () => {
     });
 
     describe('members details always shown', () => {
-      it.each`
+      describe.each`
         membershipType
         ${'project_invite'}
         ${'group_invite'}
         ${'project_member'}
         ${'group_member'}
-      `(
-        'when membershipType is $membershipType, shouldShowDetails will be true',
-        ({ membershipType }) => {
+      `('when membershipType is $membershipType', ({ membershipType }) => {
+        it('shouldShowDetails will be true', () => {
           mockTableItems.forEach((item) => {
             const detailsExpandButtons = findTable().find(
               `[data-testid="toggle-seat-usage-details-${item.id}"]`,
@@ -470,8 +482,8 @@ describe('SubscriptionUserList', () => {
               expect(detailsExpandButtons.exists()).toBe(true);
             }
           });
-        },
-      );
+        });
+      });
     });
   });
 
@@ -482,7 +494,7 @@ describe('SubscriptionUserList', () => {
 
     it('input event changes search property', async () => {
       billableMembersMockHandler.mockClear();
-      findSearchAndSortBar().vm.$emit('onFilter', 'search string');
+      findSearchAndSortBar().vm.$emit('on-filter', 'search string');
       await nextTick();
       expect(billableMembersMockHandler).toHaveBeenCalledWith(
         expect.any(Object),
@@ -505,14 +517,18 @@ describe('SubscriptionUserList', () => {
   describe('remove billable members modal', () => {
     beforeEach(() => createComponent());
     describe('removing billable member', () => {
-      it('renders an alert when request succeed', async () => {
-        GroupsApi.removeBillableMemberFromGroup.mockResolvedValueOnce();
+      describe('when request succeed', () => {
+        beforeEach(async () => {
+          GroupsApi.removeBillableMemberFromGroup.mockResolvedValueOnce();
+          await findRemoveBillableMemberModal().vm.$emit('remove-billable-member', 2);
+        });
 
-        await findRemoveBillableMemberModal().vm.$emit('remove-billable-member', 2);
-        expect(createAlert).toHaveBeenCalledWith({
-          message:
-            'User successfully scheduled for removal. This process might take some time. Refresh the page to see the changes.',
-          variant: 'success',
+        it('renders an alert', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message:
+              'User successfully scheduled for removal. This process might take some time. Refresh the page to see the changes.',
+            variant: 'success',
+          });
         });
       });
     });
@@ -530,15 +546,43 @@ describe('SubscriptionUserList', () => {
   });
 
   describe('Error handling', () => {
-    const ERROR = new Error('error');
+    describe('when the request fails', () => {
+      const ERROR = new Error('error');
 
-    beforeEach(() => {
-      billableMembersMockHandler.mockRejectedValue(ERROR);
-      return createComponent();
+      beforeEach(() => {
+        billableMembersMockHandler.mockRejectedValue(ERROR);
+        return createComponent();
+      });
+
+      it('shows an error alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while loading billable members list.',
+        });
+      });
+
+      it('logs the error to Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(ERROR);
+      });
     });
 
-    it('logs the error to Sentry', () => {
-      expect(Sentry.captureException).toHaveBeenCalledWith(ERROR);
+    describe('when the request is rate limited', () => {
+      beforeEach(() => {
+        const error = new Error('Request failed with status code 429');
+        error.response = { status: HTTP_STATUS_TOO_MANY_REQUESTS };
+
+        billableMembersMockHandler.mockRejectedValue(error);
+        return createComponent();
+      });
+
+      it('shows a rate limit alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'This endpoint has been requested too many times. Try again later.',
+        });
+      });
+
+      it('does not log the error to Sentry', () => {
+        expect(Sentry.captureException).not.toHaveBeenCalled();
+      });
     });
   });
 });

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DiffNotePosition, type: :model, feature_category: :code_review_workflow do
+RSpec.describe DiffNotePosition, feature_category: :code_review_workflow do
   let(:diff_position) { build(:diff_position) }
   let(:line_code) { 'bd4b7bfff3a247ccf6e3371c41ec018a55230bcc_534_521' }
 
@@ -24,7 +24,7 @@ RSpec.describe DiffNotePosition, type: :model, feature_category: :code_review_wo
       let(:diff_note_position) { note.diff_note_positions.first }
       let(:params) { { diff_type: :head, line_code: line_code, position: diff_position } }
 
-      context 'does not have a diff note position' do
+      context 'when note does not have a diff note position' do
         it 'creates a diff note position' do
           described_class.create_or_update_for(note, params)
 
@@ -50,7 +50,7 @@ RSpec.describe DiffNotePosition, type: :model, feature_category: :code_review_wo
         end
       end
 
-      context 'has a diff note position' do
+      context 'when note has a diff note position' do
         it 'updates the existing diff note position' do
           create(:diff_note_position, note: note)
           described_class.create_or_update_for(note, params)

@@ -23,7 +23,7 @@ RSpec.describe DependencyManagement::SecurityUpdate::UserClosedRemediationsFinde
 
   def create_remediation_mr(
     source_branch: 'dependency-management/rails-6.x', state: :closed, author: service_account, closed_by: nil)
-    create(:merge_request, state, :with_closed_by,
+    create(:merge_request, :skip_diff_creation, state, :with_closed_by,
       target_project: project, source_project: project, author: author,
       source_branch: source_branch, target_branch: 'main', skip_branch_existence_check: true,
       closed_by: closed_by)

@@ -8,12 +8,12 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
   let_it_be(:project1) { create(:project, group: group) }
   let_it_be(:project2) { create(:project, group: group) }
 
-  subject { described_class.new(parent, user, params).execute(type) }
+  subject(:bulk_update_result) { described_class.new(parent, user, params).execute(type) }
 
   shared_examples 'updates issuables attribute' do |attribute|
     it 'succeeds and returns the correct number of issuables updated' do
-      expect(subject.success?).to be_truthy
-      expect(subject.payload[:count]).to eq(issuables.count)
+      expect(bulk_update_result.success?).to be_truthy
+      expect(bulk_update_result.payload[:count]).to eq(issuables.count)
       issuables.each do |issuable|
         expect(issuable.reload.send(attribute)).to eq(new_value)
       end
@@ -23,7 +23,7 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
   shared_examples 'does not update issuables attribute' do |attribute|
     it 'does not update attribute' do
       issuables.each do |issuable|
-        expect { subject }.not_to change { issuable.send(attribute) }
+        expect { bulk_update_result }.not_to change { issuable.send(attribute) }
       end
     end
   end
@@ -41,7 +41,7 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
       group.add_reporter(user)
     end
 
-    context 'updating health status and epic' do
+    context 'when updating health status and epic' do
       let(:params) do
         {
           issuable_ids: issuables.map(&:id),
@@ -56,8 +56,8 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
         end
 
         it 'succeeds and returns the correct number of issuables updated' do
-          expect(subject.success?).to be_truthy
-          expect(subject.payload[:count]).to eq(issuables.count)
+          expect(bulk_update_result.success?).to be_truthy
+          expect(bulk_update_result.payload[:count]).to eq(issuables.count)
           issuables.each do |issuable|
             issuable.reload
             expect(issuable.health_status).to eq('on_track')
@@ -65,12 +65,26 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
           end
         end
 
+        context 'with the add children rate limit' do
+          it 'assigns the epic to every issue without checking the add children rate limit' do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+              .with(WorkItems::Callbacks::Hierarchy::ADD_CHILDREN_RATE_LIMIT_KEY, any_args)
+
+            expect(bulk_update_result.success?).to be_truthy
+            expect(bulk_update_result.payload[:count]).to eq(issuables.count)
+            issuables.each do |issuable|
+              expect(issuable.reload.epic).to eq(epic)
+            end
+          end
+        end
+
         context "when params value is '0'" do
           let(:params) { { issuable_ids: issuables.map(&:id), health_status: '0', epic_id: '0' } }
 
           it 'succeeds and remove values' do
-            expect(subject.success?).to be_truthy
-            expect(subject.payload[:count]).to eq(issuables.count)
+            expect(bulk_update_result.success?).to be_truthy
+            expect(bulk_update_result.payload[:count]).to eq(issuables.count)
             issuables.each do |issuable|
               issuable.reload
               expect(issuable.health_status).to be_nil
@@ -89,9 +103,9 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
           end
 
           it 'returns error' do
-            expect(subject.message).to eq('Epic not found for given params')
-            expect(subject.status).to eq(:error)
-            expect(subject.http_status).to eq(422)
+            expect(bulk_update_result.message).to eq('Epic not found for given params')
+            expect(bulk_update_result.status).to eq(:error)
+            expect(bulk_update_result.http_status).to eq(422)
           end
         end
       end
@@ -139,7 +153,7 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
         end
       end
 
-      context 'at group level' do
+      context 'when at group level' do
         let_it_be(:group) { create(:group, reporters: user) }
         let_it_be(:iteration) { create(:iteration, iterations_cadence: create(:iterations_cadence, group: group)) }
         let_it_be(:project)   { create(:project, group: group) }
@@ -154,7 +168,7 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
         end
       end
 
-      context 'at project level' do
+      context 'when at project level' do
         let_it_be(:group) { create(:group) }
         let_it_be(:project) { create(:project, group: group) }
         let_it_be(:issuables) { [create(:issue, project: project)] }
@@ -185,8 +199,8 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
 
       context "for system defined statuses" do
         it 'succeeds and returns the correct number of issuables updated' do
-          expect(subject.success?).to be_truthy
-          expect(subject.payload[:count]).to eq(issuables.count)
+          expect(bulk_update_result.success?).to be_truthy
+          expect(bulk_update_result.payload[:count]).to eq(issuables.count)
           issuables.each do |issuable|
             expect(issuable.reload.current_status.status).to eq(status)
           end
@@ -210,8 +224,8 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
           let(:status) { custom_status }
 
           it 'succeeds and returns the correct number of issuables updated' do
-            expect(subject.success?).to be_truthy
-            expect(subject.payload[:count]).to eq(issuables.count)
+            expect(bulk_update_result.success?).to be_truthy
+            expect(bulk_update_result.payload[:count]).to eq(issuables.count)
             issuables.each do |issuable|
               expect(issuable.reload.current_status.status).to eq(status)
             end
@@ -224,8 +238,8 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
             let(:issuables) { updatable_issues + non_updatable_issues }
 
             it 'succeeds and updates only the updatable issues' do
-              expect(subject.success?).to be_truthy
-              expect(subject.payload[:count]).to eq(issuables.count)
+              expect(bulk_update_result.success?).to be_truthy
+              expect(bulk_update_result.payload[:count]).to eq(issuables.count)
               updatable_issues.each do |issuable|
                 expect(issuable.reload.current_status.status).to eq(status)
               end
@@ -239,8 +253,8 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
 
         context "when status param is a system defined status" do
           it 'returns an error' do
-            expect(subject.success?).to be_falsey
-            expect(subject.message).to eq('Status not found for given params')
+            expect(bulk_update_result.success?).to be_falsey
+            expect(bulk_update_result.message).to eq('Status not found for given params')
           end
         end
       end
@@ -262,6 +276,30 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
 
     before do
       stub_licensed_features(epics: true)
+    end
+
+    context 'with the work item update limit', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      let_it_be(:new_label) { create(:group_label, group: group) }
+
+      let(:issuables) { [epic1, epic2] }
+      let(:params) { { issuable_ids: issuables.map(&:id).join(','), add_label_ids: [new_label.id] } }
+
+      before do
+        stub_application_setting(work_item_update_limit: 5)
+      end
+
+      it 'charges one unit per epic once for the batch' do
+        expect(bulk_update_result).to be_success
+        expect(bulk_update_result.payload[:count]).to eq(2)
+        expect(issuables.map { |epic| epic.reload.labels }).to all(include(new_label))
+
+        # Two epics use two of the five updates, so three more calls pass and the fourth is throttled.
+        throttled = Array.new(4) do
+          ::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: user })
+        end
+
+        expect(throttled).to eq([false, false, false, true])
+      end
     end
 
     describe 'updating labels' do
@@ -287,8 +325,8 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
           let(:epic1) { create(:epic, group: group, labels: [label1, label4]) }
 
           it 'keeps existing labels' do
-            expect(subject.success?).to be_truthy
-            expect(subject.payload[:count]).to eq(issuables.count)
+            expect(bulk_update_result.success?).to be_truthy
+            expect(bulk_update_result.payload[:count]).to eq(issuables.count)
 
             expect(epic1.reload.labels).to contain_exactly(label4, label2, label3)
             expect(epic2.reload.labels).to contain_exactly(label2, label3)
@@ -316,8 +354,8 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
             expect(epic2.reload.labels).to match_array([label1, label3])
 
             # bulk update
-            expect(subject.success?).to be_truthy
-            expect(subject.payload[:count]).to eq(issuables.count)
+            expect(bulk_update_result.success?).to be_truthy
+            expect(bulk_update_result.payload[:count]).to eq(issuables.count)
 
             expect(epic1.reload.labels).to contain_exactly(label4)
             expect(epic2.reload.labels).to contain_exactly(label3, label4)
@@ -339,8 +377,8 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
         let(:params) { { issuable_ids: [epic1.id, epic3.id, outer_epic.id], add_label_ids: [label3.id] } }
 
         it 'updates epics that belong to the parent group or descendants' do
-          expect(subject.success?).to be_truthy
-          expect(subject.payload[:count]).to eq(2)
+          expect(bulk_update_result.success?).to be_truthy
+          expect(bulk_update_result.payload[:count]).to eq(2)
 
           expect(epic1.reload.labels).to eq([label1, label3])
           expect(epic3.reload.labels).to eq([label1, label3])

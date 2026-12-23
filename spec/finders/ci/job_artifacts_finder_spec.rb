@@ -10,13 +10,13 @@ RSpec.describe Ci::JobArtifactsFinder do
       create(:ci_build, :artifacts, project: project)
     end
 
-    subject { described_class.new(project, params).execute }
+    subject(:execute) { described_class.new(project, params).execute }
 
     context 'with empty params' do
       let(:params) { {} }
 
       it 'returns all artifacts belonging to the project' do
-        expect(subject).to contain_exactly(*project.job_artifacts)
+        expect(execute).to match_array(project.job_artifacts)
       end
     end
 
@@ -24,7 +24,7 @@ RSpec.describe Ci::JobArtifactsFinder do
       let(:params) { { sort: 'size_desc' } }
 
       it 'sorts the artifacts' do
-        expect(subject).to eq(project.job_artifacts.order_by('size_desc'))
+        expect(execute).to eq(project.job_artifacts.order_by('size_desc'))
       end
     end
   end

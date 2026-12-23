@@ -28,7 +28,7 @@ RSpec.describe Security::ApprovalPolicySource, feature_category: :security_polic
   end
 
   describe 'source routing' do
-    context 'when approval_policy_rule is present and flag is enabled' do
+    context 'when approval_policy_rule is present' do
       subject(:source) { build_source(approval_policy_rule: approval_policy_rule) }
 
       it 'forwards delegated calls to approval_policy_rule' do
@@ -42,22 +42,13 @@ RSpec.describe Security::ApprovalPolicySource, feature_category: :security_polic
       end
     end
 
-    context 'when flag is disabled' do
-      before do
-        stub_feature_flags(deprecate_scan_result_policies: false)
-      end
+    context 'when only scan_result_policy_read is present' do
+      subject(:source) { build_source(scan_result_policy_read: scan_result_policy_read) }
 
-      subject(:source) do
-        build_source(
-          approval_policy_rule: approval_policy_rule,
-          scan_result_policy_read: scan_result_policy_read
-        )
-      end
+      it 'falls back to scan_result_policy_read for delegated calls' do
+        expect(scan_result_policy_read).to receive(:bot_message_disabled?).and_return(true)
 
-      it 'forwards delegated calls to scan_result_policy_read' do
-        expect(scan_result_policy_read).to receive(:fail_open?).and_return(false)
-
-        expect(source.fail_open?).to be(false)
+        expect(source.bot_message_disabled?).to be(true)
       end
 
       it 'resolves via scan_result_policy_read' do
@@ -66,13 +57,17 @@ RSpec.describe Security::ApprovalPolicySource, feature_category: :security_polic
       end
     end
 
-    context 'when only scan_result_policy_read is present (flag on)' do
-      subject(:source) { build_source(scan_result_policy_read: scan_result_policy_read) }
+    context 'when both sources are present' do
+      subject(:source) do
+        build_source(approval_policy_rule: approval_policy_rule, scan_result_policy_read: scan_result_policy_read)
+      end
 
-      it 'forwards delegated calls to scan_result_policy_read' do
-        expect(scan_result_policy_read).to receive(:bot_message_disabled?).and_return(true)
+      it 'prefers approval_policy_rule over scan_result_policy_read' do
+        expect(approval_policy_rule).to receive(:fail_open?).and_return(true)
+        expect(scan_result_policy_read).not_to receive(:fail_open?)
 
-        expect(source.bot_message_disabled?).to be(true)
+        expect(source.fail_open?).to be(true)
+        expect(source.resolved_approval_policy_rule).to eq(approval_policy_rule)
       end
     end
   end
@@ -118,7 +113,7 @@ RSpec.describe Security::ApprovalPolicySource, feature_category: :security_polic
       expect(source.licenses).to eq({})
     end
 
-    it 'delegates license_states and licenses to approval_policy_rule when flag is on' do
+    it 'delegates license_states and licenses to approval_policy_rule' do
       source = build_source(approval_policy_rule: approval_policy_rule)
 
       expect(approval_policy_rule).to receive(:license_states).and_return(%w[newly_detected])
@@ -138,8 +133,7 @@ RSpec.describe Security::ApprovalPolicySource, feature_category: :security_polic
       source.custom_roles
     end
 
-    it 'returns scan_result_policy_read values when flag is disabled' do
-      stub_feature_flags(deprecate_scan_result_policies: false)
+    it 'falls back to scan_result_policy_read values when approval_policy_rule is absent' do
       srp = create(:scan_result_policy_read,
         project: project,
         security_orchestration_policy_configuration: policy_configuration,
@@ -227,6 +221,24 @@ RSpec.describe Security::ApprovalPolicySource, feature_category: :security_polic
 
     it 'returns nil when no source rule is available' do
       expect(build_source.scanner_configurations).to be_nil
+    end
+
+    context 'with dependency settings' do
+      subject(:scanner_configurations) do
+        build_source(approval_policy_rule: approval_policy_rule).scanner_configurations
+      end
+
+      let(:scanners) { ['sast', { type: 'dependency_scanning', dependency_change: 'introduced' }] }
+
+      before do
+        rule_obj = Security::ScanResultPolicies::Rule.new({ type: 'scan_finding', scanners: scanners })
+        allow(approval_policy_rule).to receive(:rule).and_return(rule_obj)
+      end
+
+      it 'includes the settings' do
+        expect(scanner_configurations).to include(a_hash_including(type: 'dependency_scanning',
+          dependency_change: 'introduced'))
+      end
     end
   end
 end

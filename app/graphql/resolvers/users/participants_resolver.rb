@@ -5,7 +5,7 @@ module Resolvers
     class ParticipantsResolver < BaseResolver
       type Types::UserType.connection_type, null: true
 
-      def resolve(**args)
+      def resolve(**_args)
         object.participants(current_user)
       end
     end

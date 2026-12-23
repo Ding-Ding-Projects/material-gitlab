@@ -3,6 +3,7 @@ import { buildClient } from '~/observability/client';
 import LogsList from './list/logs_list.vue';
 
 export default {
+  name: 'LogsListIndex',
   components: {
     LogsList,
   },

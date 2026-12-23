@@ -4,19 +4,27 @@ import {
   saveSessionStorageValue,
   removeSessionStorageValue,
 } from '~/lib/utils/local_storage';
-import { CHAT_MODES } from '~/super_sidebar/constants';
-import { duoChatGlobalState } from '~/super_sidebar/state';
-import { AGENTIC_CHAT_NEW_ROUTE, CLASSIC_CHAT_NEW_ROUTE, ROUTE_TO_TAB } from '../router/constants';
-import { getDefaultRouteForTab } from '../router/utils';
+import { CHAT_MODES, duoChatGlobalState } from 'ee/ai/state';
+import {
+  AGENTIC_CHAT_NEW_ROUTE,
+  CLASSIC_CHAT_NEW_ROUTE,
+  MAX_HISTORY_STACK_SIZE,
+  MFE_POC_NEW_ROUTE,
+  ROUTE_TO_TAB,
+} from '../router/constants';
+import { getDefaultRouteForTab } from '../router/default_route';
 import { safeRouterPush } from './router_utils';
 
 // Routes that trigger side-effects (e.g. creating a new chat session) and
 // must not be replayed when restoring the history stack on a fresh page load.
-const TRANSIENT_ROUTES = new Set([AGENTIC_CHAT_NEW_ROUTE, CLASSIC_CHAT_NEW_ROUTE]);
+const TRANSIENT_ROUTES = new Set([
+  AGENTIC_CHAT_NEW_ROUTE,
+  CLASSIC_CHAT_NEW_ROUTE,
+  MFE_POC_NEW_ROUTE,
+]);
 
 const BASE_STORAGE_KEY = 'duo_agents_platform_last_route';
 const BASE_HISTORY_STACK_KEY = 'duo_agents_platform_history_stack';
-const MAX_HISTORY_STACK_SIZE = 200;
 
 export const getStorageKey = (context) =>
   context ? `${BASE_STORAGE_KEY}_${context}` : BASE_STORAGE_KEY;
@@ -43,7 +51,7 @@ export const getHistoryStackKey = (context) =>
   context ? `${BASE_HISTORY_STACK_KEY}_${context}` : BASE_HISTORY_STACK_KEY;
 
 /**
- * Pure data transform: reads the abstract router's in-memory history,
+ * Pure data transform: reads the router's navigation history mirror,
  * drops forward-history (entries after `index`), caps at
  * MAX_HISTORY_STACK_SIZE (oldest dropped first), and returns an array
  * of serialisable { name, params } objects.
@@ -51,7 +59,7 @@ export const getHistoryStackKey = (context) =>
  * Returns an empty array when the history is missing or empty.
  */
 export const serializeHistoryStack = (router) => {
-  const { stack, index } = router.history ?? {};
+  const { stack, index } = router.navigationHistory ?? {};
 
   if (!Array.isArray(stack) || stack.length === 0) {
     return [];
@@ -110,14 +118,16 @@ export const getModeAwareDefaultRoute = ({ defaultRoute, isAgenticAvailable } = 
 };
 
 /**
- * Replays a serialized history stack through the router so
- * `router.back()` works after a page reload.
+ * Seeds prior history entries on the router without navigating and pushes only
+ * the stack tip, avoiding lazy route chunk waterfalls and intermediate flashes
+ * while preserving `router.back()` after a page reload.
  */
-const replayHistoryStack = async (router, stack) => {
-  for (const entry of stack) {
-    // eslint-disable-next-line no-await-in-loop
-    await safeRouterPush(router, entry, { component: 'NavigationState' });
-  }
+const restoreHistoryStack = async (router, stack) => {
+  const priorEntries = stack.slice(0, -1);
+  const tip = stack[stack.length - 1];
+
+  router.seedNavigationHistory?.(priorEntries);
+  await safeRouterPush(router, tip, { component: 'NavigationState' });
 };
 
 /**
@@ -127,9 +137,7 @@ const replayHistoryStack = async (router, stack) => {
  */
 const registerHistoryStackGuard = (router, historyKey) => {
   router.afterEach(() => {
-    if (window.gon?.features?.duoPanelHistoryStackPersistence) {
-      saveHistoryStack(router, historyKey);
-    }
+    saveHistoryStack(router, historyKey);
   });
 };
 
@@ -144,7 +152,6 @@ export const restoreLastRoute = async (router, options = {}) => {
     autoExpand = false,
   } = options;
   const key = storageKey || getStorageKey(context);
-  const isHistoryStackEnabled = Boolean(window.gon?.features?.duoPanelHistoryStackPersistence);
   const historyKey = getHistoryStackKey(context);
 
   const routeState = getLastRouteState(key);
@@ -158,51 +165,57 @@ export const restoreLastRoute = async (router, options = {}) => {
   if (shouldShowBlockedState && (autoExpand || hasNonDefaultSavedRoute)) {
     // Clear stale history stack so it is not replayed on the next load
     // when the blocked state may no longer apply.
-    if (isHistoryStackEnabled) {
-      removeSessionStorageValue(historyKey);
-    }
+    removeSessionStorageValue(historyKey);
     await safeRouterPush(router, { name: blockedRoute }, { component: 'NavigationState' });
     return;
   }
 
-  // When the feature flag is enabled, attempt to replay the full persisted
-  // history stack so router.back() works after a page reload.
-  if (isHistoryStackEnabled) {
-    const stack = getHistoryStack(historyKey);
-
-    // Only replay when the stack's tip matches the separately-persisted
-    // routeState. A mismatch means a full-page navigation occurred (e.g.
-    // switching projects) and the stack belongs to the previous page.
-    const lastEntry = stack.length > 0 ? stack[stack.length - 1] : null;
-    const isStackFresh =
-      lastEntry &&
-      routeState &&
-      lastEntry.name === routeState.name &&
-      isEqual(lastEntry.params || {}, routeState.params || {});
-
-    if (isStackFresh) {
-      try {
-        await replayHistoryStack(router, stack);
-      } catch {
-        removeSessionStorageValue(historyKey);
-        const fallback = getModeAwareDefaultRoute({ defaultRoute, isAgenticAvailable });
-        await safeRouterPush(router, { name: fallback }, { component: 'NavigationState' });
-      }
-      // Register the guard to persist the stack on every navigation and
-      // return — the replayed stack already positioned the router.
-      registerHistoryStackGuard(router, historyKey);
-      return;
-    }
-
-    // Stack is empty or stale — fall through to the normal route
-    // restoration below so that routeState / defaultRoute logic still
-    // applies, but register the guard so future navigations start being
-    // persisted.
-    if (lastEntry && !isStackFresh) {
-      removeSessionStorageValue(historyKey);
-    }
+  if (blockedRoute && !shouldShowBlockedState && routeState?.name === blockedRoute) {
+    clearRouteState(key);
+    removeSessionStorageValue(historyKey);
     registerHistoryStackGuard(router, historyKey);
+    const fallback = getModeAwareDefaultRoute({ defaultRoute, isAgenticAvailable });
+    await safeRouterPush(router, { name: fallback }, { component: 'NavigationState' });
+    return;
   }
+
+  // Attempt to replay the full persisted history stack so router.back()
+  // works after a page reload.
+  const stack = getHistoryStack(historyKey);
+
+  // Only replay when the stack's tip matches the separately-persisted
+  // routeState. A mismatch means a full-page navigation occurred (e.g.
+  // switching projects) and the stack belongs to the previous page.
+  const lastEntry = stack.length > 0 ? stack[stack.length - 1] : null;
+  const isStackFresh =
+    lastEntry &&
+    routeState &&
+    lastEntry.name === routeState.name &&
+    isEqual(lastEntry.params || {}, routeState.params || {});
+
+  if (isStackFresh) {
+    try {
+      await restoreHistoryStack(router, stack);
+    } catch {
+      router.seedNavigationHistory?.([]);
+      removeSessionStorageValue(historyKey);
+      const fallback = getModeAwareDefaultRoute({ defaultRoute, isAgenticAvailable });
+      await safeRouterPush(router, { name: fallback }, { component: 'NavigationState' });
+    }
+    // Register the guard to persist the stack on every navigation and
+    // return — the seeded history and tip navigation already positioned the router.
+    registerHistoryStackGuard(router, historyKey);
+    return;
+  }
+
+  // Stack is empty or stale — fall through to the normal route
+  // restoration below so that routeState / defaultRoute logic still
+  // applies, but register the guard so future navigations start being
+  // persisted.
+  if (lastEntry && !isStackFresh) {
+    removeSessionStorageValue(historyKey);
+  }
+  registerHistoryStackGuard(router, historyKey);
 
   if (routeState?.name === defaultRoute) {
     await safeRouterPush(router, routeState, { component: 'NavigationState' });

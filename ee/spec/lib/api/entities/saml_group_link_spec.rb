@@ -14,7 +14,7 @@ RSpec.describe ::API::Entities::SamlGroupLink, feature_category: :system_access 
         stub_licensed_features(custom_roles: true)
       end
 
-      it 'exposes the attributes', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/447505' do
+      it 'exposes the attributes', :aggregate_failures do
         expect(entity[:name]).to eq saml_group_link.saml_group_name
         expect(entity[:access_level]).to eq saml_group_link.access_level
         expect(entity[:member_role_id]).to eq saml_group_link.member_role_id
@@ -23,7 +23,7 @@ RSpec.describe ::API::Entities::SamlGroupLink, feature_category: :system_access 
     end
 
     context 'when custom roles are not enabled' do
-      it 'does not expose `member_role_id`', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/447507' do
+      it 'does not expose `member_role_id`' do
         expect(entity.keys).not_to include(:member_role_id)
       end
     end

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: Visual Studio Code、JetBrains IDE、Visual Studio、Eclipse、NeovimなどのGitLabエディタ拡張機能を構成します。
 title: エディタ拡張機能を設定する
 ---
@@ -50,7 +50,7 @@ GitLab Self-Managedでは、デフォルトでこの機能は使用できませ�
 
 デフォルトでは、パーソナルアクセストークンが有効になっている場合、任意のGitLab言語サーバーバージョンをGitLabインスタンスに接続できます。古いバージョンのクライアントからのリクエストをブロックするには、最小言語サーバーバージョンを構成します。許可されている最小言語サーバーバージョンより古いクライアントは、APIエラーを受け取ります。
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 

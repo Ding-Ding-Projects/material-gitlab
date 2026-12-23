@@ -1,23 +1,26 @@
 <script>
-import { GlCollapsibleListbox } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlCollapsibleListboxFooter } from '@gitlab/ui';
 import { debounce, isEmpty } from 'lodash-es';
 import { keysFor } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { sanitize, titleInLinkSafeHtmlConfig } from '~/lib/dompurify';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { __, sprintf } from '~/locale';
 import SafeHtml from '~/vue_shared/directives/safe_html';
+import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import WorkItemSidebarWidget from './work_item_sidebar_widget.vue';
 
 export default {
   name: 'WorkItemSidebarDropdownWidget',
   components: {
     GlCollapsibleListbox,
+    GlCollapsibleListboxFooter,
     WorkItemSidebarWidget,
   },
   directives: {
     SafeHtml,
   },
+  mixins: [glSlotsMixin],
   props: {
     canUpdate: {
       type: Boolean,
@@ -82,16 +85,6 @@ export default {
       required: false,
       default: false,
     },
-    infiniteScroll: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    infiniteScrollLoading: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
     clearSearchOnItemSelect: {
       type: Boolean,
       required: false,
@@ -123,14 +116,7 @@ export default {
       default: false,
     },
   },
-  emits: [
-    'bottomReached',
-    'dropdownHidden',
-    'dropdownShown',
-    'searchStarted',
-    'updateSelected',
-    'updateValue',
-  ],
+  emits: ['dropdown-hidden', 'dropdown-shown', 'search-started', 'update-selected', 'update-value'],
   data() {
     return {
       isEditing: false,
@@ -154,7 +140,7 @@ export default {
         : this.toggleDropdownText;
     },
     disableShortcuts() {
-      return shouldDisableShortcuts() || Object.keys(this.shortcut).length === 0;
+      return keyboardShortcutsDisabled() || Object.keys(this.shortcut).length === 0;
     },
     shortcutDescription() {
       return this.disableShortcuts ? null : this.shortcut.description;
@@ -188,7 +174,7 @@ export default {
   },
   methods: {
     setSearchKey(value) {
-      this.$emit('searchStarted', value);
+      this.$emit('search-started', value);
     },
     handleItemClick(item) {
       // Handle both single and multi-select cases
@@ -200,10 +186,10 @@ export default {
 
       this.localSelectedItem = finalValue;
       if (!this.multiSelect) {
-        this.$emit('updateValue', finalValue);
+        this.$emit('update-value', finalValue);
       } else {
         this.isDirty = true;
-        this.$emit('updateSelected', this.localSelectedItem);
+        this.$emit('update-selected', this.localSelectedItem);
         this.clearSearch();
       }
     },
@@ -214,19 +200,19 @@ export default {
       }
     },
     onListboxShown() {
-      this.$emit('dropdownShown');
+      this.$emit('dropdown-shown');
     },
     onListboxHide() {
       this.isEditing = false;
-      this.$emit('dropdownHidden');
+      this.$emit('dropdown-hidden');
       if (this.multiSelect && this.isDirty) {
-        this.$emit('updateValue', this.localSelectedItem);
+        this.$emit('update-value', this.localSelectedItem);
       }
     },
     unassignValue() {
       this.localSelectedItem = this.multiSelect ? [] : null;
       this.isEditing = false;
-      this.$emit('updateValue', this.localSelectedItem);
+      this.$emit('update-value', this.localSelectedItem);
     },
   },
   titleInLinkSafeHtmlConfig,
@@ -240,13 +226,13 @@ export default {
     :is-updating="updateInProgress"
     :tooltip-text="tooltipText"
     @start-editing="isEditing = true"
-    @stopEditing="isEditing = false"
+    @stop-editing="isEditing = false"
   >
     <template #title>
       {{ dropdownLabel }}
     </template>
     <template #content>
-      <slot v-if="hasValue" name="readonly"></slot>
+      <slot v-if="hasValue" name="readonly" />
       <slot v-else name="none">
         <span class="gl-text-subtle">{{ s__('WorkItem|None') }}</span>
       </slot>
@@ -262,7 +248,6 @@ export default {
           start-opened
           block
           is-check-centered
-          :infinite-scroll="infiniteScroll"
           :searching="loading"
           :header-text="headerText"
           :toggle-text="toggleText"
@@ -271,13 +256,11 @@ export default {
           :items="listItems"
           :selected="localSelectedItem"
           :reset-button-label="resetButton"
-          :infinite-scroll-loading="infiniteScrollLoading"
           @reset="unassignValue"
           @search="debouncedSearchKeyUpdate"
           @select="handleItemClick"
           @shown="onListboxShown"
           @hidden="onListboxHide"
-          @bottom-reached="$emit('bottomReached')"
         >
           <template #list-item="{ item }">
             <slot name="list-item" :item="item">
@@ -289,9 +272,9 @@ export default {
             </slot>
           </template>
           <template v-if="showFooter" #footer>
-            <div class="gl-border-t-1 gl-border-t-dropdown !gl-p-2 gl-border-t-solid">
-              <slot name="footer"></slot>
-            </div>
+            <gl-collapsible-listbox-footer>
+              <template v-if="glSlots().footer" #default><slot name="footer" /></template>
+            </gl-collapsible-listbox-footer>
           </template>
         </gl-collapsible-listbox>
       </slot>

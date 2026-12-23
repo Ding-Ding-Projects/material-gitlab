@@ -3,6 +3,7 @@ import { shallowMount, mount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
 import VueApollo from 'vue-apollo';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 import ExternalIssuesListRoot from 'ee/external_issues_list/components/external_issues_list_root.vue';
@@ -15,10 +16,9 @@ import {
   FILTERED_SEARCH_TERM,
   TOKEN_TYPE_LABEL,
 } from '~/vue_shared/components/filtered_search_bar/constants';
-import IssuableList from '~/vue_shared/issuable/list/components/issuable_list_root.vue';
+import IssuableList from '~/issuable/list/components/issuable_list_root.vue';
 import { i18n } from '~/work_items/list/constants';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 import {
   mockProvide,
@@ -27,11 +27,10 @@ import {
 } from '../mock_data';
 
 jest.mock('~/alert');
-jest.mock('~/vue_shared/issuable/list/constants', () => ({
+jest.mock('~/issuable/list/constants', () => ({
   DEFAULT_PAGE_SIZE: 2,
-  issuableListTabs: jest.requireActual('~/vue_shared/issuable/list/constants').issuableListTabs,
-  availableSortOptions: jest.requireActual('~/vue_shared/issuable/list/constants')
-    .availableSortOptions,
+  issuableListTabs: jest.requireActual('~/issuable/list/constants').issuableListTabs,
+  availableSortOptions: jest.requireActual('~/issuable/list/constants').availableSortOptions,
 }));
 jest.mock(
   '~/vue_shared/components/filtered_search_bar/tokens/label_token.vue',
@@ -269,20 +268,25 @@ describe('ExternalIssuesListRoot', () => {
           expect(wrapper.find('.issuable-info').text()).toContain(
             resolvedValue.data[0].references.relative,
           );
+          expect(wrapper.find('[data-testid="external-issues-logo"]').element.src).toContain(
+            mockProvide.externalIssuesLogo,
+          );
         });
 
-        it('renders issuable-list component with id when references is not present', async () => {
-          jest.spyOn(axios, 'get').mockResolvedValue({
-            ...resolvedValue,
-            data: [mockJiraIssueNoReference],
+        describe('when references is not present', () => {
+          beforeEach(async () => {
+            jest.spyOn(axios, 'get').mockResolvedValue({
+              ...resolvedValue,
+              data: [mockJiraIssueNoReference],
+            });
+            createComponent({ provide: provideWithDeployment, mountFn: mount });
+            await waitForPromises();
           });
 
-          createComponent({ provide: provideWithDeployment, mountFn: mount });
-          await waitForPromises();
-
-          // Since Jira transformer transforms references.relative into id, we can only test
-          // whether it exists.
-          expect(wrapper.find('.issuable-info').exists()).toBe(false);
+          // The Jira transformer turns references.relative into id, so only its absence can be checked.
+          it('renders issuable-list component with id', () => {
+            expect(wrapper.find('.issuable-info').exists()).toBe(false);
+          });
         });
       });
 
@@ -361,15 +365,15 @@ describe('ExternalIssuesListRoot', () => {
         mock.reset();
       });
 
-      it.each`
+      describe.each`
         scenario                              | issues                            | totalIssues | currentPageNum | hasNextPage | hasPreviousPage | shouldShowPaginationControls
         ${'returns no issues'}                | ${[]}                             | ${0}        | ${1}           | ${false}    | ${false}        | ${false}
         ${'returns issues on one page'}       | ${mockExternalIssues.slice(0, 2)} | ${2}        | ${1}           | ${false}    | ${false}        | ${false}
         ${'returns issues on multiple pages'} | ${mockExternalIssues}             | ${3}        | ${1}           | ${true}     | ${false}        | ${true}
         ${'has previous page'}                | ${mockExternalIssues}             | ${6}        | ${2}           | ${true}     | ${true}         | ${true}
       `(
-        'sets `showPaginationControls` prop to $shouldShowPaginationControls when request $scenario',
-        async ({
+        'when request $scenario',
+        ({
           issues,
           totalIssues,
           currentPageNum,
@@ -377,39 +381,43 @@ describe('ExternalIssuesListRoot', () => {
           hasPreviousPage,
           shouldShowPaginationControls,
         }) => {
-          jest.spyOn(axios, 'get');
+          beforeEach(async () => {
+            jest.spyOn(axios, 'get');
 
-          const headers = isJiraCloud
-            ? {
-                'x-per-page': '2',
-                'x-next-page-token': hasNextPage ? 'token123' : null,
-                'x-is-last': !hasNextPage ? 'true' : 'false',
-              }
-            : {
-                'x-page': currentPageNum.toString(),
-                'x-total': totalIssues,
-              };
+            const headers = isJiraCloud
+              ? {
+                  'x-per-page': '2',
+                  'x-next-page-token': hasNextPage ? 'token123' : null,
+                  'x-is-last': !hasNextPage ? 'true' : 'false',
+                }
+              : {
+                  'x-page': currentPageNum.toString(),
+                  'x-total': totalIssues,
+                };
 
-          mock.onGet(mockProvide.issuesFetchPath).replyOnce(HTTP_STATUS_OK, issues, headers);
+            mock.onGet(mockProvide.issuesFetchPath).replyOnce(HTTP_STATUS_OK, issues, headers);
 
-          const provideOverride = isJiraCloud
-            ? provideWithDeployment
-            : { ...provideWithDeployment, page: currentPageNum };
+            const provideOverride = isJiraCloud
+              ? provideWithDeployment
+              : { ...provideWithDeployment, page: currentPageNum };
 
-          createComponent({ provide: provideOverride });
+            createComponent({ provide: provideOverride });
 
-          if (hasPreviousPage && isJiraCloud) {
-            wrapper.vm.pageTokenHistory = ['token123'];
-          }
+            if (hasPreviousPage && isJiraCloud) {
+              wrapper.vm.pageTokenHistory = ['token123'];
+            }
 
-          await waitForPromises();
+            await waitForPromises();
+          });
 
-          expect(findIssuableList().props('showPaginationControls')).toBe(
-            shouldShowPaginationControls,
-          );
-          expect(findIssuableList().props('useKeysetPagination')).toBe(isJiraCloud);
-          expect(findIssuableList().props('hasNextPage')).toBe(hasNextPage);
-          expect(findIssuableList().props('hasPreviousPage')).toBe(hasPreviousPage);
+          it(`sets \`showPaginationControls\` prop to ${shouldShowPaginationControls}`, () => {
+            expect(findIssuableList().props('showPaginationControls')).toBe(
+              shouldShowPaginationControls,
+            );
+            expect(findIssuableList().props('useKeysetPagination')).toBe(isJiraCloud);
+            expect(findIssuableList().props('hasNextPage')).toBe(hasNextPage);
+            expect(findIssuableList().props('hasPreviousPage')).toBe(hasPreviousPage);
+          });
         },
       );
     });
@@ -552,15 +560,14 @@ describe('ExternalIssuesListRoot', () => {
     });
 
     describe('when request fails', () => {
-      it.each`
+      describe.each`
         APIErrors                                         | expectedRenderedErrorText
         ${['API error']}                                  | ${'API error'}
         ${['API <a href="gitlab.com">error</a>']}         | ${'API error'}
         ${['API <script src="hax0r.xyz">error</script>']} | ${'API'}
         ${undefined}                                      | ${i18n.errorFetchingIssues}
-      `(
-        'displays error alert with "$expectedRenderedErrorText" when API responds with "$APIErrors"',
-        async ({ APIErrors, expectedRenderedErrorText }) => {
+      `('when API responds with "$APIErrors"', ({ APIErrors, expectedRenderedErrorText }) => {
+        beforeEach(async () => {
           jest.spyOn(axios, 'get');
           mock
             .onGet(mockProvide.issuesFetchPath)
@@ -568,10 +575,12 @@ describe('ExternalIssuesListRoot', () => {
 
           createComponent();
           await waitForPromises();
+        });
 
+        it(`displays error alert with "${expectedRenderedErrorText}"`, () => {
           expectErrorHandling(expectedRenderedErrorText);
-        },
-      );
+        });
+      });
     });
 
     describe('when GraphQL network error is encountered', () => {

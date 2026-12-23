@@ -16,9 +16,11 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
   end
 
   shared_examples 'page is accessible' do
-    it 'passes accessibility tests' do
+    it 'passes accessibility tests', :aggregate_failures do
       visit url
-      wait_for_requests
+
+      expect(page).to have_text(ready_text)
+
       expect(page).to be_axe_clean
     end
   end
@@ -56,7 +58,7 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
       it 'allows creation of new maven virtual registry', :aggregate_failures do
         visit url
 
-        expect(page).to have_selector('h1', text: 'New maven virtual registry')
+        expect(page).to have_css('h1', text: 'New maven virtual registry')
         fill_in 'Name', with: 'test maven registry'
         fill_in 'Description (optional)', with: 'This is a test maven registry'
         click_button 'Create registry'
@@ -64,22 +66,22 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
         expect(page).to have_current_path(group_virtual_registries_maven_registry_path(group,
           ::VirtualRegistries::Packages::Maven::Registry.last))
         expect(page).to have_title('test maven registry')
-        expect(page).to have_content('Maven virtual registry was created')
+        expect(page).to have_text('Maven virtual registry was created')
       end
 
       it 'shows error when virtual registry name is too long', :aggregate_failures do
         visit url
 
-        expect(page).to have_selector('h1', text: 'New maven virtual registry')
+        expect(page).to have_css('h1', text: 'New maven virtual registry')
         fill_in 'Name', with: 'test maven registry' * 20
         click_button 'Create registry'
-        expect(page).to have_content('Name is too long (maximum is 255 characters)')
+        expect(page).to have_text('Name is too long (maximum is 255 characters)')
       end
 
-      it 'passes accessibility tests', :js do
+      it 'passes accessibility tests', :js, :aggregate_failures do
         visit url
 
-        wait_for_requests
+        expect(page).to have_css('h1', text: 'New maven virtual registry')
 
         expect(page).to be_axe_clean
       end
@@ -121,14 +123,14 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
       it 'allows updating existing maven virtual registry' do
         visit url
 
-        expect(page).to have_selector('h1', text: 'Edit registry')
+        expect(page).to have_css('h1', text: 'Edit registry')
         fill_in 'Name', with: 'test maven registry'
         fill_in 'Description (optional)', with: 'This is a test maven registry'
         click_button 'Save changes'
 
         expect(page).to have_current_path(group_virtual_registries_maven_registry_path(group, registry))
         expect(page).to have_title('test maven registry')
-        expect(page).to have_content('Maven virtual registry was updated')
+        expect(page).to have_text('Maven virtual registry was updated')
       end
 
       it 'shows error when virtual registry name is too long' do
@@ -137,7 +139,7 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
         fill_in 'Name', with: 'test maven registry' * 20
         click_button 'Save changes'
 
-        expect(page).to have_content('Name is too long (maximum is 255 characters)')
+        expect(page).to have_text('Name is too long (maximum is 255 characters)')
       end
 
       it 'allows deletion', :js do
@@ -149,13 +151,13 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
         end
 
         expect(page).to have_current_path(group_virtual_registries_maven_registries_and_upstreams_path(group))
-        expect(page).to have_content('Maven virtual registry was deleted')
+        expect(page).to have_text('Maven virtual registry was deleted')
       end
 
       it 'passes accessibility tests', :js do
         visit url
 
-        wait_for_requests
+        expect(page).to have_css('h1', text: 'Edit registry')
 
         expect(page).to be_axe_clean
       end
@@ -183,16 +185,18 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
       it_behaves_like 'maven virtual registry is unavailable'
 
       context 'without existing upstream registry', :aggregate_failures, :js do
+        let(:ready_text) { 'No upstreams yet' }
+
         it_behaves_like 'page is accessible'
 
         it 'renders page without actions to create/update' do
           visit url
 
-          expect(page).to have_selector('h1', text: registry.name)
+          expect(page).to have_css('h1', text: registry.name)
           expect(page).to have_text('No upstreams yet')
-          expect(page).not_to have_button('Add upstream')
+          expect(page).to have_no_button('Add upstream')
 
-          expect(page).not_to have_link('Edit', href:
+          expect(page).to have_no_link('Edit', href:
             edit_group_virtual_registries_maven_registry_path(group, registry))
         end
       end
@@ -200,19 +204,21 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
       context 'with existing upstream registry', :aggregate_failures, :js do
         let_it_be(:upstream) { create(:virtual_registries_packages_maven_upstream, registries: [registry]) }
 
+        let(:ready_text) { upstream.name }
+
         it_behaves_like 'page is accessible'
 
         it 'renders page without actions to create/update' do
           visit url
 
-          expect(page).not_to have_text('No upstreams yet')
+          expect(page).to have_no_text('No upstreams yet')
 
           expect(page).to have_link(upstream.name, href: group_virtual_registries_maven_upstream_path(group, upstream))
-          expect(page).not_to have_button('Add upstream')
-          expect(page).not_to have_button('Clear all caches')
-          expect(page).not_to have_button('Clear cache')
-          expect(page).not_to have_button('Remove upstream')
-          expect(page).not_to have_link('Edit upstream', href:
+          expect(page).to have_no_button('Add upstream')
+          expect(page).to have_no_button('Clear all caches')
+          expect(page).to have_no_button('Clear cache')
+          expect(page).to have_no_button('Remove upstream')
+          expect(page).to have_no_link('Edit upstream', href:
             edit_group_virtual_registries_maven_upstream_path(group, upstream))
         end
       end
@@ -226,6 +232,8 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
       it_behaves_like 'maven virtual registry is unavailable'
 
       context 'without existing upstream registry', :aggregate_failures, :js do
+        let(:ready_text) { 'No upstreams yet' }
+
         it_behaves_like 'page is accessible'
 
         it 'renders page with actions to create/edit' do
@@ -266,6 +274,8 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
           create(:virtual_registries_packages_maven_upstream, registries: [registry1], name: 'test upstream')
         end
 
+        let(:ready_text) { upstream.name }
+
         it_behaves_like 'page is accessible'
 
         it 'renders page with actions to create/edit' do
@@ -300,9 +310,9 @@ RSpec.describe 'Maven virtual registries', feature_category: :virtual_registry d
 
             select_from_listbox 'test upstream', from: 'Select an upstream'
 
-            click_button 'Add upstream'
+            expect(page).to have_text(upstream1.url)
 
-            wait_for_requests
+            click_button 'Add upstream'
 
             expect(page).to have_link('test upstream',
               href: group_virtual_registries_maven_upstream_path(group, upstream1))

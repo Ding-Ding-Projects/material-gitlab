@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'action_controller'
 
 RSpec.describe Search::PipeAbuseDetector, feature_category: :global_search do
   describe '#abusive?' do

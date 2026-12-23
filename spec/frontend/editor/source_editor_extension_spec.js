@@ -5,7 +5,7 @@ import * as helpers from './helpers';
 describe('Editor Extension', () => {
   const dummyObj = { foo: 'bar' };
 
-  it.each`
+  describe.each`
     definition   | setupOptions
     ${undefined} | ${undefined}
     ${undefined} | ${{}}
@@ -13,10 +13,12 @@ describe('Editor Extension', () => {
     ${{}}        | ${dummyObj}
     ${dummyObj}  | ${dummyObj}
   `(
-    'throws when definition = $definition and setupOptions = $setupOptions',
+    'when definition = $definition and setupOptions = $setupOptions',
     ({ definition, setupOptions }) => {
-      const constructExtension = () => new EditorExtension({ definition, setupOptions });
-      expect(constructExtension).toThrow(EDITOR_EXTENSION_DEFINITION_ERROR);
+      it('throws', () => {
+        const constructExtension = () => new EditorExtension({ definition, setupOptions });
+        expect(constructExtension).toThrow(EDITOR_EXTENSION_DEFINITION_ERROR);
+      });
     },
   );
 

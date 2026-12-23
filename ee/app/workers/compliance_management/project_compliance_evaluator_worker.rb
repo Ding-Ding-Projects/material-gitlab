@@ -9,7 +9,13 @@ module ComplianceManagement
     feature_category :compliance_management
     deduplicate :until_executed, including_scheduled: true
     idempotent!
-    urgency :low
+    # :throttled, not :low: concurrency_limit buffering counts toward :low's 60s
+    # queueing SLO by design; :throttled has no queueing target.
+    urgency :throttled
+    # Each job runs hundreds of queries against the primary; uncapped, a scheduler fan-out
+    # can exhaust the shared Sidekiq DB connection pool.
+    CONCURRENCY_LIMIT = 30
+    concurrency_limit -> { CONCURRENCY_LIMIT }
 
     def self.schedule_compliance_evaluation(framework_id, project_ids)
       perform_in(
@@ -24,12 +30,14 @@ module ComplianceManagement
 
       # Intersection with framework.project_ids makes sure that the framework is still associated with the projects
       # to be processed
-      projects = ::Project.id_in(project_ids & framework.project_ids).to_a
+      project_ids &= framework.project_ids
+      projects = ::Project.id_in(project_ids).to_a
       return if projects.empty?
 
       requirements = framework.requirements_with_controls.to_a
+      runtime_limiter = Gitlab::Metrics::RuntimeLimiter.new
 
-      projects.each do |project|
+      projects.each_with_index do |project, index|
         approval_settings = framework.approval_settings_from_security_policies(project)
 
         requirements.each do |requirement|
@@ -57,13 +65,31 @@ module ComplianceManagement
 
           update_requirement_status(project, requirement)
         end
+
+        # The limiter is checked at the project boundary to keep each project's evaluation atomic.
+        next unless runtime_limiter.over_time?
+
+        remaining_project_ids = project_ids - projects.first(index + 1).map(&:id)
+        if remaining_project_ids.any?
+          self.class.schedule_compliance_evaluation(framework_id, remaining_project_ids)
+          log_extra_metadata_on_done(:rescheduled_project_count, remaining_project_ids.size)
+        end
+
+        break
       end
     end
 
     private
 
     def status_value(status)
-      status ? 'pass' : 'fail'
+      case status
+      when :not_applicable
+        'not_applicable'
+      when true
+        'pass'
+      else
+        'fail'
+      end
     end
 
     def update_control_status(project, control, status)

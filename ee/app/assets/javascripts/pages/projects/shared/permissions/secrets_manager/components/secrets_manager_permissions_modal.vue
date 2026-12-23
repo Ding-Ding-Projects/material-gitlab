@@ -6,10 +6,10 @@ import {
   GlDatepicker,
   GlForm,
   GlFormGroup,
-  GlFormInput,
+  GlIcon,
   GlModal,
-  GlSprintf,
   GlToastMixin,
+  GlTooltipDirective,
 } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
@@ -26,16 +26,25 @@ import {
   ACCESS_LEVEL_REPORTER_STRING,
   ACCESS_LEVEL_DEVELOPER_STRING,
   ACCESS_LEVEL_MAINTAINER_STRING,
+  ACCESS_LEVEL_OWNER_STRING,
   BASE_ROLES,
 } from '~/access_level/constants';
 import { __, s__ } from '~/locale';
 import { SECRETS_MANAGER_PERMISSIONS_CONTEXT_CONFIG } from '../context_config';
 import {
-  PERMISSION_CATEGORY_GROUP,
   PERMISSION_CATEGORY_ROLE,
   PERMISSION_CATEGORY_USER,
   ALERT_CONTAINER_SELECTOR,
+  SCOPE_LABELS,
 } from '../constants';
+
+const defaultActions = () => ({
+  read: true,
+  read_value: false,
+  create: false,
+  update: false,
+  delete: false,
+});
 
 export default {
   name: 'SecretsManagerPermissionsModal',
@@ -46,17 +55,13 @@ export default {
     GlDatepicker,
     GlForm,
     GlFormGroup,
-    GlFormInput,
+    GlIcon,
     GlModal,
-    GlSprintf,
+  },
+  directives: {
+    GlTooltip: GlTooltipDirective,
   },
   mixins: [GlToastMixin],
-  i18n: {
-    groupPathFormatError: s__(
-      'SecretsManagerPermissions|Group names must start and end with letters or numbers, and can only contain letters, numbers, periods, hyphens and underscores. Separate subgroups with slashes.',
-    ),
-  },
-  inject: ['groupPathRegex'],
   props: {
     permissionCategory: {
       type: String,
@@ -76,18 +81,11 @@ export default {
   data() {
     return {
       expiration: null,
-      groupPath: '',
-      isGroupPathValid: true,
       isListboxLoading: false,
       isSubmitting: false,
       listboxItems: [],
       principal: null,
-      actions: {
-        read: false,
-        read_value: false,
-        write: false,
-        delete: false,
-      },
+      actions: defaultActions(),
       selectedListboxItem: '',
     };
   },
@@ -98,23 +96,12 @@ export default {
     isCategoryUser() {
       return this.permissionCategory === PERMISSION_CATEGORY_USER;
     },
-    isCategoryGroup() {
-      return this.permissionCategory === PERMISSION_CATEGORY_GROUP;
-    },
     isCategoryRole() {
       return this.permissionCategory === PERMISSION_CATEGORY_ROLE;
     },
     isSubmittable() {
-      const hasPrincipal = this.isCategoryGroup
-        ? this.groupPath.trim() && this.isGroupPathValid
-        : this.principal !== null;
-      return hasPrincipal && this.selectedActions.length > 0;
-    },
-    listboxTitle() {
-      if (this.isCategoryUser) {
-        return __('Username or name');
-      }
-      return __('Group');
+      const hasPrincipal = this.principal !== null;
+      return hasPrincipal && this.actions.read && this.selectedActions.length > 0;
     },
     listboxToggleText() {
       if (!this.principal) {
@@ -154,10 +141,6 @@ export default {
         return __('Add user');
       }
 
-      if (this.isCategoryGroup) {
-        return __('Add group');
-      }
-
       return __('Add role');
     },
     rolesList() {
@@ -179,13 +162,6 @@ export default {
   },
   methods: {
     async createPermission() {
-      if (this.isCategoryGroup) {
-        this.validateGroupPath();
-        if (!this.isGroupPathValid) {
-          return;
-        }
-      }
-
       this.isSubmitting = true;
 
       try {
@@ -195,8 +171,6 @@ export default {
 
         if (this.isCategoryRole) {
           principal.id = this.principal.accessLevel;
-        } else if (this.isCategoryGroup) {
-          principal.groupPath = this.groupPath;
         } else {
           principal.id = getIdFromGraphQLId(this.principal.id);
         }
@@ -209,6 +183,7 @@ export default {
             actions: this.selectedActions,
             expiredAt: this.expiration ? toISODateFormat(this.expiration) : null,
           },
+          context: { featureCategory: 'secrets_management' },
         });
 
         const error = data?.secretsPermissionUpdate?.errors[0];
@@ -268,9 +243,11 @@ export default {
               ACCESS_LEVEL_REPORTER_STRING,
               ACCESS_LEVEL_DEVELOPER_STRING,
               ACCESS_LEVEL_MAINTAINER_STRING,
+              ACCESS_LEVEL_OWNER_STRING,
             ],
             relations: this.contextConfig.searchMembers.relations,
           },
+          context: { featureCategory: 'secrets_management' },
         });
 
         const members = this.contextConfig.searchMembers.lookup(data);
@@ -291,35 +268,21 @@ export default {
       const sourceList = this.isCategoryRole ? this.rolesList : this.listboxItems;
       [this.principal] = sourceList.filter((item) => item.value === listboxItem);
     },
-    validateGroupPath() {
-      if (!this.groupPath) {
-        this.isGroupPathValid = true;
-        return;
-      }
-
-      this.isGroupPathValid = this.groupPathRegex.test(this.groupPath);
-    },
-    clearGroupPathError() {
-      this.isGroupPathValid = true;
-    },
     hideModal() {
       this.listboxItems = [];
       this.principal = null;
       this.expiration = null;
-      this.groupPath = '';
-      this.isGroupPathValid = true;
       this.selectedListboxItem = '';
-      this.actions = {
-        read: false,
-        read_value: false,
-        write: false,
-        delete: false,
-      };
+      this.actions = defaultActions();
 
       this.$emit('hide');
     },
   },
   datePlaceholder: 'YYYY-MM-DD',
+  SCOPE_LABELS,
+  i18n: {
+    readDetailsTooltip: s__('SecretsManagerPermissions|Required to select any other scope.'),
+  },
 };
 </script>
 
@@ -339,7 +302,7 @@ export default {
       <gl-form-group
         v-if="isCategoryUser"
         label-for="secret-permission-principal"
-        :label="listboxTitle"
+        :label="__('Username or name')"
       >
         <gl-collapsible-listbox
           id="secret-permission-principal"
@@ -366,36 +329,6 @@ export default {
             />
           </template>
         </gl-collapsible-listbox>
-      </gl-form-group>
-      <gl-form-group
-        v-else-if="isCategoryGroup"
-        label-for="secret-permission-group-path"
-        data-testid="secret-permissions-group-path"
-        :label="__('Group path')"
-        :state="isGroupPathValid"
-        :invalid-feedback="$options.i18n.groupPathFormatError"
-      >
-        <template #label-description>
-          <gl-sprintf
-            :message="
-              s__(
-                'SecretsManagerPermissions|The full path to the group to add. For example, %{example}.',
-              )
-            "
-          >
-            <template #example>
-              <!-- eslint-disable-next-line @gitlab/vue-require-i18n-strings -->
-              <code>group-name</code> or <code>group-name/sub-group-name</code>
-            </template>
-          </gl-sprintf>
-        </template>
-        <gl-form-input
-          id="secret-permission-group-path"
-          v-model.trim="groupPath"
-          :state="isGroupPathValid"
-          @blur="validateGroupPath"
-          @input="clearGroupPathError"
-        />
       </gl-form-group>
       <gl-form-group
         v-else-if="isCategoryRole"
@@ -426,41 +359,84 @@ export default {
         :label="__('Scopes')"
         :label-description="
           s__(
-            'SecretsManagerPermissions|Select the access scopes to grant to this user for the secrets manager and related API endpoints.',
+            'SecretsManagerPermissions|Select the access scopes to grant to this user for GitLab Secrets Manager and related API endpoints.',
           )
         "
       >
-        <gl-form-checkbox v-model="actions.read" class="-gl-mb-4">
-          {{ __('Read metadata') }}
+        <gl-form-checkbox
+          v-model="actions.read"
+          data-testid="read-metadata-checkbox"
+          class="-gl-mb-4"
+        >
+          {{ $options.SCOPE_LABELS.READ }}
+          <gl-icon
+            v-gl-tooltip
+            name="information-o"
+            :title="$options.i18n.readDetailsTooltip"
+            :aria-label="$options.i18n.readDetailsTooltip"
+            data-testid="read-details-tooltip-icon"
+            tabindex="0"
+            class="gl-ml-1"
+            @click.prevent
+          />
           <p class="gl-text-subtle">
             {{
               s__(
-                'SecretsManagerPermissions|Can authenticate with the secrets manager and related API endpoints.',
+                'SecretsManagerPermissions|Read secret metadata. Does not grant permission to read secret values.',
               )
             }}
+          </p>
+        </gl-form-checkbox>
+        <gl-form-checkbox
+          v-model="actions.read_value"
+          data-testid="read-value-checkbox"
+          class="-gl-mb-4"
+          :disabled="!actions.read"
+        >
+          {{ $options.SCOPE_LABELS.READ_VALUE }}
+          <p class="gl-text-subtle">
+            {{ s__('SecretsManagerPermissions|Retrieve secret values through the API.') }}
+          </p>
+        </gl-form-checkbox>
+        <gl-form-checkbox
+          v-model="actions.create"
+          data-testid="create-checkbox"
+          class="-gl-mb-4"
+          :disabled="!actions.read"
+        >
+          {{ $options.SCOPE_LABELS.CREATE }}
+          <p class="gl-text-subtle">
             {{
               s__(
-                'SecretsManagerPermissions|Can read the metadata of secrets but not the secret values.',
+                'SecretsManagerPermissions|Add new secrets. Does not grant permission to update existing secrets.',
               )
             }}
           </p>
         </gl-form-checkbox>
-        <gl-form-checkbox v-model="actions.read_value" class="-gl-mb-4" :disabled="!actions.read">
-          {{ __('Read value') }}
+        <gl-form-checkbox
+          v-model="actions.update"
+          data-testid="update-checkbox"
+          class="-gl-mb-4"
+          :disabled="!actions.read"
+        >
+          {{ $options.SCOPE_LABELS.UPDATE }}
           <p class="gl-text-subtle">
-            {{ s__('SecretsManagerPermissions|Can fetch secret values with direct API requests.') }}
+            {{
+              s__(
+                'SecretsManagerPermissions|Update existing secrets. When cleared, users cannot update any secrets, including secrets they have created.',
+              )
+            }}
           </p>
         </gl-form-checkbox>
-        <gl-form-checkbox v-model="actions.write" class="-gl-mb-4" :disabled="!actions.read">
-          {{ __('Write') }}
+        <gl-form-checkbox
+          v-model="actions.delete"
+          data-testid="delete-checkbox"
+          class="-gl-mb-4"
+          :disabled="!actions.read"
+        >
+          {{ $options.SCOPE_LABELS.DELETE }}
           <p class="gl-text-subtle">
-            {{ s__('SecretsManagerPermissions|Can create and update secrets.') }}
-          </p>
-        </gl-form-checkbox>
-        <gl-form-checkbox v-model="actions.delete" class="-gl-mb-4" :disabled="!actions.read">
-          {{ __('Delete') }}
-          <p class="gl-text-subtle">
-            {{ s__('SecretsManagerPermissions|Can permanently delete secrets.') }}
+            {{ s__('SecretsManagerPermissions|Permanently delete secrets.') }}
           </p>
         </gl-form-checkbox>
       </gl-form-group>

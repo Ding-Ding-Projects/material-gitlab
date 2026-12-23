@@ -66,7 +66,7 @@ module Sidebars
             has_pill: has_pill?,
             super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::CodeMenu,
             item_id: :project_merge_request_list,
-            description: _('Collaborate on code changes with built-in review tools'),
+            description: _('Review and collaborate on code changes'),
             library_icon: 'merge-request'
           })
         end

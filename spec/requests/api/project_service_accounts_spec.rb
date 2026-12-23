@@ -33,7 +33,7 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
 
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response['username']).to start_with('service_account_project_')
-        expect(json_response.keys).to match_array(%w[id name username email public_email])
+        expect(json_response.keys).to match_array(%w[id name username email public_email external])
       end
 
       it 'sets provisioned_by_project on the service account user' do
@@ -153,15 +153,15 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
 
     context 'when the user is an admin', :enable_admin_mode do
       let(:current_user) { admin }
-      let!(:service_account_a) do
+      let_it_be(:service_account_a) do
         create(:user, :service_account, username: "auser_#{SecureRandom.hex(2)}", provisioned_by_project: project)
       end
 
-      let!(:service_account_b) do
+      let_it_be(:service_account_b) do
         create(:user, :service_account, username: "buser_#{SecureRandom.hex(2)}", provisioned_by_project: project)
       end
 
-      let!(:regular_user) { create(:user, provisioned_by_project: project) }
+      let_it_be(:regular_user) { create(:user, provisioned_by_project: project) }
 
       it 'returns the list of service accounts in the project' do
         perform_request
@@ -205,9 +205,96 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
     end
   end
 
+  describe "GET /projects/:id/service_accounts/:user_id" do
+    let(:project_id) { project.id }
+    let_it_be(:service_account_user) { create(:user, :service_account, provisioned_by_project: project) }
+    let(:path) { "/projects/#{project_id}/service_accounts/#{service_account_user.id}" }
+
+    subject(:perform_request) { get api(path, current_user, admin_mode: true) }
+
+    context 'with granular token authorization' do
+      it_behaves_like 'authorizing granular token permissions', :read_service_account do
+        let(:boundary_object) { project }
+        let(:user) { admin }
+        let(:request) { get api(path, personal_access_token: pat) }
+      end
+    end
+
+    context 'when current user is an admin', :enable_admin_mode do
+      let(:current_user) { admin }
+
+      it 'returns the service account user' do
+        perform_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['id']).to eq(service_account_user.id)
+        expect(json_response['username']).to eq(service_account_user.username)
+        expect(json_response.keys).to match_array(%w[id name username email public_email external])
+      end
+
+      context 'when target user is not a service account' do
+        let!(:regular_user) { create(:user, provisioned_by_project: project) }
+        let(:path) { "/projects/#{project_id}/service_accounts/#{regular_user.id}" }
+
+        it 'returns 404' do
+          perform_request
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when the service account belongs to another project' do
+        let_it_be(:other_project_service_account) do
+          create(:user, :service_account, provisioned_by_project: create(:project))
+        end
+
+        let(:path) { "/projects/#{project_id}/service_accounts/#{other_project_service_account.id}" }
+
+        it 'returns 404' do
+          perform_request
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      it 'returns 404 for a non-existing user' do
+        get api("/projects/#{project_id}/service_accounts/#{non_existing_record_id}", current_user, admin_mode: true)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'returns 400 for an invalid user ID' do
+        get api("/projects/#{project_id}/service_accounts/ASDF", current_user, admin_mode: true)
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'when the project does not exist' do
+      let(:project_id) { non_existing_record_id }
+      let(:current_user) { admin }
+
+      it 'returns 404' do
+        perform_request
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when current user is not a project maintainer' do
+      let(:current_user) { create(:user, developer_of: project) }
+
+      it 'returns 403' do
+        get api(path, current_user)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+  end
+
   describe "PATCH /projects/:id/service_accounts/:user_id" do
     let(:project_id) { project.id }
-    let!(:service_account_user) { create(:user, :service_account, provisioned_by_project: project) }
+    let_it_be(:service_account_user) { create(:user, :service_account, provisioned_by_project: project) }
     let(:params) { { name: 'Updated Name', username: "updated_#{SecureRandom.hex(4)}" } }
     let(:path) { "/projects/#{project_id}/service_accounts/#{service_account_user.id}" }
 
@@ -341,6 +428,19 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
         expect(json_response['scopes']).to match_array(scopes)
       end
 
+      it 'creates the token in the organization of the service account' do
+        other_organization = create(:organization)
+        other_organization_sa = create(
+          :user, :service_account, provisioned_by_project: project, organization: other_organization
+        )
+
+        post api("/projects/#{project.id}/service_accounts/#{other_organization_sa.id}/personal_access_tokens", admin,
+          admin_mode: true), params: params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(PersonalAccessToken.find(json_response['id']).organization).to eq(other_organization)
+      end
+
       it 'returns 404 when service account does not belong to the project' do
         other_sa = create(:user, :service_account)
 
@@ -358,7 +458,7 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
     end
 
     describe 'GET /projects/:id/service_accounts/:user_id/personal_access_tokens' do
-      let!(:existing_token) { create(:personal_access_token, user: service_account_user, scopes: scopes) }
+      let_it_be(:existing_token) { create(:personal_access_token, user: service_account_user, scopes: scopes) }
 
       it_behaves_like 'authorizing granular token permissions', :read_service_account_personal_access_token do
         let(:boundary_object) { project }
@@ -373,10 +473,14 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
         expect(json_response).to be_an(Array)
         expect(json_response.pluck('id')).to include(existing_token.id)
       end
+
+      it_behaves_like 'service account token list presenting granular scopes' do
+        let_it_be(:other_project) { create(:project) }
+      end
     end
 
     describe 'DELETE /projects/:id/service_accounts/:user_id/personal_access_tokens/:token_id' do
-      let!(:token) { create(:personal_access_token, user: service_account_user) }
+      let_it_be_with_reload(:token) { create(:personal_access_token, user: service_account_user) }
 
       it_behaves_like 'authorizing granular token permissions', :revoke_service_account_personal_access_token do
         let(:boundary_object) { project }
@@ -399,7 +503,7 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
     end
 
     describe 'POST /projects/:id/service_accounts/:user_id/personal_access_tokens/:token_id/rotate' do
-      let!(:token) { create(:personal_access_token, user: service_account_user) }
+      let_it_be(:token) { create(:personal_access_token, user: service_account_user) }
 
       it_behaves_like 'authorizing granular token permissions', :rotate_service_account_personal_access_token do
         let(:boundary_object) { project }
@@ -421,6 +525,10 @@ RSpec.describe API::ProjectServiceAccounts, :with_current_organization, :aggrega
         post api("#{base_path}/#{other_token.id}/rotate", admin, admin_mode: true)
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it_behaves_like 'service account token rotation presenting granular scopes' do
+        let_it_be(:other_project) { create(:project) }
       end
     end
   end

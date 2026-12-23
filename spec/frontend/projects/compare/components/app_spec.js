@@ -104,36 +104,44 @@ describe('CompareApp component', () => {
     });
   });
 
-  it('sets the selected project when the "select-project" event is emitted', async () => {
-    const project = {
-      name: 'some-to-name',
-      id: '1',
-      refs_url: '/',
-    };
+  describe('when the "select-project" event is emitted', () => {
+    let project;
 
-    findTargetRevisionCard().vm.$emit('select-project', {
-      direction: 'from',
-      project,
+    beforeEach(async () => {
+      project = {
+        name: 'some-to-name',
+        id: '1',
+        refs_url: '/',
+      };
+      findTargetRevisionCard().vm.$emit('select-project', {
+        direction: 'from',
+        project,
+      });
+      await nextTick();
     });
 
-    await nextTick();
-
-    expect(findTargetRevisionCard().props('selectedProject')).toEqual(
-      expect.objectContaining(project),
-    );
+    it('sets the selected project', () => {
+      expect(findTargetRevisionCard().props('selectedProject')).toEqual(
+        expect.objectContaining(project),
+      );
+    });
   });
 
-  it('sets the selected revision when the "select-revision" event is emitted', async () => {
-    const revision = 'some-revision';
+  describe('when the "select-revision" event is emitted', () => {
+    let revision;
 
-    findTargetRevisionCard().vm.$emit('select-revision', {
-      direction: 'to',
-      revision,
+    beforeEach(async () => {
+      revision = 'some-revision';
+      findTargetRevisionCard().vm.$emit('select-revision', {
+        direction: 'to',
+        revision,
+      });
+      await nextTick();
     });
 
-    await nextTick();
-
-    expect(findSourceRevisionCard().props('paramsBranch')).toBe(revision);
+    it('sets the selected revision', () => {
+      expect(findSourceRevisionCard().props('paramsBranch')).toBe(revision);
+    });
   });
 
   describe('swap revisions button', () => {
@@ -152,13 +160,16 @@ describe('CompareApp component', () => {
       expect(tooltip.value).toBe(I18N.swapRevisions);
     });
 
-    it('swaps revisions when clicked', async () => {
-      findSwapRevisionsButton().vm.$emit('click');
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        findSwapRevisionsButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      await nextTick();
-
-      expect(findTargetRevisionCard().props('paramsBranch')).toBe(defaultProps.paramsTo);
-      expect(findSourceRevisionCard().props('paramsBranch')).toBe(defaultProps.paramsFrom);
+      it('swaps revisions', () => {
+        expect(findTargetRevisionCard().props('paramsBranch')).toBe(defaultProps.paramsTo);
+        expect(findSourceRevisionCard().props('paramsBranch')).toBe(defaultProps.paramsFrom);
+      });
     });
   });
 
@@ -184,7 +195,7 @@ describe('CompareApp component', () => {
       expect(findOptions().at(1).text()).toBe(COMPARE_OPTIONS[1].text);
     });
 
-    it('straight mode button when clicked', async () => {
+    it('switches to straight mode after the option is selected', async () => {
       expect(wrapper.props('straight')).toBe(false);
       expect(wrapper.vm.isStraight).toBe(false);
 
@@ -235,44 +246,51 @@ describe('CompareApp component', () => {
           createComponent(propsData);
         });
 
-        it.each`
+        describe.each`
           changeType          | action
           ${'source branch'}  | ${() => findSourceRevisionCard().vm.$emit('select-revision', { direction: 'to', revision: 'new-source-branch' })}
           ${'target branch'}  | ${() => findTargetRevisionCard().vm.$emit('select-revision', { direction: 'from', revision: 'new-target-branch' })}
           ${'swap revisions'} | ${() => wrapper.findComponentByTestId('swapRevisionsButton').vm.$emit('click')}
-        `('replaces button with message when $changeType changes', async ({ action }) => {
-          expect(findProjectMrButton().exists() || findCreateMrButton().exists()).toBe(true);
-          expect(findMrStatusMessage().exists()).toBe(false);
+        `('when $changeType changes', ({ action }) => {
+          it('replaces button with message', async () => {
+            expect(findProjectMrButton().exists() || findCreateMrButton().exists()).toBe(true);
+            expect(findMrStatusMessage().exists()).toBe(false);
 
-          action();
-          await nextTick();
+            action();
+            await nextTick();
 
-          expect(findProjectMrButton().exists()).toBe(false);
-          expect(findCreateMrButton().exists()).toBe(false);
-          expect(findMrStatusMessage().exists()).toBe(true);
-          expect(findMrStatusMessage().text()).toBe(
-            'Select Compare to check for an existing merge request',
-          );
+            expect(findProjectMrButton().exists()).toBe(false);
+            expect(findCreateMrButton().exists()).toBe(false);
+            expect(findMrStatusMessage().exists()).toBe(true);
+            expect(findMrStatusMessage().text()).toBe(
+              'Select Compare to check for an existing merge request',
+            );
+          });
         });
 
-        it('shows button again when branches are changed back to original values', async () => {
-          findSourceRevisionCard().vm.$emit('select-revision', {
-            direction: 'to',
-            revision: 'different-branch',
+        describe('when the source branch is changed', () => {
+          beforeEach(async () => {
+            findSourceRevisionCard().vm.$emit('select-revision', {
+              direction: 'to',
+              revision: 'different-branch',
+            });
+            await nextTick();
           });
-          await nextTick();
-          expect(findProjectMrButton().exists()).toBe(false);
-          expect(findCreateMrButton().exists()).toBe(false);
-          expect(findMrStatusMessage().exists()).toBe(true);
 
-          findSourceRevisionCard().vm.$emit('select-revision', {
-            direction: 'to',
-            revision: defaultProps.paramsTo,
+          it('shows button again after branches are changed back to original values', async () => {
+            expect(findProjectMrButton().exists()).toBe(false);
+            expect(findCreateMrButton().exists()).toBe(false);
+            expect(findMrStatusMessage().exists()).toBe(true);
+
+            findSourceRevisionCard().vm.$emit('select-revision', {
+              direction: 'to',
+              revision: defaultProps.paramsTo,
+            });
+            await nextTick();
+
+            expect(findProjectMrButton().exists() || findCreateMrButton().exists()).toBe(true);
+            expect(findMrStatusMessage().exists()).toBe(false);
           });
-          await nextTick();
-
-          expect(findProjectMrButton().exists() || findCreateMrButton().exists()).toBe(true);
-          expect(findMrStatusMessage().exists()).toBe(false);
         });
       });
 
@@ -284,22 +302,24 @@ describe('CompareApp component', () => {
           });
         });
 
-        it('shows message when branches change to be different', async () => {
-          expect(findProjectMrButton().exists()).toBe(false);
-          expect(findCreateMrButton().exists()).toBe(false);
-          expect(findMrStatusMessage().exists()).toBe(false);
+        describe('when branches change to be different', () => {
+          it('shows message', async () => {
+            expect(findProjectMrButton().exists()).toBe(false);
+            expect(findCreateMrButton().exists()).toBe(false);
+            expect(findMrStatusMessage().exists()).toBe(false);
 
-          findSourceRevisionCard().vm.$emit('select-revision', {
-            direction: 'to',
-            revision: 'new-branch',
+            findSourceRevisionCard().vm.$emit('select-revision', {
+              direction: 'to',
+              revision: 'new-branch',
+            });
+
+            await nextTick();
+
+            expect(findMrStatusMessage().exists()).toBe(true);
+            expect(findMrStatusMessage().text()).toBe(
+              'Select Compare to check for an existing merge request',
+            );
           });
-
-          await nextTick();
-
-          expect(findMrStatusMessage().exists()).toBe(true);
-          expect(findMrStatusMessage().text()).toBe(
-            'Select Compare to check for an existing merge request',
-          );
         });
       });
 
@@ -313,28 +333,33 @@ describe('CompareApp component', () => {
           });
         });
 
-        it('does not show message when swapping identical branches', async () => {
-          expect(findMrStatusMessage().exists()).toBe(false);
+        describe('when swapping identical branches', () => {
+          it('does not show message', async () => {
+            expect(findMrStatusMessage().exists()).toBe(false);
 
-          wrapper.findComponentByTestId('swapRevisionsButton').vm.$emit('click');
+            wrapper.findComponentByTestId('swapRevisionsButton').vm.$emit('click');
 
-          await nextTick();
+            await nextTick();
 
-          expect(findMrStatusMessage().exists()).toBe(false);
+            expect(findMrStatusMessage().exists()).toBe(false);
+          });
         });
 
-        it('shows message when changing to a different branch', async () => {
-          findSourceRevisionCard().vm.$emit('select-revision', {
-            direction: 'to',
-            revision: 'feature-branch',
+        describe('when changing to a different branch', () => {
+          beforeEach(async () => {
+            findSourceRevisionCard().vm.$emit('select-revision', {
+              direction: 'to',
+              revision: 'feature-branch',
+            });
+            await nextTick();
           });
 
-          await nextTick();
-
-          expect(findMrStatusMessage().exists()).toBe(true);
-          expect(findMrStatusMessage().text()).toBe(
-            'Select Compare to check for an existing merge request',
-          );
+          it('shows message', () => {
+            expect(findMrStatusMessage().exists()).toBe(true);
+            expect(findMrStatusMessage().text()).toBe(
+              'Select Compare to check for an existing merge request',
+            );
+          });
         });
       });
     });

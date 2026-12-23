@@ -19,63 +19,6 @@ RSpec.describe Security::PipelineExecutionPolicies::CancelPolicyPipelinesService
   describe '#execute' do
     subject(:execute) { service.execute }
 
-    context 'when feature flag is disabled' do
-      before do
-        stub_feature_flags(cancel_pipelines_when_policy_disabled: false)
-      end
-
-      it 'does not process pipelines' do
-        expect(Security::PolicySchedulePipeline).not_to receive(:for_policy)
-
-        execute
-      end
-    end
-
-    context 'when policy is linked to a project instead of a namespace' do
-      let_it_be(:policy_configuration) do
-        create(:security_orchestration_policy_configuration, project: project, namespace: nil)
-      end
-
-      let_it_be(:project_security_policy) do
-        create(:security_policy, :pipeline_execution_schedule_policy,
-          security_orchestration_policy_configuration: policy_configuration)
-      end
-
-      let_it_be(:running_pipeline) { create(:ci_pipeline, :running, project: project) }
-
-      let_it_be(:running_policy_pipeline) do
-        create(:security_policy_schedule_pipeline,
-          security_policy: project_security_policy,
-          pipeline: running_pipeline,
-          project: project)
-      end
-
-      let(:service) do
-        described_class.new(
-          security_policy: project_security_policy,
-          project: project
-        )
-      end
-
-      it 'cancels pipelines when feature flag is enabled for project namespace' do
-        stub_feature_flags(cancel_pipelines_when_policy_disabled: project.namespace)
-
-        expect(Ci::CancelPipelineService).to receive(:new)
-          .with(hash_including(pipeline: running_pipeline))
-          .and_call_original
-
-        execute
-      end
-
-      it 'does not cancel pipelines when feature flag is disabled for project namespace' do
-        stub_feature_flags(cancel_pipelines_when_policy_disabled: false)
-
-        expect(Ci::CancelPipelineService).not_to receive(:new)
-
-        execute
-      end
-    end
-
     context 'when there are no policy schedule pipelines' do
       it 'does not call cancel service' do
         expect(Ci::CancelPipelineService).not_to receive(:new)

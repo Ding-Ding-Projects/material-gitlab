@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabSubscriptionMonthlyCommitment'
         description "Describes the usage of GitLab Credits for the subscription's monthly commitment"
 
+        authorize_granular_token parent_authorizes: :read_subscription_usage
+
         authorize :read_subscription_usage
 
         field :total_credits,

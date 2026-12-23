@@ -8,6 +8,8 @@ module Gitlab
           class Remote < Base
             include Gitlab::Utils::StrongMemoize
 
+            MAX_CACHE_TTL = 1.day
+
             def initialize(params, context)
               @location = params[:remote]
 
@@ -51,9 +53,9 @@ module Gitlab
             def validate_location!
               super
 
-              unless ::Gitlab::UrlSanitizer.valid?(location)
-                errors.push("Remote file `#{masked_location}` does not have a valid address!")
-              end
+              return if ::Gitlab::UrlSanitizer.valid?(location)
+
+              errors.push("Remote file `#{masked_location}` does not have a valid address!")
             end
 
             private
@@ -64,7 +66,7 @@ module Gitlab
               if cache_enabled?
                 cache_hit = Rails.cache.exist?(cache_key)
 
-                result = Rails.cache.fetch(cache_key, expires_in: cache_ttl) do
+                result = Rails.cache.fetch(cache_key, expires_in: cache_ttl, skip_nil: true) do
                   fetch_response_body
                 end
 
@@ -88,7 +90,7 @@ module Gitlab
             def cache_ttl
               return 1.hour unless params[:cache].is_a?(String)
 
-              ChronicDuration.parse(params[:cache]).seconds
+              [ChronicDuration.parse(params[:cache]).seconds, MAX_CACHE_TTL].min
             end
 
             def fetch_response_body
@@ -113,7 +115,8 @@ module Gitlab
                 open_timeout: Config::HTTP_OPEN_TIMEOUT_SECONDS,
                 read_timeout: Config::HTTP_READ_TIMEOUT_SECONDS,
                 write_timeout: 30,
-                timeout: Config::HTTP_READ_TIMEOUT_SECONDS
+                timeout: Config::HTTP_READ_TIMEOUT_SECONDS,
+                max_bytes: Gitlab::CurrentSettings.max_yaml_size_bytes
               }
             end
 
@@ -143,7 +146,7 @@ module Gitlab
                   end
 
                   return response if errors.none?
-                rescue SocketError
+                rescue SocketError, EOFError, Errno::EADDRNOTAVAIL, Errno::ECONNRESET, Errno::EHOSTUNREACH, Errno::ENETUNREACH
                   if retry_or_add_error(attempt, max_attempts, "Remote file `#{masked_location}` could not be fetched after #{max_attempts} attempts because of a socket error!")
                     next
                   end
@@ -154,13 +157,15 @@ module Gitlab
                   end
 
                   log_http_timeout
-                  raise Context::HTTPTimeoutError, "Remote file `#{masked_location}` could not be fetched after #{max_attempts} attempts because of a timeout error!"
+                  raise Context::HTTPTimeoutError.new(location: masked_location, attempts: max_attempts)
                 rescue Gitlab::HTTP::Error
                   if retry_or_add_error(attempt, max_attempts, "Remote file `#{masked_location}` could not be fetched after #{max_attempts} attempts because of HTTP error!")
                     next
                   end
                 rescue Errno::ECONNREFUSED, Gitlab::HTTP::BlockedUrlError => e
                   errors.push("Remote file could not be fetched because #{e}!")
+                rescue Gitlab::HTTP::ResponseSizeTooLarge
+                  errors.push("`#{masked_location}`: The provided YAML is too big")
                 end
 
                 break
@@ -235,9 +240,9 @@ module Gitlab
                 Digest::SHA256.digest(content)
               )
 
-              unless Rack::Utils.secure_compare(actual_hash, expected_hash)
-                errors.push("Remote file `#{masked_location}` failed integrity check!")
-              end
+              return if Rack::Utils.secure_compare(actual_hash, expected_hash)
+
+              errors.push("Remote file `#{masked_location}` failed integrity check!")
             end
           end
         end

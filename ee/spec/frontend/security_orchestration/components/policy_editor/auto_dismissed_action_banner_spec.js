@@ -67,7 +67,7 @@ describe('AutoDismissedActionBanner', () => {
       it('hides alert when alertDismissed is true', async () => {
         expect(findAlert().exists()).toBe(true);
 
-        await findAlert().vm.$emit('secondaryAction');
+        await findAlert().vm.$emit('secondary-action');
 
         expect(findAlert().exists()).toBe(false);
       });

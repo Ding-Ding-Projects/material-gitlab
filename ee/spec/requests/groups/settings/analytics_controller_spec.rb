@@ -2,7 +2,7 @@
 
 require('spec_helper')
 
-RSpec.describe Groups::Settings::AnalyticsController, feature_category: :product_analytics do
+RSpec.describe Groups::Settings::AnalyticsController, feature_category: :custom_dashboards_foundation do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:user) { create(:user) }

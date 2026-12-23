@@ -11,9 +11,10 @@ module Ci
 
       attr_reader :namespace, :quota
 
-      def initialize(namespace)
+      def initialize(namespace, total_minutes_used: nil)
         @namespace = namespace
         @quota = ::Ci::Minutes::Quota.new(namespace)
+        @total_minutes_used = total_minutes_used unless total_minutes_used.nil?
       end
 
       def quota_enabled?

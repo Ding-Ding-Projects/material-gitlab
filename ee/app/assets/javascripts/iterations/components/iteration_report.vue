@@ -8,6 +8,8 @@ import {
   GlToastMixin,
 } from '@gitlab/ui';
 import SafeHtml from '~/vue_shared/directives/safe_html';
+import { renderGFM } from '~/behaviors/markdown/render_gfm';
+import { destroyImageLightbox } from '~/behaviors/markdown/render_image_lightbox';
 import BurnCharts from 'ee/burndown_chart/components/burn_charts.vue';
 import { TYPENAME_ITERATION } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
@@ -37,11 +39,6 @@ export default {
     SafeHtml,
   },
   mixins: [GlToastMixin],
-  i18n: {
-    editIterationLabel: __('Edit'),
-    deleteIterationLabel: __('Delete'),
-    iterationActionsDropdownLabel: __('Actions'),
-  },
   apollo: {
     iteration: {
       query,
@@ -117,18 +114,32 @@ export default {
     dropdownItems() {
       const items = [
         {
-          text: this.$options.i18n.editIterationLabel,
+          text: __('Edit'),
           href: this.editRoute,
         },
       ];
       if (this.showDelete) {
         items.push({
-          text: this.$options.i18n.deleteIterationLabel,
+          text: __('Delete'),
           action: () => this.showModal(),
         });
       }
       return items;
     },
+  },
+  watch: {
+    'iteration.descriptionHtml': {
+      immediate: true,
+      handler(html) {
+        if (!html) return;
+        this.$nextTick(() => renderGFM(this.$refs.description));
+      },
+    },
+  },
+  beforeUnmount() {
+    if (this.$refs.description) {
+      destroyImageLightbox(this.$refs.description);
+    }
   },
   methods: {
     showModal() {
@@ -189,7 +200,7 @@ export default {
           data-testid="actions-dropdown"
           :items="dropdownItems"
           icon="ellipsis_v"
-          :toggle-text="$options.i18n.iterationActionsDropdownLabel"
+          :toggle-text="__('Actions')"
           text-sr-only
           category="tertiary"
           class="gl-ml-auto"
@@ -213,13 +224,16 @@ export default {
         </gl-modal>
       </div>
       <div ref="heading">
-        <h3 class="page-title gl-mb-1" data-testid="">{{ iterationPeriod }}</h3>
+        <h1 class="gl-heading-1 gl-mb-1 gl-mt-3" data-testid="iteration-title">
+          {{ iterationPeriod }}
+        </h1>
         <iteration-title v-if="iteration.title" :title="iteration.title" class="gl-text-subtle" />
       </div>
       <div
         ref="description"
         v-safe-html:[$options.safeHtmlConfig]="iteration.descriptionHtml"
         class="description md gl-mb-5"
+        data-testid="iteration-description"
       ></div>
       <burn-charts
         :start-date="iteration.startDate"

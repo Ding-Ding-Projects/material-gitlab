@@ -6,18 +6,18 @@ RSpec.describe Banzai::Renderer, feature_category: :markdown do
   let(:renderer) { described_class }
 
   def fake_object(fresh:)
-    object = double('object')
+    object = instance_double(MergeRequest)
 
     allow(object).to receive(:respond_to?).with(:cached_markdown_fields).and_return(true)
     allow(object).to receive(:cached_html_up_to_date?).with(:field).and_return(fresh)
     allow(object).to receive(:cached_html_for).with(:field).and_return('field_html')
-    allow(object).to receive(:refresh_markdown_cache!)
+    allow(object).to receive(:refresh_stale_markdown_cache)
 
     object
   end
 
   def fake_cacheless_object
-    object = double('cacheless object')
+    object = instance_double(Commit)
 
     allow(object).to receive(:respond_to?).with(:cached_markdown_fields).and_return(false)
 
@@ -26,18 +26,19 @@ RSpec.describe Banzai::Renderer, feature_category: :markdown do
 
   describe '#cache_collection_render' do
     let(:merge_request) { fake_object(fresh: true) }
-    let(:context) { { cache_key: [merge_request, 'field'], rendered: merge_request.field_html } }
+    let(:context) { { cache_key: [merge_request, 'field'], rendered: merge_request.description_html } }
 
     context 'when an item has a rendered field' do
       before do
-        allow(merge_request).to receive(:field).and_return('This is the field')
-        allow(merge_request).to receive(:field_html).and_return('This is the field')
+        allow(merge_request).to receive_messages(
+          description: 'This is the field', description_html: 'This is the field'
+        )
       end
 
       it 'does not touch redis if the field is in the cache' do
         expect(Rails).not_to receive(:cache)
 
-        described_class.cache_collection_render([{ text: merge_request.field, context: context }])
+        described_class.cache_collection_render([{ text: merge_request.description, context: context }])
       end
     end
   end
@@ -60,14 +61,14 @@ RSpec.describe Banzai::Renderer, feature_category: :markdown do
         let(:object) { fake_object(fresh: false) }
 
         it 'caches and returns the result' do
-          expect(object).to receive(:refresh_markdown_cache!)
+          expect(object).to receive(:refresh_stale_markdown_cache)
 
           is_expected.to eq('field_html')
         end
 
         it "skips database caching on a GitLab read-only instance" do
           allow(Gitlab::Database).to receive(:read_only?).and_return(true)
-          expect(object).to receive(:refresh_markdown_cache!)
+          expect(object).to receive(:refresh_stale_markdown_cache)
 
           is_expected.to eq('field_html')
         end
@@ -77,7 +78,7 @@ RSpec.describe Banzai::Renderer, feature_category: :markdown do
         let(:object) { fake_object(fresh: true) }
 
         it 'uses the cache' do
-          expect(object).not_to receive(:refresh_markdown_cache!)
+          expect(object).not_to receive(:refresh_stale_markdown_cache)
 
           is_expected.to eq('field_html')
         end
@@ -102,8 +103,8 @@ RSpec.describe Banzai::Renderer, feature_category: :markdown do
   describe '#post_process' do
     let(:context_options) { {} }
     let(:html) { 'Consequatur aperiam et nesciunt modi aut assumenda quo id. ' }
-    let(:post_processed_html) { double(html_safe: 'safe doc') }
-    let(:doc) { double(to_html: post_processed_html) }
+    let(:doc) { Nokogiri::HTML5.fragment('<p>safe doc</p>') }
+    let(:pipeline_result) { { output: doc } }
 
     subject { renderer.post_process(html, context_options) }
 
@@ -112,9 +113,9 @@ RSpec.describe Banzai::Renderer, feature_category: :markdown do
 
       context 'without :post_process_pipeline key' do
         it 'uses PostProcessPipeline' do
-          expect(::Banzai::Pipeline::PostProcessPipeline).to receive(:to_document).and_return(doc)
+          expect(::Banzai::Pipeline::PostProcessPipeline).to receive(:call).and_return(pipeline_result)
 
-          subject
+          is_expected.to eq('<p>safe doc</p>')
         end
       end
 
@@ -122,9 +123,9 @@ RSpec.describe Banzai::Renderer, feature_category: :markdown do
         let(:context_options) { { post_process_pipeline: Object, xhtml: ' ' } }
 
         it 'uses passed post process pipeline' do
-          expect(Object).to receive(:to_document).and_return(doc)
+          expect(Object).to receive(:call).and_return(pipeline_result)
 
-          subject
+          is_expected.to eq('<p>safe doc</p>')
         end
       end
     end
@@ -132,11 +133,11 @@ RSpec.describe Banzai::Renderer, feature_category: :markdown do
     context 'when not xhtml' do
       context 'without :post_process_pipeline key' do
         it 'uses PostProcessPipeline' do
-          expect(::Banzai::Pipeline::PostProcessPipeline).to receive(:to_html)
+          expect(::Banzai::Pipeline::PostProcessPipeline).to receive(:call)
             .with(html, { only_path: true, disable_asset_proxy: true })
-            .and_return(post_processed_html)
+            .and_return(pipeline_result)
 
-          subject
+          is_expected.to eq('<p>safe doc</p>')
         end
       end
 
@@ -144,10 +145,53 @@ RSpec.describe Banzai::Renderer, feature_category: :markdown do
         let(:context_options) { { post_process_pipeline: Object } }
 
         it 'uses passed post process pipeline' do
-          expect(Object).to receive(:to_html).and_return(post_processed_html)
+          expect(Object).to receive(:call).and_return(pipeline_result)
 
-          subject
+          is_expected.to eq('<p>safe doc</p>')
         end
+      end
+    end
+
+    it 'returns an HTML-safe String' do
+      expect(renderer.post_process('<p>hi</p>', {})).to be_html_safe
+    end
+  end
+
+  describe '#post_process_result' do
+    it 'hands back what the filters reported alongside the rendered output', :aggregate_failures do
+      pipeline = class_double(::Banzai::Pipeline::PostProcessPipeline)
+      allow(pipeline).to receive(:call)
+        .and_return({ output: Nokogiri::HTML5.fragment('<p>safe doc</p>'), quick_action_paragraphs: [1] })
+
+      result = renderer.post_process_result('<p>doc</p>', post_process_pipeline: pipeline)
+
+      expect(result[:output]).to eq('<p>safe doc</p>')
+      expect(result[:quick_action_paragraphs]).to eq([1])
+    end
+
+    context 'when the last filter returns a String' do
+      let(:pipeline) do
+        Class.new(::Banzai::Pipeline::PostProcessPipeline) do
+          def self.filters
+            Banzai::FilterArray[Class.new(HTML::Pipeline::Filter) do
+              def call
+                doc.to_html
+              end
+            end]
+          end
+        end
+      end
+
+      it 'passes the HTML String through' do
+        result = renderer.post_process_result('<p>doc</p>', post_process_pipeline: pipeline)
+
+        expect(result[:output]).to eq('<p>doc</p>')
+      end
+
+      it 'reparses it when serialising as XHTML' do
+        result = renderer.post_process_result('<br>', post_process_pipeline: pipeline, xhtml: true)
+
+        expect(result[:output]).to eq('<br />')
       end
     end
   end

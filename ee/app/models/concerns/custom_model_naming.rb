@@ -6,13 +6,13 @@ module CustomModelNaming
   extend ActiveSupport::Concern
 
   included do
-    self.class_attribute :singular_route_key, :route_key, :param_key
+    class_attribute :singular_route_key, :route_key, :param_key
   end
 
   class_methods do
     def model_name
       @_model_name ||= begin
-        namespace = self.module_parents.detect do |n|
+        namespace = module_parents.detect do |n|
           n.respond_to?(:use_relative_model_naming?) && n.use_relative_model_naming?
         end
         Name.new(self, namespace)

@@ -7,15 +7,18 @@ module Types
       graphql_name 'ForkDetails'
       description 'Details of the fork project compared to its upstream project.'
 
+      # ForkDetailsResolver checks the token on the fork; the counts also read the upstream.
+      authorize_granular_token permissions: :read_code, boundary: :fork_source, boundary_type: :project
+
       field :ahead, GraphQL::Types::Int,
         null: true,
         calls_gitaly: true,
-        description: 'Number of commits ahead of upstream.'
+        description: 'Number of commits ahead of the upstream default branch.'
 
       field :behind, GraphQL::Types::Int,
         null: true,
         calls_gitaly: true,
-        description: 'Number of commits behind upstream.'
+        description: 'Number of commits behind the upstream default branch.'
 
       field :is_syncing, GraphQL::Types::Boolean,
         null: true,
@@ -25,7 +28,8 @@ module Types
       field :has_conflicts, GraphQL::Types::Boolean,
         null: true,
         method: :has_conflicts?,
-        description: 'Indicates if the fork conflicts with its upstream project.'
+        description: 'Indicates if the last synchronization failed because of a merge conflict ' \
+          'with the upstream default branch.'
 
       def ahead
         counts[:ahead]

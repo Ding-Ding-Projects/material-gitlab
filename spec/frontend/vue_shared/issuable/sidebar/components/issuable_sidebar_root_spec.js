@@ -1,6 +1,7 @@
 import { GlButton, GlIcon } from '@gitlab/ui';
 import { nextTick } from 'vue';
-import Cookies from '~/lib/utils/cookies';
+// eslint-disable-next-line no-restricted-imports -- the package's cookie helpers call js-cookie directly
+import Cookies from 'js-cookie';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 
@@ -77,6 +78,7 @@ describe('IssuableSidebarRoot', () => {
         await findToggleSidebarButton().vm.$emit('click');
 
         expect(Cookies.set).toHaveBeenCalledWith(USER_COLLAPSED_GUTTER_COOKIE, true, {
+          path: '/',
           expires: 365,
           secure: false,
         });
@@ -85,26 +87,27 @@ describe('IssuableSidebarRoot', () => {
     });
 
     describe('when window `resize` event is triggered', () => {
-      it.each`
+      describe.each`
         breakpoint | isExpandedValue
         ${'xs'}    | ${false}
         ${'sm'}    | ${false}
         ${'md'}    | ${false}
         ${'lg'}    | ${true}
         ${'xl'}    | ${true}
-      `(
-        'sets page layout classes correctly when current screen size is `$breakpoint`',
-        async ({ breakpoint, isExpandedValue }) => {
+      `('when current screen size is `$breakpoint`', ({ breakpoint, isExpandedValue }) => {
+        beforeEach(async () => {
           jest
             .spyOn(PanelBreakpointInstance, 'isDesktop')
             .mockReturnValue(breakpoint === 'lg' || breakpoint === 'xl');
 
           window.dispatchEvent(new Event('resize'));
           await nextTick();
+        });
 
+        it('sets page layout classes correctly', () => {
           assertPageLayoutClasses({ isExpanded: isExpandedValue });
-        },
-      );
+        });
+      });
     });
   });
 

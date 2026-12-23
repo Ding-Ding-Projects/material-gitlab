@@ -24,8 +24,7 @@ export default {
   props: {
     registryUpstream: {
       type: Object,
-      required: false,
-      default: () => ({}),
+      required: true,
     },
     upstreamsCount: {
       type: Number,
@@ -54,35 +53,46 @@ export default {
    */
   emits: ['reorder-upstream', 'clear-cache', 'remove-upstream'],
   computed: {
-    upstream() {
-      return this.registryUpstream.upstream;
+    targetUpstream() {
+      return this.registryUpstream.targetUpstream ?? this.registryUpstream.upstream;
+    },
+    isLocal() {
+      // eslint-disable-next-line no-underscore-dangle
+      return this.targetUpstream.__typename === 'MavenLocalUpstream';
     },
     name() {
-      return this.upstream.name;
+      return this.targetUpstream.name;
     },
     url() {
-      return this.upstream.url;
+      return this.isLocal ? this.localTargetPath : this.targetUpstream.url;
+    },
+    localTargetPath() {
+      const target = this.targetUpstream.localProject ?? this.targetUpstream.localGroup;
+      return target?.fullPath ?? '';
     },
     id() {
-      return this.upstream.id;
+      return this.targetUpstream.id;
     },
     idFromGraphQL() {
       return getIdFromGraphQLId(this.id);
     },
     cacheValidityHours() {
-      return this.upstream.cacheValidityHours;
+      return this.targetUpstream.cacheValidityHours;
     },
     metadataCacheValidityHours() {
-      return this.upstream.metadataCacheValidityHours;
+      return this.targetUpstream.metadataCacheValidityHours;
     },
     canUpdate() {
       return this.glAbilities.updateVirtualRegistry;
     },
+    canEditUpstream() {
+      return this.canUpdate && !this.isLocal;
+    },
     canRemove() {
-      return this.glAbilities.destroyVirtualRegistry;
+      return this.glAbilities.deleteVirtualRegistry;
     },
     removeUpstreamAriaLabel() {
-      return sprintf(s__('VirtualRegistry|Remove upstream %{name}'), { name: this.upstream.name });
+      return sprintf(s__('VirtualRegistry|Remove upstream %{name}'), { name: this.name });
     },
     editPath() {
       return this.editUpstreamPathTemplate?.replace(':id', this.idFromGraphQL);
@@ -103,7 +113,7 @@ export default {
       return this.index === this.upstreamsCount - 1;
     },
     showButtons() {
-      return this.canUpdate || this.canRemove;
+      return this.canEditUpstream || this.canRemove;
     },
     cacheValidityHoursLabel() {
       return sprintf(
@@ -131,7 +141,7 @@ export default {
       this.$emit('reorder-upstream', direction, this.registryUpstream);
     },
     clearCache() {
-      this.$emit('clear-cache', this.upstream);
+      this.$emit('clear-cache', this.targetUpstream);
     },
     removeUpstream() {
       const { id } = this.registryUpstream;
@@ -141,15 +151,12 @@ export default {
   i18n: {
     moveUpLabel: s__('VirtualRegistry|Move upstream up'),
     moveDownLabel: s__('VirtualRegistry|Move upstream down'),
-    clearCacheLabel: s__('VirtualRegistry|Clear cache'),
     editUpstreamLabel: s__('VirtualRegistry|Edit upstream'),
-    removeUpstreamLabel: s__('VirtualRegistry|Remove upstream'),
   },
 };
 </script>
 <template>
   <div
-    data-testid="registry-upstream-item"
     class="gl-border gl-grid gl-grid-cols-[auto_1fr] gl-gap-3 gl-rounded-base gl-bg-default gl-p-3"
   >
     <div v-if="canUpdate" class="gl-flex gl-items-start gl-justify-between">
@@ -180,6 +187,7 @@ export default {
           class="gl-flex gl-min-w-0 gl-flex-col gl-flex-wrap gl-items-start gl-gap-x-2 @sm/panel:gl-flex-row @sm/panel:gl-items-center"
         >
           <gl-link
+            v-if="!isLocal"
             :href="showPath"
             :to="showRoute"
             class="gl-mr-2 gl-min-w-0 gl-max-w-full gl-font-bold gl-text-default"
@@ -192,6 +200,14 @@ export default {
             />
           </gl-link>
           <span
+            v-else
+            class="gl-mr-2 gl-min-w-0 gl-max-w-full gl-font-bold gl-text-default"
+            data-testid="upstream-name"
+          >
+            <gl-truncate :text="name" class="gl-min-w-0 gl-max-w-full" with-tooltip />
+          </span>
+          <span
+            v-if="url"
             data-testid="upstream-url"
             class="gl-min-w-0 gl-max-w-full gl-overflow-hidden gl-text-default"
           >
@@ -215,16 +231,16 @@ export default {
           class="gl-flex gl-flex-wrap gl-items-start gl-gap-2 @sm/panel:gl-flex-nowrap @sm/panel:gl-justify-end"
         >
           <gl-button
-            v-if="canUpdate"
+            v-if="canEditUpstream"
             size="small"
             category="tertiary"
             data-testid="clear-cache-button"
             @click="clearCache"
           >
-            {{ $options.i18n.clearCacheLabel }}</gl-button
+            {{ s__('VirtualRegistry|Clear cache') }}</gl-button
           >
           <gl-button
-            v-if="canUpdate"
+            v-if="canEditUpstream"
             v-gl-tooltip="$options.i18n.editUpstreamLabel"
             data-testid="edit-button"
             :aria-label="$options.i18n.editUpstreamLabel"
@@ -236,7 +252,7 @@ export default {
           />
           <gl-button
             v-if="canRemove"
-            v-gl-tooltip="$options.i18n.removeUpstreamLabel"
+            v-gl-tooltip="s__('VirtualRegistry|Remove upstream')"
             data-testid="remove-button"
             :aria-label="removeUpstreamAriaLabel"
             size="small"

@@ -103,7 +103,6 @@ export const I18N_RUNNERS_ARE_AGENTS = s__(
 export const I18N_CREATE_RUNNER_LINK = s__(
   'Runners|%{linkStart}Create a new runner%{linkEnd} to get started.',
 );
-export const I18N_STILL_USING_REGISTRATION_TOKENS = s__('Runners|Still using registration tokens?');
 export const I18N_CONTACT_ADMIN_TO_REGISTER = s__(
   'Runners|To register new runners, contact your administrator.',
 );
@@ -204,10 +203,6 @@ export const WINDOWS_PLATFORM = 'windows';
 export const GOOGLE_CLOUD_PLATFORM = 'google_cloud';
 export const GOOGLE_KUBERNETES_ENGINE = 'gke';
 
-// Stages for the google cloud setup
-export const GOOGLE_CLOUD_SETUP_START = 'google_cloud_setup_start';
-export const GOOGLE_CLOUD_SETUP_END = 'google_cloud_setup_end';
-
 // About Gitlab Runner Package host
 export const RUNNER_PACKAGE_HOST = 'gitlab-runner-downloads.s3.amazonaws.com';
 
@@ -218,7 +213,7 @@ export const DEFAULT_PLATFORM = LINUX_PLATFORM;
 export const INSTALL_HELP_URL = `${DOCS_URL}/runner/install`;
 export const EXECUTORS_HELP_URL = `${DOCS_URL}/runner/executors/`;
 export const SERVICE_COMMANDS_HELP_URL = `${DOCS_URL}/runner/commands/#service-related-commands`;
-export const CHANGELOG_URL = `https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CHANGELOG.md`;
+
 export const DOCKER_HELP_URL = `${DOCS_URL}/runner/install/docker.html`;
 export const KUBERNETES_HELP_URL = `${DOCS_URL}/runner/install/kubernetes.html`;
 export const RUNNER_MANAGERS_HELP_URL = `${DOCS_URL}/runner/fleet_scaling/#workers-executors-and-autoscaling-capabilities`;

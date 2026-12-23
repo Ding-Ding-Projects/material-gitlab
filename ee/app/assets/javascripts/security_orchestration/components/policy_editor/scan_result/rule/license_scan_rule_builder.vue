@@ -1,6 +1,5 @@
 <script>
 import { GlSprintf, GlAlert } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import {
   buildFiltersFromLicenseRule,
   getDefaultRule,
@@ -60,15 +59,6 @@ export default {
     },
   },
   emits: ['changed', 'error', 'set-scan-type'],
-  i18n: {
-    licenseStatuses: s__('ScanResultPolicy|license status'),
-    licenseScanResultRuleCopy: s__(
-      'ScanResultPolicy|When %{scanType} runs in an open merge request that targets %{branches} %{branchExceptions} and finds licenses match all of the following criteria:',
-    ),
-    validationErrorMessage: s__(
-      'ScanResultPolicy|You can specify either a license state (allowlist or denylist) or a license type, not both.',
-    ),
-  },
   licenseStatuses: LICENSE_STATES,
   data() {
     const { licenses, isDenied } = parseAllowDenyLicenseList(this.initRule);
@@ -223,7 +213,13 @@ export default {
       <template #content>
         <section-layout class="!gl-bg-default" :show-remove-button="false">
           <template #content>
-            <gl-sprintf :message="$options.i18n.licenseScanResultRuleCopy">
+            <gl-sprintf
+              :message="
+                s__(
+                  'ScanResultPolicy|When %{scanType} runs in an open merge request that targets %{branches} %{branchExceptions} and finds licenses match all of the following criteria:',
+                )
+              "
+            >
               <template #scanType>
                 <scan-type-select :scan-type="initRule.type" @select="setScanType" />
               </template>
@@ -260,14 +256,18 @@ export default {
           <rule-multi-select
             v-model="licenseStatuses"
             class="!gl-inline gl-align-middle"
-            :item-type-name="$options.i18n.licenseStatuses"
+            :item-type-name="s__('ScanResultPolicy|license status')"
             :items="$options.licenseStatuses"
             @error="$emit('error', $event)"
           />
         </status-filter>
 
         <gl-alert v-if="hasValidationError" class="gl-w-full" :dismissible="false" variant="danger">
-          {{ $options.i18n.validationErrorMessage }}
+          {{
+            s__(
+              'ScanResultPolicy|You can specify either a license state (allowlist or denylist) or a license type, not both.',
+            )
+          }}
         </gl-alert>
 
         <license-filter

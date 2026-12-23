@@ -11,7 +11,7 @@ module Ai
         def ad_hoc_indexing_rate_limited?(project)
           ::Gitlab::ApplicationRateLimiter.throttled?(
             :semantic_code_search_ad_hoc_indexing,
-            scope: [project.root_namespace]
+            scope: { namespace: project.root_namespace }
           )
         end
       end

@@ -5,12 +5,8 @@ require 'spec_helper'
 RSpec.describe Namespaces::RemoveDormantMembersWorker, :saas, feature_category: :seat_cost_management do
   let(:worker) { described_class.new }
 
-  describe '#perform_work' do
+  describe '#perform_work', :saas_gitlab_com_subscriptions do
     subject(:perform_work) { worker.perform_work }
-
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
 
     context 'with Groups requiring dormant member review', :freeze_time do
       let_it_be_with_reload(:group) { create(:group) }
@@ -33,6 +29,15 @@ RSpec.describe Namespaces::RemoveDormantMembersWorker, :saas, feature_category: 
             expect { perform_work }.to change { Members::DeletionSchedule.count }.from(0).to(1)
           end
 
+          it 'schedules the removal with the dormant member removal reason' do
+            perform_work
+
+            expect(Members::DeletionSchedule.last).to have_attributes(
+              user_id: dormant_assignment.user_id,
+              reason: 'dormant_member_removal'
+            )
+          end
+
           it 'updates last_dormant_member_review_at' do
             expect { perform_work }.to change { group.namespace_settings.reload.last_dormant_member_review_at }
           end
@@ -51,9 +56,7 @@ RSpec.describe Namespaces::RemoveDormantMembersWorker, :saas, feature_category: 
 
           context 'when the dormant member is an owner of the group' do
             before_all do
-              user = dormant_assignment.user
-              create(:organization_user, user: user, organization: group.organization)
-              group.add_owner(user)
+              group.add_owner(dormant_assignment.user)
             end
 
             it 'does not remove the owner' do
@@ -120,6 +123,28 @@ RSpec.describe Namespaces::RemoveDormantMembersWorker, :saas, feature_category: 
 
               perform_work
             end
+          end
+        end
+
+        context 'when the scheduled removal is processed' do
+          let_it_be(:subgroup) { create(:group, parent: group) }
+
+          before_all do
+            subgroup.add_reporter(dormant_assignment.user)
+          end
+
+          it 'audits the removal with the dormant member removal reason' do
+            perform_work
+            Members::PruneDeletionsWorker.new.perform_work
+
+            event = AuditEventReader.last
+
+            expect(subgroup.members.with_user(dormant_assignment.user)).to be_empty
+            expect(event.details).to include(
+              event_name: 'member_destroyed',
+              system_event: true,
+              reason: 'Dormant member removal'
+            )
           end
         end
 

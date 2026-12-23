@@ -38,15 +38,16 @@ RSpec.describe 'Merge request > User sees status checks widget', :js, feature_ca
 
   shared_examples 'no status checks widget' do
     it 'does not show the widget' do
-      expect(page).not_to have_selector('[data-testid="widget-extension"]')
+      expect(page).to have_no_css('[data-testid="widget-extension"]')
     end
   end
 
   before do
+    stub_feature_flags(merge_request_reports_widget_group: false)
     stub_licensed_features(external_status_checks: true)
   end
 
-  context 'user is authorized' do
+  context 'when the user is authorized' do
     before do
       project.add_maintainer(user)
       sign_in(user)
@@ -55,7 +56,7 @@ RSpec.describe 'Merge request > User sees status checks widget', :js, feature_ca
     end
 
     it 'shows the widget' do
-      expect(page).to have_content('Status checks 1 failed, 1 pending')
+      expect(page).to have_text('Status checks 1 failed, 1 pending')
     end
 
     where(:check, :icon_class) do
@@ -72,14 +73,14 @@ RSpec.describe 'Merge request > User sees status checks widget', :js, feature_ca
 
         within_testid('info-status-checks') do
           expect(page).to have_css(icon_class)
-          expect(page).to have_content("#{check.name}: #{check.external_url}")
-          expect(page).to have_content("Status Check ID: #{check.id}")
+          expect(page).to have_text("#{check.name}: #{check.external_url}")
+          expect(page).to have_text("Status Check ID: #{check.id}")
         end
       end
     end
   end
 
-  context 'user is not logged in' do
+  context 'when the user is not logged in' do
     before do
       visit project_merge_request_path(project, merge_request)
     end

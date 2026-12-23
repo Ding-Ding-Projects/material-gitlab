@@ -1,11 +1,17 @@
 import { createAppOptions } from 'ee/ci/pipeline_details/pipeline_tabs';
 import { DASHBOARD_TYPE_PIPELINE } from 'ee/security_dashboard/constants';
-import findingsQuery from 'ee/security_dashboard/graphql/queries/pipeline_findings.query.graphql';
-import { dataset } from 'ee_jest/security_dashboard/mock_data/pipeline_report_dataset';
+import findingsQuery from 'ee/vulnerability_report/graphql/queries/pipeline_findings.query.graphql';
+import { dataset } from 'ee_jest/vulnerability_report/mock_data/pipeline_report_dataset';
 import { createAlert } from '~/alert';
+
+const mockPinia = {};
+const mockComponent = { name: 'PipelineTabs' };
 
 const mockCeOptions = {
   foo: 'bar',
+  pinia: mockPinia,
+  component: mockComponent,
+  provide: { ceProvide: 'ce' },
 };
 
 jest.mock('~/ci/pipeline_details/pipeline_tabs', () => ({
@@ -39,6 +45,7 @@ describe('createAppOptions', () => {
     expect(options).toMatchObject({
       ...mockCeOptions,
       provide: {
+        ceProvide: 'ce',
         projectFullPath: dataset.projectFullPath,
         emptyStateSvgPath: dataset.emptyStateSvgPath,
         dashboardType: DASHBOARD_TYPE_PIPELINE,
@@ -54,6 +61,22 @@ describe('createAppOptions', () => {
         vulnerabilitiesQuery: findingsQuery,
       },
     });
+  });
+
+  it('passes the CE Pinia instance and root component through without cloning them', () => {
+    createElement();
+    const options = createAppOptions(`#${EL_ID}`, null);
+
+    expect(options.pinia).toBe(mockPinia);
+    expect(options.component).toBe(mockComponent);
+  });
+
+  it('passes the parsed SBOM report errors as root props', () => {
+    createElement();
+    el.dataset.sbomReportsErrors = JSON.stringify(['error']);
+    const options = createAppOptions(`#${EL_ID}`, null);
+
+    expect(options.props).toEqual({ sbomReportsErrors: ['error'] });
   });
 
   it('returns `null` if el does not exist', () => {

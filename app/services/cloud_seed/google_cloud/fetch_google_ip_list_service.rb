@@ -13,7 +13,7 @@ module CloudSeed
 
       def execute
         # Prevent too many workers from hitting the same HTTP endpoint
-        if ::Gitlab::ApplicationRateLimiter.throttled?(:fetch_google_ip_list, scope: :global)
+        if ::Gitlab::ApplicationRateLimiter.throttled?(:fetch_google_ip_list, scope: { scope: :global })
           return error("#{self.class} was rate limited")
         end
 
@@ -33,10 +33,6 @@ module CloudSeed
 
       private
 
-      # Attempts to retrieve and parse the list of IPs from Google. Updates
-      # the internal cache so that the data is accessible.
-      #
-      # Returns an array of IPAddr objects consisting of subnets.
       def fetch_and_update_cache!
         parsed_response = fetch_google_ip_list
 

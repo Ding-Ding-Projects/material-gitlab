@@ -11,7 +11,7 @@ module Sidebars # rubocop:disable Gitlab/BoundedContexts -- follows the existing
 
         override :title
         def title
-          s_('Orbit|Orbit')
+          s_('Orbit|GitLab Orbit')
         end
 
         override :sprite_icon
@@ -21,7 +21,7 @@ module Sidebars # rubocop:disable Gitlab/BoundedContexts -- follows the existing
 
         override :render?
         def render?
-          ::Ability.allowed?(context.current_user, :read_admin_knowledge_graph_settings)
+          ::Ability.allowed?(context.current_user, :read_knowledge_graph_setting)
         end
 
         override :active_routes

@@ -3,6 +3,7 @@
 module Geo
   class WikiRepositoryState < ApplicationRecord
     include ::Geo::VerificationStateDefinition
+    include ::Geo::ReplicaComparisonState
 
     belongs_to :project_wiki_repository,
       class_name: 'Projects::WikiRepository',

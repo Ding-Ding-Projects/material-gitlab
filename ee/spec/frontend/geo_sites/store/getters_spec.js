@@ -10,6 +10,9 @@ import {
   MOCK_PRIMARY_SITE,
   MOCK_SECONDARY_SITE,
   MOCK_DATA_TYPES,
+  MOCK_UPLOAD_PARTITION_TYPES,
+  MOCK_LEGACY_UPLOAD_TYPE,
+  MOCK_UPLOADS_GROUP_TYPE,
 } from '../mock_data';
 
 describe('GeoSites Store Getters', () => {
@@ -24,6 +27,154 @@ describe('GeoSites Store Getters', () => {
   describe('sortedReplicableTypes', () => {
     it('returns a properly sorted array of replicable types', () => {
       expect(getters.sortedReplicableTypes(state)).toStrictEqual(MOCK_SORTED_REPLICABLE_TYPES);
+    });
+  });
+
+  describe('groupedReplicableTypes', () => {
+    const [designs, repositories, wikis, packageFiles, containerRepositories] =
+      MOCK_SORTED_REPLICABLE_TYPES;
+
+    describe('when no replicable belongs to a group', () => {
+      it('returns the sorted replicable types unchanged', () => {
+        const mockGetters = { sortedReplicableTypes: MOCK_SORTED_REPLICABLE_TYPES };
+
+        expect(getters.groupedReplicableTypes(state, mockGetters)).toStrictEqual(
+          MOCK_SORTED_REPLICABLE_TYPES,
+        );
+      });
+    });
+
+    describe('when replicables belong to a group', () => {
+      it('folds them into one group entry sorted by the group name', () => {
+        const mockGetters = {
+          sortedReplicableTypes: [
+            designs,
+            repositories,
+            wikis,
+            MOCK_UPLOAD_PARTITION_TYPES[0],
+            packageFiles,
+            MOCK_UPLOAD_PARTITION_TYPES[1],
+            containerRepositories,
+          ],
+        };
+
+        expect(getters.groupedReplicableTypes(state, mockGetters)).toStrictEqual([
+          designs,
+          repositories,
+          wikis,
+          packageFiles,
+          MOCK_UPLOADS_GROUP_TYPE,
+          containerRepositories,
+        ]);
+      });
+    });
+
+    describe('when the legacy replicable sharing the group key is present', () => {
+      it('hides the grouped replicables', () => {
+        const sortedReplicableTypes = [
+          MOCK_UPLOAD_PARTITION_TYPES[0],
+          packageFiles,
+          MOCK_UPLOAD_PARTITION_TYPES[1],
+          MOCK_LEGACY_UPLOAD_TYPE,
+        ];
+        const mockGetters = { sortedReplicableTypes };
+
+        expect(getters.groupedReplicableTypes(state, mockGetters)).toStrictEqual([
+          packageFiles,
+          MOCK_LEGACY_UPLOAD_TYPE,
+        ]);
+      });
+    });
+  });
+
+  describe.each`
+    getterName                   | getter                             | flatGetterName        | enabledKey
+    ${'groupedSyncInfo'}         | ${getters.groupedSyncInfo}         | ${'syncInfo'}         | ${'replicationEnabled'}
+    ${'groupedVerificationInfo'} | ${getters.groupedVerificationInfo} | ${'verificationInfo'} | ${'verificationEnabled'}
+  `('$getterName', ({ getter, flatGetterName, enabledKey }) => {
+    const infoFor = (replicable, values) => ({
+      dataType: replicable.dataType,
+      dataTypeTitle: replicable.dataTypeTitle,
+      namePlural: replicable.namePlural,
+      titlePlural: replicable.titlePlural,
+      [enabledKey]: replicable[enabledKey],
+      values,
+    });
+
+    const packageFilesInfo = infoFor(MOCK_SORTED_REPLICABLE_TYPES[3], {
+      total: 25,
+      success: 25,
+      failed: 0,
+    });
+
+    const buildGetters = (childValues) => ({
+      groupedReplicableTypes: [MOCK_SORTED_REPLICABLE_TYPES[3], MOCK_UPLOADS_GROUP_TYPE],
+      [flatGetterName]: () => [
+        packageFilesInfo,
+        infoFor(MOCK_UPLOAD_PARTITION_TYPES[0], childValues[0]),
+        infoFor(MOCK_UPLOAD_PARTITION_TYPES[1], childValues[1]),
+      ],
+    });
+
+    it('passes ungrouped replicables through and aggregates the enabled children of a group', () => {
+      const mockGetters = buildGetters([null, { total: 10, success: 7, failed: 2 }]);
+
+      expect(getter(state, mockGetters)(MOCK_SECONDARY_SITE.id)).toStrictEqual([
+        packageFilesInfo,
+        {
+          ...infoFor(MOCK_UPLOADS_GROUP_TYPE, { total: 10, success: 7, failed: 2 }),
+          children: [
+            infoFor(MOCK_UPLOAD_PARTITION_TYPES[0], null),
+            infoFor(MOCK_UPLOAD_PARTITION_TYPES[1], { total: 10, success: 7, failed: 2 }),
+          ],
+        },
+      ]);
+    });
+
+    it('sums the values of every enabled child', () => {
+      const mockGetters = buildGetters([
+        { total: 5, success: 1, failed: 1 },
+        { total: 10, success: 7, failed: 2 },
+      ]);
+
+      expect(getter(state, mockGetters)(MOCK_SECONDARY_SITE.id)[1].values).toEqual({
+        total: 15,
+        success: 8,
+        failed: 3,
+      });
+    });
+
+    it('omits the group partitions while the legacy replicable is present', () => {
+      const sortedReplicableTypes = [
+        MOCK_UPLOAD_PARTITION_TYPES[0],
+        MOCK_SORTED_REPLICABLE_TYPES[3],
+        MOCK_UPLOAD_PARTITION_TYPES[1],
+        MOCK_LEGACY_UPLOAD_TYPE,
+      ];
+      const mockGetters = {
+        groupedReplicableTypes: getters.groupedReplicableTypes(state, { sortedReplicableTypes }),
+        [flatGetterName]: () =>
+          sortedReplicableTypes.map((replicable) => infoFor(replicable, null)),
+      };
+
+      expect(
+        getter(state, mockGetters)(MOCK_SECONDARY_SITE.id).map((i) => i.namePlural),
+      ).toStrictEqual([
+        MOCK_SORTED_REPLICABLE_TYPES[3].namePlural,
+        MOCK_LEGACY_UPLOAD_TYPE.namePlural,
+      ]);
+    });
+
+    describe('when no child has values', () => {
+      let mockGetters;
+
+      beforeEach(() => {
+        mockGetters = buildGetters([null, null]);
+      });
+
+      it('returns null values', () => {
+        expect(getter(state, mockGetters)(MOCK_SECONDARY_SITE.id)[1].values).toBe(null);
+      });
     });
   });
 

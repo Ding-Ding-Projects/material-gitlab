@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'grape_entity'
 
-RSpec.describe API::Entities::Glql::PageInfo, feature_category: :custom_dashboards_foundation do
+RSpec.describe API::Entities::Glql::PageInfo, feature_category: :glql do
   let(:page_info) do
     {
       endCursor: 'eyJpZCI6IjE3In0',

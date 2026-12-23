@@ -11,9 +11,9 @@ RSpec.configure do |config|
     models = base_models.flat_map(&:descendants) + base_models
     example.metadata[:lsn_tagging_context] = tagging
     Gitlab::Database::LoadBalancing.each_load_balancer do |lb|
-      allow(lb).to receive(:select_up_to_date_host).and_wrap_original do |method, lsn|
+      allow(lb).to receive(:select_up_to_date_host).and_wrap_original do |method, lsn, **kwargs|
         tagging.record_stick!(lb, lsn) # TODO handle use_primary_on_failure: false case
-        method.call(lsn)
+        method.call(lsn, **kwargs)
       end
     end
 
@@ -21,8 +21,9 @@ RSpec.configure do |config|
       next if model.abstract_class?
 
       # rubocop:disable RSpec/AnyInstanceOf -- Rails instantiates with allocate, allow_next_instance_of does not work
-      allow_any_instance_of(model).to receive(:run_callbacks).and_call_original
-      allow_any_instance_of(model).to receive(:run_callbacks).with(:find).and_wrap_original do |m, *args, &block|
+      # Hook `_run_find_callbacks` rather than `run_callbacks(:find)`: as of Rails 8.1 the former is a no-op
+      # unless the model declares an `after_find` callback, so it never delegates to `run_callbacks`.
+      allow_any_instance_of(model).to receive(:_run_find_callbacks).and_wrap_original do |m, *args, &block|
         ret = m.call(*args, &block)
         model_object = m.receiver
         tagging.record_object_stick(model_object)

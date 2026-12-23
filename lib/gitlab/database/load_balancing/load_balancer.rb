@@ -171,7 +171,7 @@ module Gitlab
             if host == request_cache[CACHE_KEY]
               clear_cache_and_release_host(host)
               request_cache.delete(CACHE_KEY)
-            elsif force && Feature.enabled?(:load_balancer_force_release_hosts, Feature.current_request)
+            elsif force
               can_force_release = host.respond_to?(:pool) && host.pool.present? &&
                 (host.pool.active_connection? || !host.pool.query_cache.empty?)
 
@@ -192,6 +192,13 @@ module Gitlab
             hosts_force_query_cache_cleared: hosts_force_query_cache_cleared,
             load_balancer_name: name
           )
+        end
+
+        # Releases the connections of the current thread to the primary and every host, without relying on
+        # the request cache, which the thread may share with another thread.
+        def release_all_connections
+          @host_list.hosts.each { |host| clear_cache_and_release_host(host) }
+          release_primary_connection
         end
 
         def clear_cache_and_release_host(host)
@@ -218,17 +225,20 @@ module Gitlab
         # Finds any up to date replica for the given LSN location and stores an up to date replica in the
         # SafeRequestStore to be used later for read-only queries. It returns a symbol to indicate if :any, :all or
         # :none were found to be caught up.
-        def select_up_to_date_host(location)
-          all_hosts = @host_list.hosts.shuffle
-          first_caught_up_host = nil
+        #
+        # By default every host is checked, so that the result can be ALL_CAUGHT_UP. Sticking needs this to clear the
+        # LSN position from Redis. Callers that only compare the result with NONE_CAUGHT_UP can pass all_hosts: false.
+        # Then the check stops at the first caught up host and returns ANY_CAUGHT_UP, even when all hosts are caught up.
+        def select_up_to_date_host(location, all_hosts: true)
+          hosts = @host_list.hosts.shuffle
+          all_caught_up = false
 
-          # We must loop through all of them so that we know if all are caught up. Some callers only care about finding
-          # one caught up host and storing it in request_cache. But Sticking needs to know if ALL_CAUGHT_UP so that it
-          # can clear the LSN position from Redis and not ask again in future.
-          results = all_hosts.map do |host|
-            caught_up = host.caught_up?(location)
-            first_caught_up_host ||= host if caught_up
-            caught_up
+          if all_hosts
+            caught_up_hosts = hosts.select { |host| host.caught_up?(location) }
+            first_caught_up_host = caught_up_hosts.first
+            all_caught_up = caught_up_hosts.size == hosts.size
+          else
+            first_caught_up_host = hosts.find { |host| host.caught_up?(location) }
           end
 
           ActiveSupport::Notifications.instrument(
@@ -240,7 +250,7 @@ module Gitlab
 
           request_cache[CACHE_KEY] = first_caught_up_host
 
-          results.all? ? ALL_CAUGHT_UP : ANY_CAUGHT_UP
+          all_caught_up ? ALL_CAUGHT_UP : ANY_CAUGHT_UP
         end
 
         # Yields a block, retrying it upon error using an exponential backoff.
@@ -368,9 +378,9 @@ module Gitlab
         private
 
         def can_log_force_released_hosts?(hosts_force_released, hosts_force_query_cache_cleared)
-          return false unless Feature.enabled?(:log_force_released_hosts, Feature.current_request)
+          return false unless hosts_force_released > 0 || hosts_force_query_cache_cleared > 0
 
-          hosts_force_released > 0 || hosts_force_query_cache_cleared > 0
+          Feature.enabled?(:log_force_released_hosts, Feature.current_request)
         end
 
         def ensure_caching!

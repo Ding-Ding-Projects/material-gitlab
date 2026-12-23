@@ -11,6 +11,24 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
     stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
   end
 
+  describe 'GET #general', feature_category: :settings do
+    before do
+      sign_in(admin)
+    end
+
+    it 'builds a new license from the trial_key param', :enable_admin_mode do
+      get :general, params: { trial_key: 'a-trial-key' }
+
+      expect(assigns(:new_license).data).to eq('a-trial-key')
+    end
+
+    it 'builds a new license with no data when trial_key is absent', :enable_admin_mode do
+      get :general
+
+      expect(assigns(:new_license).data).to be_nil
+    end
+  end
+
   describe 'PUT #update', feature_category: :settings do
     before do
       sign_in(admin)
@@ -261,10 +279,6 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
     end
 
     context 'when updating `git_two_factor_session_expiry` setting' do
-      before do
-        stub_feature_flags(two_factor_for_cli: true)
-      end
-
       let(:settings) { { git_two_factor_session_expiry: 10 } }
       let(:license_feature) { :git_two_factor_enforcement }
 
@@ -294,7 +308,7 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
     end
 
     context 'with custom project templates settings' do
-      let(:group) { create(:group) }
+      let_it_be(:group) { create(:group) }
       let(:settings) { { custom_project_templates_group_id: group.id } }
       let(:license_feature) { :custom_project_templates }
 
@@ -437,7 +451,7 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
 
     describe 'verify panel actions' do
       Admin::ApplicationSettingsController::EE_VALID_SETTING_PANELS
-        .excluding('namespace_storage').each do |valid_action|
+        .excluding('namespace_storage', 'work_item').each do |valid_action|
           it_behaves_like 'renders correct panels' do
             let(:action) { valid_action }
           end
@@ -530,9 +544,9 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
 
     context 'when updating auto_duo_code_review_enabled setting' do
       let(:settings) { { auto_duo_code_review_enabled: true } }
-      let!(:duo_enterprise_add_on) { create(:gitlab_subscription_add_on, :duo_enterprise) }
-      let!(:duo_core_add_on) { create(:gitlab_subscription_add_on, :duo_core) }
-      let!(:duo_pro_add_on) { create(:gitlab_subscription_add_on, :duo_pro) }
+      let_it_be(:duo_enterprise_add_on) { create(:gitlab_subscription_add_on, :duo_enterprise) }
+      let_it_be(:duo_core_add_on) { create(:gitlab_subscription_add_on, :duo_core) }
+      let_it_be(:duo_pro_add_on) { create(:gitlab_subscription_add_on, :duo_pro) }
 
       before do
         ApplicationSetting.current.update!(duo_features_enabled: true)
@@ -547,7 +561,7 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
           expect { put :update, params: { application_setting: settings } }
             .not_to change { ApplicationSetting.current.reload.auto_duo_code_review_enabled }
 
-          expect(ApplicationSetting.current.auto_duo_code_review_settings_available?).to be_falsey
+          expect(::Gitlab::Duo::CodeReview.automatic_review_available?(ApplicationSetting.current)).to be_falsey
         end
       end
 
@@ -557,19 +571,19 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
             expect { put :update, params: { application_setting: settings } }
               .not_to change { ApplicationSetting.current.reload.auto_duo_code_review_enabled }
 
-            expect(ApplicationSetting.current.auto_duo_code_review_settings_available?).to be_falsey
+            expect(::Gitlab::Duo::CodeReview.automatic_review_available?(ApplicationSetting.current)).to be_falsey
           end
         end
 
         context 'with duo_enterprise add-on' do
-          before do
+          before_all do
             create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: duo_enterprise_add_on)
           end
 
           it 'updates the setting and it is available' do
             put :update, params: { application_setting: settings }
             expect(ApplicationSetting.current.auto_duo_code_review_enabled).to be_truthy
-            expect(ApplicationSetting.current.auto_duo_code_review_settings_available?).to be_truthy
+            expect(::Gitlab::Duo::CodeReview.automatic_review_available?(ApplicationSetting.current)).to be_truthy
           end
 
           it 'can disable the setting' do
@@ -578,7 +592,7 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
             put :update, params: { application_setting: { auto_duo_code_review_enabled: false } }
 
             expect(ApplicationSetting.current.auto_duo_code_review_enabled).to be_falsey
-            expect(ApplicationSetting.current.auto_duo_code_review_settings_available?).to be_truthy
+            expect(::Gitlab::Duo::CodeReview.automatic_review_available?(ApplicationSetting.current)).to be_truthy
           end
         end
 
@@ -599,7 +613,7 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
               expect { put :update, params: { application_setting: settings } }
                 .not_to change { ApplicationSetting.current.reload.auto_duo_code_review_enabled }
 
-              expect(ApplicationSetting.current.auto_duo_code_review_settings_available?).to be_falsey
+              expect(::Gitlab::Duo::CodeReview.automatic_review_available?(ApplicationSetting.current)).to be_falsey
             end
           end
         end
@@ -614,8 +628,69 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
             expect { put :update, params: { application_setting: settings } }
               .not_to change { ApplicationSetting.current.reload.auto_duo_code_review_enabled }
 
-            expect(ApplicationSetting.current.auto_duo_code_review_settings_available?).to be_falsey
+            expect(::Gitlab::Duo::CodeReview.automatic_review_available?(ApplicationSetting.current)).to be_falsey
           end
+        end
+      end
+    end
+
+    context 'when updating duo_code_review_decisions_enabled setting' do
+      let(:settings) { { duo_code_review_decisions_enabled: false } }
+
+      before do
+        ApplicationSetting.current.update!(duo_features_enabled: true, duo_foundational_flows_enabled: true)
+        create(:gitlab_subscription_add_on_purchase, :self_managed, :duo_enterprise)
+      end
+
+      it 'does not update the setting when decisions are not available' do
+        expect { put :update, params: { application_setting: settings } }
+          .not_to change { ApplicationSetting.current.reload.duo_code_review_decisions_enabled }
+      end
+
+      context 'with beta features enabled' do
+        before do
+          ApplicationSetting.current.update!(instance_level_ai_beta_features_enabled: true)
+        end
+
+        it 'updates the setting' do
+          expect { put :update, params: { application_setting: settings } }
+            .to change { ApplicationSetting.current.reload.duo_code_review_decisions_enabled }.from(true).to(false)
+        end
+      end
+    end
+
+    context 'when updating the Duo Code Review level settings' do
+      let(:settings) { { duo_code_review_depth_allowed: '1', duo_code_review_default_depth: 'standard' } }
+
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:level_settings_available?).and_return(available)
+      end
+
+      context 'when the settings are available' do
+        let(:available) { true }
+
+        it 'updates the settings' do
+          put :update, params: { application_setting: settings }
+
+          expect(ApplicationSetting.current.reload.duo_code_review_default_depth).to eq('standard')
+        end
+      end
+
+      context 'when the settings are not available' do
+        let(:available) { false }
+        let(:settings) { { duo_code_review_depth_allowed: '0', duo_code_review_default_depth: 'lite' } }
+
+        before do
+          ApplicationSetting.current.update!(
+            duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard'
+          )
+        end
+
+        it 'does not update the settings' do
+          put :update, params: { application_setting: settings }
+
+          expect(ApplicationSetting.current.reload)
+            .to have_attributes(duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard')
         end
       end
     end
@@ -677,22 +752,142 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
         end
       end
     end
+
+    context 'when updating AI Governance settings', feature_category: :ai_governance do
+      let(:settings) do
+        {
+          ai_governance_enabled: true,
+          lock_ai_governance_enabled: true,
+          ai_audit_events_storage_enabled: true,
+          lock_ai_audit_events_storage_enabled: true,
+          ai_governance_dap_dashboard_enabled: true,
+          lock_ai_governance_dap_dashboard_enabled: true,
+          ai_governance_external_agents_dashboard_enabled: true,
+          lock_ai_governance_external_agents_dashboard_enabled: true,
+          ai_governance_mcp_auditing_enabled: true,
+          lock_ai_governance_mcp_auditing_enabled: true
+        }
+      end
+
+      it 'updates the settings' do
+        put :update, params: { application_setting: settings }
+
+        expect(ApplicationSetting.current.reload).to have_attributes(settings)
+      end
+
+      it 'cascades the changed values to groups and projects' do
+        expect(::AppConfig::CascadeDuoSettingsWorker).to receive(:perform_async)
+          .with({
+            'ai_audit_events_storage_enabled' => true,
+            'ai_governance_enabled' => true,
+            'ai_governance_dap_dashboard_enabled' => true,
+            'ai_governance_external_agents_dashboard_enabled' => true,
+            'ai_governance_mcp_auditing_enabled' => true
+          })
+
+        put :update, params: { application_setting: settings }
+      end
+
+      it 'responds with ok to a JSON request from the Security and compliance page' do
+        patch :security_and_compliance, params: { application_setting: settings }, format: :json
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(ApplicationSetting.current.reload).to have_attributes(settings)
+      end
+
+      context 'when updating AI audit event streaming from the Security and compliance page' do
+        let_it_be(:default_organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- instance AI settings are stored on the default organization
+
+        it 'updates the setting' do
+          expect do
+            patch :security_and_compliance,
+              params: { application_setting: { ai_audit_events_streaming_enabled: true } }, format: :json
+          end.to change {
+            ::Ai::Setting.for_organization(default_organization).ai_audit_events_streaming_enabled
+          }.from(false).to(true)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        context 'when streaming is on' do
+          before do
+            ::Ai::Setting.for_organization(default_organization).update!(ai_audit_events_streaming_enabled: true)
+          end
+
+          it 'turns the setting off' do
+            expect do
+              patch :security_and_compliance,
+                params: { application_setting: { ai_audit_events_streaming_enabled: false } }, format: :json
+            end.to change {
+              ::Ai::Setting.for_organization(default_organization).ai_audit_events_streaming_enabled
+            }.from(true).to(false)
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+
+          it 'keeps the setting when only AI Governance is updated' do
+            expect do
+              patch :security_and_compliance,
+                params: { application_setting: { ai_governance_enabled: true } }, format: :json
+            end.not_to change {
+              ::Ai::Setting.for_organization(default_organization).ai_audit_events_streaming_enabled
+            }.from(true)
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+      end
+
+      context 'when the ai_governance_settings_page feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_governance_settings_page: false)
+        end
+
+        it 'does not permit the settings' do
+          expect { put :update, params: { application_setting: settings } }
+            .not_to change { ApplicationSetting.current.reload.attributes.slice(*settings.keys.map(&:to_s)) }
+        end
+      end
+    end
+
+    context 'when updating sms_cost_restricted_dial_codes setting', :saas_identity_verification,
+      feature_category: :instance_resiliency do
+      it 'updates the dial codes from the checkbox list' do
+        put :update, params: { application_setting: { sms_cost_restricted_dial_codes: ['', '44', '92'] } }
+
+        expect(ApplicationSetting.current.reload.sms_cost_restricted_dial_codes).to match_array([44, 92])
+      end
+
+      it 'clears the dial codes when no checkbox is selected' do
+        ApplicationSetting.current.update!(sms_cost_restricted_dial_codes: [44])
+
+        put :update, params: { application_setting: { sms_cost_restricted_dial_codes: [''] } }
+
+        expect(ApplicationSetting.current.reload.sms_cost_restricted_dial_codes).to eq([])
+      end
+
+      context 'when identity verification is unavailable' do
+        before do
+          stub_saas_features(identity_verification: false)
+        end
+
+        it 'does not permit the setting' do
+          expect { put :update, params: { application_setting: { sms_cost_restricted_dial_codes: ['44'] } } }
+            .not_to change { ApplicationSetting.current.reload.sms_cost_restricted_dial_codes }.from([])
+        end
+      end
+    end
   end
 
   describe '#search', feature_category: :global_search do
+    let(:helper) { ::Search::Elastic::Helper.default }
+
     before do
       sign_in(admin)
       request.env['HTTP_REFERER'] = search_admin_application_settings_path
     end
 
     context 'with check search version is compatability' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:helper, freeze: false) { ::Search::Elastic::Helper.default }
-
       before do
         allow(helper).to receive(:ping?).and_return(true)
         allow(::Search::Elastic::Helper).to receive(:default).and_return(helper)
@@ -721,8 +916,6 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
     end
 
     context 'with warning if not using index aliases' do
-      let_it_be(:helper, freeze: false) { ::Search::Elastic::Helper.default }
-
       before do
         allow(::Search::Elastic::Helper).to receive(:default).and_return(helper)
         allow(helper).to receive_messages(index_exists?: true, ping?: true)
@@ -762,8 +955,6 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
     end
 
     context 'with warning outdated code search mappings' do
-      let_it_be(:helper, freeze: false) { ::Search::Elastic::Helper.default }
-
       before do
         allow(helper).to receive(:ping?).and_return(true)
         allow(::Search::Elastic::Helper).to receive(:default).and_return(helper)
@@ -796,20 +987,13 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
     end
 
     context 'when alerting for pending obsolete migrations' do
-      let_it_be(:helper, freeze: false) { ::Search::Elastic::Helper.default }
-
       before do
         allow(::Search::Elastic::Helper).to receive(:default).and_return(helper)
       end
 
       context 'when elasticsearch is reachable' do
-        # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-        # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-        # subject, or an in-memory mutation that survives reload/refind). Do not
-        # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-        # (see gitlab-org/gitlab#602925).
-        let_it_be(:migration_1, freeze: false) { Elastic::MigrationRecord.new(name: '1', version: Time.now.to_i, filename: nil) }
-        let_it_be(:migration_2, freeze: false) { Elastic::MigrationRecord.new(name: '2', version: Time.now.to_i, filename: nil) }
+        let(:migration_1) { Elastic::MigrationRecord.new(name: '1', version: Time.now.to_i, filename: nil) }
+        let(:migration_2) { Elastic::MigrationRecord.new(name: '2', version: Time.now.to_i, filename: nil) }
 
         before do
           allow(migration_1).to receive(:load_migration).and_return(Class.new)
@@ -879,7 +1063,7 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
         get :search
 
         expect(assigns(:last_elasticsearch_reindexing_task)).to eq(task)
-        expect(response.body).to have_selector('[role="alert"]', text: /Status: starting/)
+        expect(response.body).to have_css('[role="alert"]', text: /Status: starting/)
       end
     end
 
@@ -997,6 +1181,38 @@ RSpec.describe Admin::ApplicationSettingsController, feature_category: :settings
       put :namespace_storage
 
       expect(response).to have_gitlab_http_status(:not_found)
+    end
+  end
+
+  describe 'Slack app manifest', feature_category: :integrations do
+    before do
+      sign_in(admin)
+    end
+
+    shared_examples 'passes the options to the manifest' do |duo_enabled:, mcp_enabled:|
+      it "passes duo_enabled: #{duo_enabled} and mcp_enabled: #{mcp_enabled} when downloading" do
+        expect(Slack::Manifest).to receive(:to_json)
+          .with(duo_enabled: duo_enabled, mcp_enabled: mcp_enabled).and_return('{}')
+
+        get :slack_app_manifest_download
+      end
+
+      it "passes duo_enabled: #{duo_enabled} and mcp_enabled: #{mcp_enabled} when sharing" do
+        expect(Slack::Manifest).to receive(:share_url)
+          .with(duo_enabled: duo_enabled, mcp_enabled: mcp_enabled).and_return('https://api.slack.com/apps')
+
+        get :slack_app_manifest_share
+      end
+    end
+
+    it_behaves_like 'passes the options to the manifest', duo_enabled: true, mcp_enabled: true
+
+    context 'when slack_duo_mcp_server is disabled' do
+      before do
+        stub_feature_flags(slack_duo_mcp_server: false)
+      end
+
+      it_behaves_like 'passes the options to the manifest', duo_enabled: true, mcp_enabled: false
     end
   end
 

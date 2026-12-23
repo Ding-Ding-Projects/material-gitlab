@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Analyze
 description: Vulnerability analysis and evaluation.
 ---
@@ -10,7 +10,7 @@ Analysis is the third phase of the vulnerability management lifecycle: detect, t
 remediate.
 
 Analysis is the process of evaluating the details of a vulnerability to determine if it can and
-should be remediated. Vulnerabilities can be triaged in bulk but analysis must be done individually.
+should be remediated. Vulnerabilities can be triaged in bulk, but analysis must be done individually.
 As part of a risk management framework, analysis helps ensure resources are applied where they're
 most effective. Use the data contained in the security dashboard and the vulnerability report to
 prioritize analysis of vulnerabilities according to their severity and associated risk.
@@ -30,10 +30,10 @@ You should conduct vulnerability analysis according to a risk assessment framewo
 already using a risk assessment framework, consider the following:
 
 - [SANS Institute Vulnerability Management Framework](https://www.sans.org/blog/the-vulnerability-assessment-framework/)
-- [OWASP Threat and Safeguard Matrix (TaSM)](https://owasp.org/www-project-threat-and-safeguard-matrix/)
+- [OWASP Threat and Safeguard Matrix (TaSM)](https://owasp.org/projects/threat-and-safeguard-matrix-tasm)
 
 If available, use the
-[Security Analyst Agent](../../duo_agent_platform/agents/foundational_agents/security_analyst_agent.md)
+[Security Analyst Agent](../security_analyst_agent.md)
 to accelerate your vulnerability analysis. The agent efficiently triages, assesses, and remediates
 security findings by providing insights, risk assessments, and remediation guidance.
 
@@ -101,7 +101,7 @@ The following tips may also help you analyze a vulnerability:
   provided by third-party training vendors to help understand the nature of a specific
   vulnerability.
 
-After analyzing each confirmed vulnerability you should either:
+After analyzing each confirmed vulnerability, you should either:
 
 - Leave its status as **Confirmed** if you decide it should be remediated.
 - Change its status to **Dismissed** if you decide it should not be remediated.
@@ -112,7 +112,7 @@ If you confirm a vulnerability:
    track, document, and manage the remediation work.
 1. Continue to the remediation phase of the vulnerability management lifecycle.
 
-If you dismiss a vulnerability you must provide a brief comment that states why you've dismissed it.
+If you dismiss a vulnerability, you must provide a brief comment that states why you've dismissed it.
 Dismissed vulnerabilities are ignored if detected again. Vulnerability records are retained for
 audit purposes (until they are archived). You can manage their lifecycle by updating their status as
 needed.

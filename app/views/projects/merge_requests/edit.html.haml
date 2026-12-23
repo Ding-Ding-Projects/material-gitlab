@@ -4,5 +4,5 @@
 - breadcrumb_title _("Edit")
 - page_title _("Edit"), "#{@merge_request.title} (#{@merge_request.to_reference}", _("Merge requests")
 
-= render ::Layouts::PageHeadingComponent.new("#{_("Edit merge request")} #{@merge_request.to_reference}")
+= render ::Layouts::PageHeadingComponent.new(format(_('Edit merge request %{reference}'), reference: @merge_request.to_reference))
 = render 'form'

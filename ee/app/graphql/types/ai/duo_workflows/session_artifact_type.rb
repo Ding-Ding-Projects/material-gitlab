@@ -9,28 +9,23 @@ module Types
         graphql_name 'DuoWorkflowSessionArtifact'
         description 'A Duo Agent Platform session artifact.'
 
-        # Dispatches `count` to a ClickHouse COUNT query when the underlying
-        # collection is a QueryBuilder, and falls back to AR `size` on the PG path.
-        class SessionArtifactConnectionType < ::Types::CountableConnectionType
+        # Counts up to `limit` (1000 by default, like other large connections): a ClickHouse COUNT
+        # when the items are a QueryBuilder, otherwise the standard limited count.
+        class SessionArtifactConnectionType < ::Types::LimitedCountableConnectionType
           graphql_name 'DuoWorkflowSessionArtifactConnection'
 
-          def count(limit: nil)
+          def count(limit:)
             conn_items = object.items
             if conn_items.is_a?(::ClickHouse::Client::QueryBuilder)
               base = conn_items.dup.tap { |q| q.manager.ast.orders = [] }
-
-              inner_sql = if limit
-                            base.select(Arel.sql('1')).limit(limit + 1).to_sql
-                          else
-                            base.to_sql
-                          end
+              inner_sql = base.select(Arel.sql('1')).limit(limit + 1).to_sql
 
               outer = ::ClickHouse::Client::QueryBuilder
                         .new(Arel.sql("(#{inner_sql})"))
                         .select(Arel.sql('count()'))
 
-              total = ::ClickHouse::Client.select(outer, :main).first&.fetch('count()', 0).to_i
-              limit ? [total, limit + 1].min : total
+              # A COUNT query always returns one row.
+              [::ClickHouse::Client.select(outer, :main).first.fetch('count()').to_i, limit + 1].min
             else
               super
             end
@@ -39,6 +34,8 @@ module Types
 
         connection_type_class SessionArtifactConnectionType
 
+        CREDITS_TABLE_NAME = ::Ai::DuoWorkflows::SessionCredits::IngestService::TABLE_NAME
+
         field :id, GraphQL::Types::ID,
           null: false,
           description: 'Global ID of the session, as an `Ai::DuoWorkflows::Workflow`.'
@@ -46,6 +43,12 @@ module Types
         field :workflow_definition, GraphQL::Types::String,
           null: false,
           description: 'Workflow definition type of the session.'
+
+        field :agent_type, GraphQL::Types::String,
+          null: true,
+          experiment: { milestone: '19.4' },
+          description: 'Type of the external agent that ran the session, for example ' \
+            '`claude-code`. Null for sessions run on the GitLab Duo Agent Platform.'
 
         field :web_path, GraphQL::Types::String,
           null: true,
@@ -65,7 +68,18 @@ module Types
           null: true,
           description: 'Audit events recorded for the session. Readable with ' \
             '`read_agent_artifacts` on the parent group or project; does not require ' \
-            'access to the underlying workflow.'
+            'access to the underlying workflow. ' \
+            'This field can only be resolved for one session in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+
+        field :credits_used, GraphQL::Types::Float,
+          null: true,
+          experiment: { milestone: '19.4' },
+          description: 'Total GitLab Credits consumed by the session. Readable with ' \
+            '`read_agent_artifacts` on the parent group or project. Requires ClickHouse ' \
+            'to be configured for analytics. Null until credit data has been ingested ' \
+            'for the session, including sessions that failed before ingestion.'
         # rubocop:enable GraphQL/ExtractType
 
         # `project` is eager-loaded by `PostgresqlFinder` via `.with_project`.
@@ -93,6 +107,10 @@ module Types
 
         def workflow_definition
           object.is_a?(Hash) ? object['workflow_definition'] : object.workflow_definition
+        end
+
+        def agent_type
+          object.is_a?(Hash) ? object['agent_type'] : object.agent_type
         end
 
         def workflow_created_at
@@ -126,6 +144,19 @@ module Types
           end
         end
 
+        # Batches one aggregate query across the full page, mirroring audit_events_count.
+        # The batch key is a bare workflow_id rather than a {workflow_id, created_at} pair:
+        # that pair enables partition pruning on the date-partitioned audit events table,
+        # whereas this table is ORDER BY (workflow_id) with no date partitioning, so the
+        # extra key would only fragment the batch.
+        def credits_used
+          BatchLoader::GraphQL.for(workflow_id_value)
+            .batch(key: 'session-artifact-credits-used') do |workflow_ids, loader|
+            credits = fetch_session_credits(workflow_ids)
+            workflow_ids.each { |id| loader.call(id, credits[id.to_i]) }
+          end
+        end
+
         def web_path
           return object.web_path unless object.is_a?(Hash)
 
@@ -153,15 +184,22 @@ module Types
         def audit_events
           workflow = ::Ai::DuoWorkflows::Workflow.find_by_id(workflow_id_value)
           return ::AuditEvents::AiAuditEvent.none unless workflow
+          return ::AuditEvents::AiAuditEvent.none if workflow.private_messaging_session?
 
-          ::AuditEvents::AiAuditEvents::Finder.new(workflow: workflow).execute
+          # Events cannot predate their workflow by more than the clock skew, so this bound lets
+          # ClickHouse skip the partitions before it, as SessionType does for its sessions.
+          created_after = workflow.created_at - ::Ai::Governance::Session::AUDIT_EVENTS_CLOCK_SKEW
+
+          ::AuditEvents::AiAuditEvents::Finder.new(workflow: workflow, created_after: created_after).execute
         end
 
         private
 
+        # One count query per page, bounded below by the earliest session start on the page minus the clock skew,
+        # so a count is an upper bound. It matches the drawer unless events predate their session by over a day.
         # rubocop:disable Rails/Pluck -- pairs is an Array, not an ActiveRecord relation
         def fetch_audit_event_counts(pairs)
-          min_created_at = pairs.map { |p| p[:created_at] }.min
+          min_created_at = pairs.map { |p| p[:created_at] }.min - ::Ai::Governance::Session::AUDIT_EVENTS_CLOCK_SKEW
           workflow_ids = pairs.map { |p| p[:workflow_id] }
 
           if ::Gitlab::ClickHouse.globally_enabled_for_analytics?
@@ -175,6 +213,34 @@ module Types
           end
         end
         # rubocop:enable Rails/Pluck
+
+        # argMax is required, not defensive: duo_workflow_session_enrichments is a
+        # ReplacingMergeTree keyed on workflow_id, so unmerged duplicates of a workflow_id
+        # are possible and a plain read would double count. Same discipline as
+        # Ai::DuoWorkflows::SessionArtifacts::ClickHouseFinder#build_base_query.
+        # rubocop:disable CodeReuse/ActiveRecord -- Not ActiveRecord but a ClickHouse query builder
+        def fetch_session_credits(workflow_ids)
+          return {} unless ::Gitlab::ClickHouse.globally_enabled_for_analytics?
+          return {} if workflow_ids.blank?
+
+          builder = ::ClickHouse::Client::QueryBuilder.new(CREDITS_TABLE_NAME)
+
+          query = builder
+            .select(
+              builder.table[:workflow_id],
+              Arel::Nodes::NamedFunction.new('argMax', [
+                builder.table[:credits_used],
+                builder.table[:updated_at]
+              ]).as('credits_used')
+            )
+            .where(workflow_id: workflow_ids.map(&:to_i))
+            .group(builder.table[:workflow_id])
+
+          ::ClickHouse::Client.select(query, :main).each_with_object({}) do |row, hash|
+            hash[row['workflow_id']] = row['credits_used'].to_f
+          end
+        end
+        # rubocop:enable CodeReuse/ActiveRecord
 
         def workflow_id_value
           object.is_a?(Hash) ? object['id'] : object.workflow_id

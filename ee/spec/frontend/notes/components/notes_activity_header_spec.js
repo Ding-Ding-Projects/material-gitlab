@@ -37,20 +37,28 @@ describe('EE ~/notes/components/notes_activity_header.vue', () => {
   });
 
   describe('when summarize comments is disabled', () => {
-    it('does not render DuoChatQuickAction when there is no ability', () => {
-      createComponent({
-        provide: { glAbilities: { summarizeComments: false } },
+    describe('when there is no ability', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { glAbilities: { summarizeComments: false } },
+        });
       });
 
-      expect(findDuoChatQuickAction().exists()).toBe(false);
+      it('does not render DuoChatQuickAction', () => {
+        expect(findDuoChatQuickAction().exists()).toBe(false);
+      });
     });
 
-    it('does not render DuoChatQuickAction when feature is not enabled', () => {
-      createComponent({
-        provide: { glLicensedFeatures: { summarizeComments: false } },
+    describe('when feature is not enabled', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { glLicensedFeatures: { summarizeComments: false } },
+        });
       });
 
-      expect(findDuoChatQuickAction().exists()).toBe(false);
+      it('does not render DuoChatQuickAction', () => {
+        expect(findDuoChatQuickAction().exists()).toBe(false);
+      });
     });
   });
 });

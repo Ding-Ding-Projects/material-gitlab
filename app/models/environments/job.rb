@@ -23,5 +23,14 @@ module Environments
                 message: Gitlab::Regex.environment_name_regex_message }
 
     attribute :options, ::Gitlab::Database::Type::SymbolizedJsonb.new
+
+    # No index orders an environment's job links by ID, so each batch takes the next rows by `LIMIT`
+    def self.delete_batch_for_environment(environment, batch_size)
+      where(environment: environment).limit(batch_size).delete_all
+    end
+
+    def self.exists_for?(environment)
+      where(environment: environment).exists?
+    end
   end
 end

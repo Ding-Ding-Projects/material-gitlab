@@ -21,7 +21,8 @@ RSpec.describe Gitlab::Mailgun::WebhookProcessors::MemberInvites do
     it 'marks the member invite email success as false' do
       expect(Gitlab::AppLogger).to receive(:info).with(
         message: 'Refresh member authorized projects on update',
-        previous_changes: %w[updated_at invite_email_success],
+        # The key order of previous_changes is an implementation detail of Active Model.
+        previous_changes: match_array(%w[updated_at invite_email_success]),
         user_id: nil
       )
 

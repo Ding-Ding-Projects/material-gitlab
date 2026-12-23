@@ -18,6 +18,7 @@ import getGroupComponentVersions from 'ee/dependencies/graphql/group_component_v
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
 export default {
+  name: 'VersionToken',
   components: {
     GlFilteredSearchToken,
     GlFilteredSearchSuggestion,

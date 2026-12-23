@@ -16,13 +16,21 @@ describe('Branch', () => {
       document.querySelector('.js-branch-name').dispatchEvent(event);
     }
 
+    const findName = () => document.querySelector('.js-branch-name');
+    const findError = () => document.querySelector('.js-branch-name-error');
+
     function expectToHaveError(error) {
-      expect(document.querySelector('.js-branch-name-error').textContent).toEqual(error);
+      expect(findError().textContent).toEqual(error);
+    }
+
+    function submitForm() {
+      const event = new Event('submit', { cancelable: true });
+      document.querySelector('form').dispatchEvent(event);
+      return event;
     }
 
     beforeEach(() => {
       setHTMLFixture(htmlBranchesNewBranch);
-      document.querySelector('form').addEventListener('submit', (e) => e.preventDefault());
       testContext.form = new NewBranchForm(document.querySelector('.js-create-branch-form'), []);
     });
 
@@ -172,13 +180,116 @@ describe('Branch', () => {
       expectToHaveError("Branch name cannot contain '?'");
     });
 
-    it('removes the error message when is a valid name', () => {
-      fillNameWith('foo?bar');
+    describe('when the name becomes valid', () => {
+      it('removes the error message', () => {
+        fillNameWith('foo?bar');
 
-      expect(document.querySelector('.js-branch-name-error').textContent).not.toEqual('');
-      fillNameWith('foobar');
+        expect(document.querySelector('.js-branch-name-error').textContent).not.toEqual('');
+        fillNameWith('foobar');
 
-      expect(document.querySelector('.js-branch-name-error').textContent).toEqual('');
+        expect(document.querySelector('.js-branch-name-error').textContent).toEqual('');
+      });
+    });
+
+    it("can't be empty", () => {
+      fillNameWith('');
+      expectToHaveError('Branch name is required');
+    });
+
+    it('turns off native browser validation', () => {
+      expect(document.querySelector('form').noValidate).toBe(true);
+    });
+
+    describe('when invalid', () => {
+      beforeEach(() => {
+        fillNameWith('foo bar');
+      });
+
+      it('marks the field as invalid and links the error', () => {
+        expect(findName().classList).toContain('is-invalid');
+        expect(findName().getAttribute('aria-invalid')).toBe('true');
+        expect(findName().getAttribute('aria-describedby')).toBe(findError().id);
+      });
+
+      it('updates the error while typing and clears it once fixed', () => {
+        findName().value = 'foobar';
+        findName().dispatchEvent(new Event('input'));
+
+        expectToHaveError('');
+        expect(findName().classList).not.toContain('is-invalid');
+        expect(findName().hasAttribute('aria-invalid')).toBe(false);
+        expect(findName().hasAttribute('aria-describedby')).toBe(false);
+      });
+
+      it('does not rewrite an unchanged error while typing', () => {
+        const errorText = findError().firstChild;
+
+        findName().value = 'foo bar baz';
+        findName().dispatchEvent(new Event('input'));
+
+        expect(findError().firstChild).toBe(errorText);
+      });
+    });
+
+    it('does not validate while typing before the first error', () => {
+      findName().value = 'foo bar';
+      findName().dispatchEvent(new Event('input'));
+
+      expectToHaveError('');
+    });
+
+    describe('when submitting', () => {
+      describe.each`
+        name         | error
+        ${''}        | ${'Branch name is required'}
+        ${'foo bar'} | ${'Branch name cannot contain spaces'}
+      `('when name is "$name"', ({ name, error }) => {
+        let event;
+
+        beforeEach(() => {
+          findName().value = name;
+          event = submitForm();
+        });
+
+        it('blocks submit and focuses the field', () => {
+          expect(event.defaultPrevented).toBe(true);
+          expectToHaveError(error);
+          expect(document.activeElement).toBe(findName());
+        });
+      });
+
+      it('allows submit with a valid name', () => {
+        findName().value = 'foo';
+
+        expect(submitForm().defaultPrevented).toBe(false);
+        expectToHaveError('');
+      });
+    });
+
+    describe('with a server error', () => {
+      beforeEach(() => {
+        setHTMLFixture(htmlBranchesNewBranch);
+        findName().value = 'master';
+        findError().textContent = 'Branch already exists';
+        testContext.form = new NewBranchForm(document.querySelector('.js-create-branch-form'));
+      });
+
+      it('keeps the server error while the name is unchanged', () => {
+        expectToHaveError('Branch already exists');
+        expect(findName().getAttribute('aria-invalid')).toBe('true');
+      });
+
+      it('clears the server error once the name changes', () => {
+        fillNameWith('main');
+
+        expectToHaveError('');
+      });
+
+      it('shows a specific client error instead of the server error', () => {
+        fillNameWith('foo bar');
+
+        expectToHaveError('Branch name cannot contain spaces');
+      });
     });
 
     it('can have dashes anywhere', () => {

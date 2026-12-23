@@ -8,7 +8,7 @@ identifiers:
 additional_properties:
   label:
     description: The chosen setup approach. One of "quick" or "advanced".
-product_group: security_platform_management
+product_group: security_controls
 product_categories:
 - security_asset_inventories
 - security_testing_configuration

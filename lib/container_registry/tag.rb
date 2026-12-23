@@ -5,6 +5,9 @@ module ContainerRegistry
     include Gitlab::Utils::StrongMemoize
 
     MANIFEST_ARCHS_TO_SKIP = [nil, 'unknown'].freeze
+    # Mirrors the registry's datastore.ConfigSizeLimit. The registry does not
+    # store config payloads above this size, so its tag list returns no labels.
+    CONFIG_SIZE_LIMIT = 256_000
 
     attr_reader :repository, :name, :updated_at, :referrers, :published_at, :platform, :manifests
     attr_writer :created_at, :manifest_digest, :revision, :total_size
@@ -195,6 +198,24 @@ module ContainerRegistry
       @platform = ImagePlatform.from_hash(self, platform_hash)
     end
 
+    def labels
+      return {} unless labels_enabled?
+      return {} if config_over_size_limit?
+      return {} unless config
+
+      config.labels
+    rescue JSON::ParserError
+      {}
+    end
+
+    # Per the OCI image spec, annotations live on the manifest (and index), not in the image config.
+    def annotations
+      return {} unless labels_enabled?
+      return {} unless manifest.is_a?(Hash)
+
+      ContainerRegistry::MetadataMap.sanitize(manifest['annotations'])
+    end
+
     private
 
     def from_api?
@@ -227,6 +248,21 @@ module ContainerRegistry
       manifest.platform = ImagePlatform.from_hash(manifest, ref.dig('config', 'platform'))
 
       manifest
+    end
+
+    def labels_enabled?
+      Feature.enabled?(:container_registry_tag_labels, repository.project)
+    end
+
+    # The descriptor size comes from the manifest, which the pusher controls, so
+    # also check the fetched config. The registry decides on the size it measured
+    # at upload, and returns no labels above CONFIG_SIZE_LIMIT.
+    def config_over_size_limit?
+      size = config_blob&.size
+      return true if size.is_a?(Integer) && size > CONFIG_SIZE_LIMIT
+      return false unless config_blob
+
+      config_blob.data.to_s.bytesize > CONFIG_SIZE_LIMIT
     end
   end
 end

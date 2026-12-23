@@ -8,9 +8,7 @@ module EE
       override :execute
       def execute(project: nil)
         super.tap do |key|
-          if project && key.persisted?
-            log_audit_event(key, project)
-          end
+          log_audit_event(key, project) if project && key.persisted?
         end
       end
 

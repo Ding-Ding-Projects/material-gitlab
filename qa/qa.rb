@@ -17,6 +17,7 @@ require 'active_support'
 require 'active_support/core_ext/hash'
 require 'active_support/core_ext/object/blank'
 require 'active_support/core_ext/module/delegation'
+require 'active_support/core_ext/date/calculations'
 require 'active_support/parameter_filter'
 module QA
   root = "#{__dir__}/qa"

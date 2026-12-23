@@ -44,8 +44,10 @@ describe('initSubscriptionGroupSelector', () => {
     el = null;
   });
 
-  it('returns null when there is no app root', () => {
-    expect(initSubscriptionGroupSelector()).toBeNull();
+  describe('when there is no app root', () => {
+    it('returns null', () => {
+      expect(initSubscriptionGroupSelector()).toBeNull();
+    });
   });
 
   describe('when there is an app root', () => {

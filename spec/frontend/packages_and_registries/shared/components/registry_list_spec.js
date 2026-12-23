@@ -50,22 +50,24 @@ describe('Registry List', () => {
         expect(findSelectAll().props('indeterminate')).toBe(false);
       });
 
-      it('sets disabled prop to true when items length is 0', () => {
-        mountComponent({ propsData: { ...defaultPropsData, items: [] } });
+      describe('when few are selected', () => {
+        beforeEach(async () => {
+          await findScopedSlotSelectButton(0).trigger('click');
+        });
 
-        expect(findSelectAll().attributes('disabled')).toBeDefined();
+        it('sets indeterminate prop to true', () => {
+          expect(findSelectAll().attributes('indeterminate')).toBe('true');
+        });
       });
 
-      it('when few are selected, sets indeterminate prop to true', async () => {
-        await findScopedSlotSelectButton(0).trigger('click');
+      describe('when all are selected', () => {
+        beforeEach(async () => {
+          await findSelectAll().vm.$emit('change', true);
+        });
 
-        expect(findSelectAll().attributes('indeterminate')).toBe('true');
-      });
-
-      it('when all are selected, sets the right checkbox label', async () => {
-        await findSelectAll().vm.$emit('change', true);
-
-        expect(findSelectAll().text()).toBe('Clear all');
+        it('sets the right checkbox label', () => {
+          expect(findSelectAll().text()).toBe('Clear all');
+        });
       });
 
       it('select and unselect all', async () => {
@@ -92,27 +94,49 @@ describe('Registry List', () => {
       });
     });
 
+    describe('select all checkbox with no items', () => {
+      beforeEach(() => {
+        mountComponent({ propsData: { ...defaultPropsData, items: [] } });
+      });
+
+      it('sets disabled prop to true', () => {
+        expect(findSelectAll().attributes('disabled')).toBeDefined();
+      });
+    });
+
     describe('delete button', () => {
-      it('is hidden when no row is selected', () => {
-        mountComponent();
+      describe('when no row is selected', () => {
+        beforeEach(() => {
+          mountComponent();
+        });
 
-        expect(findDeleteSelected().exists()).toBe(false);
+        it('is hidden', () => {
+          expect(findDeleteSelected().exists()).toBe(false);
+        });
       });
 
-      it('is shown when `Select all` is selected', async () => {
-        mountComponent();
+      describe('when `Select all` is selected', () => {
+        beforeEach(async () => {
+          mountComponent();
 
-        await findSelectAll().vm.$emit('change', true);
+          await findSelectAll().vm.$emit('change', true);
+        });
 
-        expect(findDeleteSelected().text()).toBe('Delete selected');
+        it('is shown', () => {
+          expect(findDeleteSelected().text()).toBe('Delete selected');
+        });
       });
 
-      it('is shown when row is selected', async () => {
-        mountComponent();
+      describe('when row is selected', () => {
+        beforeEach(async () => {
+          mountComponent();
 
-        await findScopedSlotSelectButton(0).trigger('click');
+          await findScopedSlotSelectButton(0).trigger('click');
+        });
 
-        expect(findDeleteSelected().exists()).toBe(true);
+        it('is shown', () => {
+          expect(findDeleteSelected().exists()).toBe(true);
+        });
       });
 
       describe('when hiddenDelete is true', () => {

@@ -91,8 +91,9 @@ module WorkItems
         def group
           if target_work_item.namespace.is_a?(Group)
             target_work_item.namespace
-          elsif target_work_item.namespace&.parent && current_user.can?(:read_group, target_work_item.namespace&.parent)
-            target_work_item.namespace&.parent
+          elsif target_work_item.namespace.parent &&
+              Ability.allowed?(current_user, :read_group, target_work_item.namespace.parent)
+            target_work_item.namespace.parent
           end
         end
       end

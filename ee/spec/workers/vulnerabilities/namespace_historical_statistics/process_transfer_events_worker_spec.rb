@@ -5,6 +5,10 @@ require 'spec_helper'
 RSpec.describe Vulnerabilities::NamespaceHistoricalStatistics::ProcessTransferEventsWorker, feature_category: :vulnerability_management do
   let(:worker) { described_class.new }
 
+  it 'has a concurrency limit' do
+    expect(described_class.get_concurrency_limit).to eq(10)
+  end
+
   describe '#handle_event' do
     let_it_be(:parent_group) { create(:group) }
 

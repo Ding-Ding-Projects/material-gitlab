@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ci::BulkInsertableTags do
+RSpec.describe Ci::BulkInsertableTags, feature_category: :runner_core do
   let(:taggable_class) do
     Class.new do
       prepend Ci::BulkInsertableTags

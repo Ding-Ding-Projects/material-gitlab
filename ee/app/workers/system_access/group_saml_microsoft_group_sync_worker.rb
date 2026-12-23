@@ -8,14 +8,14 @@ module SystemAccess
     feature_category :user_management
     idempotent!
     urgency :low
-    data_consistency :always
+    data_consistency :sticky, feature_flag: :group_saml_group_sync_workers_load_balancing
 
     def perform(user_id, top_level_group_id)
       self.user = User.find_by_id(user_id)
       self.top_level_group = Group.by_parent(nil).find_by_id(top_level_group_id)
 
       return unless user && top_level_group && group_sync_enabled?
-      return unless microsoft_groups.any? && group_links.any?
+      return unless microsoft_groups.any? && group_ids_with_any_links.any?
 
       sync_and_update_default_membership
     end

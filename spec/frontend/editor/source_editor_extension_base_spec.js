@@ -81,25 +81,27 @@ describe('The basis for an Source Editor extension', () => {
       expect(() => instance.use({ definition: SourceEditorExtension })).not.toThrow();
     });
 
-    it.each`
+    describe.each`
       optionValue  | expectSelected
       ${'on'}      | ${true}
       ${'off'}     | ${false}
       ${'foo'}     | ${false}
       ${undefined} | ${false}
       ${null}      | ${false}
-    `(
-      'correctly sets the initial state of the button when wordWrap option is "$optionValue"',
-      ({ optionValue, expectSelected }) => {
+    `('when wordWrap option is "$optionValue"', ({ optionValue, expectSelected }) => {
+      beforeEach(() => {
         instance.getOption.mockReturnValue(optionValue);
         instance.use({ definition: SourceEditorExtension });
+      });
+
+      it('correctly sets the initial state of the button', () => {
         expect(instance.toolbar.addItems).toHaveBeenCalledWith([
           expect.objectContaining({
             selected: expectSelected,
           }),
         ]);
-      },
-    );
+      });
+    });
   });
 
   describe('onBeforeUnuse', () => {
@@ -164,7 +166,7 @@ describe('The basis for an Source Editor extension', () => {
       jest.spyOn(document.querySelector('.soft-wrap-toggle'), 'blur');
     });
 
-    it.each`
+    describe.each`
       currentWordWrap | newWordWrap | expectSelected
       ${'on'}         | ${'off'}    | ${false}
       ${'off'}        | ${'on'}     | ${true}
@@ -172,18 +174,23 @@ describe('The basis for an Source Editor extension', () => {
       ${undefined}    | ${'on'}     | ${true}
       ${null}         | ${'on'}     | ${true}
     `(
-      'correctly updates wordWrap option in editor and the state of the button when currentWordWrap is "$currentWordWrap"',
+      'when currentWordWrap is "$currentWordWrap"',
       ({ currentWordWrap, newWordWrap, expectSelected }) => {
-        instance.getOption.mockReturnValue(currentWordWrap);
-        instance.updateOptions = jest.fn();
-        instance.toggleSoftwrap();
-        expect(instance.updateOptions).toHaveBeenCalledWith({
-          wordWrap: newWordWrap,
+        beforeEach(() => {
+          instance.getOption.mockReturnValue(currentWordWrap);
+          instance.updateOptions = jest.fn();
+          instance.toggleSoftwrap();
         });
-        expect(instance.toolbar.updateItem).toHaveBeenCalledWith(EXTENSION_SOFTWRAP_ID, {
-          selected: expectSelected,
+
+        it('correctly updates wordWrap option in editor and the state of the button', () => {
+          expect(instance.updateOptions).toHaveBeenCalledWith({
+            wordWrap: newWordWrap,
+          });
+          expect(instance.toolbar.updateItem).toHaveBeenCalledWith(EXTENSION_SOFTWRAP_ID, {
+            selected: expectSelected,
+          });
+          expect(document.querySelector('.soft-wrap-toggle').blur).toHaveBeenCalled();
         });
-        expect(document.querySelector('.soft-wrap-toggle').blur).toHaveBeenCalled();
       },
     );
   });

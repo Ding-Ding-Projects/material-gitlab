@@ -71,6 +71,19 @@ RSpec.describe Epics::TransferService, feature_category: :portfolio_management d
           end
         end
 
+        context 'with the add children rate limit' do
+          it 'relinks every issue to the new epics without checking the add children rate limit' do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+              .with(WorkItems::Callbacks::Hierarchy::ADD_CHILDREN_RATE_LIMIT_KEY, any_args)
+
+            expect { service.execute }.to change { project.group.epics.count }.by(2)
+
+            expect(issue1_with_epic.reload.epic).to eq(issue2_with_epic.reload.epic)
+            expect(issue_with_other_epic.reload.epic.group).to eq(new_group)
+          end
+        end
+
         context 'when epic is from an descendant group' do
           let_it_be(:old_group_subgroup, freeze: false) { create(:group, parent: old_group) }
 

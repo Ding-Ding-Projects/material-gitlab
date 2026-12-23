@@ -22,7 +22,7 @@ RSpec.describe 'Projects > Settings > For a forked project', :js, feature_catego
 
       complete_super_confirmation
 
-      expect(page).to have_content 'The fork relationship has been removed.'
+      expect(page).to have_text 'The fork relationship has been removed.'
       expect(forked_project.reload.forked?).to be_falsy
     end
   end

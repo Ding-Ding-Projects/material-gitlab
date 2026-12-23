@@ -54,60 +54,60 @@ describe('LabelsSelectRoot', () => {
         },
       ];
 
-      it('calls `handleDropdownClose` when params `action.type` is `toggleDropdownContents` and state has `showDropdownButton` & `showDropdownContents` props `false`', () => {
-        createComponent();
-
-        wrapper.vm.handleVuexActionDispatch(
-          { type: 'toggleDropdownContents' },
-          {
-            showDropdownButton: false,
-            showDropdownContents: false,
-            labels: [{ id: 1 }, { id: 2, touched: true }],
-          },
-        );
-
-        // We're utilizing `onDropdownClose` event emitted from the component to always include `touchedLabels`
-        // while the first param of the method is the labels list which were added/removed.
-        expect(wrapper.emitted('updateSelectedLabels')).toHaveLength(1);
-        expect(wrapper.emitted('updateSelectedLabels')[0]).toEqual([touchedLabels]);
-        expect(wrapper.emitted('onDropdownClose')).toHaveLength(1);
-        expect(wrapper.emitted('onDropdownClose')[0]).toEqual([touchedLabels]);
-      });
-
-      it('calls `handleDropdownClose` with state.labels filterd using `set` prop when dropdown variant is `embedded`', () => {
-        createComponent({
-          ...mockConfig,
-          variant: 'embedded',
+      describe('when params `action.type` is `toggleDropdownContents` and state has `showDropdownButton` & `showDropdownContents` props `false`', () => {
+        beforeEach(() => {
+          createComponent();
+          wrapper.vm.handleVuexActionDispatch(
+            { type: 'toggleDropdownContents' },
+            {
+              showDropdownButton: false,
+              showDropdownContents: false,
+              labels: [{ id: 1 }, { id: 2, touched: true }],
+            },
+          );
         });
 
-        wrapper.vm.handleVuexActionDispatch(
-          { type: 'toggleDropdownContents' },
-          {
-            showDropdownButton: false,
-            showDropdownContents: false,
-            labels: [{ id: 1 }, { id: 2, set: true }],
-          },
-        );
+        it('calls `handleDropdownClose`', () => {
+          expect(wrapper.emitted('update-selected-labels')).toHaveLength(1);
+          expect(wrapper.emitted('update-selected-labels')[0]).toEqual([touchedLabels]);
+        });
+      });
 
-        expect(wrapper.emitted('updateSelectedLabels')).toHaveLength(1);
-        expect(wrapper.emitted('updateSelectedLabels')[0]).toEqual([
-          [
+      describe('when dropdown variant is `embedded`', () => {
+        beforeEach(() => {
+          createComponent({
+            ...mockConfig,
+            variant: 'embedded',
+          });
+          wrapper.vm.handleVuexActionDispatch(
+            { type: 'toggleDropdownContents' },
             {
-              id: 2,
-              set: true,
+              showDropdownButton: false,
+              showDropdownContents: false,
+              labels: [{ id: 1 }, { id: 2, set: true }],
             },
-          ],
-        ]);
-        expect(wrapper.emitted('onDropdownClose')).toHaveLength(1);
-        expect(wrapper.emitted('onDropdownClose')[0]).toEqual([[]]);
+          );
+        });
+
+        it('calls `handleDropdownClose` with state.labels filtered using `set` prop', () => {
+          expect(wrapper.emitted('update-selected-labels')).toHaveLength(1);
+          expect(wrapper.emitted('update-selected-labels')[0]).toEqual([
+            [
+              {
+                id: 2,
+                set: true,
+              },
+            ],
+          ]);
+        });
       });
     });
 
     describe('handleCollapsedValueClick', () => {
-      it('emits `toggleCollapse` event on component', () => {
+      it('emits `toggle-collapse` event on component', () => {
         createComponent();
         wrapper.vm.handleCollapsedValueClick();
-        expect(wrapper.emitted().toggleCollapse).toHaveLength(1);
+        expect(wrapper.emitted('toggle-collapse')).toHaveLength(1);
       });
     });
   });
@@ -118,27 +118,34 @@ describe('LabelsSelectRoot', () => {
       expect(wrapper.attributes('class')).toContain('labels-select-wrapper !gl-relative');
     });
 
-    it.each`
+    describe.each`
       variant         | cssClass
       ${'standalone'} | ${'is-standalone'}
       ${'embedded'}   | ${'is-embedded'}
-    `(
-      'renders component root element with CSS class `$cssClass` when `state.variant` is "$variant"',
-      async ({ variant, cssClass }) => {
+    `('when `state.variant` is "$variant"', ({ variant, cssClass }) => {
+      beforeEach(async () => {
         createComponent({
           ...mockConfig,
           variant,
         });
 
         await nextTick();
-        expect(wrapper.classes()).toContain(cssClass);
-      },
-    );
+      });
 
-    it('renders `dropdown-value-collapsed` component when `allowLabelCreate` prop is `true`', async () => {
-      createComponent();
-      await nextTick();
-      expect(wrapper.findComponent(DropdownValueCollapsed).exists()).toBe(true);
+      it('renders component root element with the variant CSS class', () => {
+        expect(wrapper.classes()).toContain(cssClass);
+      });
+    });
+
+    describe('when `allowLabelCreate` prop is `true`', () => {
+      beforeEach(async () => {
+        createComponent();
+        await nextTick();
+      });
+
+      it('renders `dropdown-value-collapsed` component', () => {
+        expect(wrapper.findComponent(DropdownValueCollapsed).exists()).toBe(true);
+      });
     });
 
     it('renders `dropdown-title` component', async () => {
@@ -159,18 +166,28 @@ describe('LabelsSelectRoot', () => {
       expect(valueComp.text()).toBe('None');
     });
 
-    it('renders `dropdown-button` component when `showDropdownButton` prop is `true`', async () => {
-      createComponent();
-      wrapper.vm.$store.dispatch('toggleDropdownButton');
-      await nextTick();
-      expect(wrapper.findComponent(DropdownButton).exists()).toBe(true);
+    describe('when `showDropdownButton` prop is `true`', () => {
+      beforeEach(async () => {
+        createComponent();
+        wrapper.vm.$store.dispatch('toggleDropdownButton');
+        await nextTick();
+      });
+
+      it('renders `dropdown-button` component', () => {
+        expect(wrapper.findComponent(DropdownButton).exists()).toBe(true);
+      });
     });
 
-    it('renders `dropdown-contents` component when `showDropdownButton` & `showDropdownContents` prop is `true`', async () => {
-      createComponent();
-      wrapper.vm.$store.dispatch('toggleDropdownContents');
-      await nextTick();
-      expect(wrapper.findComponent(DropdownContents).exists()).toBe(true);
+    describe('when `showDropdownButton` & `showDropdownContents` prop is `true`', () => {
+      beforeEach(async () => {
+        createComponent();
+        wrapper.vm.$store.dispatch('toggleDropdownContents');
+        await nextTick();
+      });
+
+      it('renders `dropdown-contents` component', () => {
+        expect(wrapper.findComponent(DropdownContents).exists()).toBe(true);
+      });
     });
 
     describe('sets content direction based on viewport', () => {
@@ -182,42 +199,56 @@ describe('LabelsSelectRoot', () => {
             wrapper.vm.$store.dispatch('toggleDropdownContents');
           });
 
-          it('set direction when out of viewport', async () => {
-            isInViewport.mockImplementation(() => false);
-            wrapper.vm.setContentIsOnViewport(wrapper.vm.$store.state);
+          describe('when out of viewport', () => {
+            beforeEach(async () => {
+              isInViewport.mockImplementation(() => false);
+              wrapper.vm.setContentIsOnViewport(wrapper.vm.$store.state);
+              await waitForPromises();
+            });
 
-            await waitForPromises();
-            expect(wrapper.findComponent(DropdownContents).props('renderOnTop')).toBe(true);
+            it('set direction', () => {
+              expect(wrapper.findComponent(DropdownContents).props('renderOnTop')).toBe(true);
+            });
           });
 
-          it('does not set direction when inside of viewport', async () => {
-            isInViewport.mockImplementation(() => true);
-            wrapper.vm.setContentIsOnViewport(wrapper.vm.$store.state);
+          describe('when inside of viewport', () => {
+            beforeEach(async () => {
+              isInViewport.mockImplementation(() => true);
+              wrapper.vm.setContentIsOnViewport(wrapper.vm.$store.state);
+              await waitForPromises();
+            });
 
-            await waitForPromises();
-            expect(wrapper.findComponent(DropdownContents).props('renderOnTop')).toBe(false);
+            it('does not set direction', () => {
+              expect(wrapper.findComponent(DropdownContents).props('renderOnTop')).toBe(false);
+            });
           });
         },
       );
     });
   });
 
-  it('calls toggleDropdownContents action when isEditing prop is changing to true', async () => {
-    createComponent();
+  describe('when isEditing prop is changing to true', () => {
+    beforeEach(async () => {
+      createComponent();
+      jest.spyOn(store, 'dispatch').mockResolvedValue();
+      await wrapper.setProps({ isEditing: true });
+    });
 
-    jest.spyOn(store, 'dispatch').mockResolvedValue();
-    await wrapper.setProps({ isEditing: true });
-
-    expect(store.dispatch).toHaveBeenCalledWith('toggleDropdownContents');
+    it('calls toggleDropdownContents action', () => {
+      expect(store.dispatch).toHaveBeenCalledWith('toggleDropdownContents');
+    });
   });
 
-  it('does not call toggleDropdownContents action when isEditing prop is changing to false', async () => {
-    createComponent();
+  describe('when isEditing prop is changing to false', () => {
+    beforeEach(async () => {
+      createComponent();
+      jest.spyOn(store, 'dispatch').mockResolvedValue();
+      await wrapper.setProps({ isEditing: false });
+    });
 
-    jest.spyOn(store, 'dispatch').mockResolvedValue();
-    await wrapper.setProps({ isEditing: false });
-
-    expect(store.dispatch).not.toHaveBeenCalled();
+    it('does not call toggleDropdownContents action', () => {
+      expect(store.dispatch).not.toHaveBeenCalled();
+    });
   });
 
   it('calls updateLabelsSetState after selected labels were updated', async () => {

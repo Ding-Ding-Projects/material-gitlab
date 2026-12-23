@@ -5,6 +5,7 @@ import illustration from '@gitlab/svgs/dist/illustrations/email-verification-md.
 import { s__ } from '~/locale';
 import { createAlert, VARIANT_SUCCESS } from '~/alert';
 import { visitUrl } from '~/lib/utils/url_utility';
+import { applyDeepLinkFragment } from '~/authentication/sessions/post_signin_fragment';
 import axios from '~/lib/utils/axios_utils';
 import GlCountdown from '~/vue_shared/components/gl_countdown.vue';
 import {
@@ -58,6 +59,9 @@ export default {
       verifyError: '',
       activeForm: VERIFY_CODE_FORM,
       isSending: false,
+      // Tracks the auto-send only. `isSending` also covers resends, which must not block
+      // verifying a code from an earlier send.
+      initialSendComplete: false,
       showResendAfter: 0,
     };
   },
@@ -79,7 +83,8 @@ export default {
     },
   },
   mounted() {
-    this.sendCode();
+    // Held so verify() can wait for it.
+    this.sendCodePromise = this.sendCode();
   },
   methods: {
     newUserSessionPath,
@@ -93,21 +98,30 @@ export default {
       } catch (error) {
         const message = error?.response?.data?.message;
         if (message) {
-          createAlert({ message });
+          this.showAlert({ message });
         } else {
           this.handleError(error);
         }
       } finally {
         this.isSending = false;
+        this.initialSendComplete = true;
       }
     },
     async verify() {
+      // The auto-send is what moves the session from the two-factor attempt to email
+      // verification; a code submitted before it lands is handled by the wrong controller
+      // branch and comes back as an unusable generic failure. The verify button stays
+      // disabled until then, but that only covers the paths a user takes: a programmatic
+      // form submit reaches here regardless, so wait for a settled session here too.
+      // sendCode() swallows its own errors, so this always resolves.
+      await this.sendCodePromise;
+
       try {
         const { data } = await axios.post(this.emailVerificationData.verifyPath, {
           user: { verification_token: this.values[FIELD_KEY] },
         });
         if (data.status === SUCCESS_RESPONSE) {
-          visitUrl(data.redirect_path);
+          visitUrl(applyDeepLinkFragment(data.redirect_path));
         } else {
           this.handleError();
         }
@@ -128,7 +142,7 @@ export default {
         });
         if (data.status === SUCCESS_RESPONSE) {
           this.showResendAfter = data.show_resend_after ?? 0;
-          createAlert({
+          this.showAlert({
             message: I18N_EMAIL_RESEND_SUCCESS,
             variant: VARIANT_SUCCESS,
           });
@@ -138,7 +152,7 @@ export default {
       } catch (error) {
         const message = error?.response?.data?.message;
         if (message) {
-          createAlert({ message });
+          this.showAlert({ message });
         } else {
           this.handleError(error);
         }
@@ -155,11 +169,24 @@ export default {
       this.showResendAfter = 0;
     },
     handleError(error) {
-      createAlert({
+      this.showAlert({
         message: I18N_GENERIC_ERROR,
         captureError: true,
         error,
       });
+    },
+    // At most one alert stands at a time; dismissing the outgoing one keeps `this.alert`
+    // pointing at what is on screen, whatever createAlert does with the element it replaces.
+    showAlert(options) {
+      this.dismissAlert();
+      this.alert = createAlert(options);
+    },
+    // A standing alert goes stale once the user switches forms, so it is dropped. Only this
+    // component's own alert is dismissed; a server-rendered flash explaining how the user
+    // got here is left alone.
+    dismissAlert() {
+      this.alert?.dismiss();
+      this.alert = null;
     },
     resetForm() {
       this.values = { [FIELD_KEY]: '' };
@@ -169,11 +196,13 @@ export default {
       });
     },
     showVerifyCodeForm(email = '') {
+      this.dismissAlert();
       this.activeForm = this.$options.forms.verifyCodeForm;
       if (email.length) this.email = email;
       this.resetForm();
     },
     showAnotherEmailForm() {
+      this.dismissAlert();
       this.activeForm = this.$options.forms.anotherEmailForm;
     },
   },
@@ -198,12 +227,7 @@ export default {
     },
   },
   i18n: {
-    title: s__('TwoFactorAuth|Authenticate with your email'),
-    description: s__(
-      'TwoFactorAuth|We sent a code to %{email} to verify your identity. Keep this window open while checking your code.',
-    ),
     submitButton: I18N_SUBMIT_BUTTON,
-    useAnotherEmailButton: s__('TwoFactorAuth|Use another email'),
     didntGetCodeResendLink: I18N_DIDNT_GET_CODE_RESEND_LINK,
     resendCodeIn: I18N_RESEND_CODE_IN,
     resendCode: I18N_RESEND_CODE,
@@ -217,7 +241,10 @@ export default {
 </script>
 
 <template>
-  <verification-layout :svg-path="$options.illustration" :title="$options.i18n.title">
+  <verification-layout
+    :svg-path="$options.illustration"
+    :title="s__('TwoFactorAuth|Authenticate with your email')"
+  >
     <email-form
       v-if="activeForm === $options.forms.anotherEmailForm"
       :form-info="$options.i18n.anotherEmailGuide"
@@ -228,7 +255,13 @@ export default {
     />
     <gl-form v-else id="email-otp-form" data-testid="verify-code-form">
       <section class="gl-mb-5 gl-text-subtle">
-        <gl-sprintf :message="$options.i18n.description">
+        <gl-sprintf
+          :message="
+            s__(
+              'TwoFactorAuth|We sent a code to %{email} to verify your identity. Keep this window open while checking your code.',
+            )
+          "
+        >
           <template #email>
             <strong>{{ email }}</strong>
           </template>
@@ -280,11 +313,13 @@ export default {
           class="js-no-auto-disable"
           variant="confirm"
           type="submit"
+          :loading="!initialSendComplete"
+          :disabled="!initialSendComplete"
           data-testid="verify-code-button"
           >{{ $options.i18n.submitButton }}</gl-button
         >
         <gl-button block data-testid="use-another-email-button" @click="showAnotherEmailForm">{{
-          $options.i18n.useAnotherEmailButton
+          s__('TwoFactorAuth|Use another email')
         }}</gl-button>
         <gl-button block :href="newUserSessionPath()" data-testid="back-to-sign-in-button">{{
           s__('TwoFactorAuth|Back to sign-in')

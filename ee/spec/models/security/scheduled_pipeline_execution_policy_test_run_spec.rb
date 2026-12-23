@@ -332,7 +332,7 @@ RSpec.describe Security::ScheduledPipelineExecutionPolicyTestRun, feature_catego
   end
 
   describe 'delegations' do
-    let(:test_run) { create(:security_pipeline_execution_policy_test_run) }
+    let(:test_run) { build(:security_pipeline_execution_policy_test_run) }
 
     describe '#started_at' do
       it 'delegates to pipeline' do
@@ -353,7 +353,7 @@ RSpec.describe Security::ScheduledPipelineExecutionPolicyTestRun, feature_catego
     end
 
     context 'when pipeline is nil' do
-      let(:test_run) { create(:security_pipeline_execution_policy_test_run, pipeline: nil) }
+      let(:test_run) { build(:security_pipeline_execution_policy_test_run, pipeline: nil) }
 
       it 'returns nil for started_at' do
         expect(test_run.started_at).to be_nil
@@ -432,7 +432,7 @@ RSpec.describe Security::ScheduledPipelineExecutionPolicyTestRun, feature_catego
   end
 
   describe 'error_message' do
-    let(:test_run) { create(:security_pipeline_execution_policy_test_run, error_message: 'Test error') }
+    let(:test_run) { build(:security_pipeline_execution_policy_test_run, error_message: 'Test error') }
 
     it 'stores error message' do
       expect(test_run.error_message).to eq('Test error')

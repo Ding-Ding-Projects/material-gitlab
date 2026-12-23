@@ -1,16 +1,16 @@
 import MockAdapter from 'axios-mock-adapter';
 import { GlFormInput, GlAlert } from '@gitlab/ui';
+import {
+  HTTP_STATUS_OK,
+  HTTP_STATUS_NOT_FOUND,
+  HTTP_STATUS_IM_A_TEAPOT,
+} from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import ExcludedNamespacesForm, {
   limitExclusionEndpoint,
 } from 'ee/pages/admin/namespace_limits/components/excluded_namespaces_form.vue';
 import axios from '~/lib/utils/axios_utils';
-import {
-  HTTP_STATUS_OK,
-  HTTP_STATUS_NOT_FOUND,
-  HTTP_STATUS_IM_A_TEAPOT,
-} from '~/lib/utils/http_status';
 import EntitySelect from '~/vue_shared/components/entity_select/entity_select.vue';
 
 describe('ExcludedNamespacesForm', () => {

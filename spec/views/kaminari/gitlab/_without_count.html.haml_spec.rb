@@ -11,7 +11,7 @@ RSpec.describe 'kaminari/gitlab/_without_count', feature_category: :groups_and_p
 
   context 'when previous_path and next_path are set' do
     it 'renders next link' do
-      expect(rendered).to have_selector(
+      expect(rendered).to have_css(
         # rubocop:disable Layout/LineLength -- A reason is required but it's quite obvious why this is being disabled.
         'a[href="/next"][data-event-tracking="foo_bar"][data-event-label="next"][data-testid="kaminari-pagination-next"]'
         # rubocop:enable Layout/LineLength
@@ -19,7 +19,7 @@ RSpec.describe 'kaminari/gitlab/_without_count', feature_category: :groups_and_p
     end
 
     it 'renders prev link' do
-      expect(rendered).to have_selector(
+      expect(rendered).to have_css(
         # rubocop:disable Layout/LineLength -- A reason is required but it's quite obvious why this is being disabled.
         'a[href="/prev"][data-event-tracking="foo_bar"][data-event-label="prev"][data-testid="kaminari-pagination-prev"]'
         # rubocop:enable Layout/LineLength
@@ -31,7 +31,7 @@ RSpec.describe 'kaminari/gitlab/_without_count', feature_category: :groups_and_p
     let(:locals) { { event_tracking: 'foo_bar', previous_path: nil, next_path: '/next' } }
 
     it 'renders prev as disabled' do
-      expect(rendered).to have_selector(
+      expect(rendered).to have_css(
         'li[aria-disabled="true"] [data-testid="kaminari-pagination-prev"]'
       )
     end
@@ -41,7 +41,7 @@ RSpec.describe 'kaminari/gitlab/_without_count', feature_category: :groups_and_p
     let(:locals) { { event_tracking: 'foo_bar', previous_path: '/prev', next_path: nil } }
 
     it 'renders next as disabled' do
-      expect(rendered).to have_selector(
+      expect(rendered).to have_css(
         'li[aria-disabled="true"] [data-testid="kaminari-pagination-next"]'
       )
     end

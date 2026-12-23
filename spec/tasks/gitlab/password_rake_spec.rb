@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'gitlab:password rake tasks', :silence_stdout do
+RSpec.describe 'gitlab:password rake tasks', :silence_stdout, feature_category: :system_access do
   before(:all) do
     Rake.application.rake_require 'tasks/gitlab/password'
   end

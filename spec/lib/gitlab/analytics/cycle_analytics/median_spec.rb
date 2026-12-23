@@ -16,15 +16,17 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Median do
     )
   end
 
-  subject { described_class.new(stage: stage, query: query).seconds }
+  subject(:median) { described_class.new(stage: stage, query: query).seconds }
 
   it 'retruns nil when no results' do
-    expect(subject).to eq(nil)
+    expect(median).to be_nil
   end
 
   it 'returns median duration seconds as float' do
-    merge_request1 = create(:merge_request, source_branch: '1', target_project: project, source_project: project)
-    merge_request2 = create(:merge_request, source_branch: '2', target_project: project, source_project: project)
+    merge_request1 = create(:merge_request, :skip_diff_creation, source_branch: '1', target_project: project,
+      source_project: project)
+    merge_request2 = create(:merge_request, :skip_diff_creation, source_branch: '2', target_project: project,
+      source_project: project)
 
     travel(5.minutes) do
       merge_request1.metrics.update!(merged_at: Time.zone.now)
@@ -34,6 +36,6 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Median do
       merge_request2.metrics.update!(merged_at: Time.zone.now)
     end
 
-    expect(subject).to be_within(5.seconds).of(7.5.minutes.seconds)
+    expect(median).to be_within(5.seconds).of(7.5.minutes.seconds)
   end
 end

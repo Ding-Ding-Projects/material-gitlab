@@ -11,7 +11,7 @@ describe('ee/BoardFilteredSearch', () => {
   let store;
   const updateTokensSpy = jest.fn();
 
-  const createComponent = ({ provide = {} } = {}) => {
+  const createComponent = () => {
     wrapper = mountExtended(BoardFilteredSearch, {
       store,
       propsData: {
@@ -22,7 +22,6 @@ describe('ee/BoardFilteredSearch', () => {
       provide: {
         boardBaseUrl: 'root',
         initialFilterParams: [],
-        ...provide,
       },
       stubs: {
         BoardFilteredSearchCe: stubComponent(BoardFilteredSearchCe, {
@@ -34,25 +33,76 @@ describe('ee/BoardFilteredSearch', () => {
 
   const findFilteredSearch = () => wrapper.findComponent(BoardFilteredSearchCe);
 
-  beforeEach(async () => {
+  beforeEach(() => {
     createComponent();
-
     jest.spyOn(urlUtility, 'updateHistory');
-
-    wrapper.setProps({
-      board: { labels: [{ title: 'test', color: 'black', id: '1' }] },
-    });
-    await nextTick();
   });
 
-  it('updates url and tokens when board watcher is triggered', () => {
-    expect(urlUtility.updateHistory).toHaveBeenCalledWith({
-      url: '?label_name[]=test',
+  describe('when the initial board loads with a scope not yet in the URL', () => {
+    beforeEach(async () => {
+      wrapper.setProps({
+        board: { id: 'gid://gitlab/Board/1', labels: [{ title: 'test', color: 'black', id: '1' }] },
+      });
+      await nextTick();
     });
 
-    expect(findFilteredSearch().props()).toEqual(
-      expect.objectContaining({ eeFilters: { labelName: ['test'] } }),
-    );
-    expect(updateTokensSpy).toHaveBeenCalled();
+    it('updates the url and filter params', () => {
+      expect(urlUtility.updateHistory).toHaveBeenCalledWith({
+        url: '?label_name[]=test',
+      });
+
+      expect(findFilteredSearch().props()).toEqual(
+        expect.objectContaining({ eeFilters: { labelName: ['test'] } }),
+      );
+    });
+
+    it('rebuilds the tokens', () => {
+      expect(updateTokensSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('when the initial board loads without a scope', () => {
+    beforeEach(async () => {
+      wrapper.setProps({ board: { id: 'gid://gitlab/Board/1', name: 'Dev', labels: [] } });
+      await nextTick();
+    });
+
+    it('does not update the url', () => {
+      expect(urlUtility.updateHistory).not.toHaveBeenCalled();
+    });
+
+    it('does not rebuild the tokens', () => {
+      expect(updateTokensSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when switching to another board', () => {
+    beforeEach(async () => {
+      wrapper.setProps({ board: { id: 'gid://gitlab/Board/1', labels: [] } });
+      await nextTick();
+      updateTokensSpy.mockClear();
+      urlUtility.updateHistory.mockClear();
+
+      wrapper.setProps({ board: { id: 'gid://gitlab/Board/2', labels: [] } });
+      await nextTick();
+    });
+
+    it('updates the url to the new board', () => {
+      expect(urlUtility.updateHistory).toHaveBeenCalledWith({ url: 'root/2' });
+    });
+
+    it('rebuilds the tokens', () => {
+      expect(updateTokensSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe.each(['set-filters', 'submit-filters'])('when the filtered search emits %s', (event) => {
+    beforeEach(() => {
+      findFilteredSearch().vm.$emit(event, { labelName: ['test'] });
+    });
+
+    it('emits the same event', () => {
+      expect(wrapper.emitted(event)).toEqual([[{ labelName: ['test'] }]]);
+    });
   });
 });

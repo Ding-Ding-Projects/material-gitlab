@@ -59,35 +59,47 @@ describe('WorkItemDisplaySettingsSort', () => {
     expect(findSorting().props('isAscending')).toBe(true);
   });
 
-  it('emits sort with the descending key of the new option when sortByChange fires', () => {
-    createComponent({ props: { sortKey: 'CREATED_DESC' } });
+  describe('when sort-by-change fires', () => {
+    beforeEach(() => {
+      createComponent({ props: { sortKey: 'CREATED_DESC' } });
+      findSorting().vm.$emit('sort-by-change', 2);
+    });
 
-    findSorting().vm.$emit('sortByChange', 2);
-
-    expect(wrapper.emitted('sort')).toEqual([['UPDATED_DESC']]);
+    it('emits sort with the descending key of the new option', () => {
+      expect(wrapper.emitted('sort')).toEqual([['UPDATED_DESC']]);
+    });
   });
 
-  it('preserves the current direction when changing sort field', () => {
-    createComponent({ props: { sortKey: 'CREATED_ASC' } });
+  describe('when changing sort field', () => {
+    beforeEach(() => {
+      createComponent({ props: { sortKey: 'CREATED_ASC' } });
+      findSorting().vm.$emit('sort-by-change', 2);
+    });
 
-    findSorting().vm.$emit('sortByChange', 2);
-
-    expect(wrapper.emitted('sort')).toEqual([['UPDATED_ASC']]);
+    it('preserves the current direction', () => {
+      expect(wrapper.emitted('sort')).toEqual([['UPDATED_ASC']]);
+    });
   });
 
-  it('emits the ascending key when sortDirectionChange fires with true', () => {
-    createComponent({ props: { sortKey: 'CREATED_DESC' } });
+  describe('when sort-direction-change fires with true', () => {
+    beforeEach(() => {
+      createComponent({ props: { sortKey: 'CREATED_DESC' } });
+      findSorting().vm.$emit('sort-direction-change', true);
+    });
 
-    findSorting().vm.$emit('sortDirectionChange', true);
-
-    expect(wrapper.emitted('sort')).toEqual([['CREATED_ASC']]);
+    it('emits the ascending key', () => {
+      expect(wrapper.emitted('sort')).toEqual([['CREATED_ASC']]);
+    });
   });
 
-  it('emits the descending key when sortDirectionChange fires with false', () => {
-    createComponent({ props: { sortKey: 'CREATED_ASC' } });
+  describe('when sort-direction-change fires with false', () => {
+    beforeEach(() => {
+      createComponent({ props: { sortKey: 'CREATED_ASC' } });
+      findSorting().vm.$emit('sort-direction-change', false);
+    });
 
-    findSorting().vm.$emit('sortDirectionChange', false);
-
-    expect(wrapper.emitted('sort')).toEqual([['CREATED_DESC']]);
+    it('emits the descending key', () => {
+      expect(wrapper.emitted('sort')).toEqual([['CREATED_DESC']]);
+    });
   });
 });

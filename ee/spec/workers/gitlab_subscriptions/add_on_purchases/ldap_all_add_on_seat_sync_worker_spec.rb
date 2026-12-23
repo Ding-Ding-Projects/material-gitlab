@@ -34,13 +34,8 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::LdapAllAddOnSeatSyncWorker, 
       let(:user1) { create(:omniauth_user, :ldap, extern_uid: 'uid=user1,ou=people,dc=example,dc=com') }
       let(:user2) { create(:omniauth_user, :ldap, extern_uid: 'uid=user2,ou=people,dc=example,dc=com') }
       let(:user3) { create(:omniauth_user, :ldap, extern_uid: 'uid=user3,ou=people,dc=example,dc=com') }
-      let(:users_batch) { [user1, user2, user3] }
 
-      let_it_be(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, :self_managed, :duo_pro) }
-
-      let(:duo_member_dns) do
-        Set.new(['uid=user1,ou=people,dc=example,dc=com', 'uid=user2,ou=people,dc=example,dc=com'])
-      end
+      let_it_be(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, :self_managed, :duo_pro, quantity: 3) }
 
       let(:bulk_assign_service) { instance_double(GitlabSubscriptions::Duo::BulkAssignService) }
       let(:bulk_unassign_service) { instance_double(GitlabSubscriptions::Duo::BulkUnassignService) }
@@ -100,6 +95,21 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::LdapAllAddOnSeatSyncWorker, 
           expect(bulk_unassign_service).to receive(:execute)
 
           worker.perform
+        end
+
+        it 'keeps earlier seat changes and stops before the next batch when a removal fails' do
+          create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: add_on_purchase, user: user3)
+
+          ldap_users = User.ldap
+          allow(User).to receive(:ldap).and_return(ldap_users)
+          allow(ldap_users).to receive(:each_batch).and_yield([user1]).and_yield([user3]).and_yield([user2])
+
+          allow(GitlabSubscriptions::Duo::BulkUnassignService).to receive(:new)
+            .with(add_on_purchase: add_on_purchase, user_ids: [user3.id]).and_return(bulk_unassign_service)
+          allow(bulk_unassign_service).to receive(:execute).and_raise(ActiveRecord::RecordInvalid)
+
+          expect { worker.perform }.to raise_error(ActiveRecord::RecordInvalid)
+          expect(add_on_purchase.assigned_users.pluck(:user_id)).to contain_exactly(user1.id, user3.id)
         end
       end
 

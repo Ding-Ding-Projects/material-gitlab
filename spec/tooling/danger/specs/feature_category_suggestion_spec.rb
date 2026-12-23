@@ -10,7 +10,7 @@ RSpec.describe Tooling::Danger::Specs::FeatureCategorySuggestion, feature_catego
   include_context "with dangerfile"
 
   let(:fake_danger) { DangerSpecHelper.fake_danger.include(Tooling::Danger::Specs) }
-  let(:fake_project_helper) { instance_double('Tooling::Danger::ProjectHelper') }
+  let(:fake_project_helper) { instance_double(Tooling::Danger::ProjectHelper) }
   let(:filename) { 'spec/foo_spec.rb' }
   let(:feature_category) { ', feature_category: <see config/feature_categories.yml>' }
 

@@ -2,6 +2,14 @@
 
 module Ci
   class ProjectCiCdSettingChangesAuditor < ::AuditEvents::BaseChangesAuditor
+    SECURITY_COLUMNS = {
+      pipeline_variables_minimum_override_role: 'minimum role to use pipeline variables',
+      allow_fork_pipelines_to_run_in_parent_project: 'run pipelines for forks in the parent project',
+      push_repository_for_job_token_allowed: 'allow job tokens to push to the repository',
+      id_token_sub_claim_components: 'ID token sub claim components',
+      delete_pipelines_in_seconds: 'automatic pipeline cleanup'
+    }.freeze
+
     def initialize(current_user, ci_cd_settings, project)
       @project = project
 
@@ -31,6 +39,8 @@ module Ci
         )
       end
 
+      audit_security_setting_changes
+
       nil
     end
 
@@ -40,6 +50,16 @@ module Ci
         to: model.previous_changes[column].last,
         target_details: @project.full_path
       }
+    end
+
+    private
+
+    def audit_security_setting_changes
+      SECURITY_COLUMNS.each do |column, as|
+        next unless should_audit?(column)
+
+        audit_changes(column, as: as, entity: @project, model: model, event_type: "project_cicd_#{column}_updated")
+      end
     end
   end
 end

@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe GitlabSubscriptions::AddOnPurchases::GitlabCom::UpdateService, feature_category: :plan_provisioning do
   describe '#execute' do
     let_it_be(:namespace) { create(:group) }
-    let_it_be(:add_on) { create(:gitlab_subscription_add_on) }
+    let_it_be(:add_on) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'code_suggestions') }
     let_it_be(:add_on_purchase) do
       create(
         :gitlab_subscription_add_on_purchase,

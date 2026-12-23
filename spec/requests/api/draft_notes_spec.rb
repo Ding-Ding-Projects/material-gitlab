@@ -4,7 +4,6 @@ require 'spec_helper'
 
 RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
   let_it_be(:user) { create(:user) }
-  let_it_be(:user_2) { create(:user) }
   let_it_be(:project) { create(:project, :public, developers: user) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: user) }
 
@@ -14,8 +13,8 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
   end
 
   let_it_be(:merge_request_note) { create(:note, noteable: merge_request, project: project, author: user) }
-  let!(:draft_note_by_current_user) { create(:draft_note, merge_request: merge_request, author: user) }
-  let!(:draft_note_by_random_user) { create(:draft_note, merge_request: merge_request) }
+  let_it_be(:draft_note_by_current_user) { create(:draft_note, merge_request: merge_request, author: user) }
+  let_it_be(:draft_note_by_random_user) { create(:draft_note, merge_request: merge_request) }
 
   let_it_be(:base_url) { "/projects/#{project.id}/merge_requests/#{merge_request.iid}/draft_notes" }
 
@@ -26,15 +25,13 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
       expect(response).to have_gitlab_http_status(:ok)
     end
 
-    it "returns only draft notes authored by the current user",
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/17013' do
+    it "returns only draft notes authored by the current user" do
       get api(base_url, user)
 
-      draft_note_ids = json_response.pluck("id")
-
-      expect(draft_note_ids).to include(draft_note_by_current_user.id)
-      expect(draft_note_ids).not_to include(draft_note_by_random_user.id)
-      expect(draft_note_ids).not_to include(merge_request_note.id)
+      # draft_notes and notes have independent id sequences, so the previous
+      # assertion against merge_request_note.id only held while those sequences
+      # happened not to collide. Compare draft note ids with each other instead.
+      expect(json_response.pluck("id")).to contain_exactly(draft_note_by_current_user.id)
     end
 
     it_behaves_like 'authorizing granular token permissions', :read_merge_request_draft_note do
@@ -189,6 +186,17 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
         end
       end
 
+      context "when over the draft_notes_create rate limit", :freeze_time, :clean_gitlab_redis_rate_limiting do
+        it "returns 429 Too Many Requests" do
+          stub_application_setting(draft_notes_create_limit: 1)
+
+          create_draft_note(basic_create_params)
+          create_draft_note(basic_create_params)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+
       context "when targeting a merge request the user doesn't have access to" do
         it "returns a 404 Not Found" do
           create_draft_note(
@@ -200,8 +208,23 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
         end
       end
 
+      context "when the user can read the merge request but not comment on it" do
+        let_it_be(:non_member) { create(:user) }
+        let_it_be(:locked_merge_request) do
+          create(:merge_request, source_project: project, target_project: project,
+            source_branch: 'locked-discussion', discussion_locked: true)
+        end
+
+        it "returns a 403 Forbidden" do
+          post api("/projects/#{project.id}/merge_requests/#{locked_merge_request.iid}/draft_notes", non_member),
+            params: basic_create_params
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
       context "when using a diff with position" do
-        let!(:draft_note) { create(:draft_note_on_text_diff, merge_request: merge_request, author: user) }
+        let_it_be(:draft_note) { create(:draft_note_on_text_diff, merge_request: merge_request, author: user) }
 
         it_behaves_like 'diff draft notes API', 'iid'
 
@@ -232,7 +255,7 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
       end
 
       context "when using line_range position parameters" do
-        let!(:draft_note) { create(:draft_note_on_text_diff, merge_request: merge_request, author: user) }
+        let_it_be(:draft_note) { create(:draft_note_on_text_diff, merge_request: merge_request, author: user) }
 
         context "when old_line/new_line is an integer" do
           it "has a successful response" do
@@ -350,12 +373,63 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
 
           expect(json_response["note"]).to eq(basic_update_params[:note])
         end
+
+        it "returns 400 with the errors when the draft note fails to save" do
+          allow_next_found_instance_of(DraftNote) do |draft_note|
+            allow(draft_note).to receive(:save) do
+              draft_note.errors.add(:base, 'Error 1')
+              false
+            end
+          end
+
+          update_draft_note(basic_update_params)
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response["message"]).to eq({ "base" => ["Error 1"] })
+          expect(draft_note_by_current_user.reload.note).not_to eq(basic_update_params[:note])
+        end
+
+        it "notifies the author's open pages" do
+          allow(Noteable::NotesChannel).to receive(:broadcast_to)
+          expect(Noteable::NotesChannel).to receive(:broadcast_to).with(
+            [merge_request, user],
+            event: 'drafts_updated', action: 'updated', draft_ids: [draft_note_by_current_user.id]
+          )
+
+          update_draft_note(basic_update_params)
+        end
       end
 
       context "without including an update to the note body" do
         it "returns the draft note with no changes" do
           expect { update_draft_note({}) }
             .not_to change { draft_note_by_current_user.note }
+        end
+      end
+
+      context "when the draft note is on a diff" do
+        let_it_be(:diff_draft_note) { create(:draft_note_on_text_diff, merge_request: merge_request, author: user) }
+
+        def update_diff_draft_note(params)
+          put api("#{base_url}/#{diff_draft_note.id}", user), params: params
+        end
+
+        it "keeps the existing position when only the note is updated" do
+          expect { update_diff_draft_note(basic_update_params) }
+            .not_to change { diff_draft_note.reload.position.to_h }
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(json_response["note"]).to eq(basic_update_params[:note])
+          expect(json_response.dig("position", "new_path")).to eq(diff_draft_note.position.new_path)
+        end
+
+        it "updates the position when one is provided" do
+          position = diff_draft_note.position.to_h.merge(position_type: 'file').except(:ignore_whitespace_change)
+
+          update_diff_draft_note(basic_update_params.merge(position: position))
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(diff_draft_note.reload.position.position_type).to eq('file')
         end
       end
 
@@ -375,6 +449,18 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
         end
       end
 
+      context "when the user is not allowed to manage the draft note" do
+        before do
+          stub_ability(user, draft_note_by_current_user, admin_note: false)
+        end
+
+        it "returns a 403 Forbidden" do
+          update_draft_note(basic_update_params)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
       it_behaves_like 'authorizing granular token permissions', :update_merge_request_draft_note do
         let(:boundary_object) { project }
         let(:request) do
@@ -386,7 +472,7 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
   end
 
   describe "Publishing a draft note" do
-    let(:publish_draft_note) do
+    def publish_draft_note
       put api(
         "#{base_url}/#{draft_note_by_current_user.id}/publish",
         user
@@ -425,6 +511,14 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
           put api("#{base_url}/#{draft_note_by_current_user.id}/publish", personal_access_token: pat)
         end
       end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :notes_create, use_second_scope: false do
+        let(:current_user) { user }
+
+        def request
+          publish_draft_note
+        end
+      end
     end
 
     context "when publishing a non-existent draft note" do
@@ -450,7 +544,7 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
     end
 
     context "when DraftNotes::PublishService returns a non-success" do
-      it "returns an :internal_server_error and a message" do
+      it "returns an :internal_server_error and a message", :aggregate_failures do
         expect_next_instance_of(DraftNotes::PublishService) do |instance|
           expect(instance).to receive(:execute).and_return({ status: :failure, message: "Error message" })
         end
@@ -458,19 +552,20 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
         publish_draft_note
 
         expect(response).to have_gitlab_http_status(:internal_server_error)
+        expect(json_response['message']).to eq('Error message')
       end
     end
   end
 
   describe "Bulk publishing draft notes" do
-    let(:bulk_publish_draft_notes) do
+    def bulk_publish_draft_notes
       post api(
         "#{base_url}/bulk_publish",
         user
       )
     end
 
-    let!(:draft_note_by_current_user_2) { create(:draft_note, merge_request: merge_request, author: user) }
+    let_it_be(:draft_note_by_current_user_2) { create(:draft_note, merge_request: merge_request, author: user) }
 
     context "when publishing an existing draft note by the user" do
       it "returns 204 No Content status" do
@@ -497,6 +592,132 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
           post api("#{base_url}/bulk_publish", personal_access_token: pat)
         end
       end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :notes_create, use_second_scope: false do
+        let(:current_user) { user }
+
+        def request
+          bulk_publish_draft_notes
+        end
+      end
+
+      context "when rate limiting notes_create", :clean_gitlab_redis_rate_limiting do
+        let(:one_more_draft_note) { create(:draft_note, merge_request: merge_request, author: user) }
+
+        context "when the draft notes fit within the limit" do
+          before do
+            stub_application_setting(notes_create_limit: 2)
+          end
+
+          it "charges one unit per draft note" do
+            bulk_publish_draft_notes
+            expect(response).to have_gitlab_http_status(:no_content)
+
+            one_more_draft_note
+            bulk_publish_draft_notes
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+        end
+
+        context "when the draft notes outnumber the limit" do
+          before do
+            stub_application_setting(notes_create_limit: 1)
+          end
+
+          it "charges at most the limit so the review can still be published" do
+            bulk_publish_draft_notes
+            expect(response).to have_gitlab_http_status(:no_content)
+            expect(DraftNote.where(author: user, merge_request: merge_request)).to be_empty
+
+            one_more_draft_note
+            bulk_publish_draft_notes
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+        end
+
+        context "when the user already used part of the limit" do
+          before do
+            stub_application_setting(notes_create_limit: 2)
+            # Stands in for an earlier note created in the same period.
+            Gitlab::ApplicationRateLimiter.throttled?(:notes_create, scope: { user: user })
+          end
+
+          it "throttles the publish and keeps the draft notes" do
+            expect { bulk_publish_draft_notes }.not_to change { DraftNote.count }
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+        end
+      end
+    end
+
+    shared_examples "publishing only the listed draft notes" do
+      def bulk_publish_draft_notes_with(params)
+        post api("#{base_url}/bulk_publish", user), params: params, as: :json
+      end
+
+      it "publishes only the listed draft notes", :aggregate_failures do
+        expect { bulk_publish_draft_notes_with(ids: [draft_note_by_current_user.id]) }.to change { Note.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(DraftNote.exists?(draft_note_by_current_user.id)).to be(false)
+        expect(DraftNote.exists?(draft_note_by_current_user_2.id)).to be(true)
+      end
+
+      it "does not publish another user's draft notes", :aggregate_failures do
+        expect { bulk_publish_draft_notes_with(ids: [draft_note_by_random_user.id]) }.not_to change { Note.count }
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(DraftNote.exists?(draft_note_by_random_user.id)).to be(true)
+      end
+
+      it "charges the rate limit only for the listed draft notes", :clean_gitlab_redis_rate_limiting do
+        stub_application_setting(notes_create_limit: 2)
+
+        bulk_publish_draft_notes_with(ids: [draft_note_by_current_user.id])
+        expect(response).to have_gitlab_http_status(:no_content)
+
+        bulk_publish_draft_notes_with(ids: [], note: 'Summary')
+        expect(response).to have_gitlab_http_status(:no_content)
+      end
+
+      context "when ids is empty" do
+        before_all do
+          merge_request.reviewers << user
+        end
+
+        it "publishes no draft notes but adds the summary note and sets the reviewer state", :aggregate_failures do
+          expect do
+            bulk_publish_draft_notes_with(ids: [], note: 'Summary', reviewer_state: 'reviewed')
+          end.not_to change { DraftNote.count }
+
+          expect(response).to have_gitlab_http_status(:no_content)
+          expect(merge_request.notes.where(system: false).order(:id).last.note).to eq('Summary')
+          expect(merge_request.find_reviewer(user)).to be_reviewed
+        end
+
+        it "does not set the reviewer state when the user can't create notes", :aggregate_failures do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :create_note, merge_request).and_return(false)
+
+          bulk_publish_draft_notes_with(ids: [], reviewer_state: 'reviewed')
+
+          expect(response).to have_gitlab_http_status(:internal_server_error)
+          expect(merge_request.find_reviewer(user)).not_to be_reviewed
+        end
+      end
+    end
+
+    context "when ids is provided" do
+      it_behaves_like "publishing only the listed draft notes"
+
+      context "with ordered_review_decisions disabled" do
+        before do
+          stub_feature_flags(ordered_review_decisions: false)
+        end
+
+        it_behaves_like "publishing only the listed draft notes"
+      end
     end
 
     context "when DraftNotes::PublishService returns a non-success" do
@@ -511,8 +732,30 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
       end
     end
 
-    context "when reviewer_state is provided" do
+    context "when only some draft notes are published" do
       before do
+        merge_request.reviewers << user
+
+        allow_next_instance_of(DraftNotes::PublishService) do |instance|
+          allow(instance).to receive(:execute).and_return(
+            status: :success,
+            review_id: 1,
+            summary_note_id: nil,
+            unpublished_drafts: [{ id: draft_note_by_current_user.id, errors: ["Line code can't be blank"] }]
+          )
+        end
+      end
+
+      it "creates the summary note, sets the reviewer state and returns 204", :aggregate_failures do
+        post api("#{base_url}/bulk_publish", user), params: { note: 'Summary' }
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(merge_request.notes.order(:id).last.note).to eq('Summary')
+      end
+    end
+
+    shared_examples "publishing with a reviewer_state" do
+      before_all do
         merge_request.reviewers << user
       end
 
@@ -532,6 +775,63 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
         expect(reviewer.state).to eq('reviewed')
       end
 
+      context "when the reviewer can review but not update the merge request" do
+        let_it_be(:reporter) { create(:user, reporter_of: project) }
+
+        before_all do
+          merge_request.reviewers << reporter
+        end
+
+        it "sets the reviewer state to reviewed", :aggregate_failures do
+          post api("#{base_url}/bulk_publish", reporter), params: { reviewer_state: 'reviewed' }
+
+          expect(response).to have_gitlab_http_status(:no_content)
+          expect(merge_request.find_reviewer(reporter)).to be_reviewed
+        end
+
+        it "publishes the review as reviewed when requesting changes", :aggregate_failures do
+          create(:draft_note, merge_request: merge_request, author: reporter)
+
+          expect do
+            post api("#{base_url}/bulk_publish", reporter), params: { reviewer_state: 'requested_changes' }
+          end.to change { merge_request.notes.user.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:no_content)
+          expect(merge_request.find_reviewer(reporter)).to be_reviewed
+        end
+      end
+
+      context "when an agent flow publishes through a composite identity" do
+        let_it_be(:service_account) { create(:user, :service_account) }
+
+        before_all do
+          merge_request.reviewers << service_account
+        end
+
+        before do
+          allow(::Gitlab::Auth::Identity).to receive(:resolve_composite_identity_actor).and_return(service_account)
+        end
+
+        it "sets the flow's state to reviewed when the human's request falls back to reviewed" do
+          reporter = create(:user, reporter_of: project)
+          merge_request.reviewers << reporter
+
+          post api("#{base_url}/bulk_publish", reporter), params: { reviewer_state: 'requested_changes' }
+
+          expect(merge_request.find_reviewer(service_account)).to be_reviewed
+        end
+
+        it "sets the requested state when the human's review is refused", :aggregate_failures do
+          non_member = create(:user)
+
+          post api("#{base_url}/bulk_publish", non_member), params: { reviewer_state: 'requested_changes' }
+
+          expect(response).to have_gitlab_http_status(:no_content)
+          expect(merge_request.find_reviewer(non_member)).to be_nil
+          expect(merge_request.find_reviewer(service_account)).to be_requested_changes
+        end
+      end
+
       it "rejects invalid reviewer_state values" do
         post api("#{base_url}/bulk_publish", user), params: { reviewer_state: 'invalid' }
 
@@ -544,6 +844,18 @@ RSpec.describe API::DraftNotes, feature_category: :code_review_workflow do
         end.not_to change { merge_request.approvals.count }
 
         expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context "when reviewer_state is provided" do
+      it_behaves_like "publishing with a reviewer_state"
+
+      context "with ordered_review_decisions disabled" do
+        before do
+          stub_feature_flags(ordered_review_decisions: false)
+        end
+
+        it_behaves_like "publishing with a reviewer_state"
       end
     end
 

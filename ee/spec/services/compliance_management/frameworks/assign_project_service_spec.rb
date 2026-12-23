@@ -6,7 +6,7 @@ RSpec.describe ComplianceManagement::Frameworks::AssignProjectService, feature_c
   describe '#execute' do
     let_it_be(:user) { create(:user) }
     let_it_be(:group) { create(:group) }
-    let_it_be(:project) { create(:project, group: group) }
+    let_it_be_with_reload(:project) { create(:project, group: group) }
     let_it_be(:framework) { create(:compliance_framework, namespace: group) }
 
     let(:params) { { framework: framework.id } }
@@ -90,10 +90,87 @@ RSpec.describe ComplianceManagement::Frameworks::AssignProjectService, feature_c
       end
     end
 
+    context 'when the user is a security manager and a framework with a pipeline is assigned' do
+      let_it_be(:security_manager) { create(:user) }
+      let_it_be(:framework_with_path) { create(:compliance_framework, :with_pipeline, name: 'path', namespace: group) }
+
+      let(:service) { described_class.new(project, security_manager, params) }
+      let(:denied_message) do
+        'You are not allowed to remove framework path because it has a compliance pipeline configured.'
+      end
+
+      before_all do
+        group.add_member(security_manager, Gitlab::Access::SECURITY_MANAGER)
+      end
+
+      before do
+        stub_licensed_features(
+          compliance_framework: true, custom_compliance_frameworks: true,
+          evaluate_group_level_compliance_pipeline: true)
+
+        create(:compliance_framework_project_setting, project: project,
+          compliance_management_framework: framework_with_path)
+      end
+
+      context 'when unassigning the framework' do
+        let(:params) { { framework: nil } }
+
+        it_behaves_like 'no framework update'
+
+        it 'returns an error', :aggregate_failures do
+          expect(update_framework).to be_error
+          expect(update_framework.message).to eq(denied_message)
+        end
+
+        context 'when the compliance pipeline feature is not licensed' do
+          before do
+            stub_licensed_features(compliance_framework: true, custom_compliance_frameworks: true)
+          end
+
+          it 'unassigns the framework' do
+            expect { update_framework }.to change { project.reload.compliance_management_frameworks.to_a }.to([])
+          end
+        end
+      end
+
+      context 'when replacing the framework with another one' do
+        let(:params) { { framework: framework.id } }
+
+        it_behaves_like 'no framework update'
+
+        it 'returns an error', :aggregate_failures do
+          expect(update_framework).to be_error
+          expect(update_framework.message).to eq(denied_message)
+        end
+      end
+
+      context 'when assigning the same framework again' do
+        let(:params) { { framework: framework_with_path.id } }
+
+        it 'succeeds' do
+          expect(update_framework).to be_success
+        end
+      end
+
+      context 'when the user is an owner' do
+        let_it_be(:owner) { create(:user, owner_of: group) }
+        let(:service) { described_class.new(project, owner, params) }
+        let(:params) { { framework: nil } }
+
+        it 'unassigns the framework' do
+          expect { update_framework }.to change { project.reload.compliance_management_frameworks.to_a }.to([])
+        end
+      end
+    end
+
     context 'when compliance framework feature is available' do
+      before do
+        stub_licensed_features(compliance_framework: true, custom_compliance_frameworks: true)
+      end
+
       context 'when user can admin compliance framework for the project' do
-        before do
-          allow(service).to receive(:can?).with(user, :admin_compliance_framework, project).and_return(true)
+        before_all do
+          group.add_owner(user)
         end
 
         context 'when assigning a compliance framework to a project' do
@@ -132,18 +209,29 @@ RSpec.describe ComplianceManagement::Frameworks::AssignProjectService, feature_c
           end
 
           context 'when project and framework belongs to different namespaces' do
-            let_it_be(:other_framework) { create(:compliance_framework) }
+            let_it_be(:other_framework) { create(:compliance_framework, namespace: create(:group, :private)) }
 
             let(:params) { { framework: other_framework.id } }
 
-            context 'when on GitLab.com' do
-              before do
-                allow(Gitlab).to receive(:com?).and_return(true)
+            context 'when user cannot read the cross-namespace framework' do
+              it_behaves_like 'no framework update'
+
+              it 'returns the generic error response' do
+                response = update_framework
+
+                expect(response).to be_error
+                expect(response.message).to eq(error_message)
+              end
+            end
+
+            context 'when user can read the cross-namespace framework' do
+              before_all do
+                other_framework.namespace.add_guest(user)
               end
 
               it_behaves_like 'no framework update'
 
-              it 'returns an error response' do
+              it 'returns a namespace mismatch error response' do
                 response = update_framework
 
                 expect(response).to be_error
@@ -154,17 +242,50 @@ RSpec.describe ComplianceManagement::Frameworks::AssignProjectService, feature_c
                 )
               end
             end
+          end
 
-            context 'when on self-managed instance' do
-              let(:old_framework) { [] }
+          context 'when the framework belongs to the CSP namespace' do
+            include Security::PolicyCspHelpers
 
-              before do
-                allow(Gitlab).to receive(:com?).and_return(false)
-              end
+            let_it_be(:csp_group) { create(:group) }
+            let_it_be(:csp_framework) { create(:compliance_framework, name: 'csp fr', namespace: csp_group) }
 
-              it_behaves_like 'framework update' do
-                let(:new_framework) { other_framework }
-              end
+            let(:params) { { framework: csp_framework.id } }
+            let(:old_framework) { [] }
+
+            before do
+              stub_csp_group(csp_group)
+              # The setting is memoized on the let_it_be project, which is shared across examples.
+              project.clear_memoization(:organization_policy_setting)
+            end
+
+            it_behaves_like 'framework update' do
+              let(:new_framework) { csp_framework }
+            end
+
+            it 'does not require the user to be able to read the framework' do
+              allow(Ability).to receive(:allowed?).and_call_original
+              expect(Ability).not_to receive(:allowed?).with(user, :read_compliance_framework, csp_framework)
+
+              expect(update_framework).to be_success
+            end
+          end
+
+          context 'when user cannot read the compliance framework' do
+            let_it_be(:other_group) { create(:group, :private) }
+            let_it_be(:inaccessible_framework) do
+              create(:compliance_framework, name: 'inaccessible', namespace: other_group)
+            end
+
+            let(:params) { { framework: inaccessible_framework.id } }
+
+            it_behaves_like 'no framework update'
+
+            it 'is indistinguishable from a framework that does not exist' do
+              response = update_framework
+
+              expect(response).to be_error
+              expect(response.message).to eq(error_message)
             end
           end
         end
@@ -230,8 +351,8 @@ RSpec.describe ComplianceManagement::Frameworks::AssignProjectService, feature_c
       end
 
       context 'when user cannot admin compliance framework for the project' do
-        before do
-          allow(service).to receive(:can?).with(user, :admin_compliance_framework, project).and_return(false)
+        before_all do
+          group.add_maintainer(user)
         end
 
         it_behaves_like 'no framework update'

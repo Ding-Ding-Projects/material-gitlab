@@ -4,11 +4,16 @@ module Security
   module ScanResultPolicies
     class ProcessPipelineCompletionWorker
       include Gitlab::EventStore::Subscriber
+      include ::Security::ScanResultPolicies::PolicyLogger
 
       feature_category :security_policy_management
       data_consistency :sticky
       idempotent!
       deduplicate :until_executing, including_scheduled: true
+      concurrency_limit_scope :root_namespace, max_percentage: 0.5,
+        enabled: -> {
+          Feature.enabled?(:process_pipeline_completion_worker_concurrency_limit_scope, :instance)
+        }
 
       def handle_event(event)
         pipeline = Ci::Pipeline.find_by_id_and_partition(event.data[:pipeline_id], event.data[:partition_id])
@@ -16,15 +21,31 @@ module Security
 
         project = pipeline.project
 
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
         return unless project.can_store_security_reports?
 
         # When triggered by PipelineFinishedEvent, skip if security scans are still
         # being ingested. ReportsIngestedEvent will trigger the evaluation after
         # ingestion completes with findings guaranteed to be present.
-        return if event.is_a?(::Ci::PipelineFinishedEvent) && !::Security::Scan.results_ready?(pipeline)
+        if event.is_a?(::Ci::PipelineFinishedEvent) && !::Security::Scan.results_ready?(pipeline)
+          return log_deferred_evaluation(pipeline, 'scans_stored')
+        end
 
-        ::Security::ScanResultPolicies::SyncFindingsToApprovalRulesWorker.perform_async(pipeline.id)
+        if event.is_a?(::Ci::PipelineFinishedEvent) && ::Security::Scan.ingestion_pending?(pipeline)
+          return log_deferred_evaluation(pipeline, 'ingestion')
+        end
+
+        # Inline, so the evaluation is not parked behind the worker's concurrency limit, which
+        # exists for policy-sync fan-out, while the unblock timeout is running.
+        ::Security::ScanResultPolicies::SyncFindingsToApprovalRulesService.new(pipeline).execute
+      end
+
+      private
+
+      def log_deferred_evaluation(pipeline, waiting_for)
+        log_policy_evaluation('pipeline_completion', 'Deferring policy evaluation until security reports are ready',
+          Labkit::Fields::GL_PROJECT_PATH => pipeline.project.full_path, Labkit::Fields::GL_PIPELINE_ID => pipeline.id,
+          decision: 'deferred', waiting_for: waiting_for)
       end
     end
   end

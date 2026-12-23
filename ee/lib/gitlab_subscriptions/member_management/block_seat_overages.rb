@@ -44,10 +44,20 @@ module GitlabSubscriptions
 
           billable_ids = get_billable_user_ids
           new_invites = invites - billable_ids
+          return true if new_invites.empty?
 
+          new_invites -= inactive_user_ids(new_invites)
           return true if new_invites.empty?
 
           ::License.current.seats >= (billable_ids.count + new_invites.count)
+        end
+
+        def non_billable_member?(source, access_level, member_role_id)
+          if gitlab_com_subscriptions?
+            return saas_non_billable_member?(source.root_ancestor, access_level, member_role_id)
+          end
+
+          sm_non_billable_member?(access_level, member_role_id)
         end
 
         def seat_upgrade_allowed?(user_id)
@@ -76,8 +86,8 @@ module GitlabSubscriptions
             custom_role = MemberRole.find_by_id(member_role_id)
             custom_role && !custom_role.occupies_seat?
           else
-            (access_level == ::Gitlab::Access::MINIMAL_ACCESS || access_level == ::Gitlab::Access::GUEST) &&
-              ::License.current.exclude_guests_from_active_count?
+            access_level == ::Gitlab::Access::MINIMAL_ACCESS ||
+              (access_level == ::Gitlab::Access::GUEST && ::License.current.exclude_guests_from_active_count?)
           end
         end
 
@@ -111,6 +121,8 @@ module GitlabSubscriptions
 
         def process_emails(source, emails)
           case_insensitive_emails = emails.map(&:downcase).uniq
+          return [[], []] if case_insensitive_emails.empty?
+
           users_by_emails = source.users_by_emails(case_insensitive_emails)
           existing_users = users_by_emails.values.compact
           non_existent_emails = case_insensitive_emails.select { |email| users_by_emails[email].nil? }
@@ -126,6 +138,13 @@ module GitlabSubscriptions
 
         def get_billable_user_ids
           ::User.billable.select(:id).map { |user| user.id.to_s }
+        end
+
+        def inactive_user_ids(invites)
+          _emails, user_ids = parse_input_list(invites)
+          return [] if user_ids.empty?
+
+          ::User.id_in(user_ids).without_active.pluck_primary_key.map(&:to_s)
         end
 
         def bot_user?(user_id)

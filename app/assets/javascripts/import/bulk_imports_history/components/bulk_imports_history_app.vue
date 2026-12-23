@@ -10,12 +10,13 @@ import {
 import EMPTY_STATE_SVG_URL from '@gitlab/svgs/dist/illustrations/status/status-nothing-md.svg';
 import { isEmpty, isEqual } from 'lodash-es';
 
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { s__, __ } from '~/locale';
 import { createAlert } from '~/alert';
-import { parseIntPagination, normalizeHeaders } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { joinPaths } from '~/lib/utils/url_utility';
 import { getBulkImportHistory, getBulkImportsHistory } from '~/rest_api';
-import { BULK_IMPORT_STATIC_ITEMS } from '~/import/constants';
+import { BULK_IMPORT_PROJECT_STATIC_ITEMS, BULK_IMPORT_STATIC_ITEMS } from '~/import/constants';
 import ImportStats from '~/import_entities/components/import_stats.vue';
 import ImportStatus from '~/import_entities/import_groups/components/import_status.vue';
 import { StatusPoller } from '~/import_entities/import_groups/services/status_poller';
@@ -179,7 +180,7 @@ export default {
     });
   },
 
-  beforeDestroy() {
+  beforeUnmount() {
     this.statusPoller.stopPolling();
   },
 
@@ -251,6 +252,12 @@ export default {
         .replace(':entity_id', encodeURIComponent(item.id));
     },
 
+    statsMapping(item) {
+      return item.entity_type === NAMESPACE_PROJECT
+        ? BULK_IMPORT_PROJECT_STATIC_ITEMS
+        : BULK_IMPORT_STATIC_ITEMS;
+    },
+
     getEntityTooltip(item) {
       switch (item.entity_type) {
         case NAMESPACE_PROJECT:
@@ -270,7 +277,6 @@ export default {
 
   gitlabLogo: window.gon.gitlab_logo,
   historyPaginationSizePersistKey: HISTORY_PAGINATION_SIZE_PERSIST_KEY,
-  BULK_IMPORT_STATIC_ITEMS,
   EMPTY_STATE_SVG_URL,
 };
 </script>
@@ -318,7 +324,7 @@ export default {
               v-if="hasStats(item)"
               :failures-href="failuresLinkHref(item)"
               :stats="item.stats"
-              :stats-mapping="$options.BULK_IMPORT_STATIC_ITEMS"
+              :stats-mapping="statsMapping(item)"
               :status="value"
               class="gl-mt-2"
             />

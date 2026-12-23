@@ -22,8 +22,6 @@ module Projects
         feature_category :team_planning
 
         def index
-          params[:state] = params[:state].presence || default_state
-
           respond_to do |format|
             format.html
             format.json do
@@ -88,7 +86,7 @@ module Projects
           @issue_json ||= ::Integrations::JiraSerializers::IssueDetailSerializer.new
             .represent(
               project.jira_integration.find_issue(
-                params[:id],
+                id_param,
                 rendered_fields: true,
                 restrict_project_key: true
               ),
@@ -102,20 +100,36 @@ module Projects
         end
 
         def finder_options
-          options = { sort: set_sort_order }
+          options = { sort: set_sort_order, state: filter_state }
 
           # Used by view to highlight active option
           @sort = options[:sort]
 
-          params.permit(::Projects::Integrations::Jira::IssuesFinder.valid_params).merge(options).to_h
+          finder_params.merge(options).to_h
+        end
+
+        def finder_params
+          params.permit(::Projects::Integrations::Jira::IssuesFinder.valid_params)
+        end
+
+        def id_param
+          params.permit(:id)[:id]
+        end
+
+        def state_param
+          params.permit(:state)[:state]
         end
 
         def default_state
           'opened'
         end
 
+        def filter_state
+          @filter_state ||= state_param.presence || default_state
+        end
+
         def default_sort_order
-          if params[:state] == 'closed'
+          if filter_state == 'closed'
             sort_value_recently_updated
           else
             sort_value_created_date
@@ -125,7 +139,11 @@ module Projects
         protected
 
         def check_feature_enabled!
-          render_404 unless project.jira_issues_integration_available? &&
+          render_404 unless jira_issues_enabled?
+        end
+
+        def jira_issues_enabled?
+          project.jira_issues_integration_available? &&
             jira_integration&.active &&
             (jira_integration&.issues_enabled || jira_integration&.vulnerabilities_enabled)
         end

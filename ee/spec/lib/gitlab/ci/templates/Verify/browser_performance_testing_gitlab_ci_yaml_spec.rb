@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Verify/Browser-Performance.gitlab-ci.yml' do
+RSpec.describe 'Verify/Browser-Performance.gitlab-ci.yml', feature_category: :code_testing do
   subject(:template) do
     <<~YAML
       stages:

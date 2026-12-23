@@ -1,9 +1,10 @@
 import Vue from 'vue';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import PerformancePlugin from '~/performance/vue_performance_plugin';
 import Translate from '~/vue_shared/translate';
 import RegistryBreadcrumb from '~/packages_and_registries/shared/components/registry_breadcrumb.vue';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { apolloProvider } from 'ee_else_ce/packages_and_registries/container_registry/explorer/graphql';
 import RegistryExplorer from './pages/index.vue';
 import createRouter from './router';
@@ -47,14 +48,11 @@ export default () => {
   const router = createRouter(endpoint);
 
   const attachMainComponent = () =>
-    new Vue({
+    initVueApp({
       el,
       name: 'ContainerRegistryExplorerRoot',
       router,
       apolloProvider,
-      components: {
-        RegistryExplorer,
-      },
       provide() {
         return {
           config: {
@@ -78,9 +76,7 @@ export default () => {
           /* eslint-enable @gitlab/require-i18n-strings */
         };
       },
-      render(createElement) {
-        return createElement('registry-explorer');
-      },
+      component: RegistryExplorer,
     });
 
   return {

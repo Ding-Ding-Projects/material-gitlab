@@ -21,7 +21,7 @@ module API
                 authenticate!
 
                 # Return not_found response to authenticated users but non-member of target group
-                not_found! unless current_user.can?(:read_virtual_registry,
+                not_found! unless Ability.allowed?(current_user, :read_virtual_registry,
                   target_group.virtual_registry_policy_subject)
               end
             end

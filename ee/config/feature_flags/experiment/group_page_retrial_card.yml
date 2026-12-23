@@ -1,0 +1,10 @@
+---
+name: group_page_retrial_card
+description: Show the re-trial card on the top-level group page for eligible Free group owners
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/644729
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/282182
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/648037
+milestone: '19.8'
+group: group::activation
+type: experiment
+default_enabled: false

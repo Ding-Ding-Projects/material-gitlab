@@ -6,6 +6,8 @@ module Mutations
       class UpdateAgentPrivileges < BaseMutation
         graphql_name 'UpdateDuoWorkflowAgentPrivileges'
 
+        include ::Mutations::Ai::DuoWorkflows::RequiresIdentityVerification
+
         authorize :update_duo_workflow
         authorize_granular_token permissions: :update_duo_workflow, boundary: :user, boundary_type: :user
 
@@ -37,7 +39,10 @@ module Mutations
           description: 'Errors encountered during update.'
 
         def resolve(workflow_id:, agent_privileges: nil, pre_approved_agent_privileges: nil)
-          workflow = authorized_find!(id: workflow_id)
+          workflow = ::Gitlab::Graphql::Lazy.force(find_object(id: workflow_id))
+
+          raise_if_identity_verification_required!(workflow&.resource_parent)
+          authorize!(workflow)
 
           result = ::Ai::DuoWorkflows::UpdateAgentPrivilegesService.new(
             workflow: workflow,

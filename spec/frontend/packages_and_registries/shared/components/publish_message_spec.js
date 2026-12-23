@@ -28,13 +28,13 @@ describe('PublishMessage', () => {
   };
 
   it.each`
-    additionalProps                                                                          | expectedText                                            | expectedHref
-    ${{}}                                                                                    | ${'Published 1 month ago'}                              | ${undefined}
-    ${{ author: 'Administrator' }}                                                           | ${'Published by Administrator, 1 month ago'}            | ${undefined}
-    ${{ projectName: 'example' }}                                                            | ${'Published to example, 1 month ago'}                  | ${'#'}
-    ${{ projectName: 'example', projectUrl: 'http://example.com' }}                          | ${'Published to example, 1 month ago'}                  | ${'http://example.com'}
-    ${{ projectName: 'example', author: 'Administrator' }}                                   | ${'Published to example by Administrator, 1 month ago'} | ${'#'}
-    ${{ projectName: 'example', projectUrl: 'http://example.com', author: 'Administrator' }} | ${'Published to example by Administrator, 1 month ago'} | ${'http://example.com'}
+    additionalProps                                                                                | expectedText                                            | expectedHref
+    ${{}}                                                                                          | ${'Published 1 month ago'}                              | ${undefined}
+    ${{ author: 'Administrator' }}                                                                 | ${'Published by Administrator, 1 month ago'}            | ${undefined}
+    ${{ projectName: 'example' }}                                                                  | ${'Published to example, 1 month ago'}                  | ${'#'}
+    ${{ projectName: 'example', projectPath: '/gitlab-org/gitlab-test' }}                          | ${'Published to example, 1 month ago'}                  | ${'/gitlab-org/gitlab-test'}
+    ${{ projectName: 'example', author: 'Administrator' }}                                         | ${'Published to example by Administrator, 1 month ago'} | ${'#'}
+    ${{ projectName: 'example', projectPath: '/gitlab-org/gitlab-test', author: 'Administrator' }} | ${'Published to example by Administrator, 1 month ago'} | ${'/gitlab-org/gitlab-test'}
   `(
     'renders $expectedText with $additionalProps',
     ({ additionalProps, expectedText, expectedHref }) => {

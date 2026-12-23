@@ -48,4 +48,56 @@ RSpec.describe EE::ProtectedBranches::BasePolicyCheck, feature_category: :securi
       end
     end
   end
+
+  describe '#policies_enforceable?' do
+    let_it_be_with_reload(:root_group) { create(:group) }
+    let_it_be(:project) { create(:project, group: root_group) }
+
+    let(:check_class) do
+      Class.new(described_class) do
+        def enforceable?(container)
+          policies_enforceable?(container)
+        end
+      end
+    end
+
+    let(:container) { project }
+
+    subject(:enforceable) { check_class.new(nil, nil).enforceable?(container) }
+
+    context 'when security_orchestration_policies is licensed' do
+      before do
+        stub_licensed_features(security_orchestration_policies: true)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when nothing is licensed' do
+      before do
+        stub_licensed_features(security_orchestration_policies: false, dependency_firewall: false)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the dependency firewall is enforced without the security_orchestration_policies licence' do
+      include_context 'with dependency firewall enforced without security_orchestration_policies licence'
+
+      it 'keeps the gate closed because the check asks for security_orchestration_policies only' do
+        expect(::Security::PolicyAvailability.any_available?(project)).to be(true)
+        expect(enforceable).to be(false)
+      end
+    end
+
+    context 'when the container is nil' do
+      let(:container) { nil }
+
+      before do
+        stub_licensed_features(security_orchestration_policies: true)
+      end
+
+      it { is_expected.to be(false) }
+    end
+  end
 end

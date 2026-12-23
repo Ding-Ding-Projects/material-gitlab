@@ -3,13 +3,19 @@
 require 'spec_helper'
 
 RSpec.describe 'projects/environments/terminal' do
-  let!(:environment) { create(:environment, :with_review_app) }
+  let_it_be_with_reload(:environment) { create(:environment, :with_review_app) }
 
   before do
     assign(:environment, environment)
     assign(:project, environment.project)
 
     allow(view).to receive(:can?).and_return(true)
+  end
+
+  it 'shows the page heading with the environment name' do
+    render
+
+    expect(rendered).to have_css('h1', text: format(_('Terminal for environment %{name}'), name: environment.name))
   end
 
   context 'when environment has external URL' do
@@ -28,7 +34,7 @@ RSpec.describe 'projects/environments/terminal' do
 
       render
 
-      expect(rendered).not_to have_link(nil, href: 'https://gitlab.com')
+      expect(rendered).to have_no_link(nil, href: 'https://gitlab.com')
     end
   end
 end

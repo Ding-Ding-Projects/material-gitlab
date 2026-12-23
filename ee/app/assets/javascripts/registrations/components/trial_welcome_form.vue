@@ -2,6 +2,7 @@
 import { GlForm, GlButton, GlFormInput, GlFormFields } from '@gitlab/ui';
 import { formValidators } from '@gitlab/ui/src/utils';
 import csrf from '~/lib/utils/csrf';
+import { hasContent } from '~/lib/utils/text_utility';
 import { __, s__ } from '~/locale';
 import { trackSaasTrialLeadSubmit } from 'ee/google_tag_manager';
 import {
@@ -14,6 +15,8 @@ import {
 import ListboxInput from '~/vue_shared/components/listbox_input/listbox_input.vue';
 import countryStateMixin from 'ee/vue_shared/mixins/country_state_mixin';
 import { TRIAL_STATE_PROMPT, TRIAL_STATE_LABEL } from 'ee/trials/constants';
+
+const requiredNonBlank = (message) => formValidators.factory(message, hasContent);
 
 const SETUP_FOR_COMPANY_OPTIONS = [
   { value: 'true', text: __('My team') },
@@ -66,6 +69,7 @@ export default {
   data() {
     return {
       formValues: {},
+      submitting: false,
       // eslint-disable-next-line vue/no-unused-properties
       skipCountryStateQueries: false, // used by mixin
     };
@@ -80,13 +84,13 @@ export default {
             label: LEADS_FIRST_NAME_LABEL,
             groupAttrs: { class: 'gl-col-span-12 md:gl-col-span-6' },
             inputAttrs: { name: 'first_name' },
-            validators: [formValidators.required(__('First name is required.'))],
+            validators: [requiredNonBlank(__('First name is required.'))],
           },
           last_name: {
             label: LEADS_LAST_NAME_LABEL,
             groupAttrs: { class: 'gl-col-span-12 md:gl-col-span-6' },
             inputAttrs: { name: 'last_name' },
-            validators: [formValidators.required(__('Last name is required.'))],
+            validators: [requiredNonBlank(__('Last name is required.'))],
           },
         });
       }
@@ -95,17 +99,19 @@ export default {
         label: LEADS_COMPANY_NAME_LABEL,
         groupAttrs: { class: 'gl-col-span-12' },
         inputAttrs: { name: 'company_name' },
-        validators: [formValidators.required(__('Company name is required.'))],
+        validators: [requiredNonBlank(__('Company name is required.'))],
       };
 
       let groupNameValidators = [];
       if (this.namespaceId === null)
-        groupNameValidators = [formValidators.required(__('Group name is required.'))];
+        groupNameValidators = [requiredNonBlank(__('Group name is required.'))];
 
       result.group_name = {
         label: __('Group name'),
         groupAttrs: {
-          labelDescription: this.$options.i18n.groupDescription,
+          labelDescription: s__(
+            'InProductMarketing|A group is your workspace for managing members and settings',
+          ),
           class: 'gl-col-span-12',
         },
         inputAttrs: { disabled: this.namespaceId !== null },
@@ -115,10 +121,12 @@ export default {
       result.project_name = {
         label: __('Project name'),
         groupAttrs: {
-          labelDescription: this.$options.i18n.projectDescription,
+          labelDescription: s__(
+            'InProductMarketing|A project is a Git repository plus extra features for collaboration',
+          ),
           class: 'gl-col-span-12 gl-mb-0',
         },
-        validators: [formValidators.required(__('Project name is required.'))],
+        validators: [requiredNonBlank(__('Project name is required.'))],
       };
 
       result.namespace_id = {
@@ -185,31 +193,23 @@ export default {
   },
   methods: {
     onSubmit() {
+      if (this.submitting) return;
+
+      this.submitting = true;
       trackSaasTrialLeadSubmit(this.gtmSubmitEventLabel, this.userData.emailDomain);
       this.$refs.form.$el.submit();
     },
     onCompanyNameChange(input, text) {
       input(text);
       if (text) {
-        this.formValues.group_name = `${text}-${this.$options.i18n.group}`;
-        this.formValues.project_name = `${text}-${this.$options.i18n.project}`;
+        this.formValues.group_name = `${text}-${__('group')}`;
+        this.formValues.project_name = `${text}-${__('project')}`;
       }
     },
   },
   i18n: {
     countryPrompt: LEADS_COUNTRY_PROMPT,
     statePrompt: TRIAL_STATE_PROMPT,
-    group: __('group'),
-    project: __('project'),
-    rolePrompt: s__('MemberRole|Select a role'),
-    setupForCompanyPrompt: __('Please select'),
-    registrationObjectivePrompt: __('Select a reason'),
-    groupDescription: s__(
-      'InProductMarketing|A group is your workspace for managing members and settings',
-    ),
-    projectDescription: s__(
-      'InProductMarketing|A project is a Git repository plus extra features for collaboration',
-    ),
   },
   formId: 'create-trial-form',
 };
@@ -297,7 +297,7 @@ export default {
           :selected="value"
           name="onboarding_status_role"
           :items="fields.role.options"
-          :default-toggle-text="$options.i18n.rolePrompt"
+          :default-toggle-text="s__('MemberRole|Select a role')"
           :block="true"
           data-testid="role-dropdown"
           @select="(val) => input && input(val)"
@@ -309,7 +309,7 @@ export default {
           :selected="value"
           name="onboarding_status_setup_for_company"
           :items="fields.setup_for_company.options"
-          :default-toggle-text="$options.i18n.setupForCompanyPrompt"
+          :default-toggle-text="__('Please select')"
           :block="true"
           @select="(val) => input && input(val)"
         />
@@ -320,7 +320,7 @@ export default {
           :selected="value"
           name="onboarding_status_registration_objective"
           :items="fields.registration_objective.options"
-          :default-toggle-text="$options.i18n.registrationObjectivePrompt"
+          :default-toggle-text="__('Select a reason')"
           :block="true"
           @select="(val) => input && input(val)"
         />
@@ -360,6 +360,7 @@ export default {
       data-testid="continue-button"
       class="js-no-auto-disable gl-w-full"
       :disabled="isLoadingCountryOrState"
+      :loading="submitting"
     >
       {{ __('Continue') }}
     </gl-button>

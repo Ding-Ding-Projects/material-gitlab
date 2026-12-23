@@ -7,7 +7,7 @@ import {
   getChangeType,
   getRowPosition,
   findLineRow,
-  getNewLineRangeContent,
+  getNewLinesInRange,
 } from '~/rapid_diffs/utils/line_utils';
 
 describe('line_utils', () => {
@@ -59,18 +59,23 @@ describe('line_utils', () => {
       expect(getLineCode({ id: 'abc', row, oldLine: 2, newLine: 4 })).toBe('abc_2_4');
     });
 
-    it('walks siblings to find closest line numbers when lines are null', () => {
-      setHTMLFixture(`
-        <table><tbody>
-          <tr id="target"></tr>
-          <tr>
-            <td data-position="old"><a data-line-number="7"></a></td>
-            <td data-position="new"><a data-line-number="9"></a></td>
-          </tr>
-        </tbody></table>
-      `);
-      const row = document.querySelector('#target');
-      expect(getLineCode({ id: 'x', row, oldLine: null, newLine: null })).toBe('x_7_9');
+    describe('when lines are null', () => {
+      beforeEach(() => {
+        setHTMLFixture(`
+          <table><tbody>
+            <tr id="target"></tr>
+            <tr>
+              <td data-position="old"><a data-line-number="7"></a></td>
+              <td data-position="new"><a data-line-number="9"></a></td>
+            </tr>
+          </tbody></table>
+        `);
+      });
+
+      it('walks siblings to find closest line numbers', () => {
+        const row = document.querySelector('#target');
+        expect(getLineCode({ id: 'x', row, oldLine: null, newLine: null })).toBe('x_7_9');
+      });
     });
   });
 
@@ -86,19 +91,40 @@ describe('line_utils', () => {
       `);
     });
 
-    it('returns both lines when no side given', () => {
-      const row = document.querySelector('tr');
-      expect(getLinePosition(row, undefined)).toEqual({ old_line: 3, new_line: 5 });
+    describe('when no side given', () => {
+      let row;
+
+      beforeEach(() => {
+        row = document.querySelector('tr');
+      });
+
+      it('returns both lines', () => {
+        expect(getLinePosition(row, undefined)).toEqual({ old_line: 3, new_line: 5 });
+      });
     });
 
-    it('returns only old_line when side is old', () => {
-      const row = document.querySelector('tr');
-      expect(getLinePosition(row, 'old')).toEqual({ old_line: 3, new_line: null });
+    describe('when side is old', () => {
+      let row;
+
+      beforeEach(() => {
+        row = document.querySelector('tr');
+      });
+
+      it('returns only old_line', () => {
+        expect(getLinePosition(row, 'old')).toEqual({ old_line: 3, new_line: null });
+      });
     });
 
-    it('returns only new_line when side is new', () => {
-      const row = document.querySelector('tr');
-      expect(getLinePosition(row, 'new')).toEqual({ old_line: null, new_line: 5 });
+    describe('when side is new', () => {
+      let row;
+
+      beforeEach(() => {
+        row = document.querySelector('tr');
+      });
+
+      it('returns only new_line', () => {
+        expect(getLinePosition(row, 'new')).toEqual({ old_line: null, new_line: 5 });
+      });
     });
   });
 
@@ -118,26 +144,36 @@ describe('line_utils', () => {
       expect(getChangeType(document.querySelector('tr'))).toBeNull();
     });
 
-    it('returns type for the given side only when both sides are changed', () => {
-      setHTMLFixture(`
-        <table><tbody><tr>
-          <td data-position="old" data-change="removed"></td>
-          <td data-position="new" data-change="added"></td>
-        </tr></tbody></table>
-      `);
-      const row = document.querySelector('tr');
-      expect(getChangeType(row, 'old')).toBe('old');
-      expect(getChangeType(row, 'new')).toBe('new');
+    describe('when both sides are changed', () => {
+      beforeEach(() => {
+        setHTMLFixture(`
+          <table><tbody><tr>
+            <td data-position="old" data-change="removed"></td>
+            <td data-position="new" data-change="added"></td>
+          </tr></tbody></table>
+        `);
+      });
+
+      it('returns the type for the given side', () => {
+        const row = document.querySelector('tr');
+        expect(getChangeType(row, 'old')).toBe('old');
+        expect(getChangeType(row, 'new')).toBe('new');
+      });
     });
 
-    it('returns null for a side with no change even when the other side is changed', () => {
-      setHTMLFixture(`
-        <table><tbody><tr>
-          <td data-position="old" data-change="removed"></td>
-          <td data-position="new"></td>
-        </tr></tbody></table>
-      `);
-      expect(getChangeType(document.querySelector('tr'), 'new')).toBeNull();
+    describe('when only the other side is changed', () => {
+      beforeEach(() => {
+        setHTMLFixture(`
+          <table><tbody><tr>
+            <td data-position="old" data-change="removed"></td>
+            <td data-position="new"></td>
+          </tr></tbody></table>
+        `);
+      });
+
+      it('returns null for a side with no change', () => {
+        expect(getChangeType(document.querySelector('tr'), 'new')).toBeNull();
+      });
     });
   });
 
@@ -171,182 +207,191 @@ describe('line_utils', () => {
     });
   });
 
-  describe('getNewLineRangeContent', () => {
-    it('returns text content for a range of added lines', () => {
-      setHTMLFixture(`
-        <table>
-          <tbody>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="3"></a></td>
-              <td data-position="new" data-change="added"><pre>line three</pre></td>
-            </tr>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="4"></a></td>
-              <td data-position="new" data-change="added"><pre>line four</pre></td>
-            </tr>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="5"></a></td>
-              <td data-position="new" data-change="added"><pre>line five</pre></td>
-            </tr>
-          </tbody>
-        </table>
-      `);
-      const table = document.querySelector('table');
-      const lineRange = {
-        start: { old_line: null, new_line: 3 },
-        end: { old_line: null, new_line: 5 },
-      };
-      expect(getNewLineRangeContent(table, lineRange, 'new')).toEqual([
-        'line three',
-        'line four',
-        'line five',
-      ]);
+  describe('getNewLinesInRange', () => {
+    const range = (start, end) => ({
+      start: { old_line: null, new_line: start },
+      end: { old_line: null, new_line: end },
+    });
+    const newRow = (line, content) =>
+      `<tr data-hunk-lines><td data-position="new"><a data-line-number="${line}"></a><pre>${content}</pre></td></tr>`;
+    const getTable = () => document.querySelector('table');
+
+    it('returns the new-side lines of the range with its first and last line', () => {
+      setHTMLFixture(
+        `<table><tbody>${newRow(3, 'line three')}${newRow(4, 'line four')}${newRow(5, 'line five')}</tbody></table>`,
+      );
+
+      expect(getNewLinesInRange(getTable(), range(3, 5))).toEqual({
+        lines: ['line three', 'line four', 'line five'],
+        start: 3,
+        end: 5,
+      });
     });
 
     it('returns content of the added side for a changed line', () => {
       setHTMLFixture(`
-        <table>
-          <tbody>
-            <tr data-hunk-lines>
-              <td data-position="old" data-change="removed"><a data-line-number="3"></a><pre>old content</pre></td>
-              <td data-position="new" data-change="added"><a data-line-number="3"></a><pre>new content</pre></td>
-            </tr>
-          </tbody>
-        </table>
+        <table><tbody>
+          <tr data-hunk-lines>
+            <td data-position="old" data-change="removed"><a data-line-number="3"></a><pre>old content</pre></td>
+            <td data-position="new" data-change="added"><a data-line-number="3"></a><pre>new content</pre></td>
+          </tr>
+        </tbody></table>
       `);
-      const table = document.querySelector('table');
-      const lineRange = {
-        start: { old_line: 3, new_line: 3 },
-        end: { old_line: 3, new_line: 3 },
-      };
-      expect(getNewLineRangeContent(table, lineRange, 'new')).toEqual(['new content']);
+
+      const lineRange = { start: { old_line: 3, new_line: 3 }, end: { old_line: 3, new_line: 3 } };
+      expect(getNewLinesInRange(getTable(), lineRange).lines).toEqual(['new content']);
     });
 
     it('strips CR and LF from line content', () => {
-      setHTMLFixture(`
-        <table>
-          <tbody>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="3"></a><pre>line\r\nbreak\n</pre></td>
-            </tr>
-          </tbody>
-        </table>
-      `);
-      const table = document.querySelector('table');
-      const lineRange = {
-        start: { old_line: null, new_line: 3 },
-        end: { old_line: null, new_line: 3 },
-      };
-      expect(getNewLineRangeContent(table, lineRange, 'new')).toEqual(['linebreak']);
+      setHTMLFixture(`<table><tbody>${newRow(3, 'line\r\nbreak\n')}</tbody></table>`);
+
+      expect(getNewLinesInRange(getTable(), range(3, 3)).lines).toEqual(['linebreak']);
     });
 
     it('strips new line characters for diff suggestions', () => {
-      setHTMLFixture(`
-        <table>
-          <tbody>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="3"></a><pre>line\r\nbreak\\n</pre></td>
-            </tr>
-          </tbody>
-        </table>
-      `);
-      const table = document.querySelector('table');
-      const lineRange = {
-        start: { old_line: null, new_line: 3 },
-        end: { old_line: null, new_line: 3 },
-      };
-      expect(getNewLineRangeContent(table, lineRange, 'new')).toEqual(['linebreak\uE000']);
-    });
+      setHTMLFixture(`<table><tbody>${newRow(3, 'line\r\nbreak\\n')}</tbody></table>`);
 
-    it('returns empty array when line numbers are stale', () => {
-      setHTMLFixture(`
-        <table>
-          <tbody>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="3"></a><pre>content</pre></td>
-            </tr>
-          </tbody>
-        </table>
-      `);
-      const table = document.querySelector('table');
-      const lineRange = {
-        start: { old_line: null, new_line: 99 },
-        end: { old_line: null, new_line: 3 },
-      };
-      expect(getNewLineRangeContent(table, lineRange, 'new')).toEqual([]);
+      expect(getNewLinesInRange(getTable(), range(3, 3)).lines).toEqual(['linebreak']);
     });
 
     it('skips non-hunk rows like discussion rows', () => {
       setHTMLFixture(`
-        <table>
-          <tbody>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="3"></a><pre>first</pre></td>
-            </tr>
-            <tr data-discussion-row>
-              <td><div class="discussion"><pre>discussion content</pre></div></td>
-            </tr>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="4"></a><pre>second</pre></td>
-            </tr>
-          </tbody>
-        </table>
+        <table><tbody>
+          ${newRow(3, 'first')}
+          <tr data-discussion-row><td><pre>discussion content</pre></td></tr>
+          ${newRow(4, 'second')}
+        </tbody></table>
       `);
-      const table = document.querySelector('table');
-      const lineRange = {
-        start: { old_line: null, new_line: 3 },
-        end: { old_line: null, new_line: 4 },
-      };
-      expect(getNewLineRangeContent(table, lineRange, 'new')).toEqual(['first', 'second']);
+
+      expect(getNewLinesInRange(getTable(), range(3, 4)).lines).toEqual(['first', 'second']);
     });
 
-    it('stops at a hunk header boundary', () => {
+    it('continues into lines expanded below a hunk', () => {
+      setHTMLFixture(`
+        <table>
+          <tbody>${newRow(14, 'hunk')}${newRow(15, 'hunk end')}</tbody>
+          <tbody>${newRow(16, 'expanded')}${newRow(17, 'expanded')}</tbody>
+        </table>
+      `);
+
+      expect(getNewLinesInRange(getTable(), range(15, 16))).toEqual({
+        lines: ['hunk end', 'expanded'],
+        start: 15,
+        end: 16,
+      });
+    });
+
+    it('continues into the next hunk after a discussion row', () => {
       setHTMLFixture(`
         <table>
           <tbody>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="3"></a><pre>before</pre></td>
-            </tr>
-            <tr data-hunk-header>
-              <td>@@ -10,5 +10,5 @@</td>
-            </tr>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="10"></a><pre>after</pre></td>
-            </tr>
+            ${newRow(3, 'first')}
+            <tr data-discussion-row><td><pre>discussion content</pre></td></tr>
           </tbody>
+          <tbody>${newRow(4, 'second')}</tbody>
         </table>
       `);
-      const table = document.querySelector('table');
-      const lineRange = {
-        start: { old_line: null, new_line: 3 },
-        end: { old_line: null, new_line: 10 },
-      };
-      expect(getNewLineRangeContent(table, lineRange, 'new')).toEqual(['before']);
+
+      expect(getNewLinesInRange(getTable(), range(3, 4)).lines).toEqual(['first', 'second']);
     });
 
-    it('stops at a removed line (content gap)', () => {
+    it('skips removed lines, which are not part of the new file', () => {
       setHTMLFixture(`
-        <table>
-          <tbody>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="3"></a><pre>unchanged</pre></td>
-            </tr>
-            <tr data-hunk-lines>
-              <td data-position="old" data-change="removed"><a data-line-number="4"></a><pre>deleted</pre></td>
-              <td data-position="new"></td>
-            </tr>
-            <tr data-hunk-lines>
-              <td data-position="new"><a data-line-number="4"></a><pre>also unchanged</pre></td>
-            </tr>
-          </tbody>
-        </table>
+        <table><tbody>
+          ${newRow(3, 'unchanged')}
+          <tr data-hunk-lines>
+            <td data-position="old" data-change="removed"><a data-line-number="4"></a><pre>deleted</pre></td>
+            <td data-position="new"></td>
+          </tr>
+          ${newRow(4, 'also unchanged')}
+        </tbody></table>
       `);
-      const table = document.querySelector('table');
-      const lineRange = {
-        start: { old_line: null, new_line: 3 },
-        end: { old_line: null, new_line: 4 },
-      };
-      expect(getNewLineRangeContent(table, lineRange, 'new')).toEqual(['unchanged']);
+
+      expect(getNewLinesInRange(getTable(), range(3, 4)).lines).toEqual([
+        'unchanged',
+        'also unchanged',
+      ]);
+    });
+
+    describe('when the range starts on a removed line', () => {
+      beforeEach(() => {
+        setHTMLFixture(`
+          <table><tbody>
+            <tr data-hunk-lines>
+              <td data-position="old" data-change="removed"><a data-line-number="7"></a><pre>deleted</pre></td>
+            </tr>
+            ${newRow(8, 'added')}
+          </tbody></table>
+        `);
+      });
+
+      it('starts at the first new-side line', () => {
+        const lineRange = {
+          start: { old_line: 7, new_line: null },
+          end: { old_line: null, new_line: 8 },
+        };
+        expect(getNewLinesInRange(getTable(), lineRange)).toEqual({
+          lines: ['added'],
+          start: 8,
+          end: 8,
+        });
+      });
+    });
+
+    describe('when the range ends on a removed line', () => {
+      beforeEach(() => {
+        setHTMLFixture(`
+          <table><tbody>
+            <tr data-hunk-lines>
+              <td data-position="old" data-change="removed"><a data-line-number="3"></a><pre>deleted</pre></td>
+            </tr>
+          </tbody></table>
+        `);
+      });
+
+      it('returns null', () => {
+        const lineRange = {
+          start: { old_line: 3, new_line: null },
+          end: { old_line: 3, new_line: null },
+        };
+        expect(getNewLinesInRange(getTable(), lineRange)).toBeNull();
+      });
+    });
+
+    describe('when the start line is not rendered', () => {
+      beforeEach(() => {
+        setHTMLFixture(`<table><tbody>${newRow(3, 'content')}</tbody></table>`);
+      });
+
+      it('returns null', () => {
+        expect(getNewLinesInRange(getTable(), range(99, 99))).toBeNull();
+      });
+    });
+
+    describe('when a hunk header splits the range', () => {
+      beforeEach(() => {
+        setHTMLFixture(`
+          <table><tbody>
+            ${newRow(3, 'before')}
+            <tr data-hunk-header><td>@@ -10,5 +10,5 @@</td></tr>
+            ${newRow(10, 'after')}
+          </tbody></table>
+        `);
+      });
+
+      it('returns null', () => {
+        expect(getNewLinesInRange(getTable(), range(3, 10))).toBeNull();
+      });
+    });
+
+    describe('when lines in the range are not rendered', () => {
+      beforeEach(() => {
+        setHTMLFixture(`<table><tbody>${newRow(3, 'three')}${newRow(5, 'five')}</tbody></table>`);
+      });
+
+      it('returns null', () => {
+        expect(getNewLinesInRange(getTable(), range(3, 5))).toBeNull();
+      });
     });
   });
 
@@ -371,9 +416,16 @@ describe('line_utils', () => {
       expect(findLineRow(table, 3, null)).toBe(document.querySelector('#old-row'));
     });
 
-    it('finds a row by new line number when oldLine is null', () => {
-      const table = document.querySelector('table');
-      expect(findLineRow(table, null, 5)).toBe(document.querySelector('#new-row'));
+    describe('when oldLine is null', () => {
+      let table;
+
+      beforeEach(() => {
+        table = document.querySelector('table');
+      });
+
+      it('finds a row by new line number', () => {
+        expect(findLineRow(table, null, 5)).toBe(document.querySelector('#new-row'));
+      });
     });
   });
 });

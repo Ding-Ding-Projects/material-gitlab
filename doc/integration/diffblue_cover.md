@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: How to configure the Diffblue Cover GitLab integration - Cover Pipeline for GitLab
 title: Diffblue Cover
 ---
@@ -21,7 +21,7 @@ The Diffblue Cover Pipeline for GitLab integration allows you to automatically:
 - Update existing unit tests in your code.
 - Remove existing unit tests in your code when they're no longer required.
 
-![The Cover pipeline for a basic GitLab merge request process.](img/diffblue_cover_workflow_after_v16_8.png)
+![Workflow for the Diffblue Cover pipeline in a GitLab merge request.](img/diffblue_cover_workflow_after_v16_8.png)
 
 ## Configure the integration
 
@@ -64,7 +64,7 @@ Create a merge request pipeline for the project that downloads the latest versio
 
    > [!note]
    > When using the Diffblue Cover pipeline template with your own project and existing pipeline file, add the Diffblue template content to your file and modify as needed.
-   > For more information, see [Cover Pipeline for GitLab](https://docs.diffblue.com/features/cover-pipeline/cover-pipeline-for-gitlab) in the Diffblue documentation.
+   > For more information, see [Cover Pipeline for GitLab](https://cover-docs.diffblue.com/features/cover-pipeline/cover-pipeline-for-gitlab) in the Diffblue documentation.
 1. Enter a commit message.
 1. Enter a new **Branch** name. For example, `add-diffblue-cover-pipeline`.
 1. Select **Start a new merge request with these changes**.
@@ -87,4 +87,4 @@ The resulting diff can then be analyzed to check the new behavior, catch regress
 
 This topic demonstrates some of the key features of Cover Pipeline for GitLab and how to use the integration in a pipeline.
 The wider and deeper functionality, provided through `dcover` commands in the pipeline template, can be implemented to expand your unit test capabilities even further.
-For more information, see [Cover Pipeline for GitLab](https://docs.diffblue.com/features/cover-pipeline/cover-pipeline-for-gitlab) in the Diffblue documentation.
+For more information, see [Cover Pipeline for GitLab](https://cover-docs.diffblue.com/features/cover-pipeline/cover-pipeline-for-gitlab) in the Diffblue documentation.

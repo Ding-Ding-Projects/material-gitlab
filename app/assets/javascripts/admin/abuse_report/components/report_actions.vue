@@ -148,7 +148,7 @@ export default {
       @close="toggleActionsDrawer"
     >
       <template #title>
-        <div class="gl-text-size-h2 gl-font-bold">{{ $options.i18n.actions }}</div>
+        <h2 class="gl-heading-scale-500 gl-m-0">{{ $options.i18n.actions }}</h2>
       </template>
       <template #default>
         <gl-form @submit.prevent="submitForm">

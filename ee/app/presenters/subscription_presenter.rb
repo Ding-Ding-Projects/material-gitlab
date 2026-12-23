@@ -2,7 +2,7 @@
 
 class SubscriptionPresenter < Gitlab::View::Presenter::Delegated
   GRACE_PERIOD_EXTENSION_DAYS = 14.days
-  RENEWAL_ALLOWED_PERIOD_DAYS = 15
+  RENEWAL_ALLOWED_PERIOD_DAYS = 30
 
   presents ::Subscription, as: :subscription
 

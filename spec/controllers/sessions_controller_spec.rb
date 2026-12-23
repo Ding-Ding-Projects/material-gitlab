@@ -37,6 +37,198 @@ RSpec.describe SessionsController, feature_category: :system_access do
       end
     end
 
+    context 'when auto sign-in names a provider with an iam_ partner' do
+      before do
+        stub_omniauth_setting(auto_sign_in_with_provider: 'github')
+        stub_feature_flags(iam_federated_login: true)
+        allow(Gitlab::Auth::OAuth::Provider).to receive(:providers).and_return([:github, :iam_github])
+        allow(controller).to receive(:omniauth_authorize_path).with(:user, 'github').and_return('/users/auth/github')
+        allow(controller).to receive(:omniauth_authorize_path).with(:user, 'iam_github')
+          .and_return('/users/auth/iam_github')
+      end
+
+      it 'redirects to the iam_ provider that the rollout flag picks' do
+        get(:new)
+
+        expect(assigns(:provider_path)).to eq('/users/auth/iam_github')
+      end
+
+      context 'when the rollout flag is disabled' do
+        before do
+          stub_feature_flags(federated_oidc_rollout_github: false)
+        end
+
+        it 'redirects to the direct provider' do
+          get(:new)
+
+          expect(assigns(:provider_path)).to eq('/users/auth/github')
+        end
+
+        it 'redirects to the iam_ provider while the direct one is disabled for sign-in' do
+          stub_application_setting(disabled_oauth_sign_in_sources: ['github'])
+
+          get(:new)
+
+          expect(assigns(:provider_path)).to eq('/users/auth/iam_github')
+        end
+      end
+
+      context 'when iam_federated_login is disabled' do
+        before do
+          stub_feature_flags(iam_federated_login: false)
+        end
+
+        it 'redirects to the direct provider' do
+          get(:new)
+
+          expect(assigns(:provider_path)).to eq('/users/auth/github')
+        end
+      end
+    end
+
+    context 'with the ChatGPT connector installation flow' do
+      let(:provider_session) { { Authn::ProviderSignInRedirect::SESSION_KEY => 'chatgpt' } }
+
+      context 'when the ChatGPT direct provider is disabled for sign-in and iam_chatgpt is configured' do
+        before do
+          stub_feature_flags(iam_federated_login: true, federated_oidc_rollout_chatgpt: false)
+          stub_application_setting(disabled_oauth_sign_in_sources: ['chatgpt'])
+          allow(Gitlab::Auth::OAuth::Provider).to receive(:providers).and_return([:chatgpt, :iam_chatgpt])
+          allow(controller).to receive(:omniauth_authorize_path).with(:user, 'iam_chatgpt')
+            .and_return('/users/auth/iam_chatgpt')
+        end
+
+        it 'redirects to the iam_ provider' do
+          get(:new, session: provider_session)
+
+          expect(assigns(:provider_path)).to eq('/users/auth/iam_chatgpt')
+        end
+      end
+
+      context 'when the session carries the ChatGPT provider and the provider is enabled' do
+        before do
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).and_call_original
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).with('chatgpt').and_return(true)
+          allow(controller).to receive(:omniauth_authorize_path).with(:user, 'chatgpt')
+            .and_return('/users/auth/chatgpt')
+        end
+
+        it 'renders the auto-submitting redirect_to_provider template' do
+          get(:new, session: provider_session)
+
+          expect(response).to render_template('devise/sessions/redirect_to_provider', layout: false)
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(assigns(:provider_path)).to eq('/users/auth/chatgpt')
+        end
+
+        it 'clears the provider from the session so it is single-use' do
+          get(:new, session: provider_session)
+
+          expect(session).not_to have_key(Authn::ProviderSignInRedirect::SESSION_KEY)
+        end
+      end
+
+      context 'when the chatgpt_siwc_login_redirect feature flag is disabled' do
+        before do
+          stub_feature_flags(chatgpt_siwc_login_redirect: false)
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).and_call_original
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).with('chatgpt').and_return(true)
+        end
+
+        it 'does not render the redirect_to_provider template' do
+          get(:new, session: provider_session)
+
+          expect(response).not_to render_template('devise/sessions/redirect_to_provider')
+        end
+      end
+
+      context 'when a blocking alert is already registered' do
+        before do
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).and_call_original
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).with('chatgpt').and_return(true)
+          allow(controller).to receive(:omniauth_authorize_path).with(:user, 'chatgpt')
+            .and_return('/users/auth/chatgpt')
+
+          flash_hash = ActionDispatch::Flash::FlashHash.new
+          flash_hash[:alert] = 'Your account is blocked.'
+          allow(controller).to receive(:flash).and_return(flash_hash)
+        end
+
+        it 'does not render the redirect_to_provider template to prevent a redirection loop' do
+          get(:new, session: provider_session)
+
+          expect(response).not_to render_template('devise/sessions/redirect_to_provider')
+        end
+      end
+
+      context 'when the unauthenticated failure alert is already registered' do
+        before do
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).and_call_original
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).with('chatgpt').and_return(true)
+          allow(controller).to receive(:omniauth_authorize_path).with(:user, 'chatgpt')
+            .and_return('/users/auth/chatgpt')
+
+          flash_hash = ActionDispatch::Flash::FlashHash.new
+          flash_hash[:alert] = I18n.t('devise.failure.unauthenticated')
+          allow(controller).to receive(:flash).and_return(flash_hash)
+        end
+
+        it 'renders the redirect_to_provider template' do
+          get(:new, session: provider_session)
+
+          expect(response).to render_template('devise/sessions/redirect_to_provider', layout: false)
+        end
+      end
+
+      context 'when OmniAuth is disabled' do
+        before do
+          allow(Gitlab::Auth).to receive(:omniauth_enabled?).and_return(false)
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).and_call_original
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).with('chatgpt').and_return(true)
+        end
+
+        it 'does not render the redirect_to_provider template' do
+          get(:new, session: provider_session)
+
+          expect(response).not_to render_template('devise/sessions/redirect_to_provider')
+        end
+      end
+
+      context 'when the ChatGPT provider is not enabled' do
+        before do
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).and_call_original
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).with('chatgpt').and_return(false)
+        end
+
+        it 'does not render the redirect_to_provider template' do
+          get(:new, session: provider_session)
+
+          expect(response).not_to render_template('devise/sessions/redirect_to_provider')
+        end
+      end
+
+      context 'when the session carries a different provider value' do
+        it 'does not render the redirect_to_provider template' do
+          get(:new, session: { Authn::ProviderSignInRedirect::SESSION_KEY => 'something_else' })
+
+          expect(response).not_to render_template('devise/sessions/redirect_to_provider')
+        end
+      end
+
+      context 'when the provider is passed as a request parameter instead of the session' do
+        before do
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).and_call_original
+          allow(::Gitlab::Auth::OAuth::Provider).to receive(:enabled?).with('chatgpt').and_return(true)
+        end
+
+        it 'does not render the redirect_to_provider template' do
+          get(:new, params: { redirect_to_provider: 'chatgpt' })
+
+          expect(response).not_to render_template('devise/sessions/redirect_to_provider')
+        end
+      end
+    end
+
     context 'with LDAP enabled' do
       before do
         stub_ldap_setting(enabled: true)
@@ -69,6 +261,47 @@ RSpec.describe SessionsController, feature_category: :system_access do
       get(:new, params: { redirect_to_referer: :yes })
 
       expect(controller.stored_location_for(:redirect)).to eq(search_path)
+    end
+
+    context 'when user is already signed in' do
+      let(:user) { create(:user) }
+
+      before do
+        sign_in(user)
+      end
+
+      it 'redirects to the referer when redirect_to_referer is yes and host is allowed' do
+        search_path = '/search?search=seed_project'
+        request.headers[:HTTP_REFERER] = "http://#{request.host}#{search_path}"
+
+        get(:new, params: { redirect_to_referer: :yes })
+
+        expect(response).to redirect_to("http://#{request.host}#{search_path}")
+      end
+
+      it 'redirects to root_path when referer host is not allowed' do
+        request.headers[:HTTP_REFERER] = 'https://evil.example.com/phish'
+
+        get(:new, params: { redirect_to_referer: :yes })
+
+        expect(response).to redirect_to(root_path)
+      end
+
+      it 'redirects to root_path when redirect_to_referer is not set' do
+        request.headers[:HTTP_REFERER] = "http://#{request.host}/search"
+
+        get(:new)
+
+        expect(response).to redirect_to(root_path)
+      end
+
+      it 'redirects to root_path when referer is the sign-in path' do
+        request.headers[:HTTP_REFERER] = "http://#{request.host}#{new_user_session_path}"
+
+        get(:new, params: { redirect_to_referer: :yes })
+
+        expect(response).to redirect_to(root_path)
+      end
     end
 
     it 'redirects when in_initial_setup_state? is detected' do
@@ -192,6 +425,33 @@ RSpec.describe SessionsController, feature_category: :system_access do
     it_behaves_like 'known sign in' do
       let(:user) { create(:user) }
       let(:post_action) { post(:create, params: { user: { login: user.username, password: user.password } }) }
+    end
+
+    context 'when 2FA is enforced and the user has not enrolled' do
+      let(:user) { create(:user) }
+      let(:post_action) { post(:create, params: { user: { login: user.username, password: user.password } }) }
+
+      before do
+        stub_application_setting(require_two_factor_authentication: true)
+      end
+
+      it 'creates audit and authentication event records' do
+        expect { post_action }
+          .to change { AuditEventReader.count }.by(1)
+          .and change { AuthenticationEvent.count }.by(1)
+
+        expect(AuditEventReader.last.details[:event_name]).to eq('authenticated_with_password')
+        expect(AuthenticationEvent.last.provider).to eq('standard')
+      end
+
+      it 'accepts pending invitations' do
+        member = create(:group_member, :invited, invite_email: user.email)
+
+        expect { post_action }.to change { member.reload.invite_accepted_at }.from(nil)
+        expect(member.user).to eq(user)
+      end
+
+      it_behaves_like 'known sign in'
     end
 
     context 'when using standard authentications' do
@@ -333,6 +593,41 @@ RSpec.describe SessionsController, feature_category: :system_access do
           end
         end
 
+        context 'a deactivated user who has not set up 2FA' do
+          shared_examples 'reactivating the account on sign-in' do
+            before do
+              user.deactivate!
+              post(:create, params: { user: user_params })
+            end
+
+            it 'activates the user' do
+              expect(user.reload).to be_active
+            end
+
+            it 'signs the user in and lets 2FA enforcement run on the next request' do
+              expect(subject.current_user).to eq user
+              expect(response).to redirect_to(root_path)
+            end
+          end
+
+          context 'when 2FA is enforced instance-wide' do
+            before do
+              stub_application_setting(require_two_factor_authentication: true)
+            end
+
+            it_behaves_like 'reactivating the account on sign-in'
+          end
+
+          context 'when 2FA is enforced by a group' do
+            before do
+              create(:group, require_two_factor_authentication: true, developers: user)
+              user.update!(require_two_factor_authentication_from_group: true)
+            end
+
+            it_behaves_like 'reactivating the account on sign-in'
+          end
+        end
+
         context 'with password authentication disabled' do
           before do
             stub_application_setting(password_authentication_enabled_for_web: false)
@@ -397,7 +692,7 @@ RSpec.describe SessionsController, feature_category: :system_access do
         it 'updates the user activity' do
           expect do
             post(:create, params: { user: user_params })
-          end.to change { user.reload.last_activity_on }.to(Date.today)
+          end.to change { user.reload.last_activity_on }.to(Date.current)
         end
       end
 
@@ -446,7 +741,7 @@ RSpec.describe SessionsController, feature_category: :system_access do
         def unsuccessful_login(user_params, sesion_params: {})
           # Without this, `verify_recaptcha` arbitrarily returns true in test env
           allow(Recaptcha.configuration).to receive(:skip_verify_env).and_return([])
-          counter = double(:counter)
+          counter = instance_double(Prometheus::Client::Counter)
 
           expect(counter).to receive(:increment)
           expect(Gitlab::Metrics).to receive(:counter)
@@ -459,7 +754,7 @@ RSpec.describe SessionsController, feature_category: :system_access do
         def successful_login(user_params, sesion_params: {})
           # Avoid test ordering issue and ensure `verify_recaptcha` returns true
           allow(Recaptcha.configuration).to receive(:skip_verify_env).and_return(['test'])
-          counter = double(:counter)
+          counter = instance_double(Prometheus::Client::Counter)
 
           expect(counter).to receive(:increment)
           expect(Gitlab::Metrics).to receive(:counter)
@@ -837,29 +1132,10 @@ RSpec.describe SessionsController, feature_category: :system_access do
       end
 
       context 'when rendering the two-factor layout' do
-        before do
-          # Scope the flag to the user rather than enabling it globally. Flags are enabled by
-          # default in specs, so a global stub passes even when the layout is chosen from an
-          # actor that is nil during the two-factor prompt.
-          stub_feature_flags(two_factor_vue: user)
-        end
-
         it 'renders the devise_empty layout' do
           authenticate_2fa(login: user.username, password: user.password)
 
           expect(response).to render_template(layout: 'layouts/devise_empty')
-        end
-
-        context 'when two_factor_vue is disabled' do
-          before do
-            stub_feature_flags(two_factor_vue: false)
-          end
-
-          it 'renders the devise layout' do
-            authenticate_2fa(login: user.username, password: user.password)
-
-            expect(response).to render_template(layout: 'layouts/devise')
-          end
         end
       end
 
@@ -994,6 +1270,65 @@ RSpec.describe SessionsController, feature_category: :system_access do
         end
       end
     end
+
+    context 'for sign_in_dashboard UX SLI start marker', :aggregate_failures, :freeze_time do
+      let(:user) { create(:user) }
+      let(:user_params) { { login: user.username, password: user.password } }
+
+      context 'when login succeeds with username and password (no 2FA)' do
+        it 'sets session[:start_time_of_sign_in_dashboard_ux_sli]' do
+          post(:create, params: { user: user_params })
+
+          expect(@request.env['warden']).to be_authenticated
+          expect(session[:start_time_of_sign_in_dashboard_ux_sli]).to eq(Time.current)
+        end
+
+        context 'when redirects to any another page than root/dashboard after authentication' do
+          before do
+            allow(controller).to receive(:after_sign_in_path_for).and_return(user_settings_profile_path)
+          end
+
+          it 'does not set session[:start_time_of_sign_in_dashboard_ux_sli]' do
+            post(:create, params: { user: user_params })
+
+            expect(@request.env['warden']).to be_authenticated
+            expect(session[:start_time_of_sign_in_dashboard_ux_sli]).to be_nil
+          end
+        end
+      end
+
+      context 'when login fails (wrong password)' do
+        it 'does not set session[:start_time_of_sign_in_dashboard_ux_sli]' do
+          post(:create, params: { user: { login: user.username, password: 'wrong_password' } })
+
+          expect(@request.env['warden']).not_to be_authenticated
+          expect(session[:start_time_of_sign_in_dashboard_ux_sli]).to be_nil
+        end
+      end
+
+      context 'when the user has 2FA enabled' do
+        let(:user) { create(:user, :two_factor) }
+
+        it 'does not set session[:start_time_of_sign_in_dashboard_ux_sli] (2FA challenge is issued instead)' do
+          post(:create, params: { user: user_params })
+
+          expect(response).to render_template('devise/sessions/two_factor')
+          expect(@request.env['warden']).not_to be_authenticated
+          expect(session[:start_time_of_sign_in_dashboard_ux_sli]).to be_nil
+        end
+      end
+    end
+  end
+
+  describe '#new_passkey' do
+    render_views
+
+    it 'renders the passkey prompt on the devise_empty layout' do
+      post :new_passkey
+
+      expect(response).to render_template('devise/sessions/passkeys')
+      expect(response).to render_template(layout: 'layouts/devise_empty')
+    end
   end
 
   describe '#audit_event_name_for_authentication_method' do
@@ -1022,7 +1357,7 @@ RSpec.describe SessionsController, feature_category: :system_access do
 
   context 'when login fails' do
     before do
-      @request.env["warden.options"] = { action:  'unauthenticated' }
+      @request.env["warden.options"] = { action: 'unauthenticated' }
     end
 
     it 'does increment failed login counts for session' do

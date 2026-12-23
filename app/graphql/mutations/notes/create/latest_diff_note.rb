@@ -8,6 +8,11 @@ module Mutations
         description 'Creates a diff note on a merge request using minimal parameters. ' \
           'SHAs, file paths, and position type are resolved automatically from the latest merge request diff.'
 
+        argument :internal,
+          GraphQL::Types::Boolean,
+          required: false,
+          description: DIFF_NOTE_INTERNAL_DESCRIPTION
+
         argument :file_path,
           GraphQL::Types::String,
           required: true,

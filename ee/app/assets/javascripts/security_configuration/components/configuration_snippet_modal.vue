@@ -2,7 +2,7 @@
 import { GlModal, GlSprintf, GlLink } from '@gitlab/ui';
 import ClipboardJS from 'clipboard';
 import { getBaseURL, setUrlParams, visitUrl } from '~/lib/utils/url_utility';
-import { sprintf, s__, __ } from '~/locale';
+import { __, sprintf, s__ } from '~/locale';
 import { CODE_SNIPPET_SOURCE_URL_PARAM } from '~/ci/pipeline_editor/components/code_snippet_alert/constants';
 import SourceEditor from '~/vue_shared/components/source_editor.vue';
 import { CONFIGURATION_SNIPPET_MODAL_ID } from '../constants';
@@ -10,20 +10,20 @@ import { CONFIGURATION_SNIPPET_MODAL_ID } from '../constants';
 export default {
   name: 'ConfigurationSnippetModal',
   CONFIGURATION_SNIPPET_MODAL_ID,
+  actionPrimary: {
+    text: s__('SecurityConfiguration|Copy code and open .gitlab-ci.yml file'),
+    attributes: { variant: 'confirm', id: 'copy-yaml-snippet-and-edit-button' },
+  },
+  actionSecondary: {
+    text: s__('SecurityConfiguration|Copy code only'),
+    attributes: { variant: 'default', id: 'copy-yaml-snippet-button' },
+  },
+  actionCancel: { text: __('Cancel') },
   components: {
     GlModal,
     GlSprintf,
     GlLink,
     SourceEditor,
-  },
-  i18n: {
-    helpText: __(
-      'This code snippet contains everything reflected in the configuration form. Copy and paste it into %{linkStart}.gitlab-ci.yml%{linkEnd} file and save your changes. Future %{scanType} scans will use these settings.',
-    ),
-    modalTitle: s__('SecurityConfiguration|%{scanType} configuration code snippet'),
-    primaryText: s__('SecurityConfiguration|Copy code and open .gitlab-ci.yml file'),
-    secondaryText: s__('SecurityConfiguration|Copy code only'),
-    cancelText: __('Cancel'),
   },
   props: {
     ciYamlEditUrl: {
@@ -45,7 +45,7 @@ export default {
   },
   computed: {
     modalTitle() {
-      return sprintf(this.$options.i18n.modalTitle, {
+      return sprintf(s__('SecurityConfiguration|%{scanType} configuration code snippet'), {
         scanType: this.scanType,
       });
     },
@@ -100,17 +100,9 @@ export default {
 <template>
   <gl-modal
     ref="modal"
-    :action-primary="/* eslint-disable @gitlab/vue-no-new-non-primitive-in-template */ {
-      text: $options.i18n.primaryText,
-      attributes: { variant: 'confirm', id: 'copy-yaml-snippet-and-edit-button' },
-    } /* eslint-enable @gitlab/vue-no-new-non-primitive-in-template */"
-    :action-secondary="/* eslint-disable @gitlab/vue-no-new-non-primitive-in-template */ {
-      text: $options.i18n.secondaryText,
-      attributes: { variant: 'default', id: 'copy-yaml-snippet-button' },
-    } /* eslint-enable @gitlab/vue-no-new-non-primitive-in-template */"
-    :action-cancel="/* eslint-disable @gitlab/vue-no-new-non-primitive-in-template */ {
-      text: $options.i18n.cancelText,
-    } /* eslint-enable @gitlab/vue-no-new-non-primitive-in-template */"
+    :action-primary="$options.actionPrimary"
+    :action-secondary="$options.actionSecondary"
+    :action-cancel="$options.actionCancel"
     :modal-id="$options.CONFIGURATION_SNIPPET_MODAL_ID"
     :title="modalTitle"
     @hide="onHide"
@@ -119,7 +111,13 @@ export default {
     @secondary="copySnippet(false)"
   >
     <p class="gl-text-subtle" data-testid="configuration-modal-help-text">
-      <gl-sprintf :message="$options.i18n.helpText">
+      <gl-sprintf
+        :message="
+          __(
+            'This code snippet contains everything reflected in the configuration form. Copy and paste it into %{linkStart}.gitlab-ci.yml%{linkEnd} file and save your changes. Future %{scanType} scans will use these settings.',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="ciYamlEditUrl" target="_blank">
             {{ content }}

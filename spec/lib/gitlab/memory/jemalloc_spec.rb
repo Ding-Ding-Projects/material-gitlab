@@ -124,7 +124,7 @@ RSpec.describe Gitlab::Memory::Jemalloc, feature_category: :durability_metrics d
     expect(::FFI::Function).to receive(:new)
       .with(:void, [:pointer, :pointer, :string], symbol)
       .and_return(stats_print)
-    expect(stats_print).to receive(:call).with(anything, nil, expected_options) do |callback, _, options|
+    expect(stats_print).to receive(:call).with(anything, nil, expected_options) do |callback, _, _options|
       callback.call(nil, output)
     end
   end

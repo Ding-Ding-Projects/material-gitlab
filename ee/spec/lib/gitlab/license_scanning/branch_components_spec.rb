@@ -31,7 +31,7 @@ RSpec.describe Gitlab::LicenseScanning::BranchComponents, feature_category: :sof
     end
 
     RSpec.shared_examples 'does not fetch pipeline components' do
-      it do
+      it 'does not instantiate PipelineComponents' do
         expect(Gitlab::LicenseScanning::PipelineComponents).not_to receive(:new)
 
         branch_components.fetch

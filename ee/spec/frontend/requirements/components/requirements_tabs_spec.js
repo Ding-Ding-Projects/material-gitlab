@@ -2,6 +2,7 @@ import { GlTab, GlBadge, GlButton, GlTabs, GlDisclosureDropdown } from '@gitlab/
 import { shallowMount } from '@vue/test-utils';
 
 import { nextTick } from 'vue';
+import { stubComponent } from 'helpers/stub_component';
 import RequirementsTabs from 'ee/requirements/components/requirements_tabs.vue';
 import { filterState } from 'ee/requirements/constants';
 
@@ -22,7 +23,7 @@ const createComponent = ({
     },
     stubs: {
       GlTabs,
-      GlTab,
+      GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
     },
   });
 
@@ -62,50 +63,58 @@ describe('RequirementsTabs', () => {
     it('renders class `active` on currently selected tab', () => {
       const tabEl = findAllGlTabs().at(0);
 
-      expect(tabEl.attributes('active')).toBeDefined();
+      expect(tabEl.props('active')).toBe(true);
     });
 
-    it('renders "New requirement" button when current tab is "Open" tab', async () => {
-      wrapper.setProps({
-        filterBy: filterState.opened,
+    describe('when current tab is "Open" tab', () => {
+      it('renders "New requirement" button', async () => {
+        wrapper.setProps({
+          filterBy: filterState.opened,
+        });
+
+        await nextTick();
+
+        expect(findGlButton().exists()).toBe(true);
+        expect(findGlButton().text()).toBe('New requirement');
       });
-
-      await nextTick();
-
-      expect(findGlButton().exists()).toBe(true);
-      expect(findGlButton().text()).toBe('New requirement');
     });
 
-    it('does not render "New requirement" button when current tab is not "Open" tab', async () => {
-      wrapper.setProps({
-        filterBy: filterState.archived,
+    describe('when current tab is not "Open" tab', () => {
+      it('does not render "New requirement" button', async () => {
+        wrapper.setProps({
+          filterBy: filterState.archived,
+        });
+
+        await nextTick();
+
+        expect(findGlButton().exists()).toBe(false);
       });
-
-      await nextTick();
-
-      expect(findGlButton().exists()).toBe(false);
     });
 
-    it('does not render "New requirement" button when `canCreateRequirement` prop is false', async () => {
-      wrapper.setProps({
-        filterBy: filterState.opened,
-        canCreateRequirement: false,
+    describe('when `canCreateRequirement` prop is false', () => {
+      it('does not render "New requirement" button', async () => {
+        wrapper.setProps({
+          filterBy: filterState.opened,
+          canCreateRequirement: false,
+        });
+
+        await nextTick();
+
+        expect(findGlButton().exists()).toBe(false);
       });
-
-      await nextTick();
-
-      expect(findGlButton().exists()).toBe(false);
     });
 
-    it('disables "New requirement" button when `showCreateForm` is true', async () => {
-      wrapper.setProps({
-        showCreateForm: true,
+    describe('when `showCreateForm` is true', () => {
+      it('disables "New requirement" button', async () => {
+        wrapper.setProps({
+          showCreateForm: true,
+        });
+
+        await nextTick();
+
+        expect(findGlButton().props('disabled')).toBe(true);
+        expect(findGlDisclosureDropdown().props('disabled')).toBe(true);
       });
-
-      await nextTick();
-
-      expect(findGlButton().props('disabled')).toBe(true);
-      expect(findGlDisclosureDropdown().props('disabled')).toBe(true);
     });
   });
 });

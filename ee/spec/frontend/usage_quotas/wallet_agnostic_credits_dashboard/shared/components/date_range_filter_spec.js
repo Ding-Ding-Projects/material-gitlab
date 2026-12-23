@@ -134,21 +134,25 @@ describe('DateRangeFilter', () => {
         expect(findDaterangePicker().props('defaultEndDate')).toEqual(newDate('2026-01-31'));
       });
 
-      it('emits input with local ISO dates when custom range is picked', async () => {
-        await findDaterangePicker().vm.$emit('input', {
-          startDate: newDate('2026-02-01'),
-          endDate: newDate('2026-02-28'),
+      describe('when custom range is picked', () => {
+        beforeEach(async () => {
+          await findDaterangePicker().vm.$emit('input', {
+            startDate: newDate('2026-02-01'),
+            endDate: newDate('2026-02-28'),
+          });
         });
 
-        expect(wrapper.emitted('input')).toEqual([
-          [
-            {
-              value: CUSTOM.value,
-              startDate: '2026-02-01',
-              endDate: '2026-02-28',
-            },
-          ],
-        ]);
+        it('emits input with local ISO dates', () => {
+          expect(wrapper.emitted('input')).toEqual([
+            [
+              {
+                value: CUSTOM.value,
+                startDate: '2026-02-01',
+                endDate: '2026-02-28',
+              },
+            ],
+          ]);
+        });
       });
     });
 
@@ -193,6 +197,28 @@ describe('DateRangeFilter', () => {
       });
 
       expect(findDaterangePicker().props('defaultMaxDate')).toBe(maxDate);
+    });
+  });
+
+  describe('customDateRangeMinDate prop', () => {
+    it('passes minDate to the picker', () => {
+      const minDate = newDate('2026-02-01');
+      createComponent({
+        value: { value: CUSTOM.value, startDate: null, endDate: null },
+        customDateRangeMinDate: minDate,
+      });
+
+      expect(findDaterangePicker().props('defaultMinDate')).toBe(minDate);
+    });
+
+    describe('when not given', () => {
+      beforeEach(() => {
+        createComponent({ value: { value: CUSTOM.value, startDate: null, endDate: null } });
+      });
+
+      it('defaults to null', () => {
+        expect(findDaterangePicker().props('defaultMinDate')).toBeNull();
+      });
     });
   });
 

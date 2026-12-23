@@ -58,180 +58,6 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
     end
   end
 
-  describe '#foundational_agents_data' do
-    subject(:statuses) do
-      Gitlab::Json.safe_parse(helper.send(:foundational_agents_data)[:foundational_agents_statuses])
-    end
-
-    let(:mocked_foundational_chat_agents) do
-      [
-        foundational_duo_chat_agent,
-        { id: 2, reference: 'duo_planner', version: 'v1', name: 'Planner', description: 'Planner agent' },
-        { id: 3, reference: 'security_analyst_agent', version: 'v1', name: 'Security Analyst',
-          description: 'Security agent', ultimate_only: true }
-      ]
-    end
-
-    before do
-      allow(group).to receive_messages(
-        root?: true,
-        foundational_agents_statuses: [
-          { reference: 'duo_planner', name: 'Planner', enabled: nil },
-          { reference: 'security_analyst_agent', name: 'Security Analyst', enabled: nil }
-        ]
-      )
-    end
-
-    context 'when group has ai_features license (Ultimate)' do
-      before do
-        allow(group).to receive(:licensed_feature_available?).with(:ai_features).and_return(true)
-      end
-
-      it 'includes ultimate-only agents' do
-        references = statuses.pluck('reference')
-
-        expect(references).to include('security_analyst_agent')
-        expect(references).to include('duo_planner')
-      end
-    end
-
-    context 'when group does not have ai_features license (Free/Premium)' do
-      before do
-        allow(group).to receive(:licensed_feature_available?).with(:ai_features).and_return(false)
-      end
-
-      it 'excludes ultimate-only agents' do
-        references = statuses.pluck('reference')
-
-        expect(references).not_to include('security_analyst_agent')
-      end
-
-      it 'includes non-ultimate agents' do
-        references = statuses.pluck('reference')
-
-        expect(references).to include('duo_planner')
-      end
-    end
-
-    context 'with the Orbit agent' do
-      before do
-        allow(group).to receive(:licensed_feature_available?).with(:ai_features).and_return(true)
-        allow(group).to receive_messages(
-          root?: true,
-          foundational_agents_statuses: [
-            { reference: 'duo_planner', name: 'Planner', enabled: nil },
-            { reference: 'orbit_agent', name: 'Orbit', enabled: nil }
-          ]
-        )
-      end
-
-      context 'when the Knowledge Graph is not enabled for the user' do
-        before do
-          allow(::Analytics::KnowledgeGraph).to receive(:enabled_for?).with(current_user).and_return(false)
-        end
-
-        it 'excludes the orbit_agent' do
-          references = statuses.pluck('reference')
-
-          expect(references).to include('duo_planner')
-          expect(references).not_to include('orbit_agent')
-        end
-      end
-
-      context 'when the Knowledge Graph is enabled for the user' do
-        before do
-          allow(::Analytics::KnowledgeGraph).to receive(:enabled_for?).with(current_user).and_return(true)
-        end
-
-        it 'includes the orbit_agent' do
-          references = statuses.pluck('reference')
-
-          expect(references).to include('duo_planner', 'orbit_agent')
-        end
-      end
-    end
-  end
-
-  describe '#available_foundational_flows_json' do
-    let(:root) { true }
-    let(:saas) { true }
-    let(:ai_features) { true }
-    let(:ai_beta) { true }
-    let(:flows) { Gitlab::Json.safe_parse(helper.send(:available_foundational_flows_json)) }
-
-    subject(:references) { flows.pluck('reference') }
-
-    before do
-      stub_saas_features(gitlab_com_subscriptions: saas)
-
-      allow(group).to receive(:root?).and_return(root)
-      allow(group).to receive(:licensed_feature_available?).with(:ai_features).and_return(ai_features)
-
-      stub_application_setting(instance_level_ai_beta_features_enabled: ai_beta)
-      allow(namespace_settings).to receive(:experiment_features_enabled).and_return(ai_beta)
-    end
-
-    context 'when group is not root' do
-      let(:root) { false }
-
-      it { is_expected.to be_empty }
-    end
-
-    context 'when group is root' do
-      context 'and has ai_features license (Ultimate)' do
-        it 'includes ultimate-only flows' do
-          expect(references).to include('resolve_sast_vulnerability/v1')
-        end
-      end
-
-      context 'and does not have ai_features license (Free/Premium)' do
-        let(:ai_features) { false }
-
-        it 'excludes ultimate-only flows' do
-          expect(references).not_to include('resolve_sast_vulnerability/v1')
-          expect(references).not_to include('sast_fp_detection/v1')
-          expect(references).not_to include('secrets_fp_detection/v1')
-        end
-
-        it 'includes non-ultimate flows' do
-          expect(references).to include('code_review/v1')
-          expect(references).to include('developer/v1')
-        end
-      end
-
-      context 'on SaaS with experiment features enabled' do
-        it 'includes beta flows' do
-          expect(references).to include('recommend_reviewers/v1')
-        end
-      end
-
-      context 'on SaaS without experiment features' do
-        let(:ai_beta) { false }
-
-        it 'excludes beta flows' do
-          expect(references).not_to include('recommend_reviewers/v1')
-        end
-      end
-
-      context 'on self-managed with instance beta features enabled' do
-        let(:saas) { false }
-
-        it 'includes beta flows' do
-          expect(references).to include('recommend_reviewers/v1')
-        end
-      end
-
-      context 'on self-managed without instance beta features' do
-        let(:saas) { false }
-        let(:ai_beta) { false }
-
-        it 'excludes beta flows' do
-          expect(references).not_to include('recommend_reviewers/v1')
-        end
-      end
-    end
-  end
-
   describe '#group_ai_general_settings_helper_data' do
     subject(:group_ai_general_settings_helper_data) { helper.group_ai_general_settings_helper_data }
 
@@ -259,15 +85,36 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
       expect(group_ai_configuration_settings_helper_data).to include(
         on_general_settings_page: 'false',
         redirect_path: group_settings_gitlab_duo_path(group),
+        auto_model_routing_enabled: '',
+        auto_mode_classifier_enabled: '',
         base_data: 'data'
       )
+    end
+
+    context 'when the auto model routing setting is saved' do
+      before do
+        group.ai_settings.auto_model_routing_enabled = false
+      end
+
+      it 'returns the saved value' do
+        expect(group_ai_configuration_settings_helper_data).to include(auto_model_routing_enabled: 'false')
+      end
+    end
+
+    context 'when the auto mode classifier setting is saved' do
+      before do
+        group.ai_settings.auto_mode_classifier_enabled = false
+      end
+
+      it 'returns the saved value' do
+        expect(group_ai_configuration_settings_helper_data).to include(auto_mode_classifier_enabled: 'false')
+      end
     end
   end
 
   describe 'group_ai_settings_helper_data' do
     subject(:settings) { helper.group_ai_settings_helper_data }
 
-    let(:add_on_purchase) { nil }
     let(:root_ancestor) { group }
     let(:test_workflows) do
       [
@@ -286,8 +133,7 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
       ]
     end
 
-    let(:test_description_html) { helper.markdown('Test Description', project: nil) }
-    let(:beta_description_html) { helper.markdown('Beta Flow Description', project: nil) }
+    let(:test_description_html) { 'Test Description' }
 
     let(:subgroup1) { build_stubbed(:group, parent: group) }
     let(:subgroup2) { build_stubbed(:group, parent: group) }
@@ -340,7 +186,10 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
     end
 
     before do
-      allow(current_user).to receive(:can?).with(:admin_duo_workflow, group).and_return(true)
+      allow(current_user).to receive_messages(can_admin_all_resources?: false)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(current_user, :update_duo_workflow_setting, group).and_return(true)
+      allow(::Ai::Catalog).to receive(:mcp_servers_available?).with(current_user).and_return(true)
       stub_saas_features(gitlab_com_subscriptions: true)
       stub_licensed_features(ai_features: true, ai_catalog: true)
 
@@ -379,6 +228,12 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
           duo_foundational_flows_cascading_settings:
             "{\"locked_by_application_setting\":false,\"locked_by_ancestor\":false}",
           duo_foundational_flows_availability: group.namespace_settings.duo_foundational_flows_availability.to_s,
+          duo_scheduled_triggers_cascading_settings:
+            "{\"locked_by_application_setting\":false,\"locked_by_ancestor\":false}",
+          duo_scheduled_triggers_availability: group.namespace_settings.duo_scheduled_triggers_availability.to_s,
+          duo_code_suggestions_cascading_settings:
+            "{\"locked_by_application_setting\":false,\"locked_by_ancestor\":false}",
+          duo_code_suggestions_availability: group.namespace_settings.duo_code_suggestions_availability.to_s,
           duo_custom_agents_cascading_settings:
             "{\"locked_by_application_setting\":false,\"locked_by_ancestor\":false}",
           duo_custom_agents_availability: group.namespace_settings.duo_custom_agents_availability.to_s,
@@ -391,11 +246,20 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
           tool_approval_for_session_cascading_settings:
             "{\"locked_by_application_setting\":false,\"locked_by_ancestor\":false}",
           tool_approval_for_session_availability: group.namespace_settings.tool_approval_for_session_availability.to_s,
+          duo_auto_mode_cascading_settings:
+            "{\"locked_by_application_setting\":false,\"locked_by_ancestor\":false}",
+          duo_auto_mode_availability: group.namespace_settings.duo_auto_mode_availability.to_s,
           ai_audit_events_storage_cascading_settings:
             "{\"locked_by_application_setting\":false,\"locked_by_ancestor\":false}",
           duo_core_features_enabled: group.namespace_settings.duo_core_features_enabled.to_s,
           prompt_injection_protection_available: "true",
           prompt_injection_protection_level: "log_only",
+          duo_project_memory_enabled: "false",
+          duo_project_memory_available: "true",
+          web_search_enabled: "false",
+          web_search_available: "true",
+          duo_workflow_file_attachments_enabled: "true",
+          duo_workflow_file_attachments_available: "true",
           are_duo_settings_locked: group.namespace_settings.duo_features_enabled_locked?.to_s,
           duo_availability_admin_locked: group.namespace_settings.admin_locked_duo_features_enabled?.to_s,
           experiment_features_enabled: group.namespace_settings.experiment_features_enabled.to_s,
@@ -403,8 +267,9 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
           are_experiment_settings_allowed: (group.experiment_settings_allowed? && gitlab_com_subscription?).to_s,
           are_prompt_cache_settings_allowed: (group.prompt_cache_settings_allowed? && gitlab_com_subscription?).to_s,
           update_id: group.id,
-          root_namespace_id: group.root_ancestor.id,
+          template_project_group_id: group.id,
           group_full_path: group.full_path,
+          readiness_card_enabled: 'true',
           duo_workflow_available: "true",
           duo_workflow_mcp_available: "true",
           duo_agent_platform_enabled: "true",
@@ -418,14 +283,24 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
           allow_project_extension: "true",
           include_recommended_allowed: "false",
           enforce_on_local_clients: "false",
+          require_sandbox: "false",
+          require_sandbox_available: "true",
           foundational_agents_default_enabled: "true",
           foundational_agents_statuses: Gitlab::Json.generate([
-            { reference: 'agent_1', name: 'Agent 1', description: 'First agent', enabled: true },
-            { reference: 'agent_2', name: 'Agent 2', description: 'Second agent', enabled: nil }
+            { reference: 'agent_1', name: 'Agent 1', description: 'First agent', enabled: true, isNew: false },
+            { reference: 'agent_2', name: 'Agent 2', description: 'Second agent', enabled: nil, isNew: false }
           ]),
           show_foundational_agents_availability: "true",
           show_foundational_agents_per_agent_availability: "true",
           show_duo_agent_platform_enablement_setting: "true",
+          duo_agent_platform_owner_enabled: ai_settings.duo_agent_platform_enabled.to_s,
+          foundational_agents_owner_enabled: ai_settings.foundational_agents_default_enabled.to_s,
+          root_ancestor_name: group.name,
+          root_ancestor_cascading_settings: nil,
+          duo_workflow_mcp_root_enabled: ai_settings.duo_workflow_mcp_enabled.to_s,
+          mcp_servers_available: 'true',
+          group_is_root: 'true',
+          duo_orbit: '{}',
           is_saas: 'true',
           ai_minimum_access_level_to_execute: nil,
           ai_minimum_access_level_to_execute_async: Gitlab::Access::DEVELOPER,
@@ -435,11 +310,11 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
             name: 'Test Flow',
             description: 'Test Description',
             descriptionHtml: test_description_html,
-            reference: 'test_flow/v1'
+            reference: 'test_flow/v1',
+            isNew: false
           }]),
           selected_foundational_flow_references: '[]',
           duo_template_project: nil,
-          show_duo_template_project: 'true',
           duo_enterprise_active: 'false',
           code_review_flow_consent_given: 'false',
           namespace_access_rules: Gitlab::Json.dump(namespace_access_rules_result),
@@ -448,52 +323,14 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
       )
     end
 
-    context 'when locale is not en' do
-      let(:stubbed_translations) do
-        {
-          'FoundationalFlow|Test Flow' => 'Test Flow in German',
-          'FoundationalFlow|Test Description' => 'Test Description in German'
-        }
-      end
-
-      it 'returns foundational flows with translated names and descriptions' do
-        with_stubbed_translations(:de, stubbed_translations) do
-          expect(settings[:available_foundational_flows]).to eq(
-            Gitlab::Json.generate([
-              {
-                name: 'Test Flow in German',
-                description: 'Test Description in German',
-                descriptionHtml: helper.markdown('Test Description in German', project: nil),
-                reference: 'test_flow/v1'
-              }
-            ])
-          )
-        end
-      end
-    end
-
-    context 'when SaaS group has enabled experimental/beta AI features' do
+    context 'when duo_auto_mode feature flag is disabled' do
       before do
-        namespace_settings.experiment_features_enabled = true
+        stub_feature_flags(duo_auto_mode: false)
       end
 
-      it 'also contains beta/experimental foundational flow data' do
-        expect(settings[:available_foundational_flows]).to eq(
-          Gitlab::Json.generate([
-            {
-              name: 'Test Flow',
-              description: 'Test Description',
-              descriptionHtml: test_description_html,
-              reference: 'test_flow/v1'
-            },
-            {
-              name: 'Beta Flow',
-              description: 'Beta Flow Description',
-              descriptionHtml: beta_description_html,
-              reference: 'beta_flow/v1'
-            }
-          ])
-        )
+      it 'does not include duo auto mode settings' do
+        expect(settings).not_to have_key(:duo_auto_mode_availability)
+        expect(settings).not_to have_key(:duo_auto_mode_cascading_settings)
       end
     end
 
@@ -502,46 +339,18 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
         stub_saas_features(gitlab_com_subscriptions: false)
       end
 
-      it 'only contains GA foundational flow data' do
-        expect(settings[:available_foundational_flows]).to eq(
-          Gitlab::Json.generate([
-            {
-              name: 'Test Flow',
-              description: 'Test Description',
-              descriptionHtml: test_description_html,
-              reference: 'test_flow/v1'
-            }
-          ])
-        )
-      end
-
       it 'returns ai_usage_data_collection_available as false' do
         expect(settings[:ai_usage_data_collection_available]).to eq('false')
       end
 
-      context 'when instance has enabled experimental/beta AI features' do
-        before do
-          stub_application_setting(instance_level_ai_beta_features_enabled: true)
-        end
+      it 'returns duo_workflow_file_attachments_available as false' do
+        expect(settings[:duo_workflow_file_attachments_available]).to eq('false')
+      end
 
-        it 'also contains beta/experimental foundational flow data' do
-          expect(settings[:available_foundational_flows]).to eq(
-            Gitlab::Json.generate([
-              {
-                name: 'Test Flow',
-                description: 'Test Description',
-                descriptionHtml: test_description_html,
-                reference: 'test_flow/v1'
-              },
-              {
-                name: 'Beta Flow',
-                description: 'Beta Flow Description',
-                descriptionHtml: beta_description_html,
-                reference: 'beta_flow/v1'
-              }
-            ])
-          )
-        end
+      it 'returns the instance duo_agent_platform_enabled setting' do
+        ::Ai::Setting.for_organization(group.organization).update!(duo_agent_platform_enabled: false)
+
+        is_expected.to include(duo_agent_platform_enabled: 'false')
       end
     end
 
@@ -565,8 +374,58 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
           allow_all_unix_sockets: "false",
           allow_project_extension: "true",
           include_recommended_allowed: "false",
-          enforce_on_local_clients: "false"
+          enforce_on_local_clients: "false",
+          require_sandbox: "false",
+          require_sandbox_available: "true"
         )
+      end
+    end
+
+    describe 'duo_project_memory_available' do
+      it 'is false for a subgroup' do
+        allow(group).to receive(:root?).and_return(false)
+
+        is_expected.to include(duo_project_memory_available: 'false')
+      end
+
+      it 'is false on Self-Managed' do
+        stub_saas_features(gitlab_com_subscriptions: false)
+
+        is_expected.to include(duo_project_memory_available: 'false')
+      end
+
+      it 'is false when the feature flag is off' do
+        stub_feature_flags(project_memory: false)
+
+        is_expected.to include(duo_project_memory_available: 'false')
+      end
+    end
+
+    describe 'web_search_available' do
+      it 'is false for a subgroup' do
+        allow(group).to receive(:root?).and_return(false)
+
+        is_expected.to include(web_search_available: 'false')
+      end
+
+      it 'is false on Self-Managed' do
+        stub_saas_features(gitlab_com_subscriptions: false)
+
+        is_expected.to include(web_search_available: 'false')
+      end
+    end
+
+    describe 'require_sandbox_available' do
+      it 'is false for a subgroup' do
+        allow(group).to receive(:root?).and_return(false)
+
+        is_expected.to include(require_sandbox_available: 'false')
+      end
+
+      it 'is false on Self-Managed' do
+        stub_saas_features(gitlab_com_subscriptions: false)
+
+        is_expected.to include(require_sandbox_available: 'false')
       end
     end
 
@@ -587,6 +446,25 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
 
       it 'returns ai_catalog_restricted_to_group_hierarchy_available as "false"' do
         is_expected.to include(ai_catalog_restricted_to_group_hierarchy_available: 'false')
+      end
+
+      it 'returns duo_workflow_file_attachments_available as "false"' do
+        is_expected.to include(duo_workflow_file_attachments_available: 'false')
+      end
+
+      context 'when the subgroup has its own stale duo_agent_platform_enabled value' do
+        let(:ai_settings) { build(:namespace_ai_settings, duo_agent_platform_enabled: false) }
+        let(:root_group) do
+          build(:group, ai_settings: build(:namespace_ai_settings, duo_agent_platform_enabled: true))
+        end
+
+        before do
+          allow(group).to receive(:root_ancestor).and_return(root_group)
+        end
+
+        it "returns the top-level group's value" do
+          is_expected.to include(duo_agent_platform_enabled: 'true')
+        end
       end
     end
 
@@ -625,6 +503,7 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
     context 'with a group that is not a root namespace' do
       before do
         allow(group).to receive(:root?).and_return(false)
+        allow(root_ancestor).to receive(:selected_foundational_flow_references).and_return(['test_flow/v1'])
         group.ai_settings = build(:namespace_ai_settings, duo_workflow_mcp_enabled: false)
       end
 
@@ -635,10 +514,16 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
             duo_workflow_mcp_available: "false",
             duo_workflow_mcp_enabled: "false",
             ai_usage_data_collection_available: "false",
-            available_foundational_flows: '[]',
+            available_foundational_flows: Gitlab::Json.generate([{
+              name: 'Test Flow',
+              description: 'Test Description',
+              descriptionHtml: test_description_html,
+              reference: 'test_flow/v1',
+              isNew: false
+            }]),
             selected_foundational_flow_references: '[]',
-            duo_template_project: nil,
-            show_duo_template_project: 'false'
+            group_is_root: 'false',
+            duo_template_project: nil
           }
         )
       end
@@ -710,109 +595,6 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
       end
     end
 
-    describe 'duo_template_project' do
-      context 'when group has no template project' do
-        it 'is nil' do
-          is_expected.to include({ duo_template_project: nil })
-        end
-      end
-
-      context 'when group is not root' do
-        before do
-          allow(group).to receive(:root?).and_return(false)
-        end
-
-        it 'is nil' do
-          is_expected.to include({ duo_template_project: nil })
-        end
-      end
-
-      context 'when group has a template project set' do
-        let(:template_project) { build_stubbed(:project, name: 'Template') }
-
-        let(:namespace_template_setting) do
-          build_stubbed(:namespace_template_setting, duo_template_project: template_project)
-        end
-
-        before do
-          allow(group).to receive_messages(root?: true, namespace_template_setting: namespace_template_setting)
-        end
-
-        it 'returns the serialised project data as JSON' do
-          result = ::Gitlab::Json.safe_parse(settings[:duo_template_project])
-
-          expect(result).to include(
-            'id' => template_project.id,
-            'name' => template_project.name,
-            'full_path' => template_project.full_path
-          )
-        end
-      end
-    end
-
-    describe 'show_duo_template_project' do
-      context 'when group is root with a valid id' do
-        it { is_expected.to include({ show_duo_template_project: 'true' }) }
-      end
-
-      context 'when group is not root' do
-        before do
-          allow(group).to receive(:root?).and_return(false)
-        end
-
-        it { is_expected.to include({ show_duo_template_project: 'false' }) }
-      end
-
-      context 'when group is root but has no id' do
-        before do
-          allow(group).to receive(:root?).and_return(true)
-          allow(group.root_ancestor).to receive(:id).and_return(nil)
-        end
-
-        it { is_expected.to include({ show_duo_template_project: 'false' }) }
-      end
-    end
-
-    describe 'duo_enterprise_active' do
-      using RSpec::Parameterized::TableSyntax
-
-      where(:has_add_on, :expected) do
-        true  | 'true'
-        false | 'false'
-      end
-
-      with_them do
-        before do
-          allow(group.root_ancestor)
-            .to receive(:has_active_add_on_purchase?)
-            .with([:duo_enterprise])
-            .and_return(has_add_on)
-        end
-
-        it { is_expected.to include(duo_enterprise_active: expected) }
-      end
-    end
-
-    describe 'code_review_flow_consent_given' do
-      using RSpec::Parameterized::TableSyntax
-
-      where(:consented, :expected) do
-        true  | 'true'
-        false | 'false'
-      end
-
-      with_them do
-        before do
-          allow(group.root_ancestor)
-            .to receive(:consented_to?)
-            .with(:code_review_flow_dap_routing)
-            .and_return(consented)
-        end
-
-        it { is_expected.to include(code_review_flow_consent_given: expected) }
-      end
-    end
-
     context 'with GitLab.com' do
       before do
         stub_saas_features(gitlab_com_subscriptions: false)
@@ -820,6 +602,241 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
 
       it 'return is_saas as true' do
         is_expected.to include(is_saas: 'false')
+      end
+    end
+
+    context 'for the readiness section data' do
+      let(:readiness_keys) do
+        %i[
+          duo_agent_platform_owner_enabled root_ancestor_cascading_settings
+          foundational_agents_owner_enabled root_ancestor_name
+          group_mcp_servers_path duo_workflow_mcp_root_enabled mcp_servers_available
+          duo_orbit
+        ]
+      end
+
+      let(:root_group) do
+        build(:group, ai_settings: build(:namespace_ai_settings,
+          duo_agent_platform_enabled: false, foundational_agents_default_enabled: false))
+      end
+
+      let(:root_ancestor_cascading_settings) do
+        ::Gitlab::Json.dump(
+          locked_by_ancestor: true,
+          locked_by_application_setting: false,
+          ancestor_namespace: { full_name: root_group.full_name, path: root_group.duo_settings_path }
+        )
+      end
+
+      context 'when the duo_group_agent_readiness_settings feature flag is disabled' do
+        before do
+          stub_feature_flags(duo_group_agent_readiness_settings: false)
+        end
+
+        it 'does not include the readiness keys' do
+          expect(settings.keys).not_to include(*readiness_keys)
+        end
+      end
+
+      context 'when the viewer can read the MCP servers' do
+        before do
+          allow(::Ai::Catalog).to receive(:mcp_servers_available?).with(current_user).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :read_ai_catalog_mcp_server, group).and_return(true)
+        end
+
+        it 'links the MCP row to the top-level group servers page' do
+          expect(settings).to include(
+            mcp_servers_available: 'true', group_is_root: 'true',
+            group_mcp_servers_path: group_automate_mcp_servers_path(group)
+          )
+        end
+
+        context 'for a subgroup' do
+          before do
+            allow(group).to receive_messages(root?: false, root_ancestor: root_group)
+          end
+
+          it "links the MCP row to the top-level group's servers page" do
+            expect(settings).to include(
+              mcp_servers_available: 'true', group_is_root: 'false',
+              group_mcp_servers_path: group_automate_mcp_servers_path(root_group)
+            )
+          end
+
+          context 'when the ai_catalog_group_inherited_consumers feature flag is disabled' do
+            before do
+              stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+            end
+
+            it 'omits the MCP servers path, because the subgroup has nothing to list' do
+              expect(settings).to include(mcp_servers_available: 'true', group_is_root: 'false')
+              expect(settings).not_to have_key(:group_mcp_servers_path)
+            end
+          end
+        end
+      end
+
+      context 'when MCP servers are available but the viewer cannot read them' do
+        before do
+          allow(::Ai::Catalog).to receive(:mcp_servers_available?).with(current_user).and_return(true)
+        end
+
+        it 'omits the MCP servers path and keeps the row' do
+          expect(settings).to include(mcp_servers_available: 'true', group_is_root: 'true')
+          expect(settings).not_to have_key(:group_mcp_servers_path)
+        end
+      end
+
+      it 'hides the MCP row when MCP servers are not available to the viewer' do
+        allow(::Ai::Catalog).to receive(:mcp_servers_available?).with(current_user).and_return(false)
+
+        expect(settings).to include(mcp_servers_available: 'false')
+        expect(settings).not_to have_key(:group_mcp_servers_path)
+      end
+
+      context 'for the Orbit row' do
+        subject(:orbit) { Gitlab::Json.safe_parse(settings[:duo_orbit]) }
+
+        let(:orbit_eligible) { true }
+
+        before do
+          stub_saas_features(gitlab_com_subscriptions: true)
+          allow(::Analytics::KnowledgeGraph).to receive(:enabled_for?).with(current_user).and_return(true)
+          allow(::Analytics::Orbit::Billing).to receive(:account_for)
+            .and_return(instance_double(::Analytics::Orbit::Billing::GroupAccount, eligible?: orbit_eligible))
+          allow(Ability).to receive(:allowed?).and_call_original
+        end
+
+        it 'is empty when the knowledge graph is not configured' do
+          allow(::Analytics::KnowledgeGraph).to receive(:enabled_for?).with(current_user).and_return(false)
+
+          expect(orbit).to eq({})
+        end
+
+        context 'when the top-level group is not eligible for Orbit' do
+          let(:orbit_eligible) { false }
+
+          it { is_expected.to eq({}) }
+        end
+
+        context 'for a top-level group on GitLab.com' do
+          before do
+            allow(Ability).to receive(:allowed?)
+              .with(current_user, :update_knowledge_graph_setting, group).and_return(true)
+            allow(Ability).to receive(:allowed?).with(current_user, :start_orbit_trial, group).and_return(false)
+          end
+
+          it 'lets the Owner enable Orbit from the row' do
+            expect(orbit).to eq(
+              'enabled' => false,
+              'can_enable' => true,
+              'can_start_trial' => false,
+              'root_group_path' => group.full_path,
+              'graph_path' => dashboard_orbit_path,
+              'settings_path' => group_settings_orbit_path(group)
+            )
+          end
+
+          it 'lets the Owner start a trial from the row when one is offered' do
+            allow(Ability).to receive(:allowed?).with(current_user, :start_orbit_trial, group).and_return(true)
+
+            expect(orbit['can_start_trial']).to be(true)
+          end
+
+          it 'reports Orbit as enabled once the group has an enabled namespace' do
+            allow(group).to receive(:knowledge_graph_enabled_namespace)
+              .and_return(build(:knowledge_graph_enabled_namespace))
+
+            expect(orbit['enabled']).to be(true)
+          end
+        end
+
+        context 'for a top-level group on a self-managed instance' do
+          before do
+            stub_saas_features(gitlab_com_subscriptions: false)
+            allow(Ability).to receive(:allowed?).with(current_user, any_args).and_return(false)
+            allow(Ability).to receive(:allowed?)
+              .with(current_user, :update_knowledge_graph_setting, group).and_return(true)
+          end
+
+          it 'lets the Owner enable Orbit from the row' do
+            expect(orbit['can_enable']).to be(true)
+          end
+        end
+
+        context 'for a subgroup' do
+          before do
+            allow(group).to receive_messages(root?: false, root_ancestor: root_group)
+            allow(Ability).to receive(:allowed?)
+              .with(current_user, :update_knowledge_graph_setting, root_group).and_return(true)
+            allow(Ability).to receive(:allowed?).with(current_user, :start_orbit_trial, root_group).and_return(true)
+          end
+
+          it 'locks Enable and the trial to the top-level group' do
+            expect(orbit).to include(
+              'can_enable' => false,
+              'can_start_trial' => false,
+              'root_group_path' => root_group.full_path,
+              'cascading_settings' => {
+                'locked_by_ancestor' => true,
+                'locked_by_application_setting' => false,
+                'ancestor_namespace' => { 'full_name' => root_group.full_name, 'path' => root_group.duo_settings_path }
+              }
+            )
+          end
+        end
+      end
+
+      context 'for a subgroup on GitLab.com' do
+        before do
+          allow(group).to receive_messages(root?: false, root_ancestor: root_group)
+        end
+
+        it 'reads the Agent Platform and foundational agents switches from the top-level group' do
+          expect(settings).to include(
+            duo_agent_platform_owner_enabled: 'false',
+            foundational_agents_owner_enabled: 'false',
+            root_ancestor_name: root_group.name
+          )
+          expect(settings[:root_ancestor_cascading_settings]).to eq(root_ancestor_cascading_settings)
+        end
+      end
+
+      context 'for a top-level group on a self-managed instance' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+          allow(group.organization).to receive(:foundational_agents_default_enabled).and_return(false)
+          allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(group).and_return(false)
+        end
+
+        it 'reads the Agent Platform and foundational agents switches from the instance' do
+          expect(settings).to include(
+            duo_agent_platform_owner_enabled: 'false',
+            foundational_agents_owner_enabled: 'false',
+            root_ancestor_name: group.name,
+            root_ancestor_cascading_settings: nil
+          )
+        end
+      end
+
+      context 'for a subgroup on a self-managed instance' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+          allow(group).to receive_messages(root?: false, root_ancestor: root_group)
+          allow(root_group).to receive(:has_active_add_on_purchase?).and_return(false)
+          allow(group.organization).to receive(:foundational_agents_default_enabled).and_return(false)
+          allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(group).and_return(true)
+        end
+
+        it 'names the top-level group and locks to it' do
+          expect(settings).to include(
+            duo_agent_platform_owner_enabled: 'true',
+            foundational_agents_owner_enabled: 'false',
+            root_ancestor_name: root_group.name
+          )
+          expect(settings[:root_ancestor_cascading_settings]).to eq(root_ancestor_cascading_settings)
+        end
       end
     end
   end
@@ -925,7 +942,36 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
     end
   end
 
-  describe '#usage_billing_dashboard_data', :saas do
+  describe '#show_dependency_firewall_monitor_help?' do
+    subject { helper.show_dependency_firewall_monitor_help?(group) }
+
+    before do
+      allow(::Security::DependencyFirewall::Availability).to receive(:accessible_for?)
+        .with(group).and_return(accessible)
+    end
+
+    context 'when the dependency firewall is accessible for the group' do
+      let(:accessible) { true }
+
+      it { is_expected.to be(true) }
+
+      context 'when the dependency_firewall_monitor_mode feature flag is disabled' do
+        before do
+          stub_feature_flags(dependency_firewall_monitor_mode: false)
+        end
+
+        it { is_expected.to be(false) }
+      end
+    end
+
+    context 'when the dependency firewall is not accessible for the group' do
+      let(:accessible) { false }
+
+      it { is_expected.to be(false) }
+    end
+  end
+
+  describe '#usage_billing_dashboard_data', :saas, feature_category: :usage_visibility do
     let(:gitlab_com_subscriptions) { true }
     let(:plan_name_for_upgrading) { ::Plan::FREE }
     let(:plans_data) { [Hashie::Mash.new(id: 1, code: ::Plan::PREMIUM)] }
@@ -942,9 +988,7 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
         user_usage_path: include('__USERNAME__'),
         namespace_path: group.full_path,
         upgrade_button_path: include("gl_namespace_id=#{group.id}"),
-        is_saas: 'true',
-        is_free: 'true',
-        is_paid_base_plan: 'false'
+        is_free: 'true'
       )
     end
 
@@ -952,14 +996,6 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
       let(:plan_name_for_upgrading) { ::Plan::PREMIUM }
 
       it { is_expected.to include(is_free: 'false') }
-    end
-
-    context 'when group is on a paid plan' do
-      let(:group) do
-        build_stubbed(:group, gitlab_subscription: build_stubbed(:gitlab_subscription, plan_code: Plan::ULTIMATE))
-      end
-
-      it { is_expected.to include(is_paid_base_plan: 'true') }
     end
 
     context 'when group has an active gitlab_credits add-on purchase' do
@@ -985,6 +1021,35 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
 
       it { is_expected.to include(credits_generalization_ui: 'false') }
     end
+
+    context 'when the group has a subscription' do
+      let(:group) do
+        build_stubbed(:group,
+          gitlab_subscription: build_stubbed(:gitlab_subscription, start_date: Date.new(2026, 3, 1)))
+      end
+
+      it { is_expected.to include(subscription_start_date: '2026-03-01') }
+    end
+
+    context 'when the group has no subscription' do
+      it { is_expected.to include(subscription_start_date: nil) }
+    end
+
+    context 'when Organization billing applies to the group' do
+      let(:group) { build_stubbed(:group) }
+      let(:nominated_group) do
+        build_stubbed(:group,
+          gitlab_subscription: build_stubbed(:gitlab_subscription, start_date: Date.new(2026, 3, 1)))
+      end
+
+      before do
+        allow(group).to receive(:organization_billing_namespace).and_return(nominated_group)
+      end
+
+      it 'returns the start date of the Organization subscription' do
+        is_expected.to include(subscription_start_date: '2026-03-01')
+      end
+    end
   end
 
   describe '#seat_control_warning?' do
@@ -1001,15 +1066,6 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
     context 'when SAML provider is not enabled' do
       it { is_expected.to be false }
     end
-
-    context 'when bso_minimal_access_fallback feature flag is disabled' do
-      before do
-        stub_feature_flags(bso_minimal_access_fallback: false)
-        build_stubbed(:saml_provider, group: group)
-      end
-
-      it { is_expected.to be false }
-    end
   end
 
   describe '#seat_control_saml_scim_warning' do
@@ -1022,6 +1078,100 @@ RSpec.describe EE::Groups::SettingsHelper, feature_category: :groups_and_project
       )
       expect(result).to include('user/group/saml_sso/_index.md')
       expect(result).to include('user/group/saml_sso/scim_setup.md')
+    end
+  end
+
+  describe '#ai_governance_settings_data', feature_category: :ai_governance do
+    subject(:data) { helper.ai_governance_settings_data }
+
+    let(:unlocked_cascading_settings) { "{\"locked_by_application_setting\":false,\"locked_by_ancestor\":false}" }
+
+    before do
+      namespace_settings.assign_attributes(
+        ai_governance_enabled: true,
+        lock_ai_governance_enabled: true,
+        ai_audit_events_storage_enabled: true,
+        lock_ai_audit_events_storage_enabled: true,
+        ai_governance_dap_dashboard_enabled: true,
+        lock_ai_governance_dap_dashboard_enabled: false,
+        ai_governance_external_agents_dashboard_enabled: false,
+        lock_ai_governance_external_agents_dashboard_enabled: true,
+        ai_governance_mcp_auditing_enabled: true,
+        lock_ai_governance_mcp_auditing_enabled: true
+      )
+    end
+
+    it 'returns the AI Governance settings data' do
+      expect(data).to eq(
+        ai_governance_enabled: 'true',
+        lock_ai_governance_enabled: 'true',
+        ai_governance_cascading_settings: unlocked_cascading_settings,
+        ai_audit_events_storage_enabled: 'true',
+        lock_ai_audit_events_storage_enabled: 'true',
+        ai_audit_events_storage_cascading_settings: unlocked_cascading_settings,
+        ai_governance_dap_dashboard_enabled: 'true',
+        lock_ai_governance_dap_dashboard_enabled: 'false',
+        ai_governance_dap_dashboard_cascading_settings: unlocked_cascading_settings,
+        ai_governance_external_agents_dashboard_enabled: 'false',
+        lock_ai_governance_external_agents_dashboard_enabled: 'true',
+        ai_governance_external_agents_dashboard_cascading_settings: unlocked_cascading_settings,
+        ai_governance_mcp_auditing_enabled: 'true',
+        lock_ai_governance_mcp_auditing_enabled: 'true',
+        ai_governance_mcp_auditing_cascading_settings: unlocked_cascading_settings,
+        update_path: ai_governance_group_settings_secure_path(group)
+      )
+    end
+
+    context 'when an ancestor locks the settings' do
+      let_it_be(:root_group) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- need persisted object
+      let_it_be(:subgroup) { create(:group, parent: root_group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- need persisted object
+
+      before_all do
+        root_group.reload.namespace_settings.update!(
+          ai_governance_enabled: true,
+          lock_ai_governance_enabled: true,
+          ai_audit_events_storage_enabled: true,
+          lock_ai_audit_events_storage_enabled: true,
+          ai_governance_dap_dashboard_enabled: true,
+          lock_ai_governance_dap_dashboard_enabled: true,
+          ai_governance_external_agents_dashboard_enabled: true,
+          lock_ai_governance_external_agents_dashboard_enabled: true,
+          ai_governance_mcp_auditing_enabled: true,
+          lock_ai_governance_mcp_auditing_enabled: true
+        )
+      end
+
+      before do
+        helper.instance_variable_set(:@group, subgroup)
+      end
+
+      it 'returns the inherited values and the ancestor lock', :aggregate_failures do
+        expect(data).to include(
+          ai_governance_enabled: 'true',
+          lock_ai_governance_enabled: 'false',
+          ai_audit_events_storage_enabled: 'true',
+          lock_ai_audit_events_storage_enabled: 'false',
+          ai_governance_dap_dashboard_enabled: 'true',
+          lock_ai_governance_dap_dashboard_enabled: 'false',
+          ai_governance_external_agents_dashboard_enabled: 'true',
+          lock_ai_governance_external_agents_dashboard_enabled: 'false',
+          ai_governance_mcp_auditing_enabled: 'true',
+          lock_ai_governance_mcp_auditing_enabled: 'false'
+        )
+
+        %i[
+          ai_governance_cascading_settings
+          ai_audit_events_storage_cascading_settings
+          ai_governance_dap_dashboard_cascading_settings
+          ai_governance_external_agents_dashboard_cascading_settings
+          ai_governance_mcp_auditing_cascading_settings
+        ].each do |key|
+          expect(Gitlab::Json::SafeParser.parse(data[key])).to include(
+            'locked_by_ancestor' => true,
+            'ancestor_namespace' => { 'full_name' => root_group.full_name, 'path' => edit_group_path(root_group) }
+          )
+        end
+      end
     end
   end
 end

@@ -23,7 +23,8 @@ module Resolvers
         description: "Fetch paths before the cursor."
 
       argument :limit, Integer, required: false,
-        description: "Number of paths to fetch."
+        validates: { numericality: { greater_than: 0 } },
+        description: "Number of paths to fetch. Maximum is 100."
 
       validates mutually_exclusive: [:after, :before]
 

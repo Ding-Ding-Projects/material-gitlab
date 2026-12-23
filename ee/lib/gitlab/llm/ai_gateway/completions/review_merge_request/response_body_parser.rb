@@ -15,19 +15,22 @@ module Gitlab
             COMMENTS_SUMMARY_REGEX = %r{<comments_summary>(.*?)</comments_summary>}m
 
             class Comment
-              ATTRIBUTES = %w[old_line new_line file].freeze
+              ATTRIBUTES = %w[old_line new_line end_line file severity category confidence].freeze
+              STRING_ATTRIBUTES = %w[file severity category].freeze
 
-              attr_reader :attributes, :content, :from
+              attr_reader :attributes, :content, :from, :suggestion
 
-              def initialize(attrs, content, from)
+              # The XML transport leaves `suggestion` nil; its fence is already part of `content`.
+              def initialize(attrs, content, from, suggestion: nil)
                 @attributes = attrs
                 @content = content
                 @from = from
+                @suggestion = suggestion
               end
 
               ATTRIBUTES.each do |attr|
                 define_method(attr) do
-                  attr == 'file' ? attributes[attr] : Integer(attributes[attr], exception: false)
+                  STRING_ATTRIBUTES.include?(attr) ? attributes[attr] : Integer(attributes[attr], exception: false)
                 end
               end
 

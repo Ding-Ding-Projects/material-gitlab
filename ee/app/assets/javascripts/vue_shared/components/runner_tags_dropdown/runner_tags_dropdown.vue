@@ -2,7 +2,7 @@
 import { GlCollapsibleListbox } from '@gitlab/ui';
 import produce from 'immer';
 import { debounce, uniq } from 'lodash-es';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import projectRunnerTags from './graphql/get_project_runner_tags.query.graphql';
 import groupRunnerTags from './graphql/get_group_runner_tags.query.graphql';
@@ -11,11 +11,7 @@ import { getUniqueTagListFromEdges } from './utils';
 
 export default {
   i18n: {
-    noRunnerTagsText: s__('RunnerTags|No tags exist'),
-    runnerEmptyStateText: s__('RunnerTags|No matching results'),
     runnerSearchHeader: s__('RunnerTags|Select runner tags'),
-    resetButtonLabel: __('Clear all'),
-    selectAllButtonLabel: __('Select all'),
   },
   name: 'RunnerTagsDropdown',
   components: {
@@ -127,7 +123,7 @@ export default {
     },
     text() {
       if (this.isTagListEmpty && !this.selected.length) {
-        return this.emptyTagsListPlaceholder || this.$options.i18n.noRunnerTagsText;
+        return this.emptyTagsListPlaceholder || s__('RunnerTags|No tags exist');
       }
 
       return this.selected?.join(', ') || this.$options.i18n.runnerSearchHeader;
@@ -214,10 +210,10 @@ export default {
     :loading="loading"
     :header-text="runnerSearchHeader"
     :no-caret="isTagListEmpty"
-    :no-results-text="$options.i18n.runnerEmptyStateText"
+    :no-results-text="s__('RunnerTags|No matching results')"
     :selected="selected"
-    :reset-button-label="$options.i18n.resetButtonLabel"
-    :show-select-all-button-label="$options.i18n.selectAllButtonLabel"
+    :reset-button-label="__('Clear all')"
+    :show-select-all-button-label="__('Select all')"
     :toggle-text="text"
     @hidden="sortTags"
     @reset="setSelection([])"

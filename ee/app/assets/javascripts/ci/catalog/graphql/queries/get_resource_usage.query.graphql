@@ -22,7 +22,7 @@ query getCatalogResourceUsage(
       versionIds: $versionIds
       componentName: $componentName
       sort: $sort
-    ) @gl_introduced(version: "18.11.0") {
+    ) {
       nodes {
         project {
           id

@@ -1,3 +1,4 @@
+@use '../components/rapid_diffs/constants';
 @import 'mixins_and_variables_and_functions';
 
 .diff-comment-avatar-holders {
@@ -95,16 +96,10 @@
     min-width: 0;
   }
 
-  .diff-changed-file-name,
-  .diff-changed-blank-file-name {
+  .diff-changed-file-name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .diff-changed-blank-file-name {
-    color: var(--gray-400, $gray-400);
-    font-style: italic;
   }
 
   .diff-changed-file-path {
@@ -279,7 +274,7 @@ $diff-file-header-top: 11px;
 }
 
 .diff-tree-list-floating {
-  z-index: 9;
+  z-index: constants.$file-browser-resizing-z-index;
 }
 
 .diff-tree-list-floating-wrapper {
@@ -303,8 +298,8 @@ $diff-file-header-top: 11px;
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -4px;
-  right: -4px;
+  left: -8px;
+  right: -8px;
 }
 
 .tree-list-holder {
@@ -312,8 +307,8 @@ $diff-file-header-top: 11px;
 }
 
 .tree-list-holder .file-row {
-  width: calc(100% - #{$gl-spacing-scale-1} * 2);
-  margin: 0 0 0 $gl-spacing-scale-1;
+  width: calc(100% - var(--file-row-margin) * 2);
+  margin: 0 0 0 var(--file-row-margin);
   border: 0;
   min-width: 0;
   background: transparent;
@@ -348,24 +343,6 @@ $diff-file-header-top: 11px;
     .tree-list-holder {
       padding-right: 0;
     }
-  }
-}
-
-.ci-widget-container {
-  align-items: center;
-  justify-content: space-between;
-  flex: 1;
-  flex-direction: row;
-
-  @include gl-container-width-down(md, panel) {
-    align-items: initial;
-    flex-direction: column;
-  }
-
-  .coverage {
-    font-size: 12px;
-    @apply gl-text-subtle;
-    line-height: initial;
   }
 }
 
@@ -414,8 +391,23 @@ $diff-file-header-top: 11px;
   transition: color 0.2s ease-in-out;
 }
 
+// Row actions sit outside the row button, so stretch its click target over them.
+.diff-file-row .file-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
 .diff-file-row.is-active {
   @apply gl-bg-strong;
+}
+
+.diff-file-row:not(.is-active, .is-loading, .file-row-header):hover {
+  background-color: light-dark(var(--gl-color-alpha-dark-4), var(--gl-color-alpha-light-8));
+}
+
+.diff-file-row:not(.is-loading, .file-row-header):active {
+  background-color: light-dark(var(--gl-color-alpha-dark-16), var(--gl-color-alpha-light-24));
 }
 
 .diff-file-row.is-loading {
@@ -435,26 +427,6 @@ $diff-file-header-top: 11px;
     &:last-child {
       padding-bottom: 0;
     }
-  }
-
-  &.mr-memory-usage {
-    p {
-      float: left;
-    }
-
-    .memory-graph-container {
-      float: left;
-      margin-left: 5px;
-    }
-  }
-}
-
-.mr-memory-usage {
-  width: 100%;
-
-  p.usage-info-loading .usage-info-load-spinner {
-    margin-right: 10px;
-    font-size: 16px;
   }
 }
 
@@ -503,6 +475,13 @@ $diff-file-header-top: 11px;
 
   > .mr-widget-border-top:first-of-type {
     border-top: 0;
+  }
+}
+
+.reports-widgets-container > .mr-widget-section:last-child {
+  > :last-child {
+    border-bottom-left-radius: calc(var(--gl-border-radius-xl) - 1px);
+    border-bottom-right-radius: calc(var(--gl-border-radius-xl) - 1px);
   }
 }
 
@@ -562,10 +541,6 @@ $diff-file-header-top: 11px;
       align-items: center;
       flex: 1;
     }
-  }
-
-  .mr-widget-icon {
-    font-size: 22px;
   }
 
   .normal {
@@ -649,10 +624,6 @@ $diff-file-header-top: 11px;
       }
     }
 
-    .has-custom-error {
-      display: inline-block;
-    }
-
     @include gl-container-width-down(sm, panel) {
       .btn-grouped {
         float: none;
@@ -670,16 +641,6 @@ $diff-file-header-top: 11px;
         padding: 0;
       }
     }
-
-    &.mr-pipeline-suggest {
-      @apply gl-rounded-base;
-      line-height: 20px;
-      border: 1px solid var(--gl-border-color-default);
-
-      .circle-icon-container {
-        color: var(--gl-border-color-default);
-      }
-    }
   }
 }
 
@@ -693,6 +654,89 @@ $diff-file-header-top: 11px;
     padding-top: $gl-spacing-scale-3;
     padding-bottom: $gl-spacing-scale-3;
     padding-right: $gl-spacing-scale-3;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mr-merge-button-shimmer {
+    --shimmer-thickness: #{$gl-border-size-1};
+    --shimmer-offset: #{$gl-border-size-1};
+    --shimmer-highlight-color: var(--gl-color-neutral-10);
+    --shimmer-color-1: light-dark(
+      var(--gl-color-brand-purple-02p),
+      var(--gl-color-brand-purple-01p)
+    );
+    --shimmer-color-2: var(--gl-color-brand-pink-01g);
+    --shimmer-color-3: light-dark(
+      var(--gl-color-brand-orange-02p),
+      var(--gl-color-brand-orange-01p)
+    );
+    --shimmer-gradient: linear-gradient(
+      160deg,
+      var(--gl-color-alpha-0) 0%,
+      var(--shimmer-highlight-color) 15%,
+      var(--shimmer-color-1) 20%,
+      var(--shimmer-color-2) 25%,
+      var(--shimmer-color-3) 30%,
+      var(--gl-color-alpha-0) 36%,
+      var(--gl-color-alpha-0) 40%,
+      var(--shimmer-highlight-color) 55%,
+      var(--shimmer-color-1) 60%,
+      var(--shimmer-color-2) 65%,
+      var(--shimmer-color-3) 70%,
+      var(--gl-color-alpha-0) 76%,
+      var(--gl-color-alpha-0) 80%,
+      var(--shimmer-highlight-color) 95%,
+      var(--shimmer-color-1) 100%
+    );
+    --shimmer-opacity: 0;
+    z-index: 1;
+    transform-style: preserve-3d;
+
+    &::before,
+    &::after {
+      content: '';
+      @apply gl-pointer-events-none;
+      @apply gl-absolute;
+      background: var(--shimmer-gradient) 15% 15% / 300% 300%;
+      opacity: var(--shimmer-opacity);
+      transition: opacity $gl-transition-duration-medium $gl-easing-out-cubic;
+      animation: mr-merge-button-shimmer 3s linear infinite;
+    }
+
+    // Bloom: a blurred copy pushed behind the buttons' own background.
+    &::before {
+      @apply gl-inset-0;
+      border-radius: var(--gl-action-border-radius);
+      filter: blur(12px);
+      transform: translateZ(-1px);
+      opacity: calc(var(--shimmer-opacity) * 0.9);
+    }
+
+    // Ring: masking out the content box paints only the outline.
+    &::after {
+      inset: calc(-1 * (var(--shimmer-offset) + var(--shimmer-thickness)) + #{$gl-border-size-1});
+      padding: var(--shimmer-thickness);
+      border-radius: calc(
+        var(--gl-action-border-radius) + var(--shimmer-offset) + var(--shimmer-thickness)
+      );
+      mask:
+        linear-gradient(currentColor 0 0) content-box,
+        linear-gradient(currentColor 0 0);
+      mask-composite: exclude;
+    }
+
+    // The ring sits where the focus ring draws, so it steps aside for it.
+    &:hover:not(:focus-within) {
+      --shimmer-opacity: 1;
+    }
+  }
+}
+
+// One loop moves the gradient one band cycle, so the restart is seamless.
+@keyframes mr-merge-button-shimmer {
+  to {
+    background-position: 75% 75%;
   }
 }
 
@@ -722,34 +766,6 @@ $diff-file-header-top: 11px;
     @apply gl-bg-strong;
     cursor: pointer;
   }
-}
-
-.mr-widget-extension-icon::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  opacity: 0.3;
-  border-style: solid;
-  border-width: $gl-border-size-4;
-  border-radius: $gl-border-radius-full;
-
-  width: 24px;
-  height: 24px;
-  transform: translate(-50%, -50%);
-}
-
-.mr-widget-extension-icon::after {
-  content: '';
-  position: absolute;
-  border-radius: $gl-border-radius-full;
-  left: 50%;
-  top: 50%;
-
-  width: 16px;
-  height: 16px;
-  border: 4px solid;
-  transform: translate(-50%, -50%);
 }
 
 .mr-widget-section {
@@ -826,9 +842,7 @@ $diff-file-header-top: 11px;
   .flash-container {
     margin-left: auto;
     margin-right: auto;
-    max-width: $container-xl;
-    padding-left: $gl-spacing-scale-5;
-    padding-right: $gl-spacing-scale-5;
+    max-width: calc(#{$fixed-layout-width} - (var(--container-padding-x) * 2));
   }
 }
 
@@ -868,32 +882,10 @@ $diff-file-header-top: 11px;
   }
 }
 
-.merge-request-notification-toggle {
-  // stylelint-disable-next-line gitlab/no-gl-class
-  .gl-toggle {
-    margin-left: auto;
-  }
-
-  // stylelint-disable-next-line gitlab/no-gl-class
-  .gl-toggle-label {
-    font-weight: $gl-font-weight-normal;
-  }
-}
-
-.memory-graph-container {
-  @apply gl-bg-default;
-  @apply gl-border;
-}
-
 .pending-review-item:not(:last-child)::before {
-  @include vertical-line(20px, 10px);
+  @include vertical-line(20px, 11px);
   height: 100%;
   @apply gl-bg-strong;
-}
-
-.review-comment-icon {
-  min-width: 22px;
-  height: 22px;
 }
 
 .commits ol:not(:last-of-type) {
@@ -958,10 +950,66 @@ $diff-file-header-top: 11px;
   top: calc(#{$calc-application-header-height} + #{$mr-sticky-header-height});
 }
 
-.merge-request-review-drawer .rte-text-box{
+.merge-request-review-drawer .rte-text-box,
+.pending-review-item .note-text,
+.pending-review-item .note-textarea {
   line-height: 1.5;
 }
 
 .reviewers-dropdown.sidebar-reviewer-disabled {
   cursor: not-allowed;
+}
+
+.draft-note {
+  .note-header-info {
+    padding: $gl-spacing-scale-2 $gl-spacing-scale-3;
+  }
+
+  .timeline-content {
+    background-color: var(--timeline-entry-draft-note-background-color) !important;
+    padding: $gl-spacing-scale-2 $gl-spacing-scale-3;
+    margin-left: $gl-spacing-scale-8;
+    @apply gl-rounded-lg;
+  }
+}
+
+.draft-note-referenced-commands p {
+  margin: 0;
+}
+
+
+// Draft notes on diffs on both tabs; draft notes on regular replies on overview tab
+
+.diff-content,
+.card {
+  .draft-note .timeline-content {
+    margin-left: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .draft-note:last-of-type .timeline-content {
+    @apply gl-border-b;
+  }
+}
+
+
+// Draft notes on diffs on changes tab
+
+.files {
+  .draft-note {
+    margin: 0 -1px;
+
+    .timeline-entry-inner {
+      border: 1px solid $orange-400 !important;
+    }
+
+    .timeline-content {
+      border-radius: 0;
+    }
+
+    .timeline-avatar {
+      margin: $gl-spacing-scale-3 0 0 $gl-spacing-scale-5;
+    }
+  }
 }

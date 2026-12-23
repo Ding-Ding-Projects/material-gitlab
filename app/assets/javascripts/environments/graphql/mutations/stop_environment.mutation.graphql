@@ -1,5 +1,6 @@
-mutation stopEnvironment($environment: LocalEnvironment) {
-  stopEnvironmentREST(environment: $environment) @client {
+# @feature_category: continuous_delivery
+mutation stopEnvironment($environment: LocalEnvironment, $force: Boolean) {
+  stopEnvironmentREST(environment: $environment, force: $force) @client {
     errors
   }
 }

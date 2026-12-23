@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ユーザートークンAPI
 ---
 
@@ -34,7 +34,7 @@ title: ユーザートークンAPI
 POST /users/:user_id/personal_access_tokens
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型    | 必須 | 説明 |
 |:-------------|:--------|:---------|:------------|
@@ -95,7 +95,7 @@ curl --request POST \
 POST /user/personal_access_tokens
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型   | 必須 | 説明 |
 |:-------------|:-------|:---------|:------------|
@@ -146,7 +146,7 @@ curl --request POST \
 GET /users/:user_id/impersonation_tokens
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -210,7 +210,7 @@ curl --request GET \
 GET /users/:user_id/impersonation_tokens/:impersonation_token_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                | 型    | 必須 | 説明 |
 |:-------------------------|:--------|:---------|:------------|
@@ -258,7 +258,7 @@ curl --request GET \
 POST /users/:user_id/impersonation_tokens
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型    | 必須 | 説明 |
 |:-------------|:--------|:---------|:------------|
@@ -310,7 +310,7 @@ curl --request POST \
 DELETE /users/:user_id/impersonation_tokens/:impersonation_token_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                | 型    | 必須 | 説明 |
 |:-------------------------|:--------|:---------|:------------|

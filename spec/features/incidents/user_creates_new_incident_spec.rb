@@ -31,7 +31,7 @@ RSpec.describe 'Incident Management index', :js, feature_category: :incident_man
     let(:user) { guest }
 
     it 'does not show new incident button' do
-      expect(page).not_to have_selector('.create-incident-button')
+      expect(page).to have_no_css('.create-incident-button')
     end
   end
 end

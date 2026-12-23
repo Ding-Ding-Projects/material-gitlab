@@ -16,7 +16,7 @@ describe('FileBrowser', () => {
 
   const createComponent = (props = {}) => {
     wrapper = shallowMount(FileBrowser, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: props,
     });
   };
@@ -78,9 +78,14 @@ describe('FileBrowser', () => {
       expect(findTree().props('linkedFilePath')).toBe('path/to/file.txt');
     });
 
-    it('passes null when linkedFilePath is not provided', () => {
-      createComponent();
-      expect(findTree().props('linkedFilePath')).toBeNull();
+    describe('when linkedFilePath is not provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('passes null', () => {
+        expect(findTree().props('linkedFilePath')).toBeNull();
+      });
     });
   });
 
@@ -92,12 +97,11 @@ describe('FileBrowser', () => {
       ];
     });
 
-    it('reflects the clicked file when not in single-file mode', async () => {
+    it('highlights no file in multi-file mode', async () => {
       useDiffsView().singleFileMode = false;
       createComponent();
-      expect(findTree().props('currentDiffFileId')).toBe('');
       await findTree().vm.$emit('click-file', { fileHash: 'second' });
-      expect(findTree().props('currentDiffFileId')).toBe('second');
+      expect(findTree().props('currentDiffFileId')).toBe(null);
     });
 
     describe('in single-file mode', () => {
@@ -113,7 +117,7 @@ describe('FileBrowser', () => {
         expect(findTree().props('currentDiffFileId')).toBe('first');
       });
 
-      it('updates the highlight when navigating to the next file', async () => {
+      it('updates the highlight on navigating to the next file', async () => {
         useDiffsView().currentFileIndex = 0;
         createComponent();
         expect(findTree().props('currentDiffFileId')).toBe('first');
@@ -122,10 +126,10 @@ describe('FileBrowser', () => {
         expect(findTree().props('currentDiffFileId')).toBe('second');
       });
 
-      it('falls back to empty string for an out-of-range index', () => {
+      it('falls back to null for an out-of-range index', () => {
         useDiffsView().currentFileIndex = 5;
         createComponent();
-        expect(findTree().props('currentDiffFileId')).toBe('');
+        expect(findTree().props('currentDiffFileId')).toBe(null);
       });
     });
   });

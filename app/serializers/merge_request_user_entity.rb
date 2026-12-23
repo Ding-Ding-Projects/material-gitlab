@@ -12,8 +12,8 @@ class MergeRequestUserEntity < ::API::Entities::UserBasic
     options[:merge_request]&.can_be_merged_by?(reviewer)
   end
 
-  expose :can_update_merge_request do |reviewer, options|
-    request.current_user&.can?(:update_merge_request, options[:merge_request])
+  expose :can_update_merge_request do |_reviewer, options|
+    Ability.allowed?(request.current_user, :update_merge_request, options[:merge_request])
   end
 
   expose :reviewed, if: satisfies(:present?, :allows_reviewers?) do |user, options|
@@ -26,7 +26,7 @@ class MergeRequestUserEntity < ::API::Entities::UserBasic
     options[:merge_request].approvals.any? { |app| app.user_id == user.id }
   end
 
-  expose :suggested, if: satisfies(:present?) do |user, options|
+  expose :suggested, if: satisfies(:present?) do |_user, options|
     options[:suggested]
   end
 end

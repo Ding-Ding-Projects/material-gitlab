@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe EventForward::EventForwardController, feature_category: :product_analytics do
+RSpec.describe EventForward::EventForwardController, feature_category: :application_instrumentation do
   let(:tracker) { instance_double(Gitlab::Tracking::Destinations::Snowplow) }
   let(:event_eligibility_checker) { instance_double(Gitlab::Tracking::EventEligibilityChecker) }
   let(:logger) { instance_double(Logger) }
@@ -42,27 +42,7 @@ RSpec.describe EventForward::EventForwardController, feature_category: :product_
       end
     end
 
-    context 'when instance type is dedicated' do
-      before do
-        stub_application_setting(gitlab_dedicated_instance?: true)
-      end
-
-      it 'forwards each event to the Snowplow tracker with updated app_id' do
-        payload['data'].each do |event|
-          expected_event = event.merge('aid' => "#{event['aid']}_dedicated")
-
-          expect(tracker).to receive(:emit_event_payload).with(expected_event)
-        end
-
-        request
-      end
-    end
-
     context 'when instance type is self-managed' do
-      before do
-        stub_application_setting(gitlab_dedicated_instance?: false)
-      end
-
       it 'forwards each event to the Snowplow tracker with updated app_id' do
         payload['data'].each do |event|
           expected_event = event.merge('aid' => "#{event['aid']}_sm")
@@ -91,11 +71,10 @@ RSpec.describe EventForward::EventForwardController, feature_category: :product_
       before do
         allow(event_eligibility_checker).to receive(:eligible?).with("event_1", "app_id_1").and_return(true)
         allow(event_eligibility_checker).to receive(:eligible?).with("event_2", "app_id_2").and_return(false)
-        stub_application_setting(gitlab_dedicated_instance?: true)
       end
 
       it 'forwards only eligible events to the Snowplow tracker with updated app_id' do
-        expected_event = event_1.merge('aid' => 'app_id_1_dedicated')
+        expected_event = event_1.merge('aid' => 'app_id_1_sm')
 
         expect(tracker).to receive(:emit_event_payload).with(expected_event)
         expect(tracker).not_to receive(:emit_event_payload).with(event_2)
@@ -258,41 +237,220 @@ RSpec.describe EventForward::EventForwardController, feature_category: :product_
         end
       end
 
-      context 'when event already has gitlab_standard context' do
+      context 'when event already has a gitlab_standard context of the current version' do
+        let(:client_identity) { { 'user_id' => 1, 'global_user_id' => 'client-supplied' } }
         let(:existing_standard_cx) do
           Base64.strict_encode64(Gitlab::Json.dump(
             'schema' => 'iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-1',
-            'data' => [{ 'schema' => Gitlab::Tracking::StandardContext::GITLAB_STANDARD_SCHEMA_URL, 'data' => {} }]
+            'data' => [
+              { 'schema' => Gitlab::Tracking::StandardContext::GITLAB_STANDARD_SCHEMA_URL, 'data' => client_identity }
+            ]
           ))
         end
 
         let(:event_1) { { 'se_ac' => 'event_1', 'aid' => 'app_id_1', 'cx' => existing_standard_cx } }
 
-        it 'does not inject a duplicate gitlab_standard context' do
-          expect(tracker).to receive(:emit_event_payload).at_least(:once) do |event|
-            cx = Gitlab::Json.safe_parse(Base64.decode64(event['cx']))
-            standard_entries = cx['data'].select do |c|
-              c['schema'] == Gitlab::Tracking::StandardContext::GITLAB_STANDARD_SCHEMA_URL
-            end
+        it 'replaces it with the server context, so the client cannot supply its own identity' do
+          payload['data'] = [event_1]
 
-            expect(standard_entries.count).to eq(1)
+          expect(tracker).to receive(:emit_event_payload).once do |event|
+            cx = Gitlab::Json.safe_parse(Base64.decode64(event['cx']))
+
+            expect(cx['data']).to contain_exactly(hash_including(
+              'schema' => Gitlab::Tracking::StandardContext::GITLAB_STANDARD_SCHEMA_URL,
+              'data' => hash_including('user_id' => nil, 'global_user_id' => nil)
+            ))
           end
 
           request
         end
       end
 
-      context 'when event cx contains invalid JSON' do
-        let(:event_1) do
-          { 'se_ac' => 'event_1', 'aid' => 'app_id_1', 'cx' => Base64.strict_encode64('not valid json {{{') }
+      context 'when event cx cannot be read' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:case_name, :cx) do
+          'invalid base64'                        | 'not base64!'
+          'invalid JSON'                          | Base64.strict_encode64('not valid json {{{')
+          'JSON without a context list'           | Base64.strict_encode64('[]')
+          'a number instead of a string'          | 12345
+          'a context that is not an object'       | Base64.strict_encode64('{"data":[1]}')
+          'a context whose data is not an object' | Base64.strict_encode64('{"data":[{"schema":"x","data":"y"}]}')
         end
 
-        it 'still forwards the event and returns ok' do
-          expect(tracker).to receive(:emit_event_payload).at_least(:once)
+        with_them do
+          let(:event_1) { { 'se_ac' => 'event_1', 'aid' => 'app_id_1', 'cx' => cx } }
+
+          it 'forwards the event with its cx unchanged' do
+            payload['data'] = [event_1]
+
+            expect(tracker).to receive(:emit_event_payload).with(hash_including('cx' => cx))
+
+            request
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+      end
+
+      context 'when event cx holds client contexts' do
+        using RSpec::Parameterized::TableSyntax
+
+        # A run of '?' encodes to '_' in URL-safe base64 and to '/' in standard base64.
+        let(:client_extra) { { 'timestamp' => '1794098835061', 'label' => '????????' } }
+        let(:client_standard_context) do
+          {
+            'schema' => 'iglu:com.gitlab/gitlab_standard/jsonschema/1-1-1',
+            'data' => { 'source' => 'gl-visual-studio-extension', 'user_id' => 1234567, 'extra' => client_extra }
+          }
+        end
+
+        let(:ide_context) do
+          {
+            'schema' => 'iglu:com.gitlab/ide_extension_version/jsonschema/1-1-0',
+            'data' => { 'ide_name' => 'Microsoft Visual Studio', 'extension_name' => 'gl-visual-studio-extension' }
+          }
+        end
+
+        let(:client_cx) do
+          json = Gitlab::Json.dump(
+            'schema' => 'iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-1',
+            'data' => [client_standard_context, ide_context]
+          )
+
+          urlsafe ? Base64.urlsafe_encode64(json, padding: false) : Base64.strict_encode64(json)
+        end
+
+        let(:event_1) { { 'se_ac' => 'event_1', 'aid' => 'app_id_1', 'cx' => client_cx } }
+
+        before do
+          payload['data'] = [event_1]
+        end
+
+        # Snowplow trackers, such as @snowplow/tracker-core, write URL-safe base64 without padding.
+        where(:case_name, :urlsafe) do
+          'URL-safe without padding' | true
+          'standard with padding'    | false
+        end
+
+        with_them do
+          it 'keeps the client contexts' do
+            expect(tracker).to receive(:emit_event_payload).once do |event|
+              cx = Gitlab::Json.safe_parse(Base64.decode64(event['cx']))
+
+              expect(cx['data']).to include(ide_context)
+            end
+
+            request
+          end
+
+          it 'replaces the client gitlab_standard context with the server one, keeping its source and extra' do
+            expect(tracker).to receive(:emit_event_payload).once do |event|
+              cx = Gitlab::Json.safe_parse(Base64.decode64(event['cx']))
+              standard_contexts = cx['data'].select { |c| c['schema'].include?('/gitlab_standard/') }
+
+              expect(standard_contexts).to contain_exactly(hash_including(
+                'schema' => Gitlab::Tracking::StandardContext::GITLAB_STANDARD_SCHEMA_URL,
+                'data' => hash_including(
+                  'source' => 'gl-visual-studio-extension', 'user_id' => nil, 'extra' => client_extra
+                )
+              ))
+            end
+
+            request
+          end
+        end
+      end
+
+      context 'when the client gitlab_standard context carries an install_id' do
+        # The Duo CLI sends its per-install UUID as a first-class field (gitlab_standard 1-1-10),
+        # never inside `extra`: the Snowplow pseudonymization Lambda transforms first-class
+        # attributes only, so an ID in `extra` would reach the warehouse raw.
+        let(:install_id) { '7f0a6b52-3c1d-4c4e-9a52-1f2b3c4d5e6f' }
+
+        let(:client_standard_context) do
+          {
+            'schema' => 'iglu:com.gitlab/gitlab_standard/jsonschema/1-1-10',
+            'data' => {
+              'source' => 'Duo CLI',
+              'install_id' => install_id,
+              'extra' => { 'install_created_at' => '2026-12-01T00:00:00.000Z' }
+            }
+          }
+        end
+
+        let(:client_cx) do
+          Base64.urlsafe_encode64(Gitlab::Json.dump(
+            'schema' => 'iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-1',
+            'data' => [client_standard_context]
+          ), padding: false)
+        end
+
+        let(:event_1) { { 'se_ac' => 'event_1', 'aid' => 'app_id_1', 'cx' => client_cx } }
+
+        it 'carries the install_id into the enriched server context' do
+          payload['data'] = [event_1]
+
+          expect(tracker).to receive(:emit_event_payload).once do |event|
+            cx = Gitlab::Json.safe_parse(Base64.decode64(event['cx']))
+            standard_contexts = cx['data'].select { |c| c['schema'].include?('/gitlab_standard/') }
+
+            expect(standard_contexts).to contain_exactly(hash_including(
+              'schema' => Gitlab::Tracking::StandardContext::GITLAB_STANDARD_SCHEMA_URL,
+              'data' => hash_including(
+                'install_id' => install_id,
+                'source' => 'Duo CLI',
+                'user_id' => nil,
+                'extra' => { 'install_created_at' => '2026-12-01T00:00:00.000Z' }
+              )
+            ))
+          end
 
           request
+        end
 
-          expect(response).to have_gitlab_http_status(:ok)
+        context 'when the install_id is not a UUID but fits the schema' do
+          let(:install_id) { 'a' * 64 }
+
+          it 'carries it through, the format is up to the client' do
+            payload['data'] = [event_1]
+
+            expect(tracker).to receive(:emit_event_payload).once do |event|
+              cx = Gitlab::Json.safe_parse(Base64.decode64(event['cx']))
+              standard = cx['data'].find { |c| c['schema'].include?('/gitlab_standard/') }
+
+              expect(standard['data']).to include('install_id' => install_id)
+            end
+
+            request
+          end
+        end
+
+        context 'when the install_id does not fit the schema' do
+          using RSpec::Parameterized::TableSyntax
+
+          where(:case_name, :invalid_install_id) do
+            'longer than 64 characters' | ('a' * 65)
+            'not a string'              | 12345
+          end
+
+          with_them do
+            let(:install_id) { invalid_install_id }
+
+            it 'drops the install_id and still forwards the event' do
+              payload['data'] = [event_1]
+
+              expect(tracker).to receive(:emit_event_payload).once do |event|
+                cx = Gitlab::Json.safe_parse(Base64.decode64(event['cx']))
+                standard = cx['data'].find { |c| c['schema'].include?('/gitlab_standard/') }
+
+                expect(standard['data']).not_to have_key('install_id')
+                expect(standard['data']).to include('source' => 'Duo CLI')
+              end
+
+              request
+            end
+          end
         end
       end
 
@@ -326,8 +484,9 @@ RSpec.describe EventForward::EventForwardController, feature_category: :product_
 
     describe 'context validation' do
       let(:validator) { instance_double(Gitlab::Tracking::Destinations::SnowplowContextValidator) }
-      let(:context_data) { [{ 'schema' => 'iglu:com.gitlab/test/jsonschema/1-0-0', 'data' => { 'key' => 'value' } }] }
-      let(:encoded_context) { Base64.encode64({ 'data' => context_data }.to_json) }
+      # A run of '?' encodes to '_' in URL-safe base64, as Snowplow trackers write it.
+      let(:context_data) { [{ 'schema' => 'iglu:com.gitlab/test/jsonschema/1-0-0', 'data' => { 'key' => '?????' } }] }
+      let(:encoded_context) { Base64.urlsafe_encode64({ 'data' => context_data }.to_json, padding: false) }
       let(:event_with_context) { { 'se_ac' => 'event_1', 'aid' => 'app_id_1', 'cx' => encoded_context } }
 
       before do
@@ -384,6 +543,19 @@ RSpec.describe EventForward::EventForwardController, feature_category: :product_
           request
         end
       end
+    end
+  end
+
+  describe 'session persistence' do
+    # Asserted through the request options rather than a Set-Cookie or Redis side effect: an
+    # unchanged session is also left alone by write throttling, so an observable effect would
+    # not distinguish the two. Telemetry beacons must not refresh the session, or a page
+    # pinging on a heartbeat would keep it alive and defeat inactivity-based session expiry.
+    it 'forwards events without committing (extending) the session', :aggregate_failures do
+      post event_forwarding_path, params: payload, as: :json
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(request.session_options[:skip]).to be(true)
     end
   end
 end

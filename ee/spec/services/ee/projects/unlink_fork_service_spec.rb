@@ -40,7 +40,7 @@ RSpec.describe Projects::UnlinkForkService, :use_clean_rails_memory_store_cachin
       })
     end
 
-    it 'calls process bookeeping service' do
+    it 'calls process bookkeeping service' do
       expect(::Elastic::ProcessBookkeepingService).to receive(:track!).with(forked_project).once
       service.execute
     end
@@ -86,7 +86,7 @@ RSpec.describe Projects::UnlinkForkService, :use_clean_rails_memory_store_cachin
       expect { service.execute }.not_to change { AuditEventReader.count }
     end
 
-    it 'does not call process bookeeping service' do
+    it 'does not call process bookkeeping service' do
       service.execute
       expect(::Elastic::ProcessBookkeepingService).not_to receive(:track!)
     end

@@ -43,7 +43,7 @@ Additional points to pay attention to relate to [GitLab Runners](../runners/_ind
 
 - Availability of the runners and the resources they are provisioned with.
   If you use GitLab-hosted runners, choose a
-  [machine type](../runners/hosted_runners/linux.md#machine-types-available-for-linux---x86-64)
+  [machine type](../runners/hosted_runners/linux.md#machine-types-available-for-linux-x86-64)
   sized for the job instead of over-provisioning or under-provisioning.
 - Build dependencies, their installation time, and storage space requirements.
 - [Container image size](#docker-images).
@@ -272,6 +272,6 @@ identify recurring problems with CI pipeline efficiency.
 
 ### Related topics
 
-- [CI expert agent](../../user/duo_agent_platform/agents/foundational_agents/ci_expert_agent.md)
+- [CI expert agent](../../topics/build_your_application/ci_expert_agent.md)
 - [CI/CD analytics](../../user/analytics/ci_cd_analytics.md)
-- [Building dashboards for operational visibility](https://aws.amazon.com/builders-library/building-dashboards-for-operational-visibility/)
+- [Building dashboards for operational visibility](https://builder.aws.com/content/3Ev2iw3R3ahQOM8BT4OUR0WP51z/building-dashboards-for-operational-visibility)

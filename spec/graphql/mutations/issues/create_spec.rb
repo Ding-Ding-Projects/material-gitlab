@@ -45,26 +45,26 @@ RSpec.describe Mutations::Issues::Create, feature_category: :api do
   let(:query) { GraphQL::Query.new(empty_schema, document: nil, context: {}, variables: {}) }
   let(:context) { GraphQL::Query::Context.new(query: query, values: { current_user: user }) }
   let(:mutation) { described_class.new(object: nil, context: context, field: nil) }
-  let(:mutated_issue) { subject[:issue] }
 
   specify { expect(described_class).to require_graphql_authorizations(:create_issue) }
 
   describe '#resolve' do
-    before do
-      stub_licensed_features(multiple_issue_assignees: false, issue_weights: false)
+    before_all do
       project.add_guest(assignee1)
       project.add_guest(assignee2)
     end
 
-    def resolve
-      mutation.resolve(**mutation_params)
+    before do
+      stub_licensed_features(multiple_issue_assignees: false, issue_weights: false)
     end
 
-    subject { resolve }
+    subject(:execute) { mutation.resolve(**mutation_params) }
+
+    let(:mutated_issue) { execute[:issue] }
 
     context 'when the user does not have permission to create an issue' do
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { execute }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -73,13 +73,13 @@ RSpec.describe Mutations::Issues::Create, feature_category: :api do
         allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
         project.add_developer(user)
 
-        expect { resolve }.to raise_error(RateLimitedService::RateLimitedError, _('This endpoint has been requested too many times. Try again later.'))
+        expect { execute }.to raise_error(RateLimitedService::RateLimitedError, _('This endpoint has been requested too many times. Try again later.'))
       end
     end
 
     context 'when the user can create an issue' do
       context 'when creating an issue a developer' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 

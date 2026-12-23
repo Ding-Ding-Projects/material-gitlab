@@ -28,7 +28,7 @@ RSpec.shared_examples_for 'credentials inventory personal access tokens' do
     end
 
     it 'has an expiry icon' do
-      expect(first_row).to have_selector('[data-testid="expiry-date-icon"]')
+      expect(first_row).to have_css('[data-testid="expiry-date-icon"]')
     end
 
     # `SELECT 1/LIMIT 1` query is less performant than the actual query.
@@ -63,7 +63,7 @@ RSpec.shared_examples_for 'credentials inventory personal access tokens' do
 
     it 'shows the details with a revoked date', :aggregate_failures do
       expect(first_row.text).to include('2020-06-22')
-      expect(first_row).not_to have_selector('a.btn', text: 'Revoke')
+      expect(first_row).to have_no_css('a.btn', text: 'Revoke')
     end
   end
 end
@@ -94,7 +94,7 @@ RSpec.shared_examples_for 'credentials inventory SSH keys' do
     end
 
     it 'shows the delete button' do
-      expect(first_row).to have_selector('.js-confirm-modal-button', text: _('Delete'))
+      expect(first_row).to have_css('.js-confirm-modal-button', text: _('Delete'))
     end
 
     context 'and the user clicks the delete button', :js do
@@ -133,7 +133,7 @@ RSpec.shared_examples_for 'credentials inventory SSH keys' do
     end
 
     it 'has an expiry icon' do
-      expect(first_row).to have_selector('[data-testid="expiry-date-icon"]')
+      expect(first_row).to have_css('[data-testid="expiry-date-icon"]')
     end
   end
 end

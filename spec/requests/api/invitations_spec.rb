@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Invitations, feature_category: :user_profile do
+RSpec.describe API::Invitations, :clean_gitlab_redis_rate_limiting, feature_category: :user_profile do
   let_it_be(:maintainer) { create(:user, username: 'maintainer_user') }
   let_it_be(:maintainer2) { create(:user, username: 'user-with-maintainer-role') }
   let_it_be(:developer) { create(:user) }
@@ -13,17 +13,14 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
   let(:email2) { 'email2@example.com' }
 
   let_it_be_with_reload(:project) do
-    create(:project, :public, creator_id: maintainer.id, namespace: maintainer.namespace) do |project|
-      project.add_developer(developer)
-      project.add_maintainer(maintainer)
+    create(:project, :public, creator_id: maintainer.id, namespace: maintainer.namespace,
+      developers: developer, maintainers: maintainer) do |project|
       project.request_access(access_requester)
     end
   end
 
   let_it_be_with_reload(:group) do
-    create(:group, :public) do |group|
-      group.add_developer(developer)
-      group.add_owner(maintainer)
+    create(:group, :public, developers: developer, owners: maintainer) do |group|
       group.request_access(access_requester)
     end
   end
@@ -215,11 +212,10 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
 
       context 'access levels' do
         it 'does not create the member if group level is higher' do
-          parent = create(:group)
+          parent = create(:group, developers: stranger)
 
           group.update!(parent: parent)
           project.update!(group: group)
-          parent.add_developer(stranger)
 
           post invitations_url(source, maintainer),
             params: { email: stranger.email, access_level: Member::REPORTER }
@@ -230,11 +226,10 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
         end
 
         it 'creates the member if group level is lower' do
-          parent = create(:group)
+          parent = create(:group, developers: stranger)
 
           group.update!(parent: parent)
           project.update!(group: group)
-          parent.add_developer(stranger)
 
           post invitations_url(source, maintainer),
             params: { email: stranger.email, access_level: Member::MAINTAINER }
@@ -307,8 +302,7 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
         let_it_be(:project_bot) { create(:user, :project_bot) }
 
         before do
-          unrelated_project = create(:project)
-          unrelated_project.add_maintainer(project_bot)
+          create(:project, maintainers: project_bot)
         end
 
         it 'returns error' do
@@ -420,6 +414,46 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
           end
         end
       end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :member_add_update, use_second_scope: false do
+        let(:current_user) { maintainer }
+
+        define_method(:request) do
+          post invitations_url(source, maintainer),
+            params: { email: email, access_level: Member::DEVELOPER }
+        end
+      end
+
+      it 'charges one unit per invited member' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+          .with(anything, maintainer, :member_add_update, hash_including(cost: 2))
+          .and_return(false)
+
+        post invitations_url(source, maintainer),
+          params: { email: "#{email},second-invite@example.com", access_level: Member::DEVELOPER }
+      end
+
+      context 'when the member_mutation_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(member_mutation_rate_limit: false)
+        end
+
+        it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting do
+          rate_limit_state = []
+          allow(Gitlab::Instrumentation::RateLimitState)
+            .to receive(:track).and_wrap_original do |original, *args|
+            original.call(*args)
+            rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+          end
+
+          post invitations_url(source, maintainer),
+            params: { email: email, access_level: Member::DEVELOPER }
+
+          expect(rate_limit_state)
+            .to include('applimiter_member_add_update:limit_member_adds_and_updates_by_source_user_log:allow')
+        end
+      end
     end
   end
 
@@ -455,7 +489,7 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
 
       users = create_list(:user, 5)
 
-      unresolved_n_plus_ones = 138 # 54 for 1 vs 190 for 5 - currently there are 34 queries added per user, preloading approval_policy_rules adds 2 queries
+      unresolved_n_plus_ones = 142 # 54 for 1 vs 190 for 5 - currently there are 34 queries added per user, preloading approval_policy_rules adds 2 queries, and the shared write path takes one advisory lock per user
 
       expect do
         post invitations_url(project, maintainer), params: { user_id: users.map(&:id).join(','), access_level: Member::DEVELOPER }
@@ -481,7 +515,7 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
       emails = 'email3@example.com,email4@example.com,email5@example.com,email6@example.com,email7@example.com,' \
         'EMAIL8@EXamPle.com'
 
-      unresolved_n_plus_ones = 88 # currently there are 10 queries added per email, checking if we should dispatch AuthorizationsAddedEvent makes 1 query per event (3 events dispatched), preloading approval_policy_rules adds 2 queries
+      unresolved_n_plus_ones = 91 # currently there are 10 queries added per email, checking if we should dispatch AuthorizationsAddedEvent makes 1 query per event (3 events dispatched), preloading approval_policy_rules adds 2 queries, and the shared write path takes one advisory lock per matched user
 
       expect do
         post invitations_url(project, maintainer), params: { email: emails, access_level: Member::DEVELOPER }
@@ -503,7 +537,9 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
 
       emails = 'email3@example.com,email4@example.com,email5@example.com,email6@example.com,email7@example.com'
 
-      unresolved_n_plus_ones = 36 # currently there are 9 queries added per email
+      # currently there are 10 queries added per email, 1 of them the member-creation lock (lock_member_creation),
+      # until the unique index replaces it: https://gitlab.com/gitlab-org/gitlab/-/work_items/565352
+      unresolved_n_plus_ones = 40
 
       expect do
         post invitations_url(group, maintainer), params: { email: emails, access_level: Member::DEVELOPER }
@@ -833,6 +869,36 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
           end
         end
       end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :member_add_update, use_second_scope: false do
+        let(:current_user) { maintainer }
+
+        define_method(:request) do
+          put update_api(source, maintainer, invite.invite_email),
+            params: { access_level: Member::MAINTAINER }
+        end
+      end
+
+      context 'when the member_mutation_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(member_mutation_rate_limit: false)
+        end
+
+        it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting do
+          rate_limit_state = []
+          allow(Gitlab::Instrumentation::RateLimitState)
+            .to receive(:track).and_wrap_original do |original, *args|
+            original.call(*args)
+            rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+          end
+
+          put update_api(source, maintainer, invite.invite_email),
+            params: { access_level: Member::MAINTAINER }
+
+          expect(rate_limit_state)
+            .to include('applimiter_member_add_update:limit_member_adds_and_updates_by_source_user_log:allow')
+        end
+      end
     end
   end
 
@@ -846,6 +912,176 @@ RSpec.describe API::Invitations, feature_category: :user_profile do
       let(:request) do
         put api("/projects/#{source.id}/invitations/#{invite.invite_email}", personal_access_token: pat),
           params: { access_level: Member::MAINTAINER }
+      end
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :member_add_update, use_second_scope: false do
+      let(:current_user) { maintainer }
+
+      define_method(:request) do
+        put api("/projects/#{source.id}/invitations/#{invite.invite_email}", maintainer),
+          params: { access_level: Member::MAINTAINER }
+      end
+    end
+
+    context 'when the member_mutation_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(member_mutation_rate_limit: false)
+      end
+
+      it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting do
+        rate_limit_state = []
+        allow(Gitlab::Instrumentation::RateLimitState)
+          .to receive(:track).and_wrap_original do |original, *args|
+          original.call(*args)
+          rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+        end
+
+        put api("/projects/#{source.id}/invitations/#{invite.invite_email}", maintainer),
+          params: { access_level: Member::MAINTAINER }
+
+        expect(rate_limit_state)
+          .to include('applimiter_member_add_update:limit_member_adds_and_updates_by_source_user_log:allow')
+      end
+    end
+  end
+
+  describe 'project invitation permissions' do
+    let!(:invite) { invite_member_by_email(project, 'project', email, maintainer) }
+
+    def invitation_url
+      api("/projects/#{project.id}/invitations/#{invite.invite_email}", maintainer)
+    end
+
+    context 'when the permission for the action is denied' do
+      before do
+        stub_ability(maintainer, project, permission => false)
+      end
+
+      context 'when listing without read_project_member_invite' do
+        let(:permission) { :read_project_member_invite }
+
+        it 'returns 403' do
+          get invitations_url(project, maintainer)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when updating without update_project_member' do
+        let(:permission) { :update_project_member }
+
+        it 'returns 403' do
+          put invitation_url, params: { access_level: Member::MAINTAINER }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when deleting without delete_project_member' do
+        let(:permission) { :delete_project_member }
+
+        it 'returns 403' do
+          delete invitation_url
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(invite.reload).to be_persisted
+        end
+      end
+    end
+
+    context 'when the project is archived' do
+      before do
+        project.update!(archived: true)
+      end
+
+      it 'does not list invitations' do
+        get invitations_url(project, maintainer)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'does not update an invitation' do
+        put invitation_url, params: { access_level: Member::MAINTAINER }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'deletes an invitation' do
+        delete invitation_url
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect { invite.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+  end
+
+  describe 'group invitation permissions' do
+    let!(:invite) { invite_member_by_email(group, 'group', email, maintainer) }
+
+    def invitation_url
+      api("/groups/#{group.id}/invitations/#{invite.invite_email}", maintainer)
+    end
+
+    context 'when the permission for the action is denied' do
+      before do
+        stub_ability(maintainer, group, permission => false)
+      end
+
+      context 'when listing without read_group_member_invite' do
+        let(:permission) { :read_group_member_invite }
+
+        it 'returns 403' do
+          get invitations_url(group, maintainer)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when updating without update_group_member' do
+        let(:permission) { :update_group_member }
+
+        it 'returns 403' do
+          put invitation_url, params: { access_level: Member::MAINTAINER }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when deleting without delete_group_member' do
+        let(:permission) { :delete_group_member }
+
+        it 'returns 403' do
+          delete invitation_url
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(invite.reload).to be_persisted
+        end
+      end
+    end
+
+    context 'when the group is archived' do
+      before do
+        group.namespace_settings.update!(archived: true)
+      end
+
+      it 'does not list invitations' do
+        get invitations_url(group, maintainer)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'does not update an invitation' do
+        put invitation_url, params: { access_level: Member::MAINTAINER }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'deletes an invitation' do
+        delete invitation_url
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect { invite.reload }.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
   end

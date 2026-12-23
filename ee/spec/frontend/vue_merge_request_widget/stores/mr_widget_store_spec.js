@@ -4,7 +4,7 @@ import mockData from 'ee_jest/vue_merge_request_widget/mock_data';
 
 import { convertToCamelCase } from '~/lib/utils/text_utility';
 import { stateKey } from '~/vue_merge_request_widget/stores/state_maps';
-import { MWCP_MERGE_STRATEGY, DETAILED_MERGE_STATUS } from '~/vue_merge_request_widget/constants';
+import { MWCP_MERGE_STRATEGY } from '~/vue_merge_request_widget/constants';
 
 describe('MergeRequestStore', () => {
   let store;
@@ -14,31 +14,69 @@ describe('MergeRequestStore', () => {
   });
 
   describe('isNothingToMergeState', () => {
-    it('returns true when nothingToMerge', () => {
-      store.state = stateKey.nothingToMerge;
+    describe('when nothingToMerge', () => {
+      beforeEach(() => {
+        store.state = stateKey.nothingToMerge;
+      });
 
-      expect(store.isNothingToMergeState).toEqual(true);
+      it('returns true', () => {
+        expect(store.isNothingToMergeState).toEqual(true);
+      });
     });
 
-    it('returns false when not nothingToMerge', () => {
-      store.state = 'state';
+    describe('when not nothingToMerge', () => {
+      beforeEach(() => {
+        store.state = 'state';
+      });
 
-      expect(store.isNothingToMergeState).toEqual(false);
+      it('returns false', () => {
+        expect(store.isNothingToMergeState).toEqual(false);
+      });
     });
   });
 
   describe('setData', () => {
     describe('mergePipelinesEnabled', () => {
-      it('should set mergePipelinesEnabled = true when merge_pipelines_enabled is true', () => {
-        store.setData({ ...mockData, merge_pipelines_enabled: true });
+      describe('when merge_pipelines_enabled is true', () => {
+        beforeEach(() => {
+          store.setData({ ...mockData, merge_pipelines_enabled: true });
+        });
 
-        expect(store.mergePipelinesEnabled).toBe(true);
+        it('should set mergePipelinesEnabled = true', () => {
+          expect(store.mergePipelinesEnabled).toBe(true);
+        });
       });
 
-      it('should set mergePipelinesEnabled = false when merge_pipelines_enabled is not provided', () => {
-        store.setData({ ...mockData, merge_pipelines_enabled: undefined });
+      describe('when merge_pipelines_enabled is not provided', () => {
+        beforeEach(() => {
+          store.setData({ ...mockData, merge_pipelines_enabled: undefined });
+        });
 
-        expect(store.mergePipelinesEnabled).toBe(false);
+        it('should set mergePipelinesEnabled = false', () => {
+          expect(store.mergePipelinesEnabled).toBe(false);
+        });
+      });
+    });
+  });
+
+  describe('hasRelatedPipelineSecurityReports', () => {
+    describe('when has_related_pipeline_security_reports is true', () => {
+      beforeEach(() => {
+        store.setData({ ...mockData, has_related_pipeline_security_reports: true });
+      });
+
+      it('is true', () => {
+        expect(store.hasRelatedPipelineSecurityReports).toBe(true);
+      });
+    });
+
+    describe('when has_related_pipeline_security_reports is not provided', () => {
+      beforeEach(() => {
+        store.setData({ ...mockData, has_related_pipeline_security_reports: undefined });
+      });
+
+      it('is false', () => {
+        expect(store.hasRelatedPipelineSecurityReports).toBe(false);
       });
     });
   });
@@ -67,22 +105,22 @@ describe('MergeRequestStore', () => {
   });
 
   describe('setGraphqlSubscriptionData', () => {
+    const { mergeRequest } = getStateQueryResponse.data.project;
+
     it('sets mergeTrainsCount', () => {
       store.setGraphqlSubscriptionData({
-        mergeRequest: {
-          project: {
-            mergeTrains: {
-              nodes: [
-                {
-                  cars: {
-                    count: 2,
-                  },
+        ...mergeRequest,
+        project: {
+          mergeTrains: {
+            nodes: [
+              {
+                cars: {
+                  count: 2,
                 },
-              ],
-            },
+              },
+            ],
           },
         },
-        mergeTrainsCount: 2,
       });
 
       expect(store.mergeTrainsCount).toBe(2);
@@ -90,18 +128,15 @@ describe('MergeRequestStore', () => {
   });
 
   describe('setPaths', () => {
-    it.each(['discover_project_security_path', 'saml_approval_path'])(
-      'should set %s path',
-      (property) => {
-        // Ensure something is set in the mock data
-        expect(property in mockData).toBe(true);
-        const expectedValue = mockData[property];
+    it.each(['saml_approval_path'])('should set %s path', (property) => {
+      // Ensure something is set in the mock data
+      expect(property in mockData).toBe(true);
+      const expectedValue = mockData[property];
 
-        store.setPaths({ ...mockData });
+      store.setPaths({ ...mockData });
 
-        expect(store[convertToCamelCase(property)]).toBe(expectedValue);
-      },
-    );
+      expect(store[convertToCamelCase(property)]).toBe(expectedValue);
+    });
   });
 
   describe('preventMerge', () => {
@@ -109,43 +144,35 @@ describe('MergeRequestStore', () => {
       store.hasApprovalsAvailable = true;
     });
 
-    it('is false when MR is approved', () => {
-      store.setApprovals({ approved: true });
+    describe('when MR is approved', () => {
+      beforeEach(() => {
+        store.setApprovals({ approved: true });
+      });
 
-      expect(store.preventMerge).toBe(false);
+      it('is false', () => {
+        expect(store.preventMerge).toBe(false);
+      });
     });
 
-    it('is true when MR is not approved', () => {
-      store.setApprovals({ approved: false });
+    describe('when MR is not approved', () => {
+      beforeEach(() => {
+        store.setApprovals({ approved: false });
+      });
 
-      expect(store.preventMerge).toBe(true);
+      it('is true', () => {
+        expect(store.preventMerge).toBe(true);
+      });
     });
 
-    it('is false when MR is not approved and preferredAutoMergeStrategy is MWCP', () => {
-      store.setData({ ...mockData, available_auto_merge_strategies: [MWCP_MERGE_STRATEGY] });
+    describe('when MR is not approved and preferredAutoMergeStrategy is MWCP', () => {
+      beforeEach(() => {
+        store.setData({ ...mockData, available_auto_merge_strategies: [MWCP_MERGE_STRATEGY] });
+        store.setApprovals({ approved: false });
+      });
 
-      store.setApprovals({ approved: false });
-
-      expect(store.preventMerge).toBe(false);
-    });
-  });
-
-  describe('hasMergeChecksFailed', () => {
-    it('should be true when detailed merge status is EXTERNAL_STATUS_CHECKS', () => {
-      store.detailedMergeStatus = DETAILED_MERGE_STATUS.EXTERNAL_STATUS_CHECKS;
-
-      expect(store.hasMergeChecksFailed).toBe(true);
-    });
-
-    it('should be false when preferredAutoMergeStrategy is MWCP and MR is not approved', () => {
-      store.hasApprovalsAvailable = true;
-      store.detailedMergeStatus = DETAILED_MERGE_STATUS.NOT_APPROVED;
-
-      store.setData({ ...mockData, available_auto_merge_strategies: [MWCP_MERGE_STRATEGY] });
-
-      store.setApprovals({ isApproved: false, approvalsLeft: 1 });
-
-      expect(store.hasMergeChecksFailed).toBe(false);
+      it('is false', () => {
+        expect(store.preventMerge).toBe(false);
+      });
     });
   });
 });

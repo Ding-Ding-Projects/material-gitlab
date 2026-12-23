@@ -1,4 +1,4 @@
-import Vue from 'vue';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import PasswordRequirementList from 'jh_else_ee/password/components/password_requirement_list.vue';
 
 const initPasswordValidator = ({ allowNoPassword = false } = {}) => {
@@ -15,18 +15,14 @@ const initPasswordValidator = ({ allowNoPassword = false } = {}) => {
     return;
   }
 
-  // eslint-disable-next-line no-new
-  new Vue({
+  initVueApp({
     el,
     name: 'PasswordRequirementListRoot',
-    render(createElement) {
-      return createElement(PasswordRequirementList, {
-        props: {
-          ruleTypes,
-          allowNoPassword,
-          passwordInputElement,
-        },
-      });
+    component: PasswordRequirementList,
+    props: {
+      ruleTypes,
+      allowNoPassword,
+      passwordInputElement,
     },
   });
 };

@@ -58,6 +58,8 @@ module Gitlab
         end
 
         def create_merge_request
+          ::MergeRequests::CreateService.rate_limit!(project: project, current_user: author)
+
           merge_request = build_merge_request
 
           if patch_attachments.any?
@@ -92,10 +94,10 @@ module Gitlab
                      .new(project, author, branch_name: source_branch, patches: patches, start_branch: start_branch)
                      .execute
 
-          if result[:status] != :success
-            message = "Could not apply patches to #{source_branch}:\n#{result[:message]}"
-            raise InvalidAttachment, message
-          end
+          return if result[:status] == :success
+
+          message = "Could not apply patches to #{source_branch}:\n#{result[:message]}"
+          raise InvalidAttachment, message
         end
 
         def remove_patch_attachments

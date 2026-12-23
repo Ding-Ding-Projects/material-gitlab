@@ -13,7 +13,7 @@ import {
   STATUS_NEVER_CONTACTED,
 } from '~/ci/runner/constants';
 
-describe('RunnerTypeBadge', () => {
+describe('RunnerStatusBadge', () => {
   let wrapper;
 
   const findBadge = () => wrapper.findComponent(GlBadge);

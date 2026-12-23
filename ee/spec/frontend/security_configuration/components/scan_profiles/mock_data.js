@@ -1,3 +1,6 @@
+import dependencyScanningVariablesResponse from 'test_fixtures/graphql/security_configuration/graphql/scan_profiles/security_scan_profile_variables.query.graphql.dependency_scanning.json';
+import sastVariablesResponse from 'test_fixtures/graphql/security_configuration/graphql/scan_profiles/security_scan_profile_variables.query.graphql.sast.json';
+import secretDetectionVariablesResponse from 'test_fixtures/graphql/security_configuration/graphql/scan_profiles/security_scan_profile_variables.query.graphql.json';
 import { SCAN_PROFILE_SCANNER_HEALTH_ACTIVE } from '~/security_configuration/constants';
 
 export const mockScanner = {
@@ -7,6 +10,9 @@ export const mockScanner = {
   scanType: 'SECRET_DETECTION',
   gitlabRecommended: true,
   triggers: ['GIT_PUSH_EVENT'],
+  projectCount: 0,
+  projectCountInNamespace: null,
+  triggerSettings: [],
   __typename: 'ScanProfileType',
 };
 
@@ -17,6 +23,9 @@ export const mockScanner2 = {
   scanType: 'SAST',
   gitlabRecommended: true,
   triggers: ['MERGE_REQUEST_PIPELINE'],
+  projectCount: 0,
+  projectCountInNamespace: null,
+  triggerSettings: [],
   __typename: 'ScanProfileType',
 };
 
@@ -49,6 +58,7 @@ export const mockStatus = {
     name: mockScanner.name,
     scanType: mockScanner.scanType,
   },
+  __typename: 'ScanProfileProjectStatus',
 };
 
 // group
@@ -63,9 +73,11 @@ export const mockAnalyzerStatus = {
 };
 
 export const mockSecurityPostureCounters = {
+  total: 10,
   withScanners: 7,
   withFailures: 2,
   withStale: 4,
+  withTriageCoverage: 4,
 };
 
 // project
@@ -80,6 +92,7 @@ export const mockProject = {
   id: 'gid://gitlab/Project/1',
   name: 'My Project',
   fullPath: 'my-group/my-project',
+  webPath: '/my-group/my-project',
   avatarUrl: null,
   group: {
     id: 'gid://gitlab/Group/1',
@@ -92,4 +105,45 @@ export const mockProject = {
   analyzerStatuses: [mockProjectAnalyzerStatus],
   scanProfileStatuses: [],
   securityAttributes: { __typename: 'SecurityAttributeConnection', nodes: [] },
+};
+
+export const mockGroupUserPermissions = {
+  createSecurityScanProfiles: true,
+  updateSecurityScanProfiles: true,
+  deleteSecurityScanProfiles: true,
+  __typename: 'GroupPermissions',
+};
+
+export const mockTriageAndRemediationProfile = {
+  id: 'gid://gitlab/Security::ScanProfile/20',
+  name: 'Standard',
+  description: 'Balanced settings for most projects.',
+  scanType: 'TRIAGE_AND_REMEDIATION',
+  gitlabRecommended: true,
+  triggers: ['SBOM_INGESTED'],
+  projectCount: 12,
+  projectCountInNamespace: null,
+  triggerSettings: [],
+  __typename: 'ScanProfileType',
+};
+
+export const mockSecretDetectionVariables =
+  secretDetectionVariablesResponse.data.securityScanProfileVariables;
+export const mockSastVariables = sastVariablesResponse.data.securityScanProfileVariables;
+export const mockDependencyScanningVariables =
+  dependencyScanningVariablesResponse.data.securityScanProfileVariables;
+
+const keyByVariable = (variables) =>
+  Object.fromEntries(variables.map((variable) => [variable.key, variable]));
+
+export const mockSecretDetectionVariableDefinitions = keyByVariable(mockSecretDetectionVariables);
+export const mockSastVariableDefinitions = keyByVariable(mockSastVariables);
+export const mockDependencyScanningVariableDefinitions = keyByVariable(
+  mockDependencyScanningVariables,
+);
+
+export const mockVariablesByScanType = {
+  SECRET_DETECTION: mockSecretDetectionVariables,
+  SAST: mockSastVariables,
+  DEPENDENCY_SCANNING: mockDependencyScanningVariables,
 };

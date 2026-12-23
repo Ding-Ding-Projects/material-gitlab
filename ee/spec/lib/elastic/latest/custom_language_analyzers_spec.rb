@@ -2,11 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe Elastic::Latest::CustomLanguageAnalyzers do
+RSpec.describe Elastic::Latest::CustomLanguageAnalyzers, feature_category: :global_search do
   describe '.custom_analyzers_mappings' do
     before do
-      allow(::Gitlab::CurrentSettings).to receive(:elasticsearch_analyzers_smartcn_enabled).and_return(true)
-      allow(::Gitlab::CurrentSettings).to receive(:elasticsearch_analyzers_kuromoji_enabled).and_return(true)
+      allow(::Gitlab::CurrentSettings).to receive_messages(
+        elasticsearch_analyzers_smartcn_enabled: true,
+        elasticsearch_analyzers_kuromoji_enabled: true
+      )
     end
 
     it 'returns correct structure' do
@@ -37,8 +39,10 @@ RSpec.describe Elastic::Latest::CustomLanguageAnalyzers do
 
     with_them do
       before do
-        allow(::Gitlab::CurrentSettings).to receive(:elasticsearch_analyzers_smartcn_enabled).and_return(smartcn_enabled)
-        allow(::Gitlab::CurrentSettings).to receive(:elasticsearch_analyzers_kuromoji_enabled).and_return(kuromoji_enabled)
+        allow(::Gitlab::CurrentSettings).to receive_messages(
+          elasticsearch_analyzers_smartcn_enabled: smartcn_enabled,
+          elasticsearch_analyzers_kuromoji_enabled: kuromoji_enabled
+        )
       end
 
       it 'returns correct config' do
@@ -63,10 +67,12 @@ RSpec.describe Elastic::Latest::CustomLanguageAnalyzers do
 
     with_them do
       before do
-        allow(::Gitlab::CurrentSettings).to receive(:elasticsearch_analyzers_smartcn_enabled).and_return(smartcn_enabled)
-        allow(::Gitlab::CurrentSettings).to receive(:elasticsearch_analyzers_kuromoji_enabled).and_return(kuromoji_enabled)
-        allow(::Gitlab::CurrentSettings).to receive(:elasticsearch_analyzers_smartcn_search).and_return(smartcn_search)
-        allow(::Gitlab::CurrentSettings).to receive(:elasticsearch_analyzers_kuromoji_search).and_return(kuromoji_search)
+        allow(::Gitlab::CurrentSettings).to receive_messages(
+          elasticsearch_analyzers_smartcn_enabled: smartcn_enabled,
+          elasticsearch_analyzers_kuromoji_enabled: kuromoji_enabled,
+          elasticsearch_analyzers_smartcn_search: smartcn_search,
+          elasticsearch_analyzers_kuromoji_search: kuromoji_search
+        )
       end
 
       it 'returns correct fields' do

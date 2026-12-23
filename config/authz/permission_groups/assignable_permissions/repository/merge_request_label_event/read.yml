@@ -2,6 +2,8 @@
 name: read_merge_request_label_event
 description: Grants the ability to read merge request label events
 deprecated: true
+replaced_by:
+  - read_merge_request
 boundaries:
   - project
 available_for:

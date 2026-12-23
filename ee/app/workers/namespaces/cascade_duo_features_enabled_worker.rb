@@ -15,7 +15,9 @@ module Namespaces
 
     def perform(*args)
       group_id = args[0]
-      group = Group.find(group_id)
+      group = Group.find_by_id(group_id)
+      return unless group
+
       setting_attribute_name = :duo_features_enabled
       setting_attribute_value = group.namespace_settings.duo_features_enabled
 

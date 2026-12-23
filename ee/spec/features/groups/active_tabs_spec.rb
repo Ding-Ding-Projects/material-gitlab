@@ -22,7 +22,7 @@ RSpec.describe 'Group active tab', :js, feature_category: :groups_and_projects d
     it_behaves_like 'page has active sub tab', _('Insights')
   end
 
-  context 'on group Issue Analytics' do
+  context 'on group Issue analytics' do
     before do
       stub_licensed_features(issues_analytics: true)
 
@@ -33,7 +33,7 @@ RSpec.describe 'Group active tab', :js, feature_category: :groups_and_projects d
     it_behaves_like 'page has active sub tab', _('Issue')
   end
 
-  context 'on group Contribution Analytics' do
+  context 'on group Contribution analytics' do
     before do
       stub_feature_flags(contributions_analytics_dashboard: false)
 
@@ -44,7 +44,7 @@ RSpec.describe 'Group active tab', :js, feature_category: :groups_and_projects d
     it_behaves_like 'page has active sub tab', _('Contribution')
   end
 
-  context 'on group Productivity Analytics' do
+  context 'on group Productivity analytics' do
     before do
       stub_licensed_features(productivity_analytics: true)
 

@@ -1,11 +1,12 @@
 <script>
 import { GlFilteredSearchToken } from '@gitlab/ui';
 import { getSelectedOptionsText } from '~/lib/utils/listbox_helpers';
-import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import { REACHABILITY_TEXT } from 'ee/security_dashboard/components/shared/vulnerability_report/constants';
 import SearchSuggestion from '../components/search_suggestion.vue';
 
 export default {
+  name: 'ReachabilityToken',
   validValues: ['IN_USE', 'NOT_FOUND', 'UNKNOWN'],
   transformFilters: (filters) => {
     return { reachability: Array.isArray(filters) ? filters[0] : filters };
@@ -48,9 +49,6 @@ export default {
         data: this.active ? null : this.selectedReachability,
       };
     },
-    queryStringValue() {
-      return this.selectedReachability ? [this.selectedReachability] : [];
-    },
     toggleText() {
       return getSelectedOptionsText({
         options: this.$options.items,
@@ -63,21 +61,18 @@ export default {
       this.selectedReachability = selectedValue;
     },
   },
-  i18n: {
-    label: s__('SecurityReports|Reachability'),
-  },
   items: [
     {
       value: 'IN_USE',
-      text: s__('SecurityReports|Yes'),
+      text: REACHABILITY_TEXT.IN_USE,
     },
     {
       value: 'NOT_FOUND',
-      text: s__('SecurityReports|Not found'),
+      text: REACHABILITY_TEXT.NOT_FOUND,
     },
     {
       value: 'UNKNOWN',
-      text: s__('SecurityReports|Not available'),
+      text: REACHABILITY_TEXT.UNKNOWN,
     },
   ],
 };

@@ -26,7 +26,7 @@ module WebHooks
     end
 
     def can_access_web_hooks?(object)
-      Ability.allowed?(current_user, :admin_web_hook, object)
+      Ability.allowed?(current_user, :update_webhook, object)
     end
   end
 end

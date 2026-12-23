@@ -96,6 +96,14 @@ describe('RelatedIssuesProvider component', () => {
       expect(defaultSlotSpy).toHaveBeenCalledWith(expect.objectContaining({ issues: mockIssues }));
     });
 
+    it('passes the issue `webPath` from the query to the parser', () => {
+      expect(parseGraphQLIssueLinksToRelatedIssues).toHaveBeenCalledWith([
+        expect.objectContaining({
+          issue: expect.objectContaining({ webPath: '/gitlab-org/gitlab-shell/-/issues/45' }),
+        }),
+      ]);
+    });
+
     it('calls the default slots with loading = false', () => {
       expect(defaultSlotSpy).toHaveBeenCalledWith(expect.objectContaining({ loading: false }));
     });

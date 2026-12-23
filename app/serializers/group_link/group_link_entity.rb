@@ -52,8 +52,8 @@ module GroupLink
     def can_read_shared_group?(group_link)
       permissions = %i[create_group_link update_group_link delete_group_link]
 
-      can_any?(current_user, permissions, group_link) ||
-        can?(current_user, :read_group, group_link.shared_with_group)
+      Ability.any_allowed?(current_user, permissions, group_link) ||
+        Ability.allowed?(current_user, :read_group, group_link.shared_with_group)
     end
 
     def current_user

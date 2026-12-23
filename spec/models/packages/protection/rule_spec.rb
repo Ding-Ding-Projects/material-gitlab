@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Protection::Rule, feature_category: :package_registry do
   using RSpec::Parameterized::TableSyntax
 
   it_behaves_like 'having unique enum values'
@@ -12,7 +12,7 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
   end
 
   describe 'enums' do
-    it do
+    it 'defines package_type with the package registry types' do
       is_expected.to define_enum_for(:package_type).with_values(
         cargo: Packages::Package.package_types[:cargo],
         conan: Packages::Package.package_types[:conan],
@@ -22,11 +22,12 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
         npm: Packages::Package.package_types[:npm],
         nuget: Packages::Package.package_types[:nuget],
         pypi: Packages::Package.package_types[:pypi],
+        rubygems: Packages::Package.package_types[:rubygems],
         terraform_module: Packages::Package.package_types[:terraform_module]
       )
     end
 
-    it do
+    it 'defines minimum_access_level_for_push as maintainer, owner, or admin' do
       is_expected.to(
         define_enum_for(:minimum_access_level_for_push)
           .with_values(
@@ -38,7 +39,7 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
       )
     end
 
-    it do
+    it 'defines minimum_access_level_for_delete as owner or admin' do
       is_expected.to(
         define_enum_for(:minimum_access_level_for_delete)
           .with_values(owner: Gitlab::Access::OWNER, admin: Gitlab::Access::ADMIN)
@@ -46,11 +47,11 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
       )
     end
 
-    it do
+    it 'defines pattern_type with wildcard as its only value' do
       is_expected.to define_enum_for(:pattern_type).with_values(wildcard: 0).with_prefix(:pattern_type)
     end
 
-    it do
+    it 'defines target_field with package_name as its only value' do
       is_expected.to define_enum_for(:target_field).with_values(package_name: 0).with_prefix(:target_field)
     end
   end
@@ -115,7 +116,7 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
           if params[:allowed]
             it { is_expected.to allow_value(value).for(column_name) }
           else
-            it do
+            it 'rejects the value with an invalid package name message' do
               is_expected.not_to(
                 allow_value(value)
                 .for(column_name)
@@ -141,7 +142,7 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
       it { is_expected.to validate_presence_of(:pattern) }
       it { is_expected.to validate_length_of(:pattern).is_at_most(255) }
 
-      it do
+      it 'validates uniqueness of pattern scoped to project, package type, target field, and pattern type' do
         is_expected.to validate_uniqueness_of(:pattern)
           .scoped_to(:project_id, :package_type, :target_field, :pattern_type)
       end
@@ -220,40 +221,33 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
         '@my-scope/my_package'                                       | [ref(:package_protection_rule)]
         '@my-scope/my2package'                                       | []
         '@my-scope/my_package-2'                                     | []
-
         # With wildcard pattern at the start
         '@my-scope/my_package-with-wildcard-start'                   | [ref(:ppr_with_wildcard_start)]
         '@my-scope/my_package-with-wildcard-start-any'               | []
         '@my-scope/any-my_package-with-wildcard-start'               | [ref(:ppr_with_wildcard_start)]
         '@my-scope/any-my_package-with-wildcard-start-any'           | []
-
         # With wildcard pattern at the end
         '@my-scope/my_package-with-wildcard-end'                     | [ref(:ppr_with_wildcard_end)]
         '@my-scope/my_package-with-wildcard-end:1234567890'          | [ref(:ppr_with_wildcard_end)]
         '@my-scope/any-my_package-with-wildcard-end'                 | []
         '@my-scope/any-my_package-with-wildcard-end:1234567890'      | []
-
         # With wildcard pattern inbetween
         '@my-scope/my_packagewith-wildcard-inbetween'                | [ref(:ppr_with_wildcard_inbetween)]
         '@my-scope/my_package-any-with-wildcard-inbetween'           | [ref(:ppr_with_wildcard_inbetween)]
         '@my-scope/any-my_package-my_package-wildcard-inbetween-any' | []
-
         # With multiple wildcard pattern are used
         '@my-scope/my_packagewith-wildcard-multiple'                 | [ref(:ppr_with_wildcard_multiples)]
         '@my-scope/any-my_package-any-with-wildcard-multiple-any'    | [ref(:ppr_with_wildcard_multiples)]
         '@my-scope/****my_package****with-wildcard-multiple****'     | [ref(:ppr_with_wildcard_multiples)]
         '@other-scope/any-my_package-with-wildcard-multiple-any'     | []
-
         # With underscore
         '@my-scope/my_package-with_____underscore'                   | [ref(:ppr_with_underscore)]
         '@my-scope/my_package-with_any_underscore'                   | []
-
         # With regex pattern
         '@my-scope/my_package-with-regex-characters.+'               | [ref(:ppr_with_regex_characters)]
         '@my-scope/my_package-with-regex-characters.'                | []
         '@my-scope/my_package-with-regex-characters'                 | []
         '@my-scope/my_package-with-regex-characters-any'             | []
-
         # Special cases
         nil                                                          | []
         ''                                                           | []
@@ -290,11 +284,7 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
     end
   end
 
-  # PEP 503:
-  # 1. -, _, . are all equivalent separators
-  # 2. Case is ignored
-  # 3. Multiple consecutive separators collapse to a single separator.
-  #
+  # PEP 503: -, _, . are equivalent, case is ignored and consecutive separators collapse.
   # https://peps.python.org/pep-0503/
   shared_examples 'PEP 503 normalized matching' do
     let_it_be(:pep503_project) { create(:project) }
@@ -454,8 +444,9 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
   end
 
   describe '.for_action_exists?' do
-    let_it_be(:project_with_ppr) { create(:project) }
-    let_it_be(:project_without_ppr) { create(:project) }
+    let_it_be(:namespace) { create(:namespace) }
+    let_it_be(:project_with_ppr) { create(:project, namespace: namespace) }
+    let_it_be(:project_without_ppr) { create(:project, namespace: namespace) }
 
     let_it_be(:ppr_for_developer) do
       create(:package_protection_rule,
@@ -525,7 +516,7 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
       )
     end
 
-    let_it_be(:project_with_pypi_ppr) { create(:project) }
+    let_it_be(:project_with_pypi_ppr) { create(:project, namespace: namespace) }
 
     let_it_be(:ppr_for_pypi) do
       create(:package_protection_rule,
@@ -643,7 +634,8 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
   end
 
   describe '.for_push_exists_for_projects_and_packages' do
-    let_it_be(:project1) { create(:project) }
+    let_it_be(:namespace) { create(:namespace) }
+    let_it_be(:project1) { create(:project, namespace: namespace) }
     let_it_be(:project1_ppr) do
       create(:package_protection_rule,
         package_name_pattern: '@my-scope/my-package-prod*',
@@ -653,10 +645,10 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
       )
     end
 
-    let_it_be(:project2) { create(:project) }
+    let_it_be(:project2) { create(:project, namespace: namespace) }
     let_it_be(:project2_ppr) { create(:package_protection_rule, project: project2) }
 
-    let_it_be(:unprotected_project) { create(:project) }
+    let_it_be(:unprotected_project) { create(:project, namespace: namespace) }
 
     let(:package_type_npm) { Packages::Package.package_types[:npm] }
 
@@ -756,8 +748,8 @@ RSpec.describe Packages::Protection::Rule, type: :model, feature_category: :pack
       let(:pypi_type) { Packages::Package.package_types[:pypi] }
 
       it_behaves_like 'PEP 503 normalized matching' do
-        let!(:pep503_project) { create(:project) }
-        let!(:pep503_rule) do
+        let_it_be(:pep503_project) { create(:project, namespace: namespace) }
+        let_it_be(:pep503_rule) do
           create(:package_protection_rule,
             project: pep503_project,
             package_type: :pypi,

@@ -81,7 +81,6 @@ module Types
 
     field :original_severity,
       type: VulnerabilitySeverityEnum,
-      hash_key: :severity,
       null: true,
       description: 'Severity of the vulnerability finding before any overrides.',
       scopes: AI_WORKFLOW_SCOPES
@@ -146,6 +145,13 @@ module Types
       description: 'Status of the secret token associated with this finding.',
       scopes: AI_WORKFLOW_SCOPES,
       resolver: Resolvers::Security::FindingTokenStatusResolver
+
+    field :validity_display_state, Types::Vulnerabilities::ValidityDisplayStateEnum,
+      null: true,
+      experiment: { milestone: '19.5' },
+      description: 'Validity state derived from the token status and current vendor support.',
+      scopes: AI_WORKFLOW_SCOPES,
+      resolver: Resolvers::Security::ValidityDisplayStateResolver
 
     field :issue_links,
       type: ::Types::Vulnerability::IssueLinkType.connection_type,
@@ -281,6 +287,11 @@ module Types
 
     def remediations
       object.remediations&.compact || []
+    end
+
+    # @note Relies on full security_findings rows; lean FindingsFinder records are never exposed via GraphQL.
+    def original_severity
+      object[:scanner_reported_severity] || object[:severity]
     end
 
     def description_html_resolver

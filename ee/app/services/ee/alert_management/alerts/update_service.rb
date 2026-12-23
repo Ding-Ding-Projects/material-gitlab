@@ -13,9 +13,7 @@ module EE
           delete_pending_escalations if alert.resolved? || alert.ignored?
 
           old_status = alert.status_previously_was
-          if !::AlertManagement::Alert.open_status?(old_status) && alert.open?
-            create_pending_escalations
-          end
+          create_pending_escalations if !::AlertManagement::Alert.open_status?(old_status) && alert.open?
         end
 
         private

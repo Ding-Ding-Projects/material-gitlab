@@ -6,12 +6,12 @@ RSpec.describe 'Setting subscribed status of a merge request', feature_category:
   include GraphqlHelpers
 
   it_behaves_like 'a subscribable resource api' do
-    let_it_be(:resource) { create(:merge_request) }
+    let_it_be(:resource) { create(:merge_request, :skip_diff_creation) }
     let(:mutation_name) { :merge_request_set_subscription }
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL', :subscribe_merge_request do
-    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
     let(:project) { merge_request.project }
     let(:user) { create(:user, developer_of: project) }

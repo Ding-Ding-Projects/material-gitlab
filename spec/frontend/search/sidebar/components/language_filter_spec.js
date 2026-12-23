@@ -102,11 +102,19 @@ describe('GlobalSearchSidebarLanguageFilter', () => {
       expect(findAllCheckboxes()).toHaveLength(100);
     });
 
-    it('sends tracking information when show more clicked', () => {
-      findShowMoreButton().vm.$emit('click');
+    describe('when show more clicked', () => {
+      beforeEach(() => {
+        findShowMoreButton().vm.$emit('click');
+      });
 
-      expect(trackingSpy).toHaveBeenCalledWith('search:agreggations:language:click', 'Show More', {
-        label: 'AllFilters',
+      it('sends tracking information', () => {
+        expect(trackingSpy).toHaveBeenCalledWith(
+          'search:agreggations:language:click',
+          'Show More',
+          {
+            label: 'AllFilters',
+          },
+        );
       });
     });
 
@@ -116,12 +124,16 @@ describe('GlobalSearchSidebarLanguageFilter', () => {
       expect(findHasOverMax().exists()).toBe(true);
     });
 
-    it('sends tracking information when show more clicked and max item reached', () => {
-      findShowMoreButton().vm.$emit('click');
+    describe('when show more clicked and max item reached', () => {
+      beforeEach(() => {
+        findShowMoreButton().vm.$emit('click');
+      });
 
-      expect(trackingSpy).toHaveBeenCalledWith('search:agreggations:language:show', 'Filters', {
-        label: 'Max Shown',
-        property: `More than 10 filters to show`,
+      it('sends tracking information', () => {
+        expect(trackingSpy).toHaveBeenCalledWith('search:agreggations:language:show', 'Filters', {
+          label: 'Max Shown',
+          property: `More than 10 filters to show`,
+        });
       });
     });
 
@@ -155,35 +167,71 @@ describe('GlobalSearchSidebarLanguageFilter', () => {
   // that window we dim the list and show an inline spinner so it is obvious
   // the counts are being refreshed.
   describe('refreshing state', () => {
-    it('does not render the spinner when aggregations are not fetching', () => {
-      createComponent({ aggregations: { fetching: false, error: false, data: [] } });
+    describe('when aggregations are fetching', () => {
+      beforeEach(() => {
+        createComponent({ aggregations: { fetching: true, error: false, data: [] } });
+      });
 
-      expect(findRefreshingIcon().exists()).toBe(false);
+      it('renders an inline spinner', () => {
+        expect(findRefreshingIcon().exists()).toBe(true);
+      });
+
+      it('dims the list and marks it aria-busy', () => {
+        const container = findListContainer().element;
+
+        expect(container.classList).toContain('gl-opacity-6');
+        expect(container.classList).toContain('gl-pointer-events-none');
+        expect(container.getAttribute('aria-busy')).toBe('true');
+      });
     });
 
-    it('renders an inline spinner while aggregations are fetching', () => {
-      createComponent({ aggregations: { fetching: true, error: false, data: [] } });
+    describe('when aggregations are not fetching', () => {
+      beforeEach(() => {
+        createComponent({ aggregations: { fetching: false, error: false, data: [] } });
+      });
 
-      expect(findRefreshingIcon().exists()).toBe(true);
+      it('does not render the spinner', () => {
+        expect(findRefreshingIcon().exists()).toBe(false);
+      });
+
+      it('does not dim the list', () => {
+        const container = findListContainer().element;
+
+        expect(container.classList).not.toContain('gl-opacity-6');
+        // Vue omits the attribute entirely when the bound value is falsy, so we
+        // assert its absence rather than a literal "false" string.
+        expect(container.hasAttribute('aria-busy')).toBe(false);
+      });
+    });
+  });
+
+  // The error mutation empties the buckets, so the component has to stay mounted on
+  // error to have anywhere to put the alert.
+  describe('when the aggregations request failed', () => {
+    afterEach(() => {
+      getterSpies.languageAggregationBuckets.mockImplementation(
+        () => MOCK_LANGUAGE_AGGREGATIONS_BUCKETS,
+      );
     });
 
-    it('dims the list and marks it aria-busy while fetching', () => {
-      createComponent({ aggregations: { fetching: true, error: false, data: [] } });
-      const container = findListContainer().element;
+    it('renders the error alert instead of the list', () => {
+      getterSpies.languageAggregationBuckets.mockReturnValue([]);
+      createComponent({ aggregations: { fetching: false, error: true, data: [] } });
 
-      expect(container.classList).toContain('gl-opacity-6');
-      expect(container.classList).toContain('gl-pointer-events-none');
-      expect(container.getAttribute('aria-busy')).toBe('true');
+      expect(findAlert().exists()).toBe(true);
+      expect(findListContainer().exists()).toBe(false);
     });
 
-    it('does not dim the list when fetching is false', () => {
-      createComponent({ aggregations: { fetching: false, error: false, data: [] } });
-      const container = findListContainer().element;
+    describe('when there are no buckets and no error', () => {
+      beforeEach(() => {
+        getterSpies.languageAggregationBuckets.mockReturnValue([]);
+        createComponent({ aggregations: { fetching: false, error: false, data: [] } });
+      });
 
-      expect(container.classList).not.toContain('gl-opacity-6');
-      // Vue omits the attribute entirely when the bound value is falsy, so we
-      // assert its absence rather than a literal "false" string.
-      expect(container.hasAttribute('aria-busy')).toBe(false);
+      it('renders nothing', () => {
+        expect(findAlert().exists()).toBe(false);
+        expect(findCheckboxFilter().exists()).toBe(false);
+      });
     });
   });
 });

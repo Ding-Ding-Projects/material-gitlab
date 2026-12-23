@@ -10,8 +10,8 @@ RSpec.describe Spam::Concerns::HasSpamActionResponseFields do
   end
 
   describe '#with_spam_action_response_fields' do
-    let(:spam_log) { double(:spam_log, id: 1) }
-    let(:spammable) { double(:spammable, spam?: true, render_recaptcha?: true, spam_log: spam_log) }
+    let(:spam_log) { instance_double(SpamLog, id: 1) }
+    let(:spammable) { instance_double(Issue, spam?: true, render_recaptcha?: true, spam_log: spam_log) }
     let(:recaptcha_site_key) { 'abc123' }
 
     before do

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe EntityRequest do
+RSpec.describe EntityRequest, feature_category: :code_review_workflow do
   subject do
     described_class.new(user: 'user', project: 'some project')
   end

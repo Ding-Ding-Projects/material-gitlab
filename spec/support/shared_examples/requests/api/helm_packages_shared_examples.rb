@@ -8,20 +8,16 @@ RSpec.shared_examples 'rejects helm packages access' do |user_type, status, body
 
     it_behaves_like 'returning response status', status
 
-    if status == :unauthorized
-      it 'has the correct response header' do
-        subject
+    it 'has the correct response header', if: status == :unauthorized do
+      subject
 
-        expect(response.headers['WWW-Authenticate']).to eq 'Basic realm="GitLab Packages Registry"'
-      end
+      expect(response.headers['WWW-Authenticate']).to eq 'Basic realm="GitLab Packages Registry"'
     end
 
-    if body
-      it 'has the correct body' do
-        subject
+    it 'has the correct body', if: body do
+      subject
 
-        expect(response.body).to eq(body)
-      end
+      expect(response.body).to eq(body)
     end
   end
 end
@@ -57,7 +53,8 @@ RSpec.shared_examples 'process helm service index request' do |user_type, status
       package_entry = yaml_response['entries'][package2.name]
 
       expect(package_entry.length).to eq(1)
-      expect(package_entry.first.keys).to contain_exactly('name', 'version', 'apiVersion', 'created', 'digest', 'urls', 'description')
+      expect(package_entry.first.keys)
+        .to contain_exactly('name', 'version', 'apiVersion', 'created', 'digest', 'urls', 'description')
       expect(package_entry.first['digest']).to eq('file2')
       expect(package_entry.first['description']).to eq('hello from stable channel')
       expect(package_entry.first['urls']).to eq(['charts/filename2.tgz'])
@@ -96,7 +93,10 @@ end
 
 RSpec.shared_examples 'process helm upload' do |user_type, status|
   let(:extract_service) do
-    instance_double(::Packages::Helm::ExtractFileMetadataService, execute: { 'name' => 'rook-ceph', 'version' => 'v1.5.8' })
+    instance_double(
+      ::Packages::Helm::ExtractFileMetadataService,
+      execute: { 'name' => 'rook-ceph', 'version' => 'v1.5.8' }
+    )
   end
 
   before do
@@ -141,7 +141,7 @@ RSpec.shared_examples 'process helm upload' do |user_type, status|
 
     context 'with object storage enabled' do
       let(:tmp_object) do
-        fog_connection.directories.new(key: 'packages').files.create( # rubocop:disable Rails/SaveBang
+        fog_connection.directories.new(key: 'packages').files.create( # rubocop:disable Rails/SaveBang -- Fog's `files.create` is not an ActiveRecord method
           key: "tmp/uploads/#{file_name}",
           body: 'content'
         )
@@ -186,16 +186,16 @@ RSpec.shared_examples 'process helm download content request' do |user_type, sta
   context "for user type #{user_type}" do
     before do
       project.send("add_#{user_type}", user) if user_type != :anonymous && user_type != :not_a_member
+    end
 
+    it 'returns expected status and a valid package archive' do
       expect_next_found_instance_of(::Packages::PackageFile) do |package_file|
         expect(package_file).to receive(:file).and_wrap_original do |m, *args|
           expect(package_file.id).to eq(package_file2.id)
           m.call(*args)
         end
       end
-    end
 
-    it 'returns expected status and a valid package archive' do
       subject
 
       expect(response).to have_gitlab_http_status(status)

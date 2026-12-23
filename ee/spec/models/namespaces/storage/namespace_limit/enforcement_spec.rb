@@ -40,7 +40,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::Enforcement, :saas,
           dashboard_limit_enabled_at: dashboard_limit_enabled_at
         )
 
-        group.gitlab_subscription.update!(hosted_plan: plan_limit.plan)
+        group.gitlab_subscription.update!(hosted_plan_name_uid: plan_limit.plan_name_uid)
       end
 
       it 'returns the expected limit' do
@@ -101,7 +101,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::Enforcement, :saas,
             dashboard_limit_enabled_at: group.created_at - 1.day
           )
 
-          group.root_ancestor.gitlab_subscription.update!(hosted_plan: plan_limit.plan)
+          group.root_ancestor.gitlab_subscription.update!(hosted_plan_name_uid: plan_limit.plan_name_uid)
 
           create(:namespace_storage_limit_exclusion, namespace: group.root_ancestor) if excluded
         end
@@ -149,6 +149,56 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::Enforcement, :saas,
       context 'when enforcement limit is not set on the free plan' do
         before do
           plan_limit.update!(enforcement_limit: 0)
+        end
+
+        it { is_expected.to be false }
+      end
+    end
+
+    context 'when the group is in a billed Organization' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) do
+        create(:group_with_plan, plan: :free_plan, organization: billed_organization)
+      end
+
+      let_it_be_with_refind(:other_group) do
+        create(:group_with_plan, plan: :free_plan, organization: billed_organization)
+      end
+
+      let_it_be(:plan_limit) { create(:plan_limits, :free_plan, enforcement_limit: 100) }
+
+      subject(:enforce_limit?) { described_class.enforce_limit?(other_group) }
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: nominated_group.gitlab_subscription)
+      end
+
+      before do
+        stub_feature_flags(namespace_storage_limit: true, organization_billing: billed_organization)
+      end
+
+      it { is_expected.to be true }
+
+      context 'when the nominated group is excluded from storage limits' do
+        before do
+          create(:namespace_storage_limit_exclusion, namespace: nominated_group)
+        end
+
+        it 'does not enforce the limit on the other groups, whose limit would have no included storage' do
+          expect(enforce_limit?).to be false
+        end
+
+        it 'enforces the limit on the other groups once organization_billing is disabled' do
+          stub_feature_flags(organization_billing: false)
+
+          expect(enforce_limit?).to be true
+        end
+      end
+
+      context 'when only the other group is excluded from storage limits' do
+        before do
+          create(:namespace_storage_limit_exclusion, namespace: other_group)
         end
 
         it { is_expected.to be false }
@@ -202,6 +252,43 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::Enforcement, :saas,
         it 'returns the expected result' do
           expect(show_pre_enforcement_alert?).to be expected_result
         end
+      end
+    end
+
+    context 'when the group is in a billed Organization' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) do
+        create(:group_with_plan, plan: :free_plan, organization: billed_organization)
+      end
+
+      let_it_be_with_refind(:other_group) do
+        create(:group_with_plan, :with_root_storage_statistics, plan: :free_plan, organization: billed_organization)
+      end
+
+      subject(:show_pre_enforcement_alert?) { described_class.show_pre_enforcement_alert?(other_group) }
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: nominated_group.gitlab_subscription)
+      end
+
+      before do
+        stub_ee_application_setting(automatic_purchased_storage_allocation: true, enforce_namespace_storage_limit: true)
+        stub_saas_features(namespaces_storage_limit: true)
+        stub_feature_flags(namespace_storage_limit_show_preenforcement_banner: true,
+          organization_billing: billed_organization)
+
+        set_notification_limit(other_group, megabytes: 10)
+        set_used_storage(other_group, megabytes: 11)
+        set_enforcement_limit(other_group, megabytes: 12)
+      end
+
+      it { is_expected.to be true }
+
+      it 'is false when the nominated group is excluded, as no limit applies to the pool' do
+        create(:namespace_storage_limit_exclusion, namespace: nominated_group)
+
+        expect(show_pre_enforcement_alert?).to be false
       end
     end
 
@@ -317,6 +404,47 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::Enforcement, :saas,
         it 'returns expected_result' do
           expect(over_pre_enforcement_notification_limit?).to be expected_result
         end
+      end
+    end
+
+    context 'when the root namespace is in a billed Organization' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:other_group) do
+        create(:group_with_plan, :with_root_storage_statistics, plan: :free_plan, organization: billed_organization)
+      end
+
+      let(:root_namespace) { other_group }
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+      end
+
+      before do
+        stub_feature_flags(organization_billing: billed_organization)
+        set_used_storage(other_group, megabytes: 15)
+        set_notification_limit(other_group, megabytes: 12)
+      end
+
+      it 'adds the nominated group purchased storage to the notification limit' do
+        nominated_group.update!(additional_purchased_storage_size: 5)
+
+        expect(over_pre_enforcement_notification_limit?).to be false
+      end
+
+      it 'adds the purchased storage of every top-level group in the Organization' do
+        nominated_group.update!(additional_purchased_storage_size: 2)
+        other_group.update!(additional_purchased_storage_size: 2)
+
+        expect(over_pre_enforcement_notification_limit?).to be false
+      end
+
+      it 'is over the notification limit when the pooled purchased storage does not cover the usage' do
+        nominated_group.update!(additional_purchased_storage_size: 1)
+        other_group.update!(additional_purchased_storage_size: 1)
+
+        expect(over_pre_enforcement_notification_limit?).to be true
       end
     end
   end

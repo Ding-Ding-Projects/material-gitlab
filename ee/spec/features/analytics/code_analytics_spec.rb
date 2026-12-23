@@ -13,7 +13,7 @@ RSpec.describe 'CodeReviewAnalytics', :js, feature_category: :devops_reports do
     project.add_developer(user)
   end
 
-  context 'filtered search' do
+  context 'with filtered search' do
     before do
       sign_in(user)
 
@@ -22,7 +22,7 @@ RSpec.describe 'CodeReviewAnalytics', :js, feature_category: :devops_reports do
 
     it 'renders the filtered search bar correctly' do
       page.within('.content-wrapper .content .vue-filtered-search-bar-container') do
-        expect(page).to have_selector('.gl-search-box-by-click')
+        expect(page).to have_css('.gl-search-box-by-click')
         expect(page.find('.gl-filtered-search-term-input')[:placeholder]).to eq('Filter results')
       end
     end
@@ -31,38 +31,42 @@ RSpec.describe 'CodeReviewAnalytics', :js, feature_category: :devops_reports do
       page.within('.content-wrapper .content .vue-filtered-search-bar-container') do
         page.find('.gl-search-box-by-click').click
 
-        expect(page).to have_selector('.gl-filtered-search-suggestion-list')
+        expect(page).to have_css('.gl-filtered-search-suggestion-list')
 
         hints = page.find_all('.gl-filtered-search-suggestion-list > li')
 
         expect(hints.length).to eq(2)
-        expect(hints[0]).to have_content('Milestone')
-        expect(hints[1]).to have_content('Label')
+        expect(hints[0]).to have_text('Milestone')
+        expect(hints[1]).to have_text('Label')
       end
     end
   end
 
-  shared_examples 'empty state' do |expect_button:|
-    it "shows empty state #{expect_button ? 'with' : 'without'} \"New merge request\" button" do
+  shared_examples 'empty state with new merge request button' do
+    it 'shows empty state with "New merge request" button' do
       visit project_analytics_code_reviews_path(project)
 
-      expect(page).to have_content("No open merge requests")
-
-      if expect_button
-        expect(page).to have_link('New merge request')
-      else
-        expect(page).not_to have_link('New merge request')
-      end
+      expect(page).to have_text("No open merge requests")
+      expect(page).to have_link('New merge request')
     end
   end
 
-  context 'empty state' do
+  shared_examples 'empty state without new merge request button' do
+    it 'shows empty state without "New merge request" button' do
+      visit project_analytics_code_reviews_path(project)
+
+      expect(page).to have_text("No open merge requests")
+      expect(page).to have_no_link('New merge request')
+    end
+  end
+
+  context 'with empty state' do
     context 'when a regular user is signed in' do
       before do
         sign_in(user)
       end
 
-      it_behaves_like 'empty state', expect_button: true
+      it_behaves_like 'empty state with new merge request button'
     end
 
     context 'when an "Auditor" is signed in' do
@@ -71,20 +75,20 @@ RSpec.describe 'CodeReviewAnalytics', :js, feature_category: :devops_reports do
       end
 
       context 'when "Auditor" is a member of the project' do
-        before do
+        before_all do
           project.add_developer(auditor)
         end
 
-        it_behaves_like 'empty state', expect_button: true
+        it_behaves_like 'empty state with new merge request button'
       end
 
       context 'when "Auditor" is not a member of the project' do
-        it_behaves_like 'empty state', expect_button: false
+        it_behaves_like 'empty state without new merge request button'
       end
     end
 
     context 'when no user is signed in' do
-      it_behaves_like 'empty state', expect_button: false
+      it_behaves_like 'empty state without new merge request button'
     end
   end
 end

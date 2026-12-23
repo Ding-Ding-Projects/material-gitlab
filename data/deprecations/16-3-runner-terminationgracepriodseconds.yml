@@ -19,4 +19,4 @@
   # OTHER OPTIONAL FIELDS
   #
   tiers: [Free, Premium, Ultimate]  # (optional - may be required in the future) An array of tiers that the feature is available in currently.  e.g., [Free, Silver, Gold, Core, Premium, Ultimate]
-  documentation_url: "https://docs.gitlab.com/runner/executors/kubernetes.html"  # (optional) This is a link to the current documentation page
+  documentation_url: "https://docs.gitlab.com/runner/executors/kubernetes/"  # (optional) This is a link to the current documentation page

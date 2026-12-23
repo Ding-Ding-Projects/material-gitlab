@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Vault::Engine do
+RSpec.describe Gitlab::Ci::Config::Entry::Vault::Engine, feature_category: :secrets_management do
   let(:entry) { described_class.new(config) }
 
   describe 'validation' do

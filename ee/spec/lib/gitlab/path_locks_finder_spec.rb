@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::PathLocksFinder do
+RSpec.describe Gitlab::PathLocksFinder, feature_category: :source_code_management do
   let_it_be(:project) { create :project }
   let_it_be(:user) { create :user }
   let_it_be(:lock1) { create(:path_lock, project: project, path: 'app') }
@@ -17,6 +17,16 @@ RSpec.describe Gitlab::PathLocksFinder do
     expect(finder.find('lib/gitlab/repo.rb')).to eq(lock2)
   end
 
+  describe '#find with downstream: true' do
+    it 'returns a lock under the path' do
+      expect(finder.find('lib/gitlab', downstream: true)).to eq(lock2)
+    end
+
+    it 'does not return a lock that only shares a name prefix with the path' do
+      expect(finder.find('lib/git', downstream: true)).to be_nil
+    end
+  end
+
   describe '#preload_for_paths' do
     it 'does not perform N + 1 requests' do
       finder.preload_for_paths(['app/models/project.rb', 'lib/gitlab/repo.rb'])
@@ -29,6 +39,23 @@ RSpec.describe Gitlab::PathLocksFinder do
       end.count
 
       expect(count).to eq(1)
+    end
+  end
+
+  context 'with overlapping locks' do
+    let!(:leaf_lock) do
+      # Model validation prevents overlap; preserve selection for historical data.
+      build(:path_lock, project: project, user: user, path: 'app/models/project.rb').tap do |lock|
+        lock.save!(validate: false)
+      end
+    end
+
+    it 'selects the closest lock for synchronous and batched lookups' do
+      expect(finder.find('app/models/project.rb')).to eq(leaf_lock)
+
+      finder.preload_for_paths(['app/models/project.rb'])
+
+      expect(finder.find_by_path('app/models/project.rb')).to eq(leaf_lock)
     end
   end
 end

@@ -1,19 +1,23 @@
 import MockAdapter from 'axios-mock-adapter';
 import { GlAvatar, GlDisclosureDropdown } from '@gitlab/ui';
-import { nextTick } from 'vue';
+import { defineAsyncComponent, nextTick } from 'vue';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
+import { updateGlobalTodoCount } from '~/sidebar/utils';
+import UserCounts from '~/super_sidebar/components/user_counts.vue';
+import { fetchUserCounts } from '~/super_sidebar/user_counts_fetch';
 import UserMenu from '~/super_sidebar/components/user_menu.vue';
+import UserMenuContent from '~/super_sidebar/components/user_menu_content.vue';
 import UserMenuProfileItem from '~/super_sidebar/components/user_menu_profile_item.vue';
 import WhatsNewForYouMenuItem from '~/whats_new/components/whats_new_for_you_menu_item.vue';
 import SetStatusModal from '~/set_status_modal/set_status_modal_wrapper.vue';
 import { mockTracking } from 'helpers/tracking_helper';
-import { stubExperiments } from 'helpers/experimentation_helper';
 import { visitUrl, refreshCurrentPage } from '~/lib/utils/url_utility';
 import * as gitlabNext from '~/lib/utils/gitlab_next';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { setVueErrorHandler } from 'helpers/set_vue_error_handler';
 import waitForPromises from 'helpers/wait_for_promises';
 import { logError } from '~/lib/logger';
 import { userMenuMockData, userMenuMockStatus, userMenuMockPipelineMinutes } from '../mock_data';
@@ -21,25 +25,17 @@ import { userMenuMockData, userMenuMockStatus, userMenuMockPipelineMinutes } fro
 jest.mock('~/sentry/sentry_browser_wrapper');
 jest.mock('~/lib/utils/url_utility');
 jest.mock('~/lib/logger');
+jest.mock('~/super_sidebar/user_counts_fetch');
 
 describe('UserMenu component', () => {
   let wrapper;
   let trackingSpy;
-  let origGl;
-
-  beforeEach(() => {
-    origGl = window.gl;
-    window.gl = { ...window.gl, experiments: {} };
-  });
-
-  afterEach(() => {
-    window.gl = origGl;
-  });
-
-  const GlEmoji = { template: '<img/>' };
   const findDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findSetStatusModal = () => wrapper.findComponent(SetStatusModal);
-  const showDropdown = () => findDropdown().vm.$emit('shown');
+  const showDropdown = async () => {
+    findDropdown().vm.$emit('shown');
+    await waitForPromises();
+  };
   const findStopImpersonationButton = () => wrapper.findByTestId('stop-impersonation-btn');
 
   const closeDropdownSpy = jest.fn();
@@ -53,7 +49,6 @@ describe('UserMenu component', () => {
         },
       },
       stubs: {
-        GlEmoji,
         GlAvatar: true,
         GlIcon: true,
         SetStatusModal: stubComponent(SetStatusModal),
@@ -67,6 +62,11 @@ describe('UserMenu component', () => {
     });
 
     trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+  };
+
+  const createAndShowWrapper = async (userDataChanges = {}, stubs = {}, provide = {}) => {
+    createWrapper(userDataChanges, stubs, provide);
+    await showDropdown();
   };
 
   describe('Toggle button', () => {
@@ -134,9 +134,161 @@ describe('UserMenu component', () => {
     });
   });
 
-  describe('User Menu Group', () => {
-    it('renders and passes data to it', () => {
+  describe('lazy loading dropdown content', () => {
+    describe('with top bar counts', () => {
+      let topBarCounts;
+
+      beforeEach(() => {
+        const data = {
+          ...userMenuMockData,
+          user_counts: { todos: 3, assigned_merge_requests: null },
+        };
+        topBarCounts = mountExtended(UserCounts, { propsData: { sidebarData: data } });
+        createWrapper(data);
+      });
+
+      it('keeps both to-do counters current on first open and after menu teardown', async () => {
+        updateGlobalTodoCount(-1);
+        await showDropdown();
+
+        expect(wrapper.findByTestId('todos-shortcut-button').text()).toBe('2');
+        expect(topBarCounts.findByTestId('todos-shortcut-button').text()).toBe('2');
+
+        wrapper.destroy();
+        updateGlobalTodoCount(-1);
+        await nextTick();
+
+        expect(topBarCounts.findByTestId('todos-shortcut-button').text()).toBe('1');
+      });
+
+      it('fetches missing counts only once across both instances', async () => {
+        await showDropdown();
+
+        expect(fetchUserCounts).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not render dropdown content before the dropdown is shown', () => {
       createWrapper();
+
+      expect(wrapper.findComponent(UserMenuProfileItem).exists()).toBe(false);
+      expect(wrapper.findByTestId('user-menu-loading').exists()).toBe(false);
+    });
+
+    it('shows a loading spinner while dropdown content is loading', async () => {
+      const { promise, resolve } = Promise.withResolvers();
+      createWrapper({}, { UserMenuContent: defineAsyncComponent(() => promise) });
+
+      await showDropdown();
+
+      expect(wrapper.findByTestId('user-menu-loading').exists()).toBe(true);
+
+      // Avoid matching the loaded component against its own named stub.
+      resolve({ extends: UserMenuContent });
+      await waitForPromises();
+
+      expect(wrapper.findByTestId('user-menu-loading').exists()).toBe(false);
+      expect(wrapper.findComponent(UserMenuProfileItem).exists()).toBe(true);
+    });
+
+    it('reports chunk load failures to Sentry, renders an error state, and retries on reopening', async () => {
+      const chunkError = new Error('Loading chunk super_sidebar_user_menu_content failed');
+      let mockError = chunkError;
+      let IsolatedUserMenu;
+      let IsolatedSentry;
+      const LoadedContentStub = {
+        name: 'UserMenuContent',
+        mounted() {
+          this.$emit('ready');
+        },
+        render(h) {
+          return h('div', { attrs: { 'data-testid': 'loaded-user-menu-content' } });
+        },
+      };
+
+      // eslint-disable-next-line global-require
+      const sharedVue = require('vue');
+      // eslint-disable-next-line global-require
+      const sharedGitlabUi = require('@gitlab/ui');
+
+      jest.isolateModules(() => {
+        jest.doMock('vue', () => sharedVue);
+        jest.doMock('@gitlab/ui', () => sharedGitlabUi);
+        jest.doMock('~/super_sidebar/components/user_menu_content.vue', () => {
+          if (mockError) {
+            throw mockError;
+          }
+          return {
+            __esModule: true,
+            default: LoadedContentStub,
+          };
+        });
+        // eslint-disable-next-line global-require
+        IsolatedSentry = require('~/sentry/sentry_browser_wrapper');
+        // eslint-disable-next-line global-require
+        IsolatedUserMenu = require('~/super_sidebar/components/user_menu.vue').default;
+      });
+
+      const captureSpy = jest
+        .spyOn(IsolatedSentry, 'captureException')
+        .mockImplementation(() => {});
+
+      try {
+        wrapper = mountExtended(IsolatedUserMenu, {
+          propsData: {
+            data: userMenuMockData,
+          },
+          provide: {
+            isImpersonating: false,
+          },
+        });
+
+        findDropdown().vm.$emit('shown');
+        await waitForPromises();
+
+        expect(captureSpy).toHaveBeenCalledWith(chunkError, {
+          tags: { feature_category: 'navigation' },
+        });
+        expect(wrapper.findByTestId('user-menu-load-error').exists()).toBe(true);
+        expect(wrapper.findByTestId('user-menu-loading').exists()).toBe(false);
+        expect(wrapper.findByTestId('loaded-user-menu-content').exists()).toBe(false);
+
+        mockError = null;
+        findDropdown().vm.$emit('shown');
+        await waitForPromises();
+
+        expect(wrapper.findByTestId('user-menu-load-error').exists()).toBe(false);
+        expect(wrapper.findByTestId('loaded-user-menu-content').exists()).toBe(true);
+      } finally {
+        captureSpy.mockRestore();
+        jest.dontMock('~/super_sidebar/components/user_menu_content.vue');
+      }
+    });
+
+    it('does not swallow errors from unrelated descendant components', async () => {
+      const childError = new Error('Child render failure');
+      const errorHandler = jest.fn();
+      const ThrowingSetStatusModal = {
+        render() {
+          throw childError;
+        },
+      };
+      const status = { ...userMenuMockStatus, can_update: true };
+      await createAndShowWrapper({ status }, { SetStatusModal: ThrowingSetStatusModal });
+      setVueErrorHandler({ instance: wrapper.vm, handler: errorHandler });
+
+      wrapper.findComponentByTestId('status-item').vm.$emit('action');
+      await nextTick();
+
+      expect(errorHandler).toHaveBeenCalledWith(childError, expect.anything(), expect.any(String));
+      expect(wrapper.findByTestId('user-menu-load-error').exists()).toBe(false);
+      expect(wrapper.findComponent(UserMenuProfileItem).exists()).toBe(true);
+    });
+  });
+
+  describe('User Menu Group', () => {
+    it('renders and passes data to it', async () => {
+      await createAndShowWrapper();
       const userMenuProfileItem = wrapper.findComponent(UserMenuProfileItem);
       expect(userMenuProfileItem.exists()).toBe(true);
       expect(userMenuProfileItem.props('user')).toEqual(userMenuMockData);
@@ -146,13 +298,13 @@ describe('UserMenu component', () => {
   describe('User status item', () => {
     let item;
 
-    const setItem = ({
+    const setItem = async ({
       can_update: canUpdate = false,
       busy = false,
       customized = false,
       stubs,
     } = {}) => {
-      createWrapper(
+      await createAndShowWrapper(
         { status: { ...userMenuMockStatus, can_update: canUpdate, busy, customized } },
         stubs,
       );
@@ -177,44 +329,67 @@ describe('UserMenu component', () => {
         });
       });
 
-      it('should close the dropdown when status modal opened', async () => {
-        await setItem({
-          can_update: true,
-          stubs: {
-            GlDisclosureDropdown: stubComponent(GlDisclosureDropdown, {
-              methods: {
-                close: closeDropdownSpy,
-              },
-            }),
-          },
+      describe('when the status item has not been clicked', () => {
+        it('does not close the dropdown', async () => {
+          await setItem({
+            can_update: true,
+            stubs: {
+              GlDisclosureDropdown: stubComponent(GlDisclosureDropdown, {
+                methods: {
+                  close: closeDropdownSpy,
+                },
+              }),
+            },
+          });
+
+          expect(closeDropdownSpy).not.toHaveBeenCalled();
         });
-        expect(closeDropdownSpy).not.toHaveBeenCalled();
-        item.vm.$emit('action');
-        expect(closeDropdownSpy).toHaveBeenCalled();
+      });
+
+      describe('when status modal opened', () => {
+        beforeEach(async () => {
+          await setItem({
+            can_update: true,
+            stubs: {
+              GlDisclosureDropdown: stubComponent(GlDisclosureDropdown, {
+                methods: {
+                  close: closeDropdownSpy,
+                },
+              }),
+            },
+          });
+          item.vm.$emit('action');
+        });
+
+        it('should close the dropdown', () => {
+          expect(closeDropdownSpy).toHaveBeenCalled();
+        });
       });
 
       describe('renders correct label', () => {
-        it.each`
+        describe.each`
           busy     | customized | label
           ${false} | ${false}   | ${'Set status'}
           ${false} | ${true}    | ${'Edit status'}
           ${true}  | ${false}   | ${'Edit status'}
           ${true}  | ${true}    | ${'Edit status'}
-        `(
-          'when busy is "$busy" and customized is "$customized" the label is "$label"',
-          async ({ busy, customized, label }) => {
+        `('when busy is "$busy" and customized is "$customized"', ({ busy, customized, label }) => {
+          beforeEach(async () => {
             await setItem({ can_update: true, busy, customized });
+          });
+
+          it('renders the expected label', () => {
             expect(item.text()).toBe(label);
-          },
-        );
+          });
+        });
       });
     });
   });
 
   describe('set status modal', () => {
     describe('when the user cannot update the status', () => {
-      it('should not render the modal', () => {
-        createWrapper({
+      it('should not render the modal', async () => {
+        await createAndShowWrapper({
           status: { ...userMenuMockStatus, can_update: false },
         });
 
@@ -230,7 +405,7 @@ describe('UserMenu component', () => {
         ${false} | ${true}
       `('and the status is busy or customized', ({ busy, customized }) => {
         it('should pass the current status to the modal', async () => {
-          createWrapper({
+          await createAndShowWrapper({
             status: { ...userMenuMockStatus, can_update: true, busy, customized },
           });
 
@@ -248,7 +423,7 @@ describe('UserMenu component', () => {
         });
 
         it('casts falsey values to empty strings', async () => {
-          createWrapper({
+          await createAndShowWrapper({
             status: { can_update: true, busy, customized },
           });
 
@@ -268,7 +443,7 @@ describe('UserMenu component', () => {
 
       describe('and the status is neither busy nor customized', () => {
         it('should pass an empty status to the modal', async () => {
-          createWrapper({
+          await createAndShowWrapper({
             status: { ...userMenuMockStatus, can_update: true, busy: false, customized: false },
           });
 
@@ -290,12 +465,12 @@ describe('UserMenu component', () => {
     /** @type {import('@vue/test-utils').Wrapper} */
     let item;
 
-    const setItem = ({
+    const setItem = async ({
       show_buy_pipeline_minutes,
       show_with_subtext,
       show_notification_dot,
     } = {}) => {
-      createWrapper({
+      await createAndShowWrapper({
         pipeline_minutes: {
           ...userMenuMockPipelineMinutes,
           show_buy_pipeline_minutes,
@@ -307,29 +482,29 @@ describe('UserMenu component', () => {
     };
 
     describe('When does NOT meet the condition to buy compute minutes', () => {
-      beforeEach(() => {
-        setItem();
+      beforeEach(async () => {
+        await setItem();
       });
 
       it('does NOT render the buy compute minutes item', () => {
         expect(item.exists()).toBe(false);
       });
 
-      it('does not track the Sentry event', () => {
-        showDropdown();
+      it('does not track the Sentry event', async () => {
+        await showDropdown();
         expect(trackingSpy).not.toHaveBeenCalled();
       });
     });
 
     describe('When does meet the condition to buy compute minutes', () => {
-      it('does render the menu item', () => {
-        setItem({ show_buy_pipeline_minutes: true });
+      it('does render the menu item', async () => {
+        await setItem({ show_buy_pipeline_minutes: true });
         expect(item.exists()).toBe(true);
       });
 
       describe('Snowplow tracking attributes to track item click', () => {
-        beforeEach(() => {
-          setItem({ show_buy_pipeline_minutes: true });
+        beforeEach(async () => {
+          await setItem({ show_buy_pipeline_minutes: true });
         });
 
         it('has attributes to track item click in scope of new nav', () => {
@@ -340,8 +515,8 @@ describe('UserMenu component', () => {
           });
         });
 
-        it('tracks the click on the item', () => {
-          showDropdown();
+        it('tracks the click on the item', async () => {
+          await showDropdown();
           item.trigger('click');
           expect(trackingSpy).toHaveBeenCalledWith(
             undefined,
@@ -370,8 +545,8 @@ describe('UserMenu component', () => {
         });
 
         describe('When `show_notification_dot` is `false`', () => {
-          beforeEach(() => {
-            setItem({ show_buy_pipeline_minutes: true, show_notification_dot: false });
+          beforeEach(async () => {
+            await setItem({ show_buy_pipeline_minutes: true, show_notification_dot: false });
           });
 
           it('does not render notification dot', () => {
@@ -381,8 +556,8 @@ describe('UserMenu component', () => {
           });
 
           describe('clicking menu item', () => {
-            beforeEach(() => {
-              showDropdown();
+            beforeEach(async () => {
+              await showDropdown();
               item.trigger('click');
             });
 
@@ -397,9 +572,9 @@ describe('UserMenu component', () => {
         });
 
         describe('When `show_notification_dot` is `true`', () => {
-          beforeEach(() => {
-            setItem({ show_buy_pipeline_minutes: true, show_notification_dot: true });
-            showDropdown();
+          beforeEach(async () => {
+            await setItem({ show_buy_pipeline_minutes: true, show_notification_dot: true });
+            await showDropdown();
           });
 
           it('renders notification dot', () => {
@@ -451,16 +626,24 @@ describe('UserMenu component', () => {
       });
 
       describe('Warning message', () => {
-        it('does not display the warning message when `show_with_subtext` is `false`', () => {
-          setItem({ show_buy_pipeline_minutes: true });
+        describe('when `show_with_subtext` is `false`', () => {
+          beforeEach(async () => {
+            await setItem({ show_buy_pipeline_minutes: true });
+          });
 
-          expect(item.text()).not.toContain(UserMenu.i18n.oneOfGroupsRunningOutOfPipelineMinutes);
+          it('does not display the warning message', () => {
+            expect(item.text()).not.toContain('One of your groups is running out');
+          });
         });
 
-        it('displays the text and warning message when `show_with_subtext` is true', () => {
-          setItem({ show_buy_pipeline_minutes: true, show_with_subtext: true });
+        describe('when `show_with_subtext` is true', () => {
+          beforeEach(async () => {
+            await setItem({ show_buy_pipeline_minutes: true, show_with_subtext: true });
+          });
 
-          expect(item.text()).toContain(UserMenu.i18n.oneOfGroupsRunningOutOfPipelineMinutes);
+          it('displays the text and warning message', () => {
+            expect(item.text()).toContain('One of your groups is running out');
+          });
         });
       });
     });
@@ -469,13 +652,13 @@ describe('UserMenu component', () => {
   describe('Edit profile item', () => {
     let item;
 
-    beforeEach(() => {
-      createWrapper();
+    beforeEach(async () => {
+      await createAndShowWrapper();
       item = wrapper.findByTestId('edit-profile-item');
     });
 
     it('should render a link to the profile page', () => {
-      expect(item.text()).toBe(UserMenu.i18n.editProfile);
+      expect(item.text()).toBe('Edit profile');
       expect(item.find('a').attributes('href')).toBe('/-/user_settings/profile');
     });
 
@@ -489,8 +672,8 @@ describe('UserMenu component', () => {
   });
 
   describe('mobile user counts', () => {
-    it('should render with mobile-only CSS', () => {
-      createWrapper();
+    it('should render with mobile-only CSS', async () => {
+      await createAndShowWrapper();
       expect(wrapper.findByTestId('user-counts-item').classes()).toContain('md:gl-hidden');
     });
   });
@@ -498,13 +681,13 @@ describe('UserMenu component', () => {
   describe('Preferences item', () => {
     let item;
 
-    beforeEach(() => {
-      createWrapper();
+    beforeEach(async () => {
+      await createAndShowWrapper();
       item = wrapper.findByTestId('preferences-item');
     });
 
     it('should render a link to the profile page', () => {
-      expect(item.text()).toBe(UserMenu.i18n.preferences);
+      expect(item.text()).toBe('Preferences');
       expect(item.find('a').attributes('href')).toBe('/-/profile/preferences');
     });
 
@@ -529,12 +712,12 @@ describe('UserMenu component', () => {
     });
 
     describe('on gitlab.com but not on canary', () => {
-      beforeEach(() => {
-        createWrapper({ gitlab_com_and_canary: false }, {}, { isSaas: true });
+      beforeEach(async () => {
+        await createAndShowWrapper({ gitlab_com_and_canary: false }, {}, { isSaas: true });
       });
 
       it('renders a GitLab Next toggle in the off position', () => {
-        expect(findGitlabNextLabel().text()).toBe(UserMenu.GITLAB_NEXT_LABEL);
+        expect(findGitlabNextLabel().text()).toBe('GitLab Next');
         expect(findGitlabNextToggle().props('value')).toBe(false);
       });
 
@@ -559,12 +742,12 @@ describe('UserMenu component', () => {
     });
 
     describe('on gitlab.com and on canary', () => {
-      beforeEach(() => {
-        createWrapper({ gitlab_com_and_canary: true }, {}, { isSaas: true });
+      beforeEach(async () => {
+        await createAndShowWrapper({ gitlab_com_and_canary: true }, {}, { isSaas: true });
       });
 
       it('renders a GitLab Next toggle in the on position', () => {
-        expect(findGitlabNextLabel().text()).toBe(UserMenu.GITLAB_NEXT_LABEL);
+        expect(findGitlabNextLabel().text()).toBe('GitLab Next');
         expect(findGitlabNextToggle().props('value')).toBe(true);
       });
 
@@ -589,8 +772,8 @@ describe('UserMenu component', () => {
     });
 
     describe('anywhere else (not SaaS)', () => {
-      beforeEach(() => {
-        createWrapper({ gitlab_com_and_canary: false }, {}, { isSaas: false });
+      beforeEach(async () => {
+        await createAndShowWrapper({ gitlab_com_and_canary: false }, {}, { isSaas: false });
       });
 
       it('does not render the GitLab Next item', () => {
@@ -602,7 +785,7 @@ describe('UserMenu component', () => {
   describe('Admin item', () => {
     const findAdminLinkItem = () => wrapper.findByTestId('admin-link');
 
-    it.each`
+    describe.each`
       isAdmin  | adminModeFeatureEnabled | adminModeActive | isRendered
       ${false} | ${false}                | ${false}        | ${false}
       ${false} | ${false}                | ${true}         | ${false}
@@ -613,16 +796,21 @@ describe('UserMenu component', () => {
       ${true}  | ${false}                | ${true}         | ${true}
       ${true}  | ${true}                 | ${true}         | ${true}
     `(
-      'admin link item rendered is $isRendered when isAdmin is $isAdmin, adminModeFeatureEnabled is $adminModeFeatureEnabled, and adminModeActive is $adminModeActive',
+      'when isAdmin is $isAdmin, adminModeFeatureEnabled is $adminModeFeatureEnabled, and adminModeActive is $adminModeActive',
       ({ isAdmin, adminModeFeatureEnabled, adminModeActive, isRendered }) => {
-        createWrapper({
-          admin_mode: {
-            user_is_admin: isAdmin,
-            admin_mode_feature_enabled: adminModeFeatureEnabled,
-            admin_mode_active: adminModeActive,
-          },
+        beforeEach(async () => {
+          await createAndShowWrapper({
+            admin_mode: {
+              user_is_admin: isAdmin,
+              admin_mode_feature_enabled: adminModeFeatureEnabled,
+              admin_mode_active: adminModeActive,
+            },
+          });
         });
-        expect(findAdminLinkItem().exists()).toBe(isRendered);
+
+        it(`renders the admin link item: ${isRendered}`, () => {
+          expect(findAdminLinkItem().exists()).toBe(isRendered);
+        });
       },
     );
   });
@@ -632,8 +820,8 @@ describe('UserMenu component', () => {
     const findLeaveAdminModeItem = () => wrapper.findByTestId('leave-admin-mode-item');
 
     describe('when user is not admin', () => {
-      it('should not render', () => {
-        createWrapper({
+      it('should not render', async () => {
+        await createAndShowWrapper({
           admin_mode: {
             user_is_admin: false,
           },
@@ -644,8 +832,8 @@ describe('UserMenu component', () => {
     });
 
     describe('when user is admin but admin mode feature is not enabled', () => {
-      it('should not render', () => {
-        createWrapper({
+      it('should not render', async () => {
+        await createAndShowWrapper({
           admin_mode: {
             user_is_admin: true,
             admin_mode_feature_enabled: false,
@@ -657,8 +845,8 @@ describe('UserMenu component', () => {
     });
 
     describe('when user is admin, admin mode feature is enabled but inactive', () => {
-      it('should render only "enter admin mode" item', () => {
-        createWrapper({
+      it('should render only "enter admin mode" item', async () => {
+        await createAndShowWrapper({
           admin_mode: {
             user_is_admin: true,
             admin_mode_feature_enabled: true,
@@ -672,8 +860,8 @@ describe('UserMenu component', () => {
     });
 
     describe('when user is admin, admin mode feature is enabled and active', () => {
-      it('should render only "leave admin mode" item', () => {
-        createWrapper({
+      it('should render only "leave admin mode" item', async () => {
+        await createAndShowWrapper({
           admin_mode: {
             user_is_admin: true,
             admin_mode_feature_enabled: true,
@@ -692,8 +880,8 @@ describe('UserMenu component', () => {
   describe('Sign out group', () => {
     const findSignOutGroup = () => wrapper.findComponentByTestId('sign-out-group');
 
-    beforeEach(() => {
-      createWrapper();
+    beforeEach(async () => {
+      await createAndShowWrapper();
     });
 
     it('should render sign out group', () => {
@@ -715,7 +903,7 @@ describe('UserMenu component', () => {
     });
   });
 
-  describe('whats_new_placement experiment', () => {
+  describe("What's new for you", () => {
     const findWhatsNewForYouMenuItem = () => wrapper.findComponent(WhatsNewForYouMenuItem);
 
     const whatsNewSidebarData = {
@@ -725,40 +913,13 @@ describe('UserMenu component', () => {
       whats_new_read_articles: [],
     };
 
-    describe('when not in the candidate variant', () => {
-      it('does not render the WhatsNewForYouMenuItem (no experiment data)', () => {
-        createWrapper(whatsNewSidebarData);
-        expect(findWhatsNewForYouMenuItem().exists()).toBe(false);
-      });
-
-      it('does not render the WhatsNewForYouMenuItem in the control variant', () => {
-        stubExperiments({ whats_new_placement: 'control' });
-        createWrapper(whatsNewSidebarData);
-        expect(findWhatsNewForYouMenuItem().exists()).toBe(false);
-      });
-    });
-
-    describe('candidate variant', () => {
-      beforeEach(() => {
-        stubExperiments({ whats_new_placement: 'candidate' });
-        createWrapper(whatsNewSidebarData);
-      });
-
-      it('renders WhatsNewForYouMenuItem with profile_menu placement', () => {
-        const item = findWhatsNewForYouMenuItem();
-        expect(item.exists()).toBe(true);
-        expect(item.props('placement')).toBe('profile_menu');
-        expect(item.props('icon')).toBe('compass');
-      });
-
-      it('fires the render tracking event when the dropdown is shown', () => {
-        showDropdown();
-        expect(trackingSpy).toHaveBeenCalledWith(
-          undefined,
-          'render_whats_new_for_you_menu_item',
-          expect.objectContaining({ property: 'profile_menu' }),
-        );
-      });
+    it('renders WhatsNewForYouMenuItem with profile_menu placement', async () => {
+      await createAndShowWrapper(whatsNewSidebarData);
+      const item = findWhatsNewForYouMenuItem();
+      expect(item.exists()).toBe(true);
+      expect(item.props('placement')).toBe('profile_menu');
+      expect(item.props('trackingProperty')).toBe('nav_user_menu');
+      expect(item.props('icon')).toBe('compass');
     });
   });
 });

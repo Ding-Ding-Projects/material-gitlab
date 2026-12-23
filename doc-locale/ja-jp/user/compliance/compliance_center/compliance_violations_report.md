@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: コンプライアンス違反レポート
 ---
 
@@ -32,7 +32,7 @@ GitLabのコンプライアンス違反レポートを使用すると、グル�
 
 ## コンプライアンス違反レポートを表示する {#view-the-compliance-violations-report}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトまたはグループのオーナーロールを持つ管理者である必要があります。
 
@@ -120,7 +120,7 @@ GitLabのコンプライアンス違反レポートを使用すると、グル�
 - メールの添付ファイルが大きくなりすぎないように、15MBに切り詰められます。
 - Webインターフェースに適用された現在のフィルターに関係なく、すべての違反が含まれます。
 
-前提要件: 
+前提条件: 
 
 - グループの管理者であるか、オーナーロールを持っている必要があります。
 
@@ -161,7 +161,7 @@ GitLabのコンプライアンス違反レポートを使用すると、グル�
 
 {{< /history >}}
 
-前提要件: 
+前提条件: 
 
 - プロジェクトまたはグループのオーナーロールを持つ管理者である必要があります。
 

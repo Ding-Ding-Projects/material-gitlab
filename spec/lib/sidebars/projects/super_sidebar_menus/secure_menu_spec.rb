@@ -22,6 +22,7 @@ RSpec.describe Sidebars::Projects::SuperSidebarMenus::SecureMenu, feature_catego
       :audit_events,
       :compliance,
       :scan_policies,
+      :policy_store,
       :on_demand_scans,
       :configuration
     ])

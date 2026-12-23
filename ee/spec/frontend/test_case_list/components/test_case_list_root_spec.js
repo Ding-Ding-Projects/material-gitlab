@@ -6,16 +6,16 @@ import projectTestCases from 'ee/test_case_list/queries/project_test_cases.query
 import { TEST_HOST } from 'helpers/test_constants';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { mockIssuableItems } from 'jest/vue_shared/issuable/list/mock_data';
+import { mockIssuableItems } from 'jest/issuable/list/mock_data';
 import {
   FILTERED_SEARCH_TERM,
   TOKEN_TYPE_AUTHOR,
   TOKEN_TYPE_LABEL,
 } from '~/vue_shared/components/filtered_search_bar/constants';
-import IssuableList from '~/vue_shared/issuable/list/components/issuable_list_root.vue';
+import IssuableList from '~/issuable/list/components/issuable_list_root.vue';
 import workItemTypesConfigurationQuery from '~/work_items/graphql/work_item_types_configuration.query.graphql';
 
-jest.mock('~/vue_shared/issuable/list/constants', () => ({
+jest.mock('~/issuable/list/constants', () => ({
   DEFAULT_PAGE_SIZE: 2,
 }));
 
@@ -74,7 +74,6 @@ describe('TestCaseListRoot', () => {
               isGroupWorkItemType: false,
               isIncidentManagement: false,
               isServiceDesk: false,
-              showProjectSelector: false,
               supportsMoveAction: true,
               supportsRoadmapView: false,
               useIssueView: true,
@@ -126,7 +125,7 @@ describe('TestCaseListRoot', () => {
       ${true}          | ${true}
       ${false}         | ${false}
     `(
-      'passes $returnValue to Issuables List prop when query loading is $testCasesLoading',
+      'passes $returnValue to Issuables List prop if query loading is $testCasesLoading',
       async ({ testCasesLoading, returnValue }) => {
         createComponent();
 
@@ -141,38 +140,41 @@ describe('TestCaseListRoot', () => {
 
   describe('computed', () => {
     describe('showPaginationControls', () => {
-      it.each`
+      describe.each`
         hasPreviousPage | hasNextPage | returnValue
         ${true}         | ${false}    | ${true}
         ${false}        | ${true}     | ${true}
         ${false}        | ${false}    | ${false}
         ${true}         | ${true}     | ${true}
       `(
-        'returns $returnValue when hasPreviousPage is $hasPreviousPage and hasNextPage is $hasNextPage within `testCases.pageInfo`',
-        async ({ hasPreviousPage, hasNextPage, returnValue }) => {
-          createComponent({
-            handler: defaultHandler({
-              nodes: mockIssuableItems(10),
-              pagination: {
-                hasPreviousPage,
-                hasNextPage,
-              },
-            }),
+        'when hasPreviousPage is $hasPreviousPage and hasNextPage is $hasNextPage within `testCases.pageInfo`',
+        ({ hasPreviousPage, hasNextPage, returnValue }) => {
+          beforeEach(async () => {
+            createComponent({
+              handler: defaultHandler({
+                nodes: mockIssuableItems(10),
+                pagination: {
+                  hasPreviousPage,
+                  hasNextPage,
+                },
+              }),
+            });
+
+            await waitForPromises();
           });
 
-          await waitForPromises();
-
-          expect(findIssuableList().props('showPaginationControls')).toBe(returnValue);
+          it(`returns ${returnValue}`, () => {
+            expect(findIssuableList().props('showPaginationControls')).toBe(returnValue);
+          });
         },
       );
 
-      it.each`
+      describe.each`
         testCasesList           | testCaseListDescription | returnValue
         ${[]}                   | ${'empty'}              | ${false}
         ${mockIssuableItems(5)} | ${'not empty'}          | ${true}
-      `(
-        'returns $returnValue when testCases array is $testCaseListDescription',
-        async ({ testCasesList, returnValue }) => {
+      `('when testCases array is $testCaseListDescription', ({ testCasesList, returnValue }) => {
+        beforeEach(async () => {
           createComponent({
             handler: defaultHandler({
               nodes: testCasesList,
@@ -184,10 +186,12 @@ describe('TestCaseListRoot', () => {
           });
 
           await waitForPromises();
+        });
 
+        it(`returns ${returnValue}`, () => {
           expect(findIssuableList().props('showPaginationControls')).toBe(returnValue);
-        },
-      );
+        });
+      });
     });
 
     describe('previousPage', () => {
@@ -211,10 +215,14 @@ describe('TestCaseListRoot', () => {
         expect(findIssuableList().props('nextPage')).toBe(2);
       });
 
-      it('returns `null` when currentPage is already last page', async () => {
-        await findIssuableList().vm.$emit('page-change', 3);
+      describe('when currentPage is already last page', () => {
+        beforeEach(async () => {
+          await findIssuableList().vm.$emit('page-change', 3);
+        });
 
-        expect(findIssuableList().props('nextPage')).toBeNull();
+        it('returns `null`', () => {
+          expect(findIssuableList().props('nextPage')).toBeNull();
+        });
       });
     });
   });

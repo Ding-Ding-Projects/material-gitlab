@@ -1,0 +1,14 @@
+---
+table_name: foundational_flow_opt_outs
+classes:
+- Ai::Catalog::FoundationalFlowOptOut
+feature_categories:
+- duo_agent_platform
+description: Foundational flows that a project explicitly turned off, so syncing the group's
+  foundational flow selection does not enable them again.
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/277412
+milestone: '19.8'
+gitlab_schema: gitlab_main_org
+sharding_key:
+  project_id: projects
+table_size: small

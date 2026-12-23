@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Patch::AdditionalDatabaseTasks, feature_category: :geo_replication do
   describe Gitlab::Patch::AdditionalDatabaseTasks::ActiveRecordDatabaseTasksDumpFilename do
-    subject do
+    subject(:instance) do
       Class.new do
         prepend Gitlab::Patch::AdditionalDatabaseTasks::ActiveRecordDatabaseTasksDumpFilename
 
@@ -27,7 +27,7 @@ RSpec.describe Gitlab::Patch::AdditionalDatabaseTasks, feature_category: :geo_re
         let(:db_config) { ActiveRecord::DatabaseConfigurations::HashConfig.new('test', db_config_name, {}) }
 
         it 'returns the correct path for the structure.sql file' do
-          expect(subject.schema_dump_path(db_config)).to eq Rails.root.join(structure_path).to_s
+          expect(instance.schema_dump_path(db_config)).to eq Rails.root.join(structure_path).to_s
         end
       end
     end
@@ -62,7 +62,7 @@ RSpec.describe Gitlab::Patch::AdditionalDatabaseTasks, feature_category: :geo_re
   describe Gitlab::Patch::AdditionalDatabaseTasks::ActiveRecordMigrationConfiguredMigratePath do
     describe '#configured_migrate_path' do
       context 'when super returns nil' do
-        subject do
+        subject(:instance) do
           Class.new do
             prepend Gitlab::Patch::AdditionalDatabaseTasks::ActiveRecordMigrationConfiguredMigratePath
 
@@ -73,12 +73,12 @@ RSpec.describe Gitlab::Patch::AdditionalDatabaseTasks, feature_category: :geo_re
         end
 
         it 'returns nil' do
-          expect(subject.configured_migrate_path).to be_nil
+          expect(instance.configured_migrate_path).to be_nil
         end
       end
 
       context 'when super returns only one regular migration path' do
-        subject do
+        subject(:instance) do
           Class.new do
             prepend Gitlab::Patch::AdditionalDatabaseTasks::ActiveRecordMigrationConfiguredMigratePath
 
@@ -89,12 +89,12 @@ RSpec.describe Gitlab::Patch::AdditionalDatabaseTasks, feature_category: :geo_re
         end
 
         it 'returns the configured migrate path' do
-          expect(subject.configured_migrate_path).to eq('ee/db/geo/migrate')
+          expect(instance.configured_migrate_path).to eq('ee/db/geo/migrate')
         end
       end
 
       context 'when super returns only one post migrations path' do
-        subject do
+        subject(:instance) do
           Class.new do
             prepend Gitlab::Patch::AdditionalDatabaseTasks::ActiveRecordMigrationConfiguredMigratePath
 
@@ -105,12 +105,12 @@ RSpec.describe Gitlab::Patch::AdditionalDatabaseTasks, feature_category: :geo_re
         end
 
         it 'returns nil' do
-          expect(subject.configured_migrate_path).to be_nil
+          expect(instance.configured_migrate_path).to be_nil
         end
       end
 
       context 'when super does not include a post migrations path' do
-        subject do
+        subject(:instance) do
           Class.new do
             prepend Gitlab::Patch::AdditionalDatabaseTasks::ActiveRecordMigrationConfiguredMigratePath
 
@@ -121,12 +121,12 @@ RSpec.describe Gitlab::Patch::AdditionalDatabaseTasks, feature_category: :geo_re
         end
 
         it 'returns the configured migrations path' do
-          expect(subject.configured_migrate_path).to eq('ee/db/geo/migrate')
+          expect(instance.configured_migrate_path).to eq('ee/db/geo/migrate')
         end
       end
 
       context 'when super includes a post migrations path' do
-        subject do
+        subject(:instance) do
           Class.new do
             prepend Gitlab::Patch::AdditionalDatabaseTasks::ActiveRecordMigrationConfiguredMigratePath
 
@@ -137,7 +137,7 @@ RSpec.describe Gitlab::Patch::AdditionalDatabaseTasks, feature_category: :geo_re
         end
 
         it 'returns the regular migration path' do
-          expect(subject.configured_migrate_path).to eq('ee/db/geo/migrate')
+          expect(instance.configured_migrate_path).to eq('ee/db/geo/migrate')
         end
       end
     end

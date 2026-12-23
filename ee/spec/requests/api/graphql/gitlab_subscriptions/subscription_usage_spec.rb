@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_management do
+RSpec.describe 'Query.subscriptionUsage', feature_category: :usage_visibility do
   include GraphqlHelpers
 
   let_it_be(:admin) { create(:admin) }
@@ -27,32 +27,44 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
           eventType: "ai_token_usage",
           flowType: "Software Development Flow",
           location: nil,
+          locationId: nil,
           creditsUsed: 12.5,
-          sessionLink: nil
+          sessionLink: nil,
+          billable: false,
+          skipReason: 'promo'
         },
         {
           timestamp: "2025-10-01T16:30:12Z",
           eventType: "workflow_execution",
           flowType: "Convert to GitLab CI/CD Flow",
           location: { fullPath: project.full_path },
+          locationId: project.to_global_id.to_s,
           creditsUsed: 25.32,
-          sessionLink: "#{Gitlab::Routing.url_helpers.project_automate_agent_sessions_url(project)}/100"
+          sessionLink: "#{Gitlab::Routing.url_helpers.project_automate_agent_sessions_url(project)}/100",
+          billable: true,
+          skipReason: nil
         },
         {
           timestamp: "2025-10-01T16:52:28Z",
           eventType: "ai_token_usage",
           flowType: "Agentic Chat",
           location: { fullPath: project.full_path },
+          locationId: project.to_global_id.to_s,
           creditsUsed: 13.33,
-          sessionLink: nil
+          sessionLink: nil,
+          billable: true,
+          skipReason: nil
         },
         {
           timestamp: "2025-10-01T22:30:12Z",
           eventType: "workflow_execution",
           flowType: "Code Review Flow",
           location: { fullPath: project.full_path },
+          locationId: project.to_global_id.to_s,
           creditsUsed: 1,
-          sessionLink: nil
+          sessionLink: nil,
+          billable: true,
+          skipReason: nil
         }
       ],
       pageInfo: {
@@ -110,7 +122,8 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
               :monthly_commitment_credits_used,
               :monthly_waiver_credits_used,
               :overage_credits_used,
-              :paid_tier_trial_credits_used
+              :paid_tier_trial_credits_used,
+              :non_billable_credits_used
             ]),
             query_nodes(
               :events,
@@ -122,8 +135,11 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
                   '... on Group { fullPath }',
                   '... on Project { fullPath }'
                 ]),
+                :location_id,
                 :credits_used,
-                :session_link
+                :session_link,
+                :billable,
+                :skip_reason
               ],
               include_pagination_info: true
             ),
@@ -172,6 +188,67 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
     }
   end
 
+  let(:events_for_user_id) do
+    {
+      nodes: [
+        {
+          timestamp: "2025-10-01T16:25:28Z",
+          eventType: "ai_token_usage",
+          flowType: "Software Development Flow",
+          projectId: nil,
+          namespaceId: nil,
+          creditsUsed: 12.5,
+          sessionId: 300,
+          showSessionLink: true,
+          billable: false,
+          skipReason: 'promo'
+        },
+        {
+          timestamp: "2025-10-01T16:30:12Z",
+          eventType: "workflow_execution",
+          flowType: "Convert to GitLab CI/CD Flow",
+          projectId: project.id,
+          namespaceId: nil,
+          creditsUsed: 25.32,
+          sessionId: 100,
+          showSessionLink: true,
+          billable: true,
+          skipReason: nil
+        },
+        {
+          timestamp: "2025-10-01T16:52:28Z",
+          eventType: "ai_token_usage",
+          flowType: "Agentic Chat",
+          projectId: project.id,
+          namespaceId: root_group.id,
+          creditsUsed: 13.33,
+          sessionId: nil,
+          showSessionLink: true,
+          billable: true,
+          skipReason: nil
+        },
+        {
+          timestamp: "2025-10-01T22:30:12Z",
+          eventType: "workflow_execution",
+          flowType: "Code Review Flow",
+          projectId: project.id,
+          namespaceId: root_group.id,
+          creditsUsed: 1,
+          sessionId: 200,
+          showSessionLink: false,
+          billable: true,
+          skipReason: nil
+        }
+      ],
+      pageInfo: {
+        hasNextPage: false,
+        hasPreviousPage: false,
+        startCursor: "2025-10-01T16:25:28Z",
+        endCursor: "2025-10-01T16:30:12Z"
+      }
+    }
+  end
+
   shared_examples 'empty response' do
     it 'returns nil for subscription usage' do
       post_graphql(query, current_user: current_user)
@@ -187,57 +264,6 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
   end
 
   before do
-    events_for_user_id = {
-      nodes: [
-        {
-          timestamp: "2025-10-01T16:25:28Z",
-          eventType: "ai_token_usage",
-          flowType: "Software Development Flow",
-          projectId: nil,
-          namespaceId: nil,
-          creditsUsed: 12.5,
-          sessionId: 300,
-          showSessionLink: true
-        },
-        {
-          timestamp: "2025-10-01T16:30:12Z",
-          eventType: "workflow_execution",
-          flowType: "Convert to GitLab CI/CD Flow",
-          projectId: project.id,
-          namespaceId: nil,
-          creditsUsed: 25.32,
-          sessionId: 100,
-          showSessionLink: true
-        },
-        {
-          timestamp: "2025-10-01T16:52:28Z",
-          eventType: "ai_token_usage",
-          flowType: "Agentic Chat",
-          projectId: project.id,
-          namespaceId: root_group.id,
-          creditsUsed: 13.33,
-          sessionId: nil,
-          showSessionLink: true
-        },
-        {
-          timestamp: "2025-10-01T22:30:12Z",
-          eventType: "workflow_execution",
-          flowType: "Code Review Flow",
-          projectId: project.id,
-          namespaceId: root_group.id,
-          creditsUsed: 1,
-          sessionId: 200,
-          showSessionLink: false
-        }
-      ],
-      pageInfo: {
-        hasNextPage: false,
-        hasPreviousPage: false,
-        startCursor: "2025-10-01T16:25:28Z",
-        endCursor: "2025-10-01T16:30:12Z"
-      }
-    }
-
     users_usage = User.all.map do |user|
       {
         userId: user.id,
@@ -246,7 +272,8 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
         monthlyCommitmentCreditsUsed: (user.id * 5.25).round(2),
         monthlyWaiverCreditsUsed: (user.id * 1.35).round(2),
         overageCreditsUsed: (user.id * 2.55).round(2),
-        paidTierTrialCreditsUsed: (user.id * 0.75).round(2)
+        paidTierTrialCreditsUsed: (user.id * 0.75).round(2),
+        nonBillableCreditsUsed: (user.id * 0.5).round(2)
       }
     end
 
@@ -329,6 +356,23 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
         get_usage_for_user_ids: { success: true, usersUsage: users_usage },
         get_users_usage_stats: users_usage_stats,
         get_paid_tier_trial: paid_tier_trial,
+        get_non_billable_usage: {
+          success: true,
+          nonBillableUsage: [
+            {
+              productId: 'orbit',
+              skipReason: 'promo',
+              totalCreditsUsed: 30.0,
+              dailyUsage: [{ date: '2025-10-01', creditsUsed: 30.0 }]
+            },
+            {
+              productId: 'orbit',
+              skipReason: nil,
+              totalCreditsUsed: 3.0,
+              dailyUsage: [{ date: '2025-10-01', creditsUsed: 3.0 }]
+            }
+          ]
+        },
         get_blocked_statuses: {
           success: true,
           blockedStatuses: users_usage.map do |usage|
@@ -340,6 +384,55 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
           end
         }
       )
+    end
+  end
+
+  shared_examples 'returns non-billable usage' do |user_name|
+    let(:query_fields) do
+      [
+        :credits_used,
+        query_graphql_field(:non_billable_usage, {}, [
+          :product_id,
+          :skip_reason,
+          :total_credits_used,
+          query_graphql_field(:daily_usage, {}, [:date, :credits_used])
+        ])
+      ]
+    end
+
+    it 'returns non-billable usage per product and skip reason' do
+      expect(graphql_errors).to be_nil
+      expect(graphql_data_at(:subscription_usage, :nonBillableUsage)).to eq([
+        {
+          productId: 'orbit',
+          skipReason: 'promo',
+          totalCreditsUsed: 30.0,
+          dailyUsage: [{ date: '2025-10-01', creditsUsed: 30.0 }]
+        },
+        {
+          productId: 'orbit',
+          skipReason: nil,
+          totalCreditsUsed: 3.0,
+          dailyUsage: [{ date: '2025-10-01', creditsUsed: 3.0 }]
+        }
+      ].map(&:with_indifferent_access))
+    end
+
+    context 'when CustomersDot cannot return non-billable usage' do
+      it 'returns null for nonBillableUsage and still resolves the other fields' do
+        allow_next_instance_of(Gitlab::SubscriptionPortal::SubscriptionUsageClient) do |client|
+          allow(client).to receive_messages(
+            get_subscription_usage: { success: true, subscriptionUsage: { creditsUsed: 42.0 } },
+            get_non_billable_usage: { success: false, nonBillableUsage: nil }
+          )
+        end
+
+        post_graphql(query, current_user: public_send(user_name))
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:subscription_usage, :nonBillableUsage)).to be_nil
+        expect(graphql_data_at(:subscription_usage, :creditsUsed)).to eq(42.0)
+      end
     end
   end
 
@@ -407,7 +500,8 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
                   monthlyCommitmentCreditsUsed: (u.id * 5.25).round(2),
                   monthlyWaiverCreditsUsed: (u.id * 1.35).round(2),
                   overageCreditsUsed: (u.id * 2.55).round(2),
-                  paidTierTrialCreditsUsed: (u.id * 0.75).round(2)
+                  paidTierTrialCreditsUsed: (u.id * 0.75).round(2),
+                  nonBillableCreditsUsed: (u.id * 0.5).round(2)
                 },
                 blockedStatus: {
                   blocked: u.id.even?,
@@ -604,7 +698,8 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
                   monthlyCommitmentCreditsUsed: (maintainer.id * 5.25).round(2),
                   monthlyWaiverCreditsUsed: (maintainer.id * 1.35).round(2),
                   overageCreditsUsed: (maintainer.id * 2.55).round(2),
-                  paidTierTrialCreditsUsed: (maintainer.id * 0.75).round(2)
+                  paidTierTrialCreditsUsed: (maintainer.id * 0.75).round(2),
+                  nonBillableCreditsUsed: (maintainer.id * 0.5).round(2)
                 },
                 blockedStatus: {
                   blocked: maintainer.id.even?,
@@ -746,6 +841,8 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
           end
         end
 
+        it_behaves_like 'returns non-billable usage', :admin
+
         context 'when filtering by flow_types' do
           let(:query_fields) { [:credits_used] }
           let(:query_flow_types) { %w[chat] }
@@ -765,6 +862,27 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
 
             expect(graphql_data_at(:subscription_usage, :creditsUsed)).to eq(42.0)
           end
+        end
+      end
+
+      describe 'fine-grained token permissions', :enable_admin_mode do
+        let(:user) { admin }
+        let(:boundary_object) { :instance }
+        let(:query_start_date) { '2025-10-01' }
+        let(:query_end_date) { '2025-10-31' }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:gitlab_license) { build(:gitlab_license, restrictions: { subscription_name: 'A-S00000001' }) }
+        let(:license) { create(:license, data: gitlab_license.export) }
+
+        before do
+          allow(License).to receive(:current).and_return(license)
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :read_subscription_usage
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_subscription_usage do
+          let(:skipped_data_path) { %i[subscription_usage monthly_commitment total_credits] }
         end
       end
     end
@@ -793,7 +911,7 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
             expect(graphql_data_at(:subscription_usage, :startDate)).to eq("2025-10-01")
             expect(graphql_data_at(:subscription_usage, :endDate)).to eq("2025-10-31")
             expect(graphql_data_at(:subscription_usage, :purchaseCreditsPath))
-              .to eq("/subscriptions/purchases/gitlab?deployment_type=gitlab_com" \
+              .to eq("/subscriptions/purchases/gitlab?auto_submit_sso=true&deployment_type=gitlab_com" \
                 "&gl_namespace_id=#{root_group.id}&plan_type=gitlab_credits")
             expect(graphql_data_at(:subscription_usage, :dailyAverage)).to eq(143.73)
 
@@ -836,7 +954,8 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
                     monthlyCommitmentCreditsUsed: (u.id * 5.25).round(2),
                     monthlyWaiverCreditsUsed: (u.id * 1.35).round(2),
                     overageCreditsUsed: (u.id * 2.55).round(2),
-                    paidTierTrialCreditsUsed: (u.id * 0.75).round(2)
+                    paidTierTrialCreditsUsed: (u.id * 0.75).round(2),
+                    nonBillableCreditsUsed: (u.id * 0.5).round(2)
                   },
                   blockedStatus: {
                     blocked: u.id.even?,
@@ -852,6 +971,8 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
               dailyUsage: [{ date: '2025-10-01', creditsUsed: 93.28 }]
             }.with_indifferent_access)
           end
+
+          it_behaves_like 'returns non-billable usage', :owner
 
           context 'when the CustomersDot subscription_usage API is not enabled' do
             let(:query_fields) { [:enabled] }
@@ -885,7 +1006,8 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
                     monthlyCommitmentCreditsUsed: (maintainer.id * 5.25).round(2),
                     monthlyWaiverCreditsUsed: (maintainer.id * 1.35).round(2),
                     overageCreditsUsed: (maintainer.id * 2.55).round(2),
-                    paidTierTrialCreditsUsed: (maintainer.id * 0.75).round(2)
+                    paidTierTrialCreditsUsed: (maintainer.id * 0.75).round(2),
+                    nonBillableCreditsUsed: (maintainer.id * 0.5).round(2)
                   },
                   blockedStatus: {
                     blocked: maintainer.id.even?,
@@ -901,7 +1023,7 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
 
               it 'returns user data for the subgroup member' do
                 expect(graphql_data_at(:subscription_usage, :purchaseCreditsPath))
-                  .to eq("/subscriptions/purchases/gitlab?deployment_type=gitlab_com" \
+                  .to eq("/subscriptions/purchases/gitlab?auto_submit_sso=true&deployment_type=gitlab_com" \
                     "&gl_namespace_id=#{root_group.id}&plan_type=gitlab_credits")
                 expect(graphql_data_at(:subscription_usage, :usersUsage, :users, :nodes)).to match_array([
                   {
@@ -915,7 +1037,8 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
                       monthlyCommitmentCreditsUsed: (subgroup_user.id * 5.25).round(2),
                       monthlyWaiverCreditsUsed: (subgroup_user.id * 1.35).round(2),
                       overageCreditsUsed: (subgroup_user.id * 2.55).round(2),
-                      paidTierTrialCreditsUsed: (subgroup_user.id * 0.75).round(2)
+                      paidTierTrialCreditsUsed: (subgroup_user.id * 0.75).round(2),
+                      nonBillableCreditsUsed: (subgroup_user.id * 0.5).round(2)
                     },
                     blockedStatus: {
                       blocked: subgroup_user.id.even?,
@@ -932,6 +1055,126 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
 
               it 'returns nothing on the users node' do
                 expect(graphql_data_at(:subscription_usage, :usersUsage, :users, :nodes)).to be_empty
+              end
+            end
+
+            context 'when events is aliased with and without includeNonBillable' do
+              let(:query_fields) do
+                [
+                  query_graphql_field(:users_usage, {}, [
+                    query_nodes(
+                      :users,
+                      [
+                        :username,
+                        "billableEvents: events { nodes { flowType billable skipReason } }",
+                        "allEvents: events(includeNonBillable: true) { nodes { flowType billable skipReason } }"
+                      ],
+                      args: user_arguments
+                    )
+                  ])
+                ]
+              end
+
+              let(:events_requests) { [] }
+
+              before do
+                allow_next_instance_of(Gitlab::SubscriptionPortal::SubscriptionUsageClient) do |client|
+                  allow(client).to receive(:get_events_for_user_id) do |_user_id, args|
+                    events_requests << args[:include_non_billable]
+
+                    nodes = if args[:include_non_billable]
+                              [{ flowType: 'Orbit - MCP', billable: false, skipReason: 'promo' },
+                                { flowType: 'Agentic Chat', billable: true, skipReason: nil }]
+                            else
+                              [{ flowType: 'Agentic Chat' }]
+                            end
+
+                    { success: true, userEvents: { nodes: nodes, pageInfo: {} } }
+                  end
+                end
+              end
+
+              it 'resolves each alias with its own CustomersDot request' do
+                post_graphql(query, current_user: owner)
+
+                user = graphql_data_at(:subscription_usage, :usersUsage, :users, :nodes, 0)
+
+                expect(events_requests).to contain_exactly(false, true)
+                expect(user['billableEvents']['nodes']).to eq([
+                  { 'flowType' => 'Agentic Chat', 'billable' => nil, 'skipReason' => nil }
+                ])
+                expect(user['allEvents']['nodes']).to eq([
+                  { 'flowType' => 'Orbit - MCP', 'billable' => false, 'skipReason' => 'promo' },
+                  { 'flowType' => 'Agentic Chat', 'billable' => true, 'skipReason' => nil }
+                ])
+              end
+            end
+
+            context 'when the event location cannot be resolved' do
+              let_it_be(:inaccessible_project) { create(:project, :private) }
+
+              let(:events_for_user_id) do
+                {
+                  nodes: [
+                    {
+                      timestamp: "2025-10-01T16:30:12Z",
+                      eventType: "workflow_execution",
+                      flowType: "Code Review Flow",
+                      projectId: non_existing_record_id,
+                      namespaceId: nil,
+                      creditsUsed: 25.32,
+                      sessionId: 100,
+                      showSessionLink: true
+                    },
+                    {
+                      timestamp: "2025-10-01T16:52:28Z",
+                      eventType: "ai_token_usage",
+                      flowType: "Agentic Chat",
+                      projectId: inaccessible_project.id,
+                      namespaceId: nil,
+                      creditsUsed: 13.33,
+                      sessionId: nil,
+                      showSessionLink: true
+                    },
+                    {
+                      timestamp: "2025-10-01T17:15:44Z",
+                      eventType: "ai_token_usage",
+                      flowType: "Agentic Chat",
+                      projectId: nil,
+                      namespaceId: non_existing_record_id,
+                      creditsUsed: 5.5,
+                      sessionId: nil,
+                      showSessionLink: true
+                    }
+                  ],
+                  pageInfo: {
+                    hasNextPage: false,
+                    hasPreviousPage: false,
+                    startCursor: "2025-10-01T16:30:12Z",
+                    endCursor: "2025-10-01T17:15:44Z"
+                  }
+                }
+              end
+
+              it 'returns the location ID for deleted and inaccessible locations' do
+                events = graphql_data_at(
+                  :subscription_usage, :usersUsage, :users, :nodes, 0, :events, :nodes
+                )
+
+                expect(events).to match([
+                  a_hash_including(
+                    'location' => nil,
+                    'locationId' => "gid://gitlab/Project/#{non_existing_record_id}"
+                  ),
+                  a_hash_including(
+                    'location' => nil,
+                    'locationId' => inaccessible_project.to_global_id.to_s
+                  ),
+                  a_hash_including(
+                    'location' => nil,
+                    'locationId' => "gid://gitlab/Group/#{non_existing_record_id}"
+                  )
+                ])
               end
             end
           end
@@ -952,11 +1195,117 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
             end
           end
         end
+
+        context 'when the query selects credits used, daily average and daily usage' do
+          let(:graphql_url) { ::Gitlab::Routing.url_helpers.subscription_portal_graphql_url }
+          let(:subscription_usage_request) { a_request(:post, graphql_url).with(body: /query subscriptionUsage\(/) }
+          let(:query_fields) do
+            [
+              :credits_used,
+              :daily_average,
+              query_graphql_field(:daily_usage, {}, [:date, :credits_used])
+            ]
+          end
+
+          before do
+            allow_next_instance_of(Gitlab::SubscriptionPortal::SubscriptionUsageClient) do |client|
+              allow(client).to receive(:get_metadata).and_return(metadata)
+            end
+
+            stub_request(:post, graphql_url)
+              .with(body: /query subscriptionUsage\(/)
+              .to_return(
+                status: 200,
+                headers: { 'Content-Type' => 'application/json' },
+                body: {
+                  data: {
+                    subscription: {
+                      gitlabCreditsUsage: {
+                        creditsUsed: 287.45,
+                        dailyAverage: 9.27,
+                        dailyUsage: [{ date: '2025-10-01', creditsUsed: 287.45 }]
+                      }
+                    }
+                  }
+                }.to_json
+              )
+
+            post_graphql(query, current_user: owner)
+          end
+
+          it 'sends one subscription usage request to CustomersDot' do
+            expect(subscription_usage_request).to have_been_made.once
+          end
+
+          it 'returns all three fields from that request' do
+            expect(graphql_errors).to be_nil
+            expect(graphql_data_at(:subscription_usage)).to eq({
+              creditsUsed: 287.45,
+              dailyAverage: 9.27,
+              dailyUsage: [{ date: '2025-10-01', creditsUsed: 287.45 }]
+            }.with_indifferent_access)
+          end
+        end
       end
 
       context 'when user is not group owner' do
         include_examples 'empty response' do
           let(:current_user) { maintainer }
+        end
+      end
+
+      describe 'fine-grained token permissions' do
+        let(:user) { owner }
+        let(:boundary_object) { root_group }
+        let(:query_start_date) { '2025-10-01' }
+        let(:query_end_date) { '2025-10-31' }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :read_subscription_usage
+
+        where(:skipped_data_path) do
+          [
+            [%i[subscription_usage monthly_waiver total_credits]],
+            [%i[subscription_usage monthly_commitment total_credits]],
+            [%i[subscription_usage overage credits_used]],
+            [%i[subscription_usage paid_tier_trial is_active]],
+            [[:subscription_usage, :daily_usage, 0, :credits_used]],
+            [%i[subscription_usage users_usage total_active_users]]
+          ]
+        end
+
+        with_them do
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            :read_subscription_usage
+        end
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+          :read_subscription_usage do
+          let(:parent_data_path) { %i[subscription_usage users_usage total_active_users] }
+          let(:field_data_path) { [:subscription_usage, :users_usage, :users, :nodes, 0] }
+        end
+
+        context 'when the token can also read the user' do
+          let(:pat) do
+            user_scope = { boundary: ::Authz::Boundary.for(:user), permissions: [assignable_name(:read_user)] }
+
+            create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(root_group),
+              permissions: [assignable_name(:read_subscription_usage)], additional_scopes: [user_scope])
+          end
+
+          it 'returns the users with their usage', :aggregate_failures do
+            request
+
+            expect(graphql_errors).to be_nil
+            expect(graphql_data_at(:subscription_usage, :users_usage, :users, :nodes, :id))
+              .to match_array(root_group.users_with_descendants.without_bots.map { |u| u.to_global_id.to_s })
+            expect(graphql_data_at(:subscription_usage, :users_usage, :users, :nodes, 0, :usage, :total_credits))
+              .to be_present
+          end
+        end
+
+        def assignable_name(permission)
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
         end
       end
     end
@@ -991,6 +1340,139 @@ RSpec.describe 'Query.subscriptionUsage', feature_category: :consumables_cost_ma
 
       include_examples 'empty response' do
         let(:current_user) { admin }
+      end
+    end
+
+    context 'with an organization billed through a nominated group' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:organization_owner) { create(:user, owner_of: organization) }
+      let_it_be(:nominated_group) { create(:group, organization: organization) }
+      let_it_be(:other_group_member) { create(:user, developer_of: create(:group, organization: organization)) }
+
+      let(:organization_gid) { organization.to_global_id.to_s }
+      let(:query) do
+        graphql_query_for(:subscription_usage, { organization_id: organization_gid }, query_fields)
+      end
+
+      let(:query_fields) do
+        [
+          :enabled,
+          :purchase_credits_path,
+          query_graphql_field(:users_usage, {}, [query_nodes(:users, [:username])])
+        ]
+      end
+
+      before_all do
+        create(:organization_gitlab_subscription,
+          organization: organization,
+          gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+      end
+
+      context 'when user is an organization owner' do
+        it 'returns usage for every user in the organization without the purchase path' do
+          post_graphql(query, current_user: organization_owner)
+
+          expect(graphql_data_at(:subscription_usage, :enabled)).to be(true)
+          expect(graphql_data_at(:subscription_usage, :purchaseCreditsPath)).to be_nil
+          expect(graphql_data_at(:subscription_usage, :usersUsage, :users, :nodes).pluck('username'))
+            .to contain_exactly(organization_owner.username, other_group_member.username)
+        end
+
+        context 'when querying CustomersDot' do
+          let(:query_fields) { [:enabled] }
+
+          it "uses the nominated group's ID" do
+            client = instance_double(Gitlab::SubscriptionPortal::SubscriptionUsageClient, get_metadata: metadata)
+
+            expect(Gitlab::SubscriptionPortal::SubscriptionUsageClient).to receive(:new)
+              .with(hash_including(namespace_id: nominated_group.id))
+              .and_return(client)
+
+            post_graphql(query, current_user: organization_owner)
+
+            expect(graphql_data_at(:subscription_usage, :enabled)).to be(true)
+          end
+        end
+
+        context 'when organization_billing is disabled' do
+          before do
+            stub_feature_flags(organization_billing: false)
+          end
+
+          include_examples 'empty response' do
+            let(:current_user) { organization_owner }
+          end
+        end
+
+        context 'when namespace_path is also given' do
+          let(:query) do
+            graphql_query_for(
+              :subscription_usage,
+              { organization_id: organization_gid, namespace_path: nominated_group.full_path },
+              query_fields
+            )
+          end
+
+          it 'returns an error' do
+            post_graphql(query, current_user: organization_owner)
+
+            expect(graphql_errors).to include(a_hash_including(
+              'message' => 'Only one of [namespacePath, organizationId] arguments is allowed at the same time.'
+            ))
+          end
+        end
+
+        # rubocop:disable RSpec/MultipleMemoizedHelpers -- the shared token example needs its own helpers here
+        describe 'fine-grained token permissions' do
+          let(:user) { organization_owner }
+          let(:boundary_object) { nominated_group }
+          let(:query_fields) { [:enabled] }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL', :read_subscription_usage
+
+          context 'when the token holds the permission on another group of the organization' do
+            let_it_be(:other_group) { create(:group, organization: organization, owners: organization_owner) }
+
+            let(:pat) do
+              create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(other_group),
+                permissions: [
+                  ::Authz::PermissionGroups::Assignable.preferred_for_permission(:read_subscription_usage).name
+                ])
+            end
+
+            it 'returns no subscription usage' do
+              request
+
+              expect(graphql_data_at(:subscription_usage)).to be_nil
+            end
+          end
+        end
+        # rubocop:enable RSpec/MultipleMemoizedHelpers
+      end
+
+      context 'when user is an organization member but not an owner' do
+        include_examples 'empty response' do
+          let(:current_user) { other_group_member }
+        end
+      end
+
+      context 'when user owns the nominated group but not the organization' do
+        include_examples 'empty response' do
+          let(:current_user) { owner }
+
+          before_all do
+            nominated_group.add_owner(owner)
+          end
+        end
+      end
+
+      context 'with non-existent organization' do
+        let(:organization_gid) { "gid://gitlab/Organizations::Organization/#{non_existing_record_id}" }
+
+        include_examples 'empty response' do
+          let(:current_user) { organization_owner }
+        end
       end
     end
   end

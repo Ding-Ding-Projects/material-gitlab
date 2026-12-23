@@ -5,7 +5,7 @@ FactoryBot.define do
     data_type { 'licenses' }
     storage_type { :gcp }
     base_uri { 'prod-license-export-bucket' }
-    version_format { 'v1' }
+    version_format { 'v2' }
     purl_type { 'npm' }
 
     trait :for_offline_license_storage do

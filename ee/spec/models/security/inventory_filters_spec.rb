@@ -270,6 +270,111 @@ RSpec.describe Security::InventoryFilter, feature_category: :security_asset_inve
       end
     end
 
+    describe '.by_triage_trigger' do
+      let_it_be(:triage_project) { create(:project, namespace: group) }
+      let_it_be(:auto_triage_project) { create(:project, namespace: group) }
+
+      let_it_be(:triage_filter) do
+        create(:security_inventory_filters, project: triage_project,
+          triage_capabilities: { sast_false_positive: [true, false] })
+      end
+
+      let_it_be(:auto_triage_filter) do
+        create(:security_inventory_filters, project: auto_triage_project,
+          triage_capabilities: { sast_false_positive: [true, true] })
+      end
+
+      it 'returns filters with the given trigger type attached' do
+        expect(described_class.by_triage_trigger(:sast_false_positive))
+          .to contain_exactly(triage_filter, auto_triage_filter)
+      end
+
+      it 'returns filters without the given trigger type attached' do
+        expect(described_class.by_triage_trigger(:sast_vulnerability_resolution)).to be_empty
+      end
+
+      it 'restricts to auto-run filters when auto_only is true' do
+        expect(described_class.by_triage_trigger(:sast_false_positive, auto_only: true))
+          .to contain_exactly(auto_triage_filter)
+      end
+
+      it 'returns none for an unknown trigger type' do
+        expect(described_class.by_triage_trigger(:unknown)).to be_empty
+      end
+    end
+
+    describe '.by_has_triage_coverage' do
+      let_it_be(:covered_project) { create(:project, namespace: group) }
+      let_it_be(:covered_filter) do
+        create(:security_inventory_filters, project: covered_project,
+          triage_capabilities: { sast_false_positive: [true, false] })
+      end
+
+      it 'returns filters with at least one triage capability on when true' do
+        expect(described_class.by_has_triage_coverage(true))
+          .to contain_exactly(covered_filter)
+      end
+
+      it 'returns filters with no triage capability on when false' do
+        expect(described_class.by_has_triage_coverage(false))
+          .to contain_exactly(inventory_filter_1, inventory_filter_2, inventory_filter_3, inventory_filter_4)
+      end
+    end
+
+    describe '.with_triage_coverage' do
+      let_it_be(:covered_filter) do
+        create(:security_inventory_filters, project: create(:project, namespace: group),
+          triage_capabilities: { vulnerability_enrichment: [true, false] })
+      end
+
+      it 'returns only filters with a triage capability attached' do
+        expect(described_class.with_triage_coverage).to contain_exactly(covered_filter)
+      end
+    end
+
+    describe '.by_scan_profile_id' do
+      let_it_be(:scan_profile) { create(:security_scan_profile, namespace: group) }
+      let_it_be(:other_profile) { create(:security_scan_profile, namespace: group, name: 'Other Scan Profile') }
+      let_it_be(:attached_project) { create(:project, namespace: group) }
+      let_it_be(:attached_filter) { create(:security_inventory_filters, project: attached_project) }
+      let_it_be(:other_profile_project) { create(:project, namespace: group) }
+      let_it_be(:other_profile_filter) { create(:security_inventory_filters, project: other_profile_project) }
+      let_it_be(:unattached_project) { create(:project, namespace: group) }
+      let_it_be(:unattached_filter) { create(:security_inventory_filters, project: unattached_project) }
+      let_it_be(:archived_project) { create(:project, :archived, namespace: group) }
+      let_it_be(:archived_filter) { create(:security_inventory_filters, :archived, project: archived_project) }
+
+      before_all do
+        create(:security_scan_profile_project, scan_profile: scan_profile, project: attached_project)
+        create(:security_scan_profile_project, scan_profile: other_profile, project: other_profile_project)
+        create(:security_scan_profile_project, :archived, scan_profile: scan_profile, project: archived_project)
+      end
+
+      it 'returns only unarchived filters where the profile is attached' do
+        expect(described_class.by_scan_profile_id(scan_profile.id)).to contain_exactly(attached_filter)
+      end
+    end
+
+    describe '.for_scan_profile_link' do
+      let_it_be(:scan_profile) { create(:security_scan_profile, namespace: group) }
+      let_it_be(:linked_project) { create(:project, namespace: group) }
+      let_it_be(:linked_filter) { create(:security_inventory_filters, project: linked_project) }
+      let_it_be(:unlinked_project) { create(:project, namespace: group) }
+      let_it_be(:unlinked_filter) { create(:security_inventory_filters, project: unlinked_project) }
+
+      before_all do
+        create(:security_scan_profile_project, scan_profile: scan_profile, project: linked_project)
+      end
+
+      it 'filters links that have a matching inventory filter row' do
+        links = Security::ScanProfileProject
+          .for_scan_profiles(scan_profile.id)
+          .where_exists(described_class.unarchived.for_scan_profile_link)
+
+        expect(links.pluck(:project_id)).to contain_exactly(linked_project.id)
+      end
+    end
+
     describe '.order_by_project_id_asc' do
       subject { described_class.order_by_project_id_asc }
 
@@ -281,6 +386,10 @@ RSpec.describe Security::InventoryFilter, feature_category: :security_asset_inve
     end
 
     describe '.order_by_analyzer_status' do
+      it 'ranks every analyzer status so the keyset column never holds a NULL rank' do
+        expect(described_class::STATUS_SORT_PRIORITY).to match_array(Enums::Security.analyzer_statuses.keys)
+      end
+
       context 'for each sortable analyzer column' do
         def create_project_with_status(status)
           create(:project, namespace: sort_group).tap do |project|
@@ -294,15 +403,16 @@ RSpec.describe Security::InventoryFilter, feature_category: :security_asset_inve
         let_it_be(:not_configured_project) { create_project_with_status(:not_configured) }
         let_it_be(:stale_project) { create_project_with_status(:stale) }
         let_it_be(:failed_project) { create_project_with_status(:failed) }
+        let_it_be(:not_run_project) { create_project_with_status(:not_run) }
 
         let(:expected_order) do
-          [failed_project.id, stale_project.id, not_configured_project.id, success_project.id]
+          [failed_project.id, not_run_project.id, stale_project.id, not_configured_project.id, success_project.id]
         end
 
         where(:analyzer) { Security::InventoryFilter::SORTABLE_ANALYZER_COLUMNS }
 
         with_them do
-          it 'orders by status priority: failed, stale, not_configured, success' do
+          it 'orders by status priority: failed, not_run, stale, not_configured, success' do
             ordered_ids = described_class
               .within(sort_group.traversal_ids)
               .order_by_analyzer_status(analyzer)
@@ -414,6 +524,12 @@ RSpec.describe Security::InventoryFilter, feature_category: :security_asset_inve
         create(:security_inventory_filters, :archived_project, project: project_d, sast: :failed)
       end
 
+      let_it_be(:project_e) { create(:project, namespace: agg_group) }
+      let_it_be(:filter_with_triage_coverage) do
+        create(:security_inventory_filters, project: project_e,
+          triage_capabilities: { sast_false_positive: [true, false] })
+      end
+
       subject(:counters) { described_class.aggregate_posture_counters_for(agg_group) }
 
       it 'counts unarchived projects with at least one scanner configured' do
@@ -426,6 +542,193 @@ RSpec.describe Security::InventoryFilter, feature_category: :security_asset_inve
 
       it 'counts unarchived projects with stale scans' do
         expect(counters.with_stale).to eq(1)
+      end
+
+      it 'counts unarchived projects with at least one triage and remediation trigger enabled' do
+        expect(counters.with_triage_coverage).to eq(1)
+      end
+    end
+
+    describe '.triage_coverage_counts_for' do
+      let_it_be(:coverage_group) { create(:group) }
+      let_it_be(:other_group) { create(:group) }
+
+      let(:bitmask) { Security::TriageCoverage::CapabilityBitmask }
+      let(:sast_fp) { bitmask.mask_for(:sast_false_positive) }
+      let(:sast_vr) { bitmask.mask_for(:sast_vulnerability_resolution) }
+      let(:secret_fp) { bitmask.mask_for(:secret_detection_false_positive) }
+      let(:sbom) { bitmask.mask_for(:sbom_ingested) }
+
+      before_all do
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          triage_capabilities: { sast_false_positive: [true, false] })
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          triage_capabilities: { sast_false_positive: [true, true] })
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          triage_capabilities: { sast_false_positive: [true, false], secret_detection_false_positive: [true, false] })
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          triage_capabilities: { secret_detection_false_positive: [true, false] })
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          triage_capabilities: { vulnerability_enrichment: [true, false] })
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group))
+        create(:security_inventory_filters, :archived_project,
+          project: create(:project, :archived, namespace: coverage_group),
+          triage_capabilities: { sast_false_positive: [true, true] })
+        create(:security_inventory_filters, project: create(:project, namespace: other_group),
+          triage_capabilities: { sast_false_positive: [true, true] })
+      end
+
+      def counts_for(mask, missing_mask, off_for_group_mask = missing_mask, duo_locked_off: false)
+        described_class.triage_coverage_counts_for(
+          coverage_group,
+          mask,
+          missing_mask: missing_mask,
+          off_for_group_mask: off_for_group_mask,
+          duo_locked_off: duo_locked_off
+        ).attributes.symbolize_keys.slice(
+          :enabled_count, :needs_attention_count,
+          :auto_count, :flow_missing_count
+        )
+      end
+
+      it 'returns zero status counts when the active mask is zero', :aggregate_failures do
+        expect(counts_for(0, 0, 0)).to eq(
+          enabled_count: 0, needs_attention_count: 0,
+          auto_count: 0, flow_missing_count: 0
+        )
+        expect(counts_for(sast_fp, 0, sast_fp)).to eq(
+          enabled_count: 0, needs_attention_count: 0,
+          auto_count: 1, flow_missing_count: 0
+        )
+      end
+
+      it 'counts as needs attention when a flow is unavailable but not off for group', :aggregate_failures do
+        expect(counts_for(sast_fp, sast_fp, 0)).to eq(
+          enabled_count: 0, needs_attention_count: 3,
+          auto_count: 1, flow_missing_count: 3
+        )
+      end
+
+      it 'counts as needs attention instead of enabled when Duo is locked off for the group', :aggregate_failures do
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          sast: :success,
+          triage_capabilities: { sast_false_positive: [true, false] })
+
+        expect(counts_for(sast_fp, 0, 0, duo_locked_off: true)).to include(
+          enabled_count: 0, needs_attention_count: 4
+        )
+        expect(counts_for(sast_fp, sast_fp, sast_fp, duo_locked_off: true)).to include(
+          enabled_count: 0, needs_attention_count: 0
+        )
+      end
+
+      it 'counts unarchived projects in the group for a single trigger type', :aggregate_failures do
+        expect(counts_for(sast_fp, 0)).to eq(
+          enabled_count: 0, needs_attention_count: 3,
+          auto_count: 1, flow_missing_count: 0
+        )
+        expect(counts_for(sast_fp, sast_fp)).to eq(
+          enabled_count: 0, needs_attention_count: 0,
+          auto_count: 1, flow_missing_count: 3
+        )
+        expect(counts_for(sast_fp, secret_fp)).to eq(
+          enabled_count: 0, needs_attention_count: 3,
+          auto_count: 1, flow_missing_count: 0
+        )
+      end
+
+      it 'counts unarchived projects in the group for badge trigger types', :aggregate_failures do
+        badge = bitmask::BADGE_MASK
+
+        expect(counts_for(badge, 0)).to eq(
+          enabled_count: 0, needs_attention_count: 4,
+          auto_count: 1, flow_missing_count: 0
+        )
+        expect(counts_for(badge, sast_fp)).to eq(
+          enabled_count: 0, needs_attention_count: 2,
+          auto_count: 1, flow_missing_count: 3
+        )
+        expect(counts_for(badge, sast_fp | secret_fp)).to eq(
+          enabled_count: 0, needs_attention_count: 0,
+          auto_count: 1, flow_missing_count: 4
+        )
+      end
+
+      it 'counts as enabled when the active capability has its required scanner running', :aggregate_failures do
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          sast: :success,
+          triage_capabilities: { sast_false_positive: [true, false] })
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          dependency_scanning: :success,
+          triage_capabilities: { sbom_ingested: [true, true] })
+
+        expect(counts_for(sast_fp, 0)).to include(enabled_count: 1, needs_attention_count: 3)
+        expect(counts_for(sbom, 0)).to include(enabled_count: 1, needs_attention_count: 0)
+      end
+
+      it 'still counts failed or stale analyzers as configured', :aggregate_failures do
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          sast: :failed,
+          triage_capabilities: { sast_false_positive: [true, false] })
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          secret_detection_pipeline_based: :stale,
+          triage_capabilities: { secret_detection_false_positive: [true, false] })
+
+        expect(counts_for(sast_fp, 0)).to include(enabled_count: 1, needs_attention_count: 3)
+        expect(counts_for(secret_fp, 0)).to include(enabled_count: 1, needs_attention_count: 2)
+      end
+
+      it 'counts as needs attention when a required scanner is not configured', :aggregate_failures do
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          triage_capabilities: { sbom_ingested: [true, true] })
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          sast: :success,
+          triage_capabilities: { sast_false_positive: [true, false], secret_detection_false_positive: [true, false] })
+
+        expect(counts_for(sbom, 0)).to include(enabled_count: 0, needs_attention_count: 1)
+        expect(counts_for(bitmask::BADGE_MASK, 0)).to include(enabled_count: 0, needs_attention_count: 6)
+      end
+
+      it 'treats SAST capabilities independently when one is off for group' do
+        create(:security_inventory_filters, project: create(:project, namespace: coverage_group),
+          sast: :success,
+          triage_capabilities: { sast_false_positive: [true, false], sast_vulnerability_resolution: [true, false] })
+
+        expect(counts_for(sast_fp | sast_vr, sast_fp, sast_fp)).to include(
+          enabled_count: 1, needs_attention_count: 0
+        )
+      end
+
+      it 'counts as needs attention when only non-required sibling scanners are running', :aggregate_failures do
+        sast_adv_project = create(:project, namespace: coverage_group)
+        create(:security_inventory_filters, project: sast_adv_project,
+          sast_advanced: :success,
+          triage_capabilities: { sast_false_positive: [true, false] })
+
+        push_prot_project = create(:project, namespace: coverage_group)
+        create(:security_inventory_filters, project: push_prot_project,
+          secret_detection: :success,
+          secret_detection_secret_push_protection: :success,
+          triage_capabilities: { secret_detection_false_positive: [true, false] })
+
+        expect(counts_for(sast_fp, 0)).to include(enabled_count: 0, needs_attention_count: 4)
+        expect(counts_for(secret_fp, 0)).to include(enabled_count: 0, needs_attention_count: 3)
+      end
+
+      it 'counts capabilities without a required analyzer as enabled when the flow is available' do
+        enrichment = bitmask.mask_for(:vulnerability_enrichment)
+
+        expect(counts_for(enrichment, 0)).to eq(
+          enabled_count: 1, needs_attention_count: 0,
+          auto_count: 0, flow_missing_count: 0
+        )
+      end
+
+      it 'returns zero counts for a trigger type with no matching filters' do
+        expect(counts_for(sast_vr, bitmask::ALL_MASK)).to eq(
+          enabled_count: 0, needs_attention_count: 0,
+          auto_count: 0, flow_missing_count: 0
+        )
       end
     end
 
@@ -593,6 +896,16 @@ RSpec.describe Security::InventoryFilter, feature_category: :security_asset_inve
           end
         end
       end
+    end
+  end
+
+  describe '#triage_capabilities' do
+    it 'reflects the encoded capabilities' do
+      filter = build(:security_inventory_filters, triage_capabilities: { sast_false_positive: [true, true] })
+
+      expect(filter.triage_capabilities).to include(
+        trigger_type: :sast_false_positive, enabled: true, run_mode: :auto
+      )
     end
   end
 

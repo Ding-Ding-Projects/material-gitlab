@@ -13,8 +13,8 @@ module EE
 
     override :filter_projects
     def filter_projects(collection)
-      collection = super(collection)
-      by_security_scans_presence(collection)
+      filtered_collection = super
+      by_security_scans_presence(filtered_collection)
     end
 
     def by_security_scans_presence(collection)

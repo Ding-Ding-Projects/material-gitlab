@@ -8,13 +8,17 @@ module Dast
     presents ::DastSiteProfile, as: :site_profile
 
     def password
-      return unless site_profile.secret_variables.any? { |variable| variable.key == ::Dast::SiteProfileSecretVariable::PASSWORD }
+      unless site_profile.secret_variables.any? { |variable| variable.key == ::Dast::SiteProfileSecretVariable::PASSWORD }
+        return
+      end
 
       REDACTED_PASSWORD
     end
 
     def request_headers
-      return unless site_profile.secret_variables.any? { |variable| variable.key == ::Dast::SiteProfileSecretVariable::REQUEST_HEADERS }
+      unless site_profile.secret_variables.any? { |variable| variable.key == ::Dast::SiteProfileSecretVariable::REQUEST_HEADERS }
+        return
+      end
 
       REDACTED_REQUEST_HEADERS
     end

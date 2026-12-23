@@ -45,7 +45,7 @@ module Users
         end
 
         def scope
-          [current_user, namespace]
+          { user: current_user, namespace: namespace }
         end
 
         def namespace

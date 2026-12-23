@@ -13,7 +13,7 @@ module Releases
 
         audit(release, action: :deleted)
 
-        success(tag: existing_tag, release: release)
+        success(release: release)
       else
         error(release.errors.messages || '400 Bad request', 400)
       end
@@ -30,7 +30,7 @@ module Releases
     end
 
     def allowed?
-      Ability.allowed?(current_user, :destroy_release, release)
+      Ability.allowed?(current_user, :delete_release, release)
     end
   end
 end

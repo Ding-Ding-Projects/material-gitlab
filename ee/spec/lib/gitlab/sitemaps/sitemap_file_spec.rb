@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Sitemaps::SitemapFile do
-  subject do
+  subject(:sitemap_file) do
     described_class.new.tap do |file|
       file.add_elements("https://gitlab.com")
     end
@@ -17,13 +17,13 @@ RSpec.describe Gitlab::Sitemaps::SitemapFile do
     end
 
     it 'generates a valid sitemap file', :freeze_time do
-      content = subject.render
+      content = sitemap_file.render
       expected_content = <<~XML
       <?xml version="1.0" encoding="UTF-8"?>
       <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
         <url>
           <loc>https://gitlab.com</loc>
-          <lastmod>#{Date.today.iso8601}</lastmod>
+          <lastmod>#{Date.current.iso8601}</lastmod>
         </url>
       </urlset>
       XML
@@ -40,13 +40,13 @@ RSpec.describe Gitlab::Sitemaps::SitemapFile do
     end
 
     it 'stores the content in the public root folder' do
-      expect(subject).to receive(:render).and_call_original
+      expect(sitemap_file).to receive(:render).and_call_original
 
       expect(File).to receive(:write).with(
         File.join(Rails.public_path, 'sitemap.xml'),
         anything)
 
-      subject.save # rubocop: disable Rails/SaveBang
+      sitemap_file.save # rubocop: disable Rails/SaveBang -- SitemapFile#save is not an ActiveRecord method
     end
   end
 end

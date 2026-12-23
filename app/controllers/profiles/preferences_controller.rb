@@ -61,12 +61,14 @@ class Profiles::PreferencesController < Profiles::ApplicationController
       :render_whitespace_in_code,
       :project_shortcut_buttons,
       :keyboard_shortcuts_enabled,
+      :emoji_autocomplete_enabled,
+      :emoji_skin_tone,
       :markdown_surround_selection,
       :markdown_automatic_lists,
       :markdown_maintain_indentation,
+      :markdown_shift_enter_line_break,
       :use_new_navigation,
       :enabled_following,
-      :use_work_items_view,
       :text_editor
     ]
   end

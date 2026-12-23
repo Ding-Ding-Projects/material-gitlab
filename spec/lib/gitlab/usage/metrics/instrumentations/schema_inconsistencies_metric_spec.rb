@@ -29,6 +29,26 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::SchemaInconsistenciesMe
     end
   end
 
+  context 'when an inconsistency is ignored' do
+    let(:inconsistencies) do
+      [
+        instance_double(inconsistency_class, object_name: 'gitlab_schema_write_trigger_for_users',
+          type: Gitlab::Schema::Validation::Validators::ExtraTriggers.name, object_type: 'Trigger'),
+        instance_double(inconsistency_class, object_name: 'index_name_1', type: 'wrong_indexes', object_type: 'index')
+      ]
+    end
+
+    before do
+      stub_const('Gitlab::Usage::Metrics::Instrumentations::SchemaInconsistenciesMetric::MAX_INCONSISTENCIES', 1)
+    end
+
+    it_behaves_like 'a correct instrumented metric value', { time_frame: 'all' } do
+      let(:expected_value) do
+        [{ inconsistency_type: 'wrong_indexes', object_name: 'index_name_1', object_type: 'index' }]
+      end
+    end
+  end
+
   context 'when the max number of inconsistencies is exceeded' do
     before do
       stub_const('Gitlab::Usage::Metrics::Instrumentations::SchemaInconsistenciesMetric::MAX_INCONSISTENCIES', 1)
@@ -39,5 +59,18 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::SchemaInconsistenciesMe
         [{ inconsistency_type: 'wrong_indexes', object_name: 'index_name_1', object_type: 'index' }]
       end
     end
+  end
+
+  it 'runs the validation with replica fallback for ambiguous queries' do
+    Gitlab::Database::LoadBalancing::SessionMap.clear_session
+    session = Gitlab::Database::LoadBalancing::SessionMap.current(ApplicationRecord.load_balancer)
+
+    expect(runner).to receive(:execute) do
+      expect(session.fallback_to_replicas_for_ambiguous_queries?).to be(true)
+
+      inconsistencies
+    end
+
+    described_class.new(time_frame: 'all').value
   end
 end

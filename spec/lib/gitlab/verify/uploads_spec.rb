@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Verify::Uploads do
+RSpec.describe Gitlab::Verify::Uploads, feature_category: :geo_replication do
   include GitlabVerifyHelpers
 
   it_behaves_like 'Gitlab::Verify::BatchVerifier subclass' do
@@ -90,7 +90,7 @@ RSpec.describe Gitlab::Verify::Uploads do
         end
 
         def perform_task
-          described_class.new(batch_size: 100).run_batches {}
+          described_class.new(batch_size: 100).run_batches { nil }
         end
       end
     end

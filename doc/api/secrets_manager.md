@@ -1,7 +1,7 @@
 ---
-stage: Software Supply Chain Security
-group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Platform
+group: Secrets Manager Application
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Secrets Manager API
 description: REST API to mint short-lived access tokens for GitLab Secrets Manager.
 ---
@@ -20,7 +20,7 @@ description: REST API to mint short-lived access tokens for GitLab Secrets Manag
 
 {{< /history >}}
 
-Use this API to access [GitLab Secrets Manager](../ci/secrets/secrets_manager/_index.md) secrets from non-CI/CD workloads.
+Use this API to access [GitLab Secrets Manager](../ci/secrets/secrets_manager/_index.md) secrets from external services and tools.
 
 The API mints a short-lived JSON web token (JWT) for a project or group.
 A client presents this token to the OpenBao backend to read secrets directly,
@@ -31,10 +31,10 @@ You call this API with a personal access token, project or group access token, o
 token that has the `api` scope.
 The token the API returns is a separate, short-lived OpenBao JWT, not a GitLab access token.
 It expires after five minutes.
-Reading a secret value also requires the principal to have the read value permission for that secret.
+Reading a secret value also requires the principal to have the {{< ui text="SecretsManagerPermissions|Read secret values" >}} permission for that secret.
 
 To use the returned connection details to read a secret, see
-[Access secrets from non-CI/CD workloads](../ci/secrets/secrets_manager/non_cicd_access.md).
+[access secrets from external tools](../ci/secrets/secrets_manager/external-tools.md).
 
 ## Create a Secrets Manager access token for a project
 

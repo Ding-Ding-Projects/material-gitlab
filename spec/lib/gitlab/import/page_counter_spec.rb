@@ -18,7 +18,7 @@ RSpec.describe Gitlab::Import::PageCounter, :clean_gitlab_redis_cache, feature_c
     end
 
     context 'when gists import' do
-      let(:user) { instance_double('User', id: 2) }
+      let(:user) { instance_double(User, id: 2) }
 
       it 'uses gists specific key' do
         result = described_class.new(user, :gists, 'github-gists-importer')

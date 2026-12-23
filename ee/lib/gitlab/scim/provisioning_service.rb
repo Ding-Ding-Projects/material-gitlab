@@ -5,6 +5,7 @@ module Gitlab
     class ProvisioningService < BaseProvisioningService
       def execute
         return error_response(errors: ["Missing params: #{missing_params}"]) unless missing_params.empty?
+        return error_response(errors: [username_too_long_error_message]) if username_too_long?
         return success_response if existing_identity?
 
         clear_memoization(:identity)

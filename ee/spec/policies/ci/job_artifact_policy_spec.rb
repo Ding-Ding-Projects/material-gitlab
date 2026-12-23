@@ -12,8 +12,6 @@ RSpec.describe Ci::JobArtifactPolicy, :models, feature_category: :job_artifacts 
       case role
       when :developer  then project.add_developer(current_user)
       when :maintainer then project.add_maintainer(current_user)
-      when :owner      then project.add_owner(current_user)
-      when :reporter   then project.add_reporter(current_user)
       when :guest      then project.add_guest(current_user)
       when :auditor    then project.add_developer(current_user) # rubocop:disable Lint/DuplicateBranch -- we still need to mimic developer role for auditor
       end
@@ -45,23 +43,11 @@ RSpec.describe Ci::JobArtifactPolicy, :models, feature_category: :job_artifacts 
       :maintainer | :none       | false
       :maintainer | :maintainer_only_access | true
 
-      # Owner
-      :owner | :private    | true
-      :owner | :public     | true
-      :owner | :none       | false
-      :owner | :maintainer_only_access | true
-
       # Auditor (member as developer)
       :auditor | :private    | true
       :auditor | :public     | true
       :auditor | :none       | false
       :auditor | :maintainer_only_access | false
-
-      # Reporter
-      :reporter | :private    | false
-      :reporter | :public     | true
-      :reporter | :none       | false
-      :reporter | :maintainer_only_access | false
 
       # Guest
       :guest | :private    | false
@@ -71,7 +57,7 @@ RSpec.describe Ci::JobArtifactPolicy, :models, feature_category: :job_artifacts 
     end
 
     with_them do
-      it { is_expected.to(allowed ? be_allowed(:read_job_artifacts) : be_disallowed(:read_job_artifacts)) }
+      it { allowed ? expect_allowed(:read_job_artifacts) : expect_disallowed(:read_job_artifacts) }
     end
   end
 
@@ -103,20 +89,20 @@ RSpec.describe Ci::JobArtifactPolicy, :models, feature_category: :job_artifacts 
           create(:ci_job_artifact, :private, job: job, project: project, file_type: file_type, file_format: file_format)
         end
 
-        it { is_expected.to be_allowed(:read_job_artifacts) }
+        it { expect_allowed(:read_job_artifacts) }
       end
     end
 
     context 'with a private non-security artifact' do
       let(:job_artifact) { create(:ci_job_artifact, :private, job: job, project: project) }
 
-      it { is_expected.to be_disallowed(:read_job_artifacts) }
+      it { expect_disallowed(:read_job_artifacts) }
     end
 
     context 'with a public non-security artifact' do
       let(:job_artifact) { create(:ci_job_artifact, :public, job: job, project: project) }
 
-      it { is_expected.to be_allowed(:read_job_artifacts) }
+      it { expect_allowed(:read_job_artifacts) }
     end
 
     context 'with a none-access security report artifact' do
@@ -124,7 +110,7 @@ RSpec.describe Ci::JobArtifactPolicy, :models, feature_category: :job_artifacts 
         create(:ci_job_artifact, :sast, :none, job: job, project: project)
       end
 
-      it { is_expected.to be_disallowed(:read_job_artifacts) }
+      it { expect_disallowed(:read_job_artifacts) }
     end
 
     context 'with a maintainer-only-access security report artifact' do
@@ -132,25 +118,21 @@ RSpec.describe Ci::JobArtifactPolicy, :models, feature_category: :job_artifacts 
         create(:ci_job_artifact, :sast, :maintainer, job: job, project: project)
       end
 
-      it { is_expected.to be_disallowed(:read_job_artifacts) }
+      it { expect_disallowed(:read_job_artifacts) }
     end
   end
 
   context 'when guest user and project-based pipeline visibility is disabled' do
-    let_it_be(:project) { create(:project, :small_repo, public_builds: false) }
+    let_it_be(:guest) { create(:user) }
+    let_it_be(:project) { create(:project, :small_repo, public_builds: false, guests: guest) }
     let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
     let_it_be(:job)      { create(:ci_build, :success, pipeline: pipeline, project: project) }
 
-    let_it_be(:guest) { create(:user) }
     let(:current_user) { guest }
     let(:job_artifact) { create(:ci_job_artifact, :public, job: job, project: project) }
 
-    before do
-      project.add_guest(guest)
-    end
-
     it 'disallows read_job_artifacts' do
-      expect(policy).to be_disallowed(:read_job_artifacts)
+      expect_disallowed(:read_job_artifacts)
     end
   end
 end

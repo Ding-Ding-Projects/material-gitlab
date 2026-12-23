@@ -12,12 +12,14 @@ module Types
 
       implements Types::Members::RoleInterface
 
-      # rubocop:disable Graphql::AccessLevelEnum -- Introduced before the cop
+      authorize_granular_token parent_authorizes: :read_member_role
+
+      # rubocop:disable Graphql/AccessLevelEnum -- Introduced before the cop
       field :access_level,
         GraphQL::Types::Int,
         null: false,
         description: 'Access level as a number.'
-      # rubocop:enable Graphql::AccessLevelEnum
+      # rubocop:enable Graphql/AccessLevelEnum
 
       def id
         "gid://gitlab/StandardRole/#{access_level_enum}"

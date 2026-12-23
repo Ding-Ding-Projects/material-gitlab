@@ -12,6 +12,7 @@ export default {
   apollo: {
     approvals: {
       query: approvedByQuery,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return {
           projectPath: this.mr.targetProjectFullPath,
@@ -57,6 +58,8 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (queryResult) {
             this.mr.setApprovals(queryResult);
           }

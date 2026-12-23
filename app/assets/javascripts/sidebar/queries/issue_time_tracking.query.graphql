@@ -1,4 +1,5 @@
 #import "~/graphql_shared/fragments/issue_time_tracking.fragment.graphql"
+# @feature_category: team_planning
 
 query issueTimeTracking($fullPath: ID!, $iid: String) {
   namespace: project(fullPath: $fullPath) {

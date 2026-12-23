@@ -7,6 +7,8 @@ module Types
       graphql_name 'SlashCommand'
       description "Duo Chat slash command"
 
+      authorize_granular_token permissions: :create_chat_completion, boundary: :user, boundary_type: :user
+
       field :description, GraphQL::Types::String, null: false,
         description: 'Description of what the slash command does.'
       field :name, GraphQL::Types::String, null: false,

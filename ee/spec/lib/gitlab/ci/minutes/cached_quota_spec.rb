@@ -8,7 +8,7 @@ RSpec.describe Gitlab::Ci::Minutes::CachedQuota, feature_category: :hosted_runne
   let(:cached_quota) { described_class.new(namespace) }
 
   describe '#track_consumption', :redis do
-    subject { cached_quota.track_consumption(consumption) }
+    subject(:track_consumption) { cached_quota.track_consumption(consumption) }
 
     let(:consumption) { 10 }
 
@@ -16,7 +16,7 @@ RSpec.describe Gitlab::Ci::Minutes::CachedQuota, feature_category: :hosted_runne
       it 'stores the remaining minutes in the cache and decrements them from there', :freeze_time do
         expect(cached_quota).to receive(:uncached_current_balance).and_call_original
 
-        expect(subject).to eq(90.0)
+        expect(track_consumption).to eq(90.0)
 
         ::Gitlab::Redis::SharedState.with do |redis|
           expect(redis.ttl(cached_quota.cache_key)).to eq(described_class::TTL_REMAINING_MINUTES)
@@ -34,7 +34,7 @@ RSpec.describe Gitlab::Ci::Minutes::CachedQuota, feature_category: :hosted_runne
       it 'only decrements the consumption', :freeze_time do
         expect(cached_quota).not_to receive(:uncached_current_balance)
 
-        expect(subject).to eq(70.0)
+        expect(track_consumption).to eq(70.0)
 
         ::Gitlab::Redis::SharedState.with do |redis|
           expect(redis.ttl(cached_quota.cache_key)).to eq(described_class::TTL_REMAINING_MINUTES)
@@ -44,7 +44,7 @@ RSpec.describe Gitlab::Ci::Minutes::CachedQuota, feature_category: :hosted_runne
   end
 
   describe '#expire!' do
-    subject { cached_quota.expire! }
+    subject(:expire) { cached_quota.expire! }
 
     before do
       ::Gitlab::Redis::SharedState.with do |redis|
@@ -53,7 +53,7 @@ RSpec.describe Gitlab::Ci::Minutes::CachedQuota, feature_category: :hosted_runne
     end
 
     it 'expires the key' do
-      subject
+      expire
 
       ::Gitlab::Redis::SharedState.with do |redis|
         expect(redis.exists?(cached_quota.cache_key)).to be(false)

@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe ::Ai::ModelSelection::UpdateInstanceAllowlistService, feature_category: :"self-hosted_models" do
+  let_it_be(:user) { create(:admin) }
+
   let(:feature) { :duo_agent_platform_agentic_chat }
   let(:enabled) { true }
   let(:model_refs) { %w[claude-3-5-sonnet-20240620] }
@@ -29,7 +31,7 @@ RSpec.describe ::Ai::ModelSelection::UpdateInstanceAllowlistService, feature_cat
   include_context 'with the model selections fetch definition service as side-effect'
 
   subject(:response) do
-    described_class.new(feature: feature, enabled: enabled, model_refs: model_refs).execute
+    described_class.new(user: user, feature: feature, enabled: enabled, model_refs: model_refs).execute
   end
 
   describe '#execute' do
@@ -44,6 +46,12 @@ RSpec.describe ::Ai::ModelSelection::UpdateInstanceAllowlistService, feature_cat
       end
 
       context 'when the allowlist is enabled' do
+        it 'fetches the model definitions for the user' do
+          expect(::Ai::ModelSelection::FetchModelDefinitionsService).to receive(:new).with(user).and_call_original
+
+          response
+        end
+
         it 'creates the instance feature setting with the normalized refs', :aggregate_failures do
           expect { response }.to change { ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting.count }.by(1)
 
@@ -133,6 +141,42 @@ RSpec.describe ::Ai::ModelSelection::UpdateInstanceAllowlistService, feature_cat
         end
       end
 
+      context 'with audit events' do
+        it 'records an enabled event' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit)
+            .with(hash_including(name: 'model_selection_allowlist_enabled', author: user, scope: an_instance_of(::Gitlab::Audit::InstanceScope)))
+
+          response
+        end
+
+        context 'when the allowlist is disabled again' do
+          let(:enabled) { false }
+
+          before do
+            described_class.new(user: user, feature: feature, enabled: true, model_refs: model_refs).execute
+          end
+
+          it 'records a disabled event' do
+            expect(::Gitlab::Audit::Auditor).to receive(:audit)
+              .with(hash_including(name: 'model_selection_allowlist_disabled'))
+
+            response
+          end
+        end
+
+        context 'when the same allowlist is saved again' do
+          before do
+            described_class.new(user: user, feature: feature, enabled: enabled, model_refs: model_refs).execute
+          end
+
+          it 'does not record an event' do
+            expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+            response
+          end
+        end
+      end
+
       context 'when the model update fails' do
         let(:setting) do
           build(:instance_model_selection_feature_setting, feature: :duo_agent_platform_agentic_chat)
@@ -145,6 +189,12 @@ RSpec.describe ::Ai::ModelSelection::UpdateInstanceAllowlistService, feature_cat
             .and_return(setting)
           allow(setting).to receive(:update).and_return(false)
           allow(setting.errors).to receive(:full_messages).and_return(['Model allowlist refs are invalid'])
+        end
+
+        it 'does not record an audit event' do
+          expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          response
         end
 
         it 'returns an error response with the feature setting and error message', :aggregate_failures do

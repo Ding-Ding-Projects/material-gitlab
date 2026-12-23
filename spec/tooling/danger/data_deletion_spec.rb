@@ -61,14 +61,12 @@ RSpec.describe Tooling::Danger::DataDeletion, feature_category: :database do
   describe '#check_data_deletion_label' do
     let(:filename) { 'db/migrate/20250101010101_test_migration.rb' }
     let(:mr_labels) { [] }
-    let(:fake_git) { instance_double(Danger::DangerfileGitPlugin) }
-    let(:fake_diff_file) { instance_double(Git::Diff::DiffFile, patch: file_diff) }
 
     before do
       allow(data_deletion).to receive(:project_helper).and_return(fake_project_helper)
       allow(fake_project_helper).to receive(:file_lines).with(filename).and_return(file_lines)
-      allow(fake_helper).to receive_messages(all_changed_files: [filename], mr_labels: mr_labels, git: fake_git)
-      allow(fake_git).to receive(:diff_for_file).with(filename).and_return(fake_diff_file)
+      allow(fake_helper).to receive_messages(all_changed_files: [filename], mr_labels: mr_labels)
+      allow(fake_helper).to receive(:diff_for_file).with(filename).and_return(file_diff)
     end
 
     shared_examples 'flags the migration' do

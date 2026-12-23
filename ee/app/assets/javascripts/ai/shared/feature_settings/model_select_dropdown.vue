@@ -1,15 +1,8 @@
 <script>
-import {
-  GlBadge,
-  GlButton,
-  GlCollapsibleListbox,
-  GlExperimentBadge,
-  GlIcon,
-  GlTooltipDirective,
-} from '@gitlab/ui';
+import { GlBadge, GlButton, GlCollapsibleListbox, GlExperimentBadge, GlIcon } from '@gitlab/ui';
 import { GITLAB_DEFAULT_MODEL } from 'ee/ai/model_selection/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
+import { filterModelsBySearchTerm } from '../utils/model_selection_utils';
 import { RELEASE_STATES } from './constants';
 
 export default {
@@ -21,10 +14,7 @@ export default {
     GlExperimentBadge,
     GlIcon,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
-  mixins: [glFeatureFlagsMixin(), glSlotsMixin],
+  mixins: [glSlotsMixin],
   props: {
     selectedOption: {
       type: Object,
@@ -60,6 +50,13 @@ export default {
       required: false,
       default: false,
     },
+    // Also gates the custom toggle (Beta badge, ellipsis): block=false
+    // renders the plain listbox toggle, so a selected Beta model would lose its badge.
+    block: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
   },
   emits: ['select'],
   data() {
@@ -74,9 +71,6 @@ export default {
     dropdownToggleText() {
       return this.selectedOption?.text || this.placeholderDropdownText;
     },
-    toggleSubtext() {
-      return this.selectedOption?.subtext;
-    },
     filteredItems() {
       if (!this.searchTerm) {
         return this.items;
@@ -88,19 +82,17 @@ export default {
         return this.items
           .map((group) => ({
             ...group,
-            options: group.options.filter((opt) =>
-              opt.text.toLowerCase().includes(this.searchTerm),
-            ),
+            options: filterModelsBySearchTerm(group.options, this.searchTerm),
           }))
           .filter((group) => group.options.length > 0);
       }
 
-      return this.items.filter((item) => item.text.toLowerCase().includes(this.searchTerm));
+      return filterModelsBySearchTerm(this.items, this.searchTerm);
     },
   },
   methods: {
     isGitLabManagedModel(model) {
-      return model && model.costIndicator;
+      return model && (model.costIndicator || model.value === GITLAB_DEFAULT_MODEL);
     },
     isBetaModel(model) {
       return model?.releaseState === RELEASE_STATES.BETA;
@@ -125,21 +117,23 @@ export default {
     searchable
     fluid-width
     category="primary"
-    block
+    :block="block"
+    :disabled="disabled"
+    :toggle-text="dropdownToggleText"
     @search="onSearch"
     @select="onSelect"
   >
-    <template #toggle>
+    <template v-if="block" #toggle>
       <gl-button
         data-testid="toggle-button"
         :class="buttonClass"
         :disabled="disabled"
         :loading="isLoading"
         :aria-label="dropdownToggleText"
-        :button-text-classes="['gl-flex gl-w-full', { '!gl-whitespace-normal': toggleSubtext }]"
+        button-text-classes="gl-flex gl-w-full"
         block
       >
-        <div class="gl-flex gl-w-full gl-items-center gl-justify-between gl-py-2">
+        <div class="gl-flex gl-w-full gl-items-center gl-justify-between gl-gap-3 gl-py-2">
           <div
             data-testid="dropdown-toggle-text"
             class="gl-flex gl-flex-col gl-items-start gl-gap-1 gl-overflow-hidden gl-text-left"
@@ -151,21 +145,10 @@ export default {
                 class="!gl-ml-0 gl-mr-3"
                 type="beta"
               />
-              <span
-                :class="[
-                  'gl-overflow-hidden gl-text-ellipsis',
-                  { 'gl-whitespace-nowrap': !toggleSubtext },
-                ]"
-                >{{ dropdownToggleText }}</span
-              >
+              <span class="gl-overflow-hidden gl-text-ellipsis gl-whitespace-nowrap">{{
+                dropdownToggleText
+              }}</span>
             </div>
-            <span
-              v-if="toggleSubtext"
-              data-testid="dropdown-toggle-subtext"
-              class="gl-overflow-hidden gl-text-ellipsis gl-text-sm gl-font-normal gl-text-subtle"
-            >
-              {{ toggleSubtext }}
-            </span>
           </div>
           <gl-icon name="chevron-down" />
         </div>
@@ -197,6 +180,14 @@ export default {
             >
               {{ item.costIndicator }}
             </gl-badge>
+            <gl-badge
+              v-if="item.requiresPaidCredits"
+              class="gl-border-1 gl-border-solid gl-border-strong"
+              data-testid="model-requires-paid-credits"
+              variant="neutral"
+            >
+              {{ s__('ModelSelection|Requires paid credits') }}
+            </gl-badge>
           </span>
         </span>
         <gl-badge
@@ -210,7 +201,7 @@ export default {
     </template>
 
     <template v-if="glSlots().footer" #footer>
-      <slot name="footer"></slot>
+      <slot name="footer" />
     </template>
   </gl-collapsible-listbox>
 </template>

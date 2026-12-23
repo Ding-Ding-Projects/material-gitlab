@@ -42,7 +42,9 @@ module Search
               created_at: { type: 'date' },
               updated_at: { type: 'date' },
               archived: { type: 'boolean' },
-              organization_id: { type: 'long' }
+              active: { type: 'boolean' },
+              organization_id: { type: 'long' },
+              organization_traversal_ids: { type: 'keyword' }
             }
           end
 

@@ -70,7 +70,7 @@ RSpec.describe API::Wikis, feature_category: :wiki do
     end
 
     # Skipped pending https://gitlab.com/gitlab-org/gitlab/-/issues/208412
-    xcontext 'when wiki is available only for team members' do
+    context 'when wiki is available only for team members', skip: 'Pending group wiki visibility settings' do
       let(:group) { create(:group, :wiki_repo, :wiki_private) }
 
       context 'when user is guest' do
@@ -113,6 +113,7 @@ RSpec.describe API::Wikis, feature_category: :wiki do
         end
 
         include_examples 'wikis API returns list of wiki pages'
+        it_behaves_like 'wikis API list loads meta records without per-page last-commit lookups'
       end
 
       context 'when user is maintainer' do
@@ -125,11 +126,21 @@ RSpec.describe API::Wikis, feature_category: :wiki do
     end
 
     it_behaves_like 'authorizing granular token permissions', :read_wiki do
-      let(:user) { create(:user) }
-      let(:group) { create(:group, :internal, :wiki_repo) }
+      let_it_be(:user) { create(:user) }
+      let_it_be_with_reload(:group) { create(:group, :internal, :wiki_repo, developers: [user]) }
       let(:boundary_object) { group }
-      let!(:group_setup) { group.add_developer(user) }
       let(:request) { get api(url, personal_access_token: pat) }
+    end
+
+    context 'with the unauthenticated rate limit' do
+      let_it_be(:container) { create(:group, :public, :wiki_repo) }
+      let_it_be(:other_container) { create(:group, :public, :wiki_repo) }
+
+      def wiki_read_path(group)
+        "/groups/#{group.id}/wikis"
+      end
+
+      it_behaves_like 'wiki API rate limits unauthenticated reads'
     end
   end
 
@@ -173,7 +184,7 @@ RSpec.describe API::Wikis, feature_category: :wiki do
     end
 
     # Skipped pending https://gitlab.com/gitlab-org/gitlab/-/issues/208412
-    xcontext 'when wiki is available only for team members' do
+    context 'when wiki is available only for team members', skip: 'Pending group wiki visibility settings' do
       let(:group) { create(:group, :wiki_repo, :wiki_private) }
 
       context 'when user is guest' do
@@ -268,11 +279,26 @@ RSpec.describe API::Wikis, feature_category: :wiki do
     end
 
     it_behaves_like 'authorizing granular token permissions', :read_wiki do
-      let(:user) { create(:user) }
-      let(:group) { create(:group, :internal, :wiki_repo) }
+      let_it_be(:user) { create(:user) }
+      let_it_be_with_reload(:group) { create(:group, :internal, :wiki_repo, developers: [user]) }
       let(:boundary_object) { group }
-      let!(:group_setup) { group.add_developer(user) }
       let(:request) { get api(url, personal_access_token: pat) }
+    end
+
+    context 'with the unauthenticated rate limit' do
+      let_it_be(:container, freeze: false) { create(:group, :public, :wiki_repo) }
+      let_it_be(:other_container, freeze: false) { create(:group, :public, :wiki_repo) }
+
+      before_all do
+        create(:wiki_page, container: container, title: 'home')
+        create(:wiki_page, container: other_container, title: 'home')
+      end
+
+      def wiki_read_path(group)
+        "/groups/#{group.id}/wikis/home"
+      end
+
+      it_behaves_like 'wiki API rate limits unauthenticated reads'
     end
   end
 
@@ -312,7 +338,7 @@ RSpec.describe API::Wikis, feature_category: :wiki do
       end
     end
 
-    xcontext 'when wiki is available only for team members' do
+    context 'when wiki is available only for team members', skip: 'Pending group wiki visibility settings' do
       let(:group) { create(:group, :wiki_private, :wiki_repo) }
 
       context 'when user is guest' do
@@ -367,11 +393,10 @@ RSpec.describe API::Wikis, feature_category: :wiki do
     end
 
     it_behaves_like 'authorizing granular token permissions', :create_wiki do
-      let(:user) { create(:user) }
-      let(:group) { create(:group, :internal, :wiki_repo) }
+      let_it_be(:user) { create(:user) }
+      let_it_be_with_reload(:group) { create(:group, :internal, :wiki_repo, developers: [user]) }
       let(:boundary_object) { group }
       let(:payload) { { title: "wiki-#{SecureRandom.hex(4)}", content: 'granular tokens content' } }
-      let!(:group_setup) { group.add_developer(user) }
       let(:request) { post api(url, personal_access_token: pat), params: payload }
     end
   end
@@ -415,7 +440,7 @@ RSpec.describe API::Wikis, feature_category: :wiki do
       end
     end
 
-    xcontext 'when wiki is available only for team members' do
+    context 'when wiki is available only for team members', skip: 'Pending group wiki visibility settings' do
       let(:group) { create(:group, :wiki_private, :wiki_repo) }
 
       context 'when user is guest' do
@@ -564,7 +589,7 @@ RSpec.describe API::Wikis, feature_category: :wiki do
     end
 
     # Skipped pending https://gitlab.com/gitlab-org/gitlab/-/issues/208412
-    xcontext 'when wiki is available only for team members' do
+    context 'when wiki is available only for team members', skip: 'Pending group wiki visibility settings' do
       let(:group) { create(:group, :wiki_repo, :wiki_private) }
 
       context 'when user is guest' do
@@ -582,7 +607,7 @@ RSpec.describe API::Wikis, feature_category: :wiki do
           delete(api(url, user))
         end
 
-        include_examples 'wiki API 403 Forbidden'
+        include_examples 'wiki API 204 No Content'
       end
 
       context 'when user is maintainer' do
@@ -612,7 +637,7 @@ RSpec.describe API::Wikis, feature_category: :wiki do
           delete(api(url, user))
         end
 
-        include_examples 'wiki API 403 Forbidden'
+        include_examples 'wiki API 204 No Content'
       end
 
       context 'when user is maintainer' do
@@ -644,10 +669,9 @@ RSpec.describe API::Wikis, feature_category: :wiki do
     end
 
     it_behaves_like 'authorizing granular token permissions', :delete_wiki do
-      let(:user) { create(:user) }
-      let(:group) { create(:group, :internal, :wiki_repo) }
+      let_it_be(:user) { create(:user) }
+      let_it_be_with_reload(:group) { create(:group, :internal, :wiki_repo, maintainers: [user]) }
       let(:boundary_object) { group }
-      let!(:group_setup) { group.add_maintainer(user) } # Note: maintainer for delete
       let(:request) { delete api(url, personal_access_token: pat) }
     end
   end
@@ -701,7 +725,7 @@ RSpec.describe API::Wikis, feature_category: :wiki do
     end
 
     # Skipped pending https://gitlab.com/gitlab-org/gitlab/-/issues/208412
-    xcontext 'when wiki is available only for team members' do
+    context 'when wiki is available only for team members', skip: 'Pending group wiki visibility settings' do
       let(:group) { create(:group, :wiki_private, :wiki_repo) }
 
       context 'when user is guest' do
@@ -756,10 +780,9 @@ RSpec.describe API::Wikis, feature_category: :wiki do
     end
 
     it_behaves_like 'authorizing granular token permissions', :upload_wiki_attachment do
-      let(:user) { create(:user) }
-      let(:group) { create(:group, :internal, :wiki_repo) }
+      let_it_be(:user) { create(:user) }
+      let_it_be_with_reload(:group) { create(:group, :internal, :wiki_repo, developers: [user]) }
       let(:boundary_object) { group }
-      let!(:group_setup) { group.add_developer(user) }
       let(:request) { post api(url, personal_access_token: pat), params: payload }
     end
   end

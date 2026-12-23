@@ -26,6 +26,8 @@ import {
   VISIBILITY_LEVEL_PRIVATE,
   VISIBILITY_LEVEL_RESTRICTED,
   VISIBILITY_LEVEL_PUBLIC,
+  AI_CATALOG_CONSUMER_KIND_DIRECT,
+  AI_CATALOG_CONSUMER_KIND_INHERITANCE,
 } from 'ee/ai/catalog/constants';
 import { mockBaseVersion, mockProjectWithGroup } from '../mock_data';
 
@@ -51,16 +53,13 @@ describe('AiCatalogListItem', () => {
     starCount: 0,
     starred: false,
     last30DayUsageCount: 0,
+    itemConsumer: { consumerKind: AI_CATALOG_CONSUMER_KIND_DIRECT },
   };
 
   const mockRouter = {
     resolve: jest.fn().mockReturnValue({ href: `/agent/${mockId}` }),
     push: jest.fn(),
   };
-
-  const publicTooltip = 'Public Item';
-  const restrictedTooltip = 'Restricted Item';
-  const privateTooltip = 'Private Item';
 
   const defaultItemTypeConfig = {
     actionItems: (itemId) => [
@@ -76,13 +75,6 @@ describe('AiCatalogListItem', () => {
     disableActionItem: {
       showActionItem: () => true,
     },
-    showRoute: '/items/:id',
-    visibilityTooltip: {
-      [VISIBILITY_LEVEL_PUBLIC]: publicTooltip,
-      [VISIBILITY_LEVEL_RESTRICTED]: restrictedTooltip,
-      [VISIBILITY_LEVEL_PRIVATE]: privateTooltip,
-    },
-    showStatusBadge: true,
   };
 
   const { bindInternalEventDocument } = useMockInternalEventsTracking();
@@ -132,7 +124,7 @@ describe('AiCatalogListItem', () => {
   const findUserAttribution = () => wrapper.findComponent(AiCatalogItemUserAttribution);
   const findUpdateAvailableLabel = () => wrapper.findByTestId('ai-catalog-item-update');
   const findUpdateUnlistedBadge = () => wrapper.findByTestId('ai-catalog-item-unlisted');
-  const findStatusBadge = () => wrapper.findByTestId('ai-catalog-item-status-badge');
+  const findEnabledBadge = () => wrapper.findComponentByTestId('ai-catalog-item-enabled-badge');
 
   describe('user attribution', () => {
     beforeEach(() => {
@@ -155,16 +147,24 @@ describe('AiCatalogListItem', () => {
       expect(findStarCountDisplay().text()).toContain('5');
     });
 
-    it('renders an empty star icon when the user has not starred the item', () => {
-      createComponent({ item: { ...mockItem, starCount: 5, starred: false } });
+    describe('when the user has not starred the item', () => {
+      beforeEach(() => {
+        createComponent({ item: { ...mockItem, starCount: 5, starred: false } });
+      });
 
-      expect(findStarCountDisplay().findComponent(GlIcon).props('name')).toBe('star-o');
+      it('renders an empty star icon', () => {
+        expect(findStarCountDisplay().findComponent(GlIcon).props('name')).toBe('star-o');
+      });
     });
 
-    it('renders a filled star icon when the user has starred the item', () => {
-      createComponent({ item: { ...mockItem, starCount: 5, starred: true } });
+    describe('when the user has starred the item', () => {
+      beforeEach(() => {
+        createComponent({ item: { ...mockItem, starCount: 5, starred: true } });
+      });
 
-      expect(findStarCountDisplay().findComponent(GlIcon).props('name')).toBe('star');
+      it('renders a filled star icon', () => {
+        expect(findStarCountDisplay().findComponent(GlIcon).props('name')).toBe('star');
+      });
     });
 
     it('has an accessible aria-label with the star count', () => {
@@ -173,19 +173,27 @@ describe('AiCatalogListItem', () => {
       expect(findStarCountDisplay().attributes('aria-label')).toBe('1 star');
     });
 
-    it('uses the plural form of the aria-label when count is not 1', () => {
-      createComponent({ item: { ...mockItem, starCount: 5 } });
+    describe('when count is not 1', () => {
+      beforeEach(() => {
+        createComponent({ item: { ...mockItem, starCount: 5 } });
+      });
 
-      expect(findStarCountDisplay().attributes('aria-label')).toBe('5 stars');
+      it('uses the plural form of the aria-label', () => {
+        expect(findStarCountDisplay().attributes('aria-label')).toBe('5 stars');
+      });
     });
   });
 
   describe('usage count display', () => {
-    it('renders the usage count display when last30DayUsageCount is set', () => {
-      createComponent({ item: { ...mockItem, last30DayUsageCount: 42 } });
+    describe('when last30DayUsageCount is set', () => {
+      beforeEach(() => {
+        createComponent({ item: { ...mockItem, last30DayUsageCount: 42 } });
+      });
 
-      expect(findUsageCountDisplay().exists()).toBe(true);
-      expect(findUsageCountDisplay().text()).toContain('42');
+      it('renders the usage count display', () => {
+        expect(findUsageCountDisplay().exists()).toBe(true);
+        expect(findUsageCountDisplay().text()).toContain('42');
+      });
     });
 
     it('renders a chart icon inside the usage count display', () => {
@@ -219,6 +227,12 @@ describe('AiCatalogListItem', () => {
 
       expect(findUsageCountDisplay().attributes('aria-label')).toBe('42 projects');
     });
+
+    it('does not render the usage count display for a skill', () => {
+      createComponent({ item: { ...mockItem, itemType: 'SKILL', last30DayUsageCount: 42 } });
+
+      expect(findUsageCountDisplay().exists()).toBe(false);
+    });
   });
 
   describe('component rendering', () => {
@@ -241,23 +255,29 @@ describe('AiCatalogListItem', () => {
 
       expect(findDisclosureDropdown().exists()).toBe(true);
       expect(items).toHaveLength(2);
-      expect(items.at(0).text()).toBe('Edit');
-      expect(items.at(1).text()).toBe('Disable');
+      expect(items.at(0).props('item')).toMatchObject({ text: 'Edit' });
+      expect(items.at(1).props()).toMatchObject({ item: { text: 'Disable' }, icon: 'cancel' });
     });
 
-    it('renders disable action text when passed', () => {
-      createComponent({
-        itemTypeConfig: {
-          ...defaultItemTypeConfig,
-          disableActionItem: {
-            ...defaultItemTypeConfig.disableActionItem,
-            text: 'Disable',
-          },
-        },
-      });
-      const items = findDisclosureDropdownItems();
+    describe('when the disable action item text is passed', () => {
+      let items;
 
-      expect(items.at(1).text()).toBe('Disable');
+      beforeEach(() => {
+        createComponent({
+          itemTypeConfig: {
+            ...defaultItemTypeConfig,
+            disableActionItem: {
+              ...defaultItemTypeConfig.disableActionItem,
+              text: 'Disable',
+            },
+          },
+        });
+        items = findDisclosureDropdownItems();
+      });
+
+      it('renders disable action text', () => {
+        expect(items.at(1).props('item')).toEqual({ text: 'Disable' });
+      });
     });
 
     describe('when the action items are empty but the user has permission to admin the item', () => {
@@ -271,7 +291,7 @@ describe('AiCatalogListItem', () => {
         const items = findDisclosureDropdownItems();
 
         expect(items).toHaveLength(1);
-        expect(items.at(0).text()).toBe('Disable');
+        expect(items.at(0).props('item')).toEqual({ text: 'Disable' });
       });
     });
 
@@ -293,14 +313,84 @@ describe('AiCatalogListItem', () => {
       });
     });
 
-    describe('when aiCatalogInternalVisibility is enabled', () => {
-      const internalVisibilityProvide = { glFeatures: { aiCatalogInternalVisibility: true } };
+    describe.each`
+      namespace    | isProjectNamespace | isGroupNamespace | consumerKind                            | showsDisable
+      ${'project'} | ${true}            | ${false}         | ${AI_CATALOG_CONSUMER_KIND_DIRECT}      | ${true}
+      ${'project'} | ${true}            | ${false}         | ${AI_CATALOG_CONSUMER_KIND_INHERITANCE} | ${false}
+      ${'project'} | ${true}            | ${false}         | ${undefined}                            | ${false}
+      ${'group'}   | ${false}           | ${true}          | ${AI_CATALOG_CONSUMER_KIND_INHERITANCE} | ${true}
+      ${'group'}   | ${false}           | ${true}          | ${AI_CATALOG_CONSUMER_KIND_DIRECT}      | ${false}
+      ${'group'}   | ${false}           | ${true}          | ${undefined}                            | ${false}
+      ${'global'}  | ${false}           | ${false}         | ${AI_CATALOG_CONSUMER_KIND_DIRECT}      | ${false}
+    `(
+      'in a $namespace namespace when consumerKind is $consumerKind',
+      ({ isProjectNamespace, isGroupNamespace, consumerKind, showsDisable }) => {
+        beforeEach(() => {
+          createComponent({
+            item: { ...mockItem, itemConsumer: consumerKind ? { consumerKind } : undefined },
+            provide: {
+              isProjectNamespace,
+              isGroupNamespace,
+              glFeatures: { aiCatalogGroupInheritedConsumers: true },
+            },
+          });
+        });
 
+        it(`${showsDisable ? 'renders' : 'does not render'} the disable action`, () => {
+          expect(wrapper.findComponentByTestId('disable-button').exists()).toBe(showsDisable);
+        });
+      },
+    );
+
+    describe.each`
+      namespace    | isProjectNamespace | isGroupNamespace | consumerKind
+      ${'project'} | ${true}            | ${false}         | ${AI_CATALOG_CONSUMER_KIND_DIRECT}
+      ${'group'}   | ${false}           | ${true}          | ${AI_CATALOG_CONSUMER_KIND_INHERITANCE}
+    `(
+      'in a $namespace namespace when the user cannot disable the item',
+      ({ isProjectNamespace, isGroupNamespace, consumerKind }) => {
+        beforeEach(() => {
+          createComponent({
+            item: { ...mockItem, itemConsumer: { consumerKind } },
+            itemTypeConfig: {
+              ...defaultItemTypeConfig,
+              disableActionItem: { showActionItem: () => false },
+            },
+            provide: {
+              isProjectNamespace,
+              isGroupNamespace,
+              glFeatures: { aiCatalogGroupInheritedConsumers: true },
+            },
+          });
+        });
+
+        it('does not render the disable action', () => {
+          expect(wrapper.findComponentByTestId('disable-button').exists()).toBe(false);
+        });
+      },
+    );
+
+    describe('when the aiCatalogGroupInheritedConsumers feature flag is disabled', () => {
+      beforeEach(() => {
+        createComponent({
+          item: { ...mockItem, itemConsumer: undefined },
+          provide: {
+            isProjectNamespace: true,
+            glFeatures: { aiCatalogGroupInheritedConsumers: false },
+          },
+        });
+      });
+
+      it('renders the disable action regardless of consumerKind', () => {
+        expect(wrapper.findComponentByTestId('disable-button').exists()).toBe(true);
+      });
+    });
+
+    describe('visibility badge', () => {
       describe('when the item is private', () => {
         beforeEach(() => {
           createComponent({
             item: { ...mockItem, visibility: VISIBILITY_LEVEL_PRIVATE },
-            provide: internalVisibilityProvide,
           });
         });
 
@@ -311,7 +401,9 @@ describe('AiCatalogListItem', () => {
         });
 
         it('renders the private tooltip', () => {
-          expect(findVisibilityTooltip().attributes('title')).toBe(privateTooltip);
+          expect(findVisibilityTooltip().attributes('title')).toBe(
+            "This agent can be viewed only by members of this project, or by users with the Owner role for the top-level group. This agent can't be shared with other projects.",
+          );
         });
       });
 
@@ -319,7 +411,6 @@ describe('AiCatalogListItem', () => {
         beforeEach(() => {
           createComponent({
             item: { ...mockItem, visibility: VISIBILITY_LEVEL_RESTRICTED },
-            provide: internalVisibilityProvide,
           });
         });
 
@@ -330,7 +421,9 @@ describe('AiCatalogListItem', () => {
         });
 
         it('renders the restricted tooltip', () => {
-          expect(findVisibilityTooltip().attributes('title')).toBe(restrictedTooltip);
+          expect(findVisibilityTooltip().attributes('title')).toBe(
+            "Anyone in the owning project's top-level group can view and use this agent. It won't be visible outside the owning project's top-level group.",
+          );
         });
       });
 
@@ -338,7 +431,6 @@ describe('AiCatalogListItem', () => {
         beforeEach(() => {
           createComponent({
             item: { ...mockItem, visibility: VISIBILITY_LEVEL_PUBLIC },
-            provide: internalVisibilityProvide,
           });
         });
 
@@ -349,45 +441,27 @@ describe('AiCatalogListItem', () => {
         });
 
         it('renders the public tooltip', () => {
-          expect(findVisibilityTooltip().attributes('title')).toBe(publicTooltip);
-        });
-      });
-    });
-
-    describe('when aiCatalogInternalVisibility is disabled', () => {
-      describe('when the item is private', () => {
-        beforeEach(() => {
-          createComponent({
-            item: { ...mockItem, public: false, visibility: VISIBILITY_LEVEL_RESTRICTED },
-          });
-        });
-
-        it('derives the private icon from the public flag', () => {
-          expect(findVisibilityIcon().props('name')).toBe(
-            VISIBILITY_TYPE_ICON[VISIBILITY_LEVEL_PRIVATE],
+          expect(findVisibilityTooltip().attributes('title')).toBe(
+            'Anyone can view and use the agent.',
           );
-        });
-
-        it('renders the private tooltip', () => {
-          expect(findVisibilityTooltip().attributes('title')).toBe(privateTooltip);
         });
       });
 
-      describe('when the item is public', () => {
+      describe('when the item is a flow', () => {
         beforeEach(() => {
           createComponent({
-            item: { ...mockItem, public: true, visibility: VISIBILITY_LEVEL_PRIVATE },
+            item: {
+              ...mockItem,
+              itemType: AI_CATALOG_TYPE_FLOW,
+              visibility: VISIBILITY_LEVEL_PUBLIC,
+            },
           });
         });
 
-        it('derives the public icon from the public flag', () => {
-          expect(findVisibilityIcon().props('name')).toBe(
-            VISIBILITY_TYPE_ICON[VISIBILITY_LEVEL_PUBLIC],
+        it('renders the tooltip for the flow item type', () => {
+          expect(findVisibilityTooltip().attributes('title')).toBe(
+            'Anyone can view and use the flow.',
           );
-        });
-
-        it('renders the public tooltip', () => {
-          expect(findVisibilityTooltip().attributes('title')).toBe(publicTooltip);
         });
       });
     });
@@ -409,6 +483,7 @@ describe('AiCatalogListItem', () => {
   describe('when the item is a foundational agent', () => {
     const foundationalItem = normalizeCustomOrFoundationalItem({
       __typename: TYPENAME_AI_FOUNDATIONAL_CHAT_AGENT,
+      itemType: AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
       id: 'gid://gitlab/Ai::FoundationalChatAgent/security_analyst_agent-v1',
       reference: 'security_analyst_agent',
       name: 'Security Analyst',
@@ -489,11 +564,11 @@ describe('AiCatalogListItem', () => {
         expect(findSourceProjectIcon().props('name')).toBe('project');
       });
 
-      it('renders generic project name when project is null', () => {
+      it('renders generic project name', () => {
         expect(findSourceProjectText().text()).toContain('Project: Private');
       });
 
-      it('renders tooltip with warning explanation when project is null', () => {
+      it('renders tooltip with warning explanation', () => {
         expect(findSourceProjectTooltip().attributes('title')).toBe(
           "Managed by a private project you don't have access to.",
         );
@@ -538,25 +613,33 @@ describe('AiCatalogListItem', () => {
     describe('descriptionHtml rendering', () => {
       const htmlDescription = '<p>Rendered Markdown <strong>here</strong>.</p>';
 
-      it('renders descriptionHtml when present', () => {
-        createComponent({
-          item: { ...mockItem, descriptionHtml: htmlDescription },
+      describe('when present', () => {
+        beforeEach(() => {
+          createComponent({
+            item: { ...mockItem, descriptionHtml: htmlDescription },
+          });
         });
 
-        expect(wrapper.html()).toContain('Rendered Markdown <strong>here</strong>');
+        it('renders descriptionHtml', () => {
+          expect(wrapper.html()).toContain('Rendered Markdown <strong>here</strong>');
+        });
       });
 
-      it('falls back to plain description when descriptionHtml is absent', () => {
-        createComponent({
-          item: {
-            ...mockItem,
-            description: 'plain text',
-            descriptionHtml: null,
-          },
+      describe('when descriptionHtml is absent', () => {
+        beforeEach(() => {
+          createComponent({
+            item: {
+              ...mockItem,
+              description: 'plain text',
+              descriptionHtml: null,
+            },
+          });
         });
 
-        expect(wrapper.html()).not.toContain('<strong>here</strong>');
-        expect(wrapper.text()).toContain('plain text');
+        it('falls back to plain description', () => {
+          expect(wrapper.html()).not.toContain('<strong>here</strong>');
+          expect(wrapper.text()).toContain('plain text');
+        });
       });
     });
 
@@ -637,7 +720,7 @@ describe('AiCatalogListItem', () => {
         });
       });
 
-      it('renders Update available label when isUpdateAvailable is true', () => {
+      it('renders Update available label', () => {
         expect(findUpdateAvailableLabel().findComponent(GlBadge).text()).toBe('Update available');
       });
 
@@ -655,7 +738,7 @@ describe('AiCatalogListItem', () => {
         });
       });
 
-      it('does not render Update available label when isUpdateAvailable is false', () => {
+      it('does not render Update available label', () => {
         expect(findUpdateAvailableLabel().exists()).toBe(false);
       });
     });
@@ -669,7 +752,7 @@ describe('AiCatalogListItem', () => {
         });
       });
 
-      it('renders Unlisted badge when softDeleted is true', () => {
+      it('renders Unlisted badge', () => {
         expect(findUpdateUnlistedBadge().findComponent(GlBadge).text()).toBe('Unlisted');
       });
 
@@ -687,125 +770,132 @@ describe('AiCatalogListItem', () => {
         });
       });
 
-      it('does not render Unlisted badge when softDeleted is false', () => {
+      it('does not render Unlisted badge', () => {
         expect(findUpdateUnlistedBadge().exists()).toBe(false);
       });
     });
   });
 
-  describe('status badge', () => {
-    describe('when item has group configuration but not enabled', () => {
+  describe('enabled badge', () => {
+    const enabledBadgeProvide = {
+      isProjectNamespace: true,
+      glFeatures: { aiCatalogGroupInheritedConsumers: true },
+    };
+
+    describe.each`
+      namespace    | isProjectNamespace | isGroupNamespace | consumerKind                            | expectedText                  | expectedIcon | expectedVariant
+      ${'project'} | ${true}            | ${false}         | ${AI_CATALOG_CONSUMER_KIND_DIRECT}      | ${'Enabled'}                  | ${'check'}   | ${'success'}
+      ${'project'} | ${true}            | ${false}         | ${AI_CATALOG_CONSUMER_KIND_INHERITANCE} | ${'Enabled by Parent Group'}  | ${'group'}   | ${'success'}
+      ${'group'}   | ${false}           | ${true}          | ${AI_CATALOG_CONSUMER_KIND_DIRECT}      | ${'Enabled in projects'}      | ${'check'}   | ${'neutral'}
+      ${'group'}   | ${false}           | ${true}          | ${AI_CATALOG_CONSUMER_KIND_INHERITANCE} | ${'Enabled for all projects'} | ${'group'}   | ${'success'}
+    `(
+      'in a $namespace namespace when consumerKind is $consumerKind',
+      ({
+        isProjectNamespace,
+        isGroupNamespace,
+        consumerKind,
+        expectedText,
+        expectedIcon,
+        expectedVariant,
+      }) => {
+        beforeEach(() => {
+          createComponent({
+            item: {
+              ...mockItem,
+              hasDirectProjectConfigurationsInGroup: isGroupNamespace,
+              itemConsumer: { consumerKind, group: { fullName: 'Parent Group' } },
+            },
+            provide: { ...enabledBadgeProvide, isProjectNamespace, isGroupNamespace },
+          });
+        });
+
+        it('renders the enabled badge', () => {
+          expect(findEnabledBadge().text()).toBe(expectedText);
+          expect(findEnabledBadge().props()).toMatchObject({
+            variant: expectedVariant,
+            icon: expectedIcon,
+          });
+          expect(findEnabledBadge().attributes('aria-label')).toBe(expectedText);
+        });
+      },
+    );
+
+    describe('in a group namespace when consumerKind is DIRECT and there are no direct project configurations in the group', () => {
       beforeEach(() => {
         createComponent({
           item: {
             ...mockItem,
-            configurationForGroup: { enabled: false },
-            configurationForProject: { enabled: false },
+            hasDirectProjectConfigurationsInGroup: false,
+            itemConsumer: { consumerKind: AI_CATALOG_CONSUMER_KIND_DIRECT },
           },
+          provide: { ...enabledBadgeProvide, isProjectNamespace: false, isGroupNamespace: true },
         });
       });
 
-      it('displays pending approval badge', () => {
-        expect(findStatusBadge().findComponent(GlBadge).text()).toBe('Pending approval');
-        expect(findStatusBadge().findComponent(GlBadge).props('variant')).toBe('warning');
-        expect(findStatusBadge().attributes('title')).toBe(
-          'To use this agent, a user with the Owner role must enable it in the top-level group.',
-        );
+      it('does not render the enabled badge', () => {
+        expect(findEnabledBadge().exists()).toBe(false);
       });
     });
 
-    describe('when item has no group configuration (null)', () => {
+    describe.each`
+      namespace    | isProjectNamespace | isGroupNamespace | scenario                      | itemConsumer
+      ${'project'} | ${true}            | ${false}         | ${'there is no itemConsumer'} | ${undefined}
+      ${'project'} | ${true}            | ${false}         | ${'consumerKind is unknown'}  | ${{ consumerKind: 'OTHER' }}
+      ${'group'}   | ${false}           | ${true}          | ${'there is no itemConsumer'} | ${undefined}
+      ${'group'}   | ${false}           | ${true}          | ${'consumerKind is unknown'}  | ${{ consumerKind: 'OTHER' }}
+    `(
+      'in a $namespace namespace when $scenario',
+      ({ isProjectNamespace, isGroupNamespace, itemConsumer }) => {
+        beforeEach(() => {
+          createComponent({
+            item: { ...mockItem, itemConsumer },
+            provide: { ...enabledBadgeProvide, isProjectNamespace, isGroupNamespace },
+          });
+        });
+
+        it('does not render the enabled badge', () => {
+          expect(findEnabledBadge().exists()).toBe(false);
+        });
+      },
+    );
+
+    describe('when in the global namespace', () => {
       beforeEach(() => {
         createComponent({
-          item: {
-            ...mockItem,
-            configurationForGroup: null,
-            configurationForProject: { enabled: false },
-          },
+          item: { ...mockItem, itemConsumer: { consumerKind: AI_CATALOG_CONSUMER_KIND_DIRECT } },
+          provide: { ...enabledBadgeProvide, isProjectNamespace: false, isGlobalNamespace: true },
         });
       });
 
-      it('displays pending approval badge', () => {
-        expect(findStatusBadge().findComponent(GlBadge).text()).toBe('Pending approval');
-        expect(findStatusBadge().findComponent(GlBadge).props('variant')).toBe('warning');
-        expect(findStatusBadge().attributes('title')).toBe(
-          'To use this agent, a user with the Owner role must enable it in the top-level group.',
-        );
+      it('does not render the enabled badge', () => {
+        expect(findEnabledBadge().exists()).toBe(false);
       });
     });
 
-    describe('when item has group configuration enabled but no project configuration', () => {
-      beforeEach(() => {
-        createComponent({
-          item: {
-            ...mockItem,
-            configurationForGroup: { enabled: true },
-            configurationForProject: { enabled: false },
-          },
+    describe.each`
+      namespace    | isProjectNamespace | isGroupNamespace
+      ${'project'} | ${true}            | ${false}
+      ${'group'}   | ${false}           | ${true}
+    `(
+      'in a $namespace namespace when the aiCatalogGroupInheritedConsumers feature flag is disabled',
+      ({ isProjectNamespace, isGroupNamespace }) => {
+        beforeEach(() => {
+          createComponent({
+            item: { ...mockItem, itemConsumer: { consumerKind: AI_CATALOG_CONSUMER_KIND_DIRECT } },
+            provide: {
+              ...enabledBadgeProvide,
+              isProjectNamespace,
+              isGroupNamespace,
+              glFeatures: { aiCatalogGroupInheritedConsumers: false },
+            },
+          });
         });
-      });
 
-      it('displays ready to enable badge', () => {
-        expect(findStatusBadge().findComponent(GlBadge).text()).toBe('Ready to enable');
-        expect(findStatusBadge().findComponent(GlBadge).props('variant')).toBe('success');
-        expect(findStatusBadge().attributes('title')).toBe(
-          'To use this agent, a user with at least the Maintainer role must enable it in this project.',
-        );
-      });
-    });
-
-    describe('when item has group and project configurations enabled', () => {
-      beforeEach(() => {
-        createComponent({
-          item: {
-            ...mockItem,
-            configurationForGroup: { enabled: true },
-            configurationForProject: { enabled: true },
-          },
+        it('does not render the enabled badge', () => {
+          expect(findEnabledBadge().exists()).toBe(false);
         });
-      });
-
-      it('does not display status badge', () => {
-        expect(findStatusBadge().exists()).toBe(false);
-      });
-    });
-
-    describe('when item is enabled at project level and context is project namespace', () => {
-      beforeEach(() => {
-        createComponent({
-          item: {
-            ...mockItem,
-            configurationForGroup: { enabled: false },
-            configurationForProject: { enabled: true },
-          },
-          provide: { isProjectNamespace: true },
-        });
-      });
-
-      it('does not display status badge', () => {
-        expect(findStatusBadge().exists()).toBe(false);
-      });
-    });
-
-    describe('when showStatusBadge is false in itemTypeConfig', () => {
-      beforeEach(() => {
-        createComponent({
-          item: {
-            ...mockItem,
-            configurationForGroup: { enabled: false },
-            configurationForProject: { enabled: false },
-          },
-          itemTypeConfig: {
-            ...defaultItemTypeConfig,
-            showStatusBadge: false,
-          },
-        });
-      });
-
-      it('does not display status badge', () => {
-        expect(findStatusBadge().exists()).toBe(false);
-      });
-    });
+      },
+    );
   });
 
   describe.each`

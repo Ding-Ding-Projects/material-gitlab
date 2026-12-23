@@ -25,7 +25,7 @@ describe('ExclusionFormDrawer', () => {
   };
 
   const findGlDrawer = () => wrapper.findComponent(GlDrawer);
-  const findTitle = () => wrapper.find('h4');
+  const findTitle = () => wrapper.find('h2');
   const findExclusionForm = () => wrapper.findComponent(ExclusionForm);
   const findExclusionDetails = () => wrapper.findComponent(ExclusionDetails);
 
@@ -47,9 +47,11 @@ describe('ExclusionFormDrawer', () => {
     expect(findTitle().text()).toBe(expectedTitle);
   });
 
-  it('renders ExclusionForm when not in VIEW mode', () => {
-    expect(findExclusionForm().exists()).toBe(true);
-    expect(findExclusionDetails().exists()).toBe(false);
+  describe('when not in VIEW mode', () => {
+    it('renders ExclusionForm', () => {
+      expect(findExclusionForm().exists()).toBe(true);
+      expect(findExclusionDetails().exists()).toBe(false);
+    });
   });
 
   it('renders ExclusionDetails in VIEW mode', () => {
@@ -58,15 +60,25 @@ describe('ExclusionFormDrawer', () => {
     expect(findExclusionForm().exists()).toBe(false);
   });
 
-  it('emits "updated" and closes the drawer when submit is called', async () => {
-    await findExclusionForm().vm.$emit('saved');
-    expect(wrapper.emitted('updated')).toEqual([[]]);
+  describe('when submit is called', () => {
+    beforeEach(async () => {
+      await findExclusionForm().vm.$emit('saved');
+    });
 
-    expect(findGlDrawer().props('open')).toBe(false);
+    it('emits "updated" and closes the drawer', () => {
+      expect(wrapper.emitted('updated')).toEqual([[]]);
+
+      expect(findGlDrawer().props('open')).toBe(false);
+    });
   });
 
-  it('closes the drawer when close is called', async () => {
-    await findExclusionForm().vm.$emit('cancel');
-    expect(findGlDrawer().props('open')).toBe(false);
+  describe('when close is called', () => {
+    beforeEach(async () => {
+      await findExclusionForm().vm.$emit('cancel');
+    });
+
+    it('closes the drawer', () => {
+      expect(findGlDrawer().props('open')).toBe(false);
+    });
   });
 });

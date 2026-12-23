@@ -1,4 +1,9 @@
-import { GlModal, GlSearchBoxByType } from '@gitlab/ui';
+import {
+  GlModal,
+  GlSearchBoxByType,
+  GlDisclosureDropdownGroup,
+  GlDisclosureDropdownItem,
+} from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
@@ -13,7 +18,7 @@ import GlobalSearchScopedItems from '~/super_sidebar/components/global_search/co
 import FakeSearchInput from '~/super_sidebar/components/global_search/command_palette/fake_search_input.vue';
 import CommandPaletteItems from '~/super_sidebar/components/global_search/command_palette/command_palette_items.vue';
 import CommandsOverviewDropdown from '~/super_sidebar/components/global_search/command_palette/command_overview_dropdown.vue';
-import ScrollScrim from '~/super_sidebar/components/scroll_scrim.vue';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
 import { stubComponent } from 'helpers/stub_component';
@@ -343,6 +348,57 @@ describe('GlobalSearchModal', () => {
           expect(findGlobalSearchScopedItems().exists()).toBe(true);
         });
       });
+
+      describe('when the first result item starts with a non-element node', () => {
+        let command;
+
+        beforeEach(() => {
+          createComponent({
+            initialState: { search: '>', commandChar: '>' },
+            mockGetters: {
+              ...defaultMockGetters,
+              isCommandMode: () => true,
+            },
+            stubs: {
+              GlDisclosureDropdownGroup,
+              GlDisclosureDropdownItem,
+              CommandPaletteItems: {
+                name: 'CommandPaletteItems',
+                components: { GlDisclosureDropdownGroup },
+                template: `
+                  <gl-disclosure-dropdown-group
+                    :group="{ name: 'group', items: [{ text: 'Command', href: '#' }] }"
+                    bordered
+                  />
+                `,
+              },
+            },
+          });
+
+          command = wrapper.findByTestId('disclosure-dropdown-item').element.firstElementChild;
+        });
+
+        describe('when items update', () => {
+          beforeEach(() => {
+            findCommandPaletteItems().vm.$emit('updated');
+          });
+
+          it('highlights the first command element', () => {
+            expect(command.classList.contains('!gl-bg-strong')).toBe(true);
+          });
+        });
+
+        it('clicks the first command element on submit', () => {
+          const clickSpy = jest.spyOn(command, 'click');
+
+          findGlobalSearchInput().vm.$emit(
+            'keydown',
+            new KeyboardEvent('keydown', { code: ENTER_KEY }),
+          );
+
+          expect(clickSpy).toHaveBeenCalled();
+        });
+      });
     });
   });
 
@@ -476,13 +532,16 @@ describe('GlobalSearchModal', () => {
             expect(visitUrl).toHaveBeenCalledWith(MOCK_SEARCH_QUERY);
           });
 
-          it('will submit a search when the form is submitted without a keydown event', () => {
-            createComponent();
-            findGlobalSearchInput().vm.$emit('input', MOCK_SEARCH);
+          describe('when the form is submitted without a keydown event', () => {
+            beforeEach(() => {
+              createComponent();
+              findGlobalSearchInput().vm.$emit('input', MOCK_SEARCH);
+              wrapper.find('form').trigger('submit');
+            });
 
-            wrapper.find('form').trigger('submit');
-
-            expect(visitUrl).toHaveBeenCalledWith(MOCK_SEARCH_QUERY);
+            it('will submit a search', () => {
+              expect(visitUrl).toHaveBeenCalledWith(MOCK_SEARCH_QUERY);
+            });
           });
         });
       });
@@ -505,9 +564,14 @@ describe('GlobalSearchModal', () => {
       });
 
       describe('when combination shortcut is pressed', () => {
-        it('calls handleClosing when hidden event is emitted', () => {
-          findCommandPaletteDropdown().vm.$emit('hidden');
-          expect(handleClosingSpy).toHaveBeenCalled();
+        describe('when hidden event is emitted', () => {
+          beforeEach(() => {
+            findCommandPaletteDropdown().vm.$emit('hidden');
+          });
+
+          it('calls handleClosing', () => {
+            expect(handleClosingSpy).toHaveBeenCalled();
+          });
         });
 
         it('key combination triggers correctly', async () => {
@@ -543,15 +607,25 @@ describe('GlobalSearchModal', () => {
         });
       });
 
-      it('should emit `shown` event when modal shown`', () => {
-        findGlobalSearchModal().vm.$emit('shown');
-        expect(wrapper.emitted('shown')).toHaveLength(1);
+      describe('when modal shown', () => {
+        beforeEach(() => {
+          findGlobalSearchModal().vm.$emit('shown');
+        });
+
+        it('should emit `shown` event', () => {
+          expect(wrapper.emitted('shown')).toHaveLength(1);
+        });
       });
 
-      it('should emit `hidden` event when modal hidden and clear the search input', () => {
-        findGlobalSearchModal().vm.$emit('hide');
-        expect(wrapper.emitted('hidden')).toHaveLength(1);
-        expect(actionSpies.setSearch).toHaveBeenCalledWith(expect.any(Object), '');
+      describe('when modal hidden', () => {
+        beforeEach(() => {
+          findGlobalSearchModal().vm.$emit('hide');
+        });
+
+        it('should emit `hidden` event and clear the search input', () => {
+          expect(wrapper.emitted('hidden')).toHaveLength(1);
+          expect(actionSpies.setSearch).toHaveBeenCalledWith(expect.any(Object), '');
+        });
       });
     });
   });
@@ -755,41 +829,55 @@ describe('GlobalSearchModal', () => {
         findSearchInput().element.focus();
       });
 
-      it('should focus the next item when Ctrl+N is pressed', () => {
-        findSearchInput().trigger('keydown', { code: KEY_N, ctrlKey: true });
+      describe('when Ctrl+N is pressed', () => {
+        beforeEach(() => {
+          findSearchInput().trigger('keydown', { code: KEY_N, ctrlKey: true });
+        });
 
-        expect(document.activeElement).toBe(wrapper.findByTestId('test-result-1').element);
+        it('should focus the next item', () => {
+          expect(document.activeElement).toBe(wrapper.findByTestId('test-result-1').element);
+        });
       });
 
-      it('should focus the previous item when Ctrl+P is pressed', () => {
-        findSearchInput().trigger('keydown', { code: KEY_N, ctrlKey: true });
-        findSearchInput().trigger('keydown', { code: KEY_N, ctrlKey: true });
+      describe('after moving down two items', () => {
+        beforeEach(() => {
+          findSearchInput().trigger('keydown', { code: KEY_N, ctrlKey: true });
+          findSearchInput().trigger('keydown', { code: KEY_N, ctrlKey: true });
+        });
 
-        expect(document.activeElement).toBe(wrapper.findByTestId('test-result-2').element);
+        it('should focus the previous item', () => {
+          expect(document.activeElement).toBe(wrapper.findByTestId('test-result-2').element);
 
-        findSearchInput().trigger('keydown', { code: KEY_P, ctrlKey: true });
+          findSearchInput().trigger('keydown', { code: KEY_P, ctrlKey: true });
 
-        expect(document.activeElement).toBe(wrapper.findByTestId('test-result-1').element);
+          expect(document.activeElement).toBe(wrapper.findByTestId('test-result-1').element);
+        });
       });
 
-      it('should wrap to the last item when Ctrl+P is pressed at the first item', () => {
-        findSearchInput().trigger('keydown', { code: KEY_P, ctrlKey: true });
-        expect(document.activeElement).toBe(wrapper.findByTestId('test-result-5').element);
+      describe('when Ctrl+P is pressed at the first item', () => {
+        beforeEach(() => {
+          findSearchInput().trigger('keydown', { code: KEY_P, ctrlKey: true });
+        });
+
+        it('should wrap to the last item', () => {
+          expect(document.activeElement).toBe(wrapper.findByTestId('test-result-5').element);
+        });
       });
 
-      it('should wrap to the first item when Ctrl+N is pressed at the last item', async () => {
-        // triggers getListItemsAndFocusIndex() to grab the result items
-        findSearchInput().trigger('keydown', { code: '', ctrlKey: true });
-        await nextTick();
+      describe('when Ctrl+N is pressed at the last item', () => {
+        beforeEach(async () => {
+          // triggers getListItemsAndFocusIndex() to grab the result items
+          findSearchInput().trigger('keydown', { code: '', ctrlKey: true });
+          await nextTick();
+          const lastIndex = wrapper.vm.childListItems.length - 1;
+          wrapper.vm.focusIndex = lastIndex;
+          wrapper.vm.childListItems[lastIndex].focus();
+          findSearchInput().trigger('keydown', { code: KEY_N, ctrlKey: true });
+        });
 
-        const lastIndex = wrapper.vm.childListItems.length - 1;
-
-        wrapper.vm.focusIndex = lastIndex;
-        wrapper.vm.childListItems[lastIndex].focus();
-
-        findSearchInput().trigger('keydown', { code: KEY_N, ctrlKey: true });
-
-        expect(document.activeElement).toBe(wrapper.findByTestId('test-result-1').element);
+        it('should wrap to the first item', () => {
+          expect(document.activeElement).toBe(wrapper.findByTestId('test-result-1').element);
+        });
       });
     });
   });
@@ -822,20 +910,31 @@ describe('GlobalSearchModal', () => {
       removeEventListenerSpy.mockRestore();
     });
 
-    it('opens modal when event is dispatched', async () => {
-      document.dispatchEvent(new CustomEvent('globalSearch:open'));
-      await nextTick();
+    describe('when event is dispatched', () => {
+      beforeEach(async () => {
+        document.dispatchEvent(new CustomEvent('globalSearch:open'));
+        await nextTick();
+      });
 
-      expect(modalStub.show).toHaveBeenCalled();
+      it('opens modal', () => {
+        expect(modalStub.show).toHaveBeenCalled();
+      });
     });
 
-    it('opens modal and populates search text when event is dispatched with searchText detail', async () => {
-      const searchText = 'dropped text';
-      document.dispatchEvent(new CustomEvent(EVENT_OPEN_GLOBAL_SEARCH, { detail: { searchText } }));
-      await nextTick();
+    describe('when event is dispatched with searchText detail', () => {
+      let searchText;
+      beforeEach(async () => {
+        searchText = 'dropped text';
+        document.dispatchEvent(
+          new CustomEvent(EVENT_OPEN_GLOBAL_SEARCH, { detail: { searchText } }),
+        );
+        await nextTick();
+      });
 
-      expect(modalStub.show).toHaveBeenCalled();
-      expect(actionSpies.setSearch).toHaveBeenCalledWith(expect.any(Object), searchText);
+      it('opens modal and populates search text', () => {
+        expect(modalStub.show).toHaveBeenCalled();
+        expect(actionSpies.setSearch).toHaveBeenCalledWith(expect.any(Object), searchText);
+      });
     });
   });
 });

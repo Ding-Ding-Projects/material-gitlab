@@ -5,6 +5,7 @@ module Mutations
     module EpicLists
       class Create < ::Mutations::Boards::Lists::BaseCreate
         graphql_name 'EpicBoardListCreate'
+        feature_category :planning_views
 
         argument :board_id, ::Types::GlobalIDType[::Boards::EpicBoard],
           required: true,
@@ -16,6 +17,8 @@ module Mutations
           description: 'Epic list in the epic board.'
 
         authorize :admin_epic_board_list
+        authorize_granular_token permissions: :create_epic_board_list, boundary_argument: :board_id,
+          boundary: :resource_parent, boundary_type: :group
 
         def create_list(board, params)
           create_list_service =

@@ -28,29 +28,11 @@ module Gitlab
           summarize_review: {
             service_class: ::Gitlab::Llm::AiGateway::Completions::SummarizeReview,
             prompt_class: nil,
-            feature_category: :duo_code_review,
+            feature_category: :dap_code_review,
             execute_method: ::Llm::MergeRequests::SummarizeReviewService,
             maturity: :experimental,
             self_managed: true,
             internal: false
-          },
-          measure_comment_temperature: {
-            service_class: ::Gitlab::Llm::AiGateway::Completions::MeasureCommentTemperature,
-            prompt_class: nil,
-            feature_category: :ai_abstraction_layer,
-            execute_method: ::Llm::Notes::MeasureCommentTemperatureService,
-            maturity: :experimental,
-            self_managed: false,
-            internal: false
-          },
-          feature_discovery_search: {
-            service_class: ::Gitlab::Llm::AiGateway::Completions::FeatureDiscoverySearch,
-            prompt_class: nil,
-            feature_category: :activation,
-            execute_method: nil,
-            maturity: :experimental,
-            self_managed: false,
-            internal: true
           },
           generate_description: {
             service_class: ::Gitlab::Llm::AiGateway::Completions::GenerateDescription,
@@ -83,7 +65,7 @@ module Gitlab
           summarize_new_merge_request: {
             service_class: ::Gitlab::Llm::AiGateway::Completions::SummarizeNewMergeRequest,
             prompt_class: ::Gitlab::Llm::Templates::SummarizeNewMergeRequest,
-            feature_category: :duo_code_review,
+            feature_category: :dap_code_review,
             execute_method: ::Llm::SummarizeNewMergeRequestService,
             maturity: :beta,
             self_managed: true,
@@ -101,7 +83,7 @@ module Gitlab
           review_merge_request: {
             service_class: ::Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest,
             prompt_class: ::Gitlab::Llm::Templates::ReviewMergeRequest,
-            feature_category: :duo_code_review,
+            feature_category: :dap_code_review,
             execute_method: ::Llm::ReviewMergeRequestService,
             maturity: :ga,
             self_managed: true,
@@ -134,6 +116,15 @@ module Gitlab
             self_managed: true,
             internal: true
           },
+          update_description_from_decision: {
+            service_class: ::Gitlab::Llm::AiGateway::Completions::UpdateDescriptionFromDecision,
+            prompt_class: nil,
+            feature_category: :team_planning,
+            execute_method: nil,
+            maturity: :experimental,
+            self_managed: true,
+            internal: true
+          },
           glab_ask_git_command: {
             service_class: nil,
             prompt_class: nil,
@@ -158,6 +149,15 @@ module Gitlab
             feature_category: :code_suggestions,
             execute_method: nil,
             maturity: :ga,
+            self_managed: true,
+            internal: true
+          },
+          project_memory: {
+            service_class: nil,
+            prompt_class: nil,
+            feature_category: :duo_agent_platform,
+            execute_method: nil,
+            maturity: :beta,
             self_managed: true,
             internal: true
           },
@@ -295,6 +295,15 @@ module Gitlab
             feature_category: :workflow_catalog,
             execute_method: nil,
             maturity: :ga,
+            self_managed: true,
+            internal: true
+          },
+          ai_catalog_flow_agent_references: {
+            service_class: nil,
+            prompt_class: nil,
+            feature_category: :workflow_catalog,
+            execute_method: nil,
+            maturity: :beta,
             self_managed: true,
             internal: true
           }

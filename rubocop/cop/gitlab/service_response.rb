@@ -8,7 +8,7 @@ module RuboCop
       class ServiceResponse < ::RuboCop::Cop::Base
         include CodeReuseHelpers
 
-        # This cop checks that ServiceResponse object is not used with the
+        # Checks that ServiceResponse object is not used with the
         # deprecated attribute `http_status`.
         #
         # @example

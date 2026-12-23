@@ -5,6 +5,9 @@ require 'spec_helper'
 RSpec.describe AuditEventPresenter, feature_category: :audit_events do
   include Gitlab::Routing.url_helpers
 
+  let_it_be(:user) { create(:user) }
+  let_it_be(:group) { create(:group) }
+
   let(:details) do
     {
       change: 'name',
@@ -15,8 +18,10 @@ RSpec.describe AuditEventPresenter, feature_category: :audit_events do
   end
 
   let(:audit_event) do
-    create(
-      :audit_event,
+    build_stubbed(
+      :audit_events_group_audit_event,
+      user: user,
+      target_group: group,
       author_name: 'author',
       target_details: 'target name',
       ip_address: '10.2.1.1',
@@ -28,25 +33,19 @@ RSpec.describe AuditEventPresenter, feature_category: :audit_events do
     described_class.new(audit_event)
   end
 
-  shared_context 'with a stubbed audit event' do
-    let(:audit_event) do
-      build_stubbed(:audit_event, author_name: 'author', target_details: 'target name', ip_address: '10.2.1.1', details: details)
-    end
-  end
-
-  context 'exposes the author' do
+  context 'for the author' do
     it 'gets the event author name' do
       expect(presenter.author_name).to eq(audit_event.user.name)
     end
 
-    context 'event authored by a user that exists' do
+    context 'when event is authored by a user that exists' do
       it 'returns a url' do
         expect(presenter.author_url).to eq(url_for(user_path(audit_event.user)))
       end
     end
 
-    context 'event authored by a user that no longer exists' do
-      let(:audit_event) { build(:audit_event, user: build(:user), details: details) }
+    context 'when event is authored by a user that no longer exists' do
+      let(:audit_event) { build_stubbed(:audit_events_group_audit_event, details: details) }
 
       context 'when `author_name` is not included in the details' do
         let(:details) do
@@ -66,7 +65,7 @@ RSpec.describe AuditEventPresenter, feature_category: :audit_events do
       end
 
       context 'when `author_name` is included in the details and not in the author_name column' do
-        let(:audit_event) { build(:audit_event, author_name: nil, details: details) }
+        let(:audit_event) { build_stubbed(:audit_events_group_audit_event, author_name: nil, details: details) }
 
         it 'shows the author name as provided in the details' do
           expect(presenter.author_name).to eq(details[:author_name])
@@ -74,10 +73,11 @@ RSpec.describe AuditEventPresenter, feature_category: :audit_events do
       end
     end
 
-    context 'event authored by a runner registration token user' do
+    context 'when event is authored by a runner registration token user' do
       let(:author_double) { double(:author) }
       let(:audit_event) do
-        build(:audit_event, ip_address: '127.0.0.1', target_type: ::Ci::Runner.name, entity_path: 'path', details: { runner_registration_token: 'abc123' })
+        build_stubbed(:audit_events_group_audit_event, ip_address: '127.0.0.1', target_type: ::Ci::Runner.name,
+          entity_path: 'path', details: { runner_registration_token: 'abc123' })
       end
 
       it "returns author's full_path" do
@@ -88,19 +88,39 @@ RSpec.describe AuditEventPresenter, feature_category: :audit_events do
         expect(presenter.author_url).to eq('author path')
       end
     end
+
+    describe '#author_removed?' do
+      using RSpec::Parameterized::TableSyntax
+
+      it 'is false for an author that exists' do
+        expect(presenter.author_removed?).to be false
+      end
+
+      where(:author_id, :author_name, :expected) do
+        lazy { non_existing_record_id } | 'deleted' | true
+        Gitlab::Audit::NullAuthor::UNAUTHENTICATED_AUTHOR_ID | 'system' | false
+      end
+
+      with_them do
+        let(:audit_event) do
+          build_stubbed(:audit_events_group_audit_event, author_id: author_id, author_name: author_name,
+            details: details)
+        end
+
+        it 'returns the expected result' do
+          expect(presenter.author_removed?).to eq(expected)
+        end
+      end
+    end
   end
 
   describe '#target' do
-    include_context 'with a stubbed audit event'
-
     it 'delegates to the model object' do
       expect(presenter.target).to eq(audit_event.target_details)
     end
   end
 
-  context 'exposes the ip address' do
-    include_context 'with a stubbed audit event'
-
+  context 'for the ip address' do
     it 'exposes the database value by default' do
       expect(presenter.ip_address).to eq('10.2.1.1')
     end
@@ -110,13 +130,13 @@ RSpec.describe AuditEventPresenter, feature_category: :audit_events do
     end
   end
 
-  context 'exposes the object' do
+  context 'for the object' do
     it 'returns the object path if it exists' do
       expect(presenter.object).to eq(audit_event.entity_path)
     end
 
     it 'returns the stored name if it has been deleted' do
-      audit_event.entity_id = nil
+      audit_event.group_id = nil
 
       expect(presenter.object).to be_blank
     end
@@ -126,17 +146,13 @@ RSpec.describe AuditEventPresenter, feature_category: :audit_events do
     end
 
     it 'returns no object url if it has been deleted' do
-      audit_event.entity_id = nil
+      audit_event.group_id = nil
 
       expect(presenter.object_url).to be_blank
     end
 
     context 'when object is of type instance scope' do
-      let_it_be(:audit_event) do
-        create(
-          :audit_event, :instance_event
-        )
-      end
+      let(:audit_event) { build_stubbed(:audit_events_instance_audit_event, user: user) }
 
       it 'returns the instance admin root url' do
         expect(presenter.object_url).to eq(Gitlab::Routing.url_helpers.admin_root_url)
@@ -144,14 +160,14 @@ RSpec.describe AuditEventPresenter, feature_category: :audit_events do
     end
 
     context 'when a project in a user namespace has been deleted' do
-      let(:project) { build(:project, namespace: create(:user).namespace).destroy! }
       let(:audit_event) do
-        build(
-          :audit_event,
-          entity_type: 'Namespaces::UserNamespace',
-          entity_id: project.parent.id,
+        build_stubbed(
+          :audit_events_group_audit_event,
+          entity_path: nil,
           target_type: "Project"
-        )
+        ).tap do |event|
+          allow(event).to receive(:entity).and_return(Gitlab::Audit::NullEntity.new)
+        end
       end
 
       it 'returns no object url' do
@@ -160,9 +176,7 @@ RSpec.describe AuditEventPresenter, feature_category: :audit_events do
     end
   end
 
-  context 'exposes date and action' do
-    include_context 'with a stubbed audit event'
-
+  context 'for date and action' do
     it 'exposes the date' do
       expect(presenter.date).to eq(audit_event.created_at.utc)
     end

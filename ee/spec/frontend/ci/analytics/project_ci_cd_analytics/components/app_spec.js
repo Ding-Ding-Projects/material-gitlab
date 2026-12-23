@@ -72,16 +72,24 @@ describe('ProjectsPipelinesChartsApp', () => {
       expect(findAllGlTabs()).toHaveLength(2);
     });
 
-    it('records event when the pipelines tab is clicked', () => {
-      findGlTabAt(0).vm.$emit('click');
+    describe('when the pipelines tab is clicked', () => {
+      beforeEach(() => {
+        findGlTabAt(0).vm.$emit('click');
+      });
 
-      expect(trackEventSpy).toHaveBeenCalledWith('p_analytics_ci_cd_pipelines', {}, undefined);
+      it('records the pipelines analytics event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('p_analytics_ci_cd_pipelines', {}, undefined);
+      });
     });
 
-    it('does not record an event when the project quality tab is clicked', () => {
-      findGlTabAt(1).vm.$emit('click');
+    describe('when the project quality tab is clicked', () => {
+      beforeEach(() => {
+        findGlTabAt(1).vm.$emit('click');
+      });
 
-      expect(trackEventSpy).not.toHaveBeenCalled();
+      it('does not record an event', () => {
+        expect(trackEventSpy).not.toHaveBeenCalled();
+      });
     });
 
     it(`renders tab with a title "Project quality" at index 1`, () => {
@@ -112,7 +120,7 @@ describe('ProjectsPipelinesChartsApp', () => {
         expect(findGlTabs().attributes('value')).toBe(tab);
       });
 
-      it('should set the tab when the back button is clicked', async () => {
+      it('should set the tab on back navigation', async () => {
         let popstateHandler;
 
         window.addEventListener = jest.fn();

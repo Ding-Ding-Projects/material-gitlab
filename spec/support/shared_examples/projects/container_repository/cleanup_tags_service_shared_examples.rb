@@ -25,7 +25,6 @@ end
 
 RSpec.shared_examples 'when regex matching everything is specified and latest is not kept' do
   |delete_expectations:, service_response_extra: {}, supports_caching: false|
-
   let(:params) do
     { 'name_regex_delete' => '.*', 'keep_latest' => false }
   end
@@ -46,6 +45,29 @@ RSpec.shared_examples 'when delete regex matching specific tags is used' do
     service_response_extra: service_response_extra,
     supports_caching: supports_caching,
     delete_expectations: [%w[C D]]
+end
+
+RSpec.shared_examples 'when delete regex has a top-level alternative' do
+  |service_response_extra: {}, supports_caching: false|
+  let(:params) do
+    { 'name_regex_delete' => 'B|C' }
+  end
+
+  it_behaves_like 'removing the expected tags',
+    service_response_extra: service_response_extra,
+    supports_caching: supports_caching,
+    delete_expectations: [%w[C]]
+
+  context 'with deprecated name_regex param' do
+    let(:params) do
+      { 'name_regex' => 'B|C' }
+    end
+
+    it_behaves_like 'removing the expected tags',
+      service_response_extra: service_response_extra,
+      supports_caching: supports_caching,
+      delete_expectations: [%w[C]]
+  end
 end
 
 RSpec.shared_examples 'when delete regex matching specific tags is used with overriding allow regex' do
@@ -196,7 +218,6 @@ end
 
 RSpec.shared_examples 'with protected rule having pattern ^\d{1,2}-\d{1,2}-stable$' do
   |delete_expectations:, service_response_extra: {}, supports_caching: false, extra_params: {}|
-
   before do
     patterns = [::Gitlab::UntrustedRegexp.new('^\d{1,2}-\d{1,2}-stable$')]
     allow(service).to receive(:protected_patterns_for_delete).and_return(patterns)

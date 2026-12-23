@@ -46,7 +46,7 @@ module PhoneVerification
       end
 
       def rate_limited?
-        ::Gitlab::ApplicationRateLimiter.throttled?(:phone_verification_verify_code, scope: user)
+        ::Gitlab::ApplicationRateLimiter.throttled?(:phone_verification_verify_code, scope: { user: user })
       end
 
       def error_in_params

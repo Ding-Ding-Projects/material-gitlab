@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Concurrency limiting
 ---
 
@@ -83,13 +83,9 @@ information, see the [relevant documentation](monitoring.md#monitor-gitaly-concu
 {{< history >}}
 
 - Introduced in GitLab 18.7 [with a feature flag](../../operations/feature_flags.md) named `gitaly_limit_unauthenticated`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitaly/-/merge_requests/8978) in GitLab 19.2. Feature flag `gitaly_limit_unauthenticated` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
-> This feature is available for testing, but not ready for production use.
 
 By default, RPC concurrency limits apply to all requests regardless of
 authentication status. However, you can configure separate, more restrictive
@@ -217,10 +213,13 @@ Example configuration:
 
 ```ruby
 # in /etc/gitlab/gitlab.rb
-gitaly['pack_objects_limiting'] = {
-   'max_concurrency' => 15,
-   'max_queue_length' => 200,
-   'max_queue_wait' => '60s',
+gitaly['configuration'] = {
+   # ...
+   pack_objects_limiting: {
+      max_concurrency: 15,
+      max_queue_length: 200,
+      max_queue_wait: '60s',
+   },
 }
 ```
 
@@ -281,9 +280,9 @@ requests are queued and only rejected if the queue is full or the maximum waitin
 
 Gitaly supports two concurrency limits:
 
-- An [RPC concurrency limit](#limit-rpc-concurrency), which allow you to configure a maximum number of simultaneous in-flight requests for each
+- An [RPC concurrency limit](#limit-rpc-concurrency), which allows you to configure a maximum number of simultaneous in-flight requests for each
   Gitaly RPC. The limit is scoped by RPC and repository.
-- A [Pack-objects concurrency limit](#limit-pack-objects-concurrency), which restricts the number of concurrent Git data transfer request by IP.
+- A [Pack-objects concurrency limit](#limit-pack-objects-concurrency), which restricts the number of concurrent Git data transfer requests by IP.
 
 If this limit is exceeded, either:
 
@@ -320,7 +319,7 @@ Adaptive limiting is enabled for each RPC or pack-objects cache individually. Ho
 
 - `adaptive` sets whether the adaptiveness is enabled.
 - `max_limit` is the maximum concurrency limit. Gitaly increases the current limit until it reaches this number. This should be a generous value that the system can fully support under typical conditions.
-- `min_limit` is the is the minimum concurrency limit of the configured RPC. When the host machine has a resource problem, Gitaly quickly reduces the limit until reaching this value. Setting `min_limit` to 0 could completely shut down processing, which is typically undesirable.
+- `min_limit` is the minimum concurrency limit of the configured RPC. When the host machine has a resource problem, Gitaly quickly reduces the limit until reaching this value. Setting `min_limit` to 0 could completely shut down processing, which is typically undesirable.
 - `initial_limit` provides a reasonable starting point between these extremes.
 
 ### Enable adaptiveness for RPC concurrency
@@ -376,13 +375,16 @@ The following is an example to configure an adaptive limit for pack-objects conc
 
 ```ruby
 # in /etc/gitlab/gitlab.rb
-gitaly['pack_objects_limiting'] = {
-   'max_queue_length' => 200,
-   'max_queue_wait' => '60s',
-   'adaptive' => true,
-   'min_limit' => 10,
-   'initial_limit' => 20,
-   'max_limit' => 40
+gitaly['configuration'] = {
+   # ...
+   pack_objects_limiting: {
+      max_queue_length: 200,
+      max_queue_wait: '60s',
+      adaptive: true,
+      min_limit: 10,
+      initial_limit: 20,
+      max_limit: 40,
+   },
 }
 ```
 

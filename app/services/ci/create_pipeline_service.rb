@@ -7,6 +7,9 @@ module Ci
     LOG_MAX_DURATION_THRESHOLD = 3.seconds
     LOG_MAX_PIPELINE_SIZE = 2_000
     LOG_MAX_CREATION_THRESHOLD = 20.seconds
+    LOG_MAX_PIPELINE_VARIABLES = 500
+    LOG_MAX_PIPELINE_VARIABLE_VALUE_BYTESIZE = 120.kilobytes
+    LOG_MAX_PIPELINE_VARIABLES_TOTAL_BYTESIZE = 1.megabyte
     SEQUENCE = [Gitlab::Ci::Pipeline::Chain::Build,
       Gitlab::Ci::Pipeline::Chain::Validate::Abilities,
       Gitlab::Ci::Pipeline::Chain::Validate::Repository,
@@ -25,6 +28,7 @@ module Ci
       Gitlab::Ci::Pipeline::Chain::RemoveUnwantedChatJobs,
       Gitlab::Ci::Pipeline::Chain::SeedBlock,
       Gitlab::Ci::Pipeline::Chain::EvaluateWorkflowRules,
+      Gitlab::Ci::Pipeline::Chain::Limit::JobCandidates,
       Gitlab::Ci::Pipeline::Chain::Seed,
       Gitlab::Ci::Pipeline::Chain::Limit::Size,
       Gitlab::Ci::Pipeline::Chain::Limit::ActiveJobs,
@@ -94,7 +98,7 @@ module Ci
         ignore_skip_ci: ignore_skip_ci,
         save_incompleted: save_on_errors,
         seeds_block: block,
-        variables_attributes: params[:variables_attributes],
+        variables_attributes: variables_attributes,
         project: project,
         current_user: current_user,
         push_options: ::Ci::PipelineCreation::PushOptions.fabricate(params[:push_options]),
@@ -114,7 +118,7 @@ module Ci
 
       if pipeline.persisted?
         Gitlab::EventStore.publish(
-          Ci::PipelineCreatedEvent.new(data: { pipeline_id: pipeline.id, partition_id: pipeline.partition_id })
+          Ci::PipelineCreatedEvent.new(data: pipeline_created_event_data)
         )
 
         after_successful_creation_hook
@@ -123,14 +127,14 @@ module Ci
       end
 
       if error_message = pipeline.full_error_messages.presence || pipeline.failure_reason.presence
-        unless params[:defer_request_completion]
+        unless failed_request_completed_elsewhere?
           ::Ci::PipelineCreation::Requests.failed(params[:pipeline_creation_request], error_message)
           GraphqlTriggers.ci_pipeline_creation_requests_updated(merge_request) if merge_request
         end
 
         ServiceResponse.error(message: error_message, payload: pipeline)
       else
-        unless params[:defer_request_completion]
+        unless succeeded_request_completed_elsewhere?
           ::Ci::PipelineCreation::Requests.succeeded(params[:pipeline_creation_request], pipeline.id)
           GraphqlTriggers.ci_pipeline_creation_requests_updated(merge_request) if merge_request
         end
@@ -145,7 +149,8 @@ module Ci
     # rubocop: enable Metrics/ParameterLists, Metrics/AbcSize
 
     def execute_async(source, options)
-      pipeline_creation_request = ::Ci::PipelineCreation::Requests.start_for_project(project)
+      pipeline_creation_request = params[:pipeline_creation_request] ||
+        ::Ci::PipelineCreation::Requests.start_for_project(project)
       creation_params = params.merge(pipeline_creation_request: pipeline_creation_request)
 
       ::CreatePipelineWorker.perform_async(
@@ -162,6 +167,12 @@ module Ci
 
     private
 
+    # Sidekiq delivers these with string keys, so symbolize each entry here rather
+    # than making every caller do it; the chain reads var[:key].
+    def variables_attributes
+      params[:variables_attributes]&.map { |var| var.is_a?(Hash) ? var.symbolize_keys : var }
+    end
+
     def after_successful_creation_hook
       # overridden in EE
     end
@@ -171,12 +182,46 @@ module Ci
       pipeline.reset_project_iid unless pipeline.frozen?
     end
 
+    def pipeline_created_event_data
+      data = { pipeline_id: pipeline.id, partition_id: pipeline.partition_id }
+
+      if complete_request_on_head_pipeline_update?
+        data[:pipeline_creation_request] = params[:pipeline_creation_request].to_h
+      end
+
+      data
+    end
+
+    def succeeded_request_completed_elsewhere?
+      params[:defer_request_completion] || complete_request_on_head_pipeline_update?
+    end
+
+    # CreatePipelineWorker fails a ref request itself once it knows it will not retry, so a job retried
+    # for a transient Gitaly read keeps its request in progress.
+    def failed_request_completed_elsewhere?
+      params[:defer_request_completion] ||
+        ::Ci::PipelineCreation::Requests.ref_request?(params[:pipeline_creation_request])
+    end
+
+    # MergeRequests::UpdateHeadPipelineWorker completes the request only after it updates the head
+    # pipeline, so the mergeability check never sees a finished request with a stale head pipeline.
+    # An unsaved pipeline publishes no event (for example a skipped push without CI config), so that
+    # request is completed here as before.
+    def complete_request_on_head_pipeline_update?
+      params[:pipeline_creation_request].present? &&
+        !params[:defer_request_completion] &&
+        !::Ci::PipelineCreation::Requests.project_request?(project, params[:pipeline_creation_request]) &&
+        pipeline.persisted? &&
+        pipeline.full_error_messages.blank? &&
+        pipeline.failure_reason.blank?
+    end
+
     # rubocop:disable Gitlab/NoCodeCoverageComment
-    # :nocov: Tested in FOSS and fully overridden and tested in EE
+    # simplecov:disable Tested in FOSS and fully overridden and tested in EE
     def validate_options!(_)
       raise ArgumentError, "Param `partition_id` is not allowed" if params[:partition_id]
     end
-    # :nocov:
+    # simplecov:enable
     # rubocop:enable Gitlab/NoCodeCoverageComment
 
     def extra_options(content: nil, dry_run: false, linting: false, duo_workflow_definition: nil, trigger_api_request: false, suspend_options: nil)
@@ -204,6 +249,27 @@ module Ci
           next false unless duration
 
           duration >= LOG_MAX_CREATION_THRESHOLD
+        end
+
+        l.log_when do |observations|
+          count = observations['pipeline_variables_count']
+          next false unless count
+
+          count >= LOG_MAX_PIPELINE_VARIABLES
+        end
+
+        l.log_when do |observations|
+          bytesize = observations['pipeline_variables_max_value_bytesize']
+          next false unless bytesize
+
+          bytesize >= LOG_MAX_PIPELINE_VARIABLE_VALUE_BYTESIZE
+        end
+
+        l.log_when do |observations|
+          bytesize = observations['pipeline_variables_total_bytesize']
+          next false unless bytesize
+
+          bytesize >= LOG_MAX_PIPELINE_VARIABLES_TOTAL_BYTESIZE
         end
       end
     end

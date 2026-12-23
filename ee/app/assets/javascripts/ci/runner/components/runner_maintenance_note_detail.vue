@@ -1,6 +1,6 @@
 <script>
 import SafeHtml from '~/vue_shared/directives/safe_html';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mixin';
 import RunnerDetail from '~/ci/runner/components/runner_detail.vue';
 
 export default {
@@ -11,7 +11,7 @@ export default {
   directives: {
     SafeHtml,
   },
-  mixins: [glFeatureFlagMixin()],
+  mixins: [glLicensedFeaturesMixin()],
   props: {
     runner: {
       type: Object,
@@ -29,7 +29,7 @@ export default {
       return this.runner.userPermissions?.updateRunner;
     },
     hasFeature() {
-      const { runnerMaintenanceNote, runnerMaintenanceNoteForNamespace } = this.glFeatures;
+      const { runnerMaintenanceNote, runnerMaintenanceNoteForNamespace } = this.glLicensedFeatures;
       return runnerMaintenanceNote || runnerMaintenanceNoteForNamespace;
     },
     shouldRender() {

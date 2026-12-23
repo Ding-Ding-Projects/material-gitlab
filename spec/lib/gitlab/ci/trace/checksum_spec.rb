@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::Ci::Trace::Checksum do
   let(:build) { create(:ci_build, :running) }
 
-  subject { described_class.new(build) }
+  subject(:checksum) { described_class.new(build) }
 
   context 'when build pending state exists' do
     let(:trace_details) do
@@ -24,9 +24,9 @@ RSpec.describe Gitlab::Ci::Trace::Checksum do
       end
 
       it 'calculates combined trace chunks CRC32 correctly' do
-        expect(subject.chunks_crc32).to eq 3564598592
-        expect(subject).to be_valid
-        expect(subject).not_to be_corrupted
+        expect(checksum.chunks_crc32).to eq 3564598592
+        expect(checksum).to be_valid
+        expect(checksum).not_to be_corrupted
       end
     end
 
@@ -38,8 +38,8 @@ RSpec.describe Gitlab::Ci::Trace::Checksum do
       end
 
       it 'makes trace checksum invalid but not corrupted' do
-        expect(subject).not_to be_valid
-        expect(subject).not_to be_corrupted
+        expect(checksum).not_to be_valid
+        expect(checksum).not_to be_corrupted
       end
     end
 
@@ -50,8 +50,8 @@ RSpec.describe Gitlab::Ci::Trace::Checksum do
       end
 
       it 'makes trace checksum invalid and corrupted' do
-        expect(subject).not_to be_valid
-        expect(subject).to be_corrupted
+        expect(checksum).not_to be_valid
+        expect(checksum).to be_corrupted
       end
     end
 
@@ -63,15 +63,15 @@ RSpec.describe Gitlab::Ci::Trace::Checksum do
       end
 
       it 'makes trace checksum invalid but not corrupted' do
-        expect(subject).not_to be_valid
-        expect(subject).not_to be_corrupted
+        expect(checksum).not_to be_valid
+        expect(checksum).not_to be_corrupted
       end
     end
 
     context 'when persisted trace chunks are missing' do
       it 'makes trace checksum invalid' do
-        expect(subject.state_crc32).to eq 3564598592
-        expect(subject).not_to be_valid
+        expect(checksum.state_crc32).to eq 3564598592
+        expect(checksum).not_to be_valid
       end
     end
   end
@@ -79,7 +79,7 @@ RSpec.describe Gitlab::Ci::Trace::Checksum do
   context 'when build pending state is missing' do
     describe '#state_crc32' do
       it 'returns nil' do
-        expect(subject.state_crc32).to be_nil
+        expect(checksum.state_crc32).to be_nil
       end
     end
 
@@ -94,7 +94,7 @@ RSpec.describe Gitlab::Ci::Trace::Checksum do
     end
 
     it 'does not load raw_data from a database store' do
-      subject.trace_chunks.first.then do |chunk|
+      checksum.trace_chunks.first.then do |chunk|
         expect(chunk).to be_database
         expect { chunk.raw_data }
           .to raise_error ActiveModel::MissingAttributeError
@@ -105,15 +105,15 @@ RSpec.describe Gitlab::Ci::Trace::Checksum do
   describe '#last_chunk' do
     context 'when there are no chunks' do
       it 'returns nil' do
-        expect(subject.last_chunk).to be_nil
+        expect(checksum.last_chunk).to be_nil
       end
 
       it 'is not a valid trace' do
-        expect(subject).not_to be_valid
+        expect(checksum).not_to be_valid
       end
 
       it 'is not a corrupted trace' do
-        expect(subject).not_to be_corrupted
+        expect(checksum).not_to be_corrupted
       end
     end
 
@@ -124,15 +124,15 @@ RSpec.describe Gitlab::Ci::Trace::Checksum do
       end
 
       it 'returns chunk with the highest index' do
-        expect(subject.last_chunk.chunk_index).to eq 1
+        expect(checksum.last_chunk.chunk_index).to eq 1
       end
 
       it 'is not a valid trace' do
-        expect(subject).not_to be_valid
+        expect(checksum).not_to be_valid
       end
 
       it 'is not a corrupted trace' do
-        expect(subject).not_to be_corrupted
+        expect(checksum).not_to be_corrupted
       end
     end
   end
@@ -145,7 +145,7 @@ RSpec.describe Gitlab::Ci::Trace::Checksum do
     end
 
     it 'returns total trace size in bytes' do
-      expect(subject.trace_size).to eq 262154
+      expect(checksum.trace_size).to eq 262154
     end
   end
 

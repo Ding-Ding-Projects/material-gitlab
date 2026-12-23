@@ -19,7 +19,7 @@ RSpec.describe 'Open in Workspace button', :js, feature_category: :workspaces do
 
     it 'they should be able to click on Open in Workspace' do
       # noinspection RubyArgCount -- Rubymine is incorrectly thinking this is an invalid block argument
-      within '.merge-request' do
+      within '.panel-header-inner-actions' do
         click_button 'Code'
       end
 
@@ -29,7 +29,7 @@ RSpec.describe 'Open in Workspace button', :js, feature_category: :workspaces do
 
       switch_to_window new_tab
 
-      expect(page).to have_selector('.page-title.gl-text-size-h-display', text: 'New workspace')
+      expect(page).to have_css('.page-title.gl-text-size-h-display', text: 'New workspace')
     end
   end
 end

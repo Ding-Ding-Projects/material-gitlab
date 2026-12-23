@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Artifact report types for test results, security scans, code quality checks, and performance metrics.
 title: CI/CD artifacts reports types
 ---
@@ -23,6 +23,15 @@ Use [`artifacts:reports`](_index.md#artifactsreports) to:
   - [Security dashboards](../../user/application_security/security_dashboard/_index.md).
 
 Artifacts created for `artifacts: reports` are always uploaded, regardless of the job results (success or failure).
+
+> [!note]
+> For security report types (`sarif`, `sast`, `dast`, `container_scanning`,
+> `dependency_scanning`, `secret_detection`, `api_fuzzing`, and `coverage_fuzzing`),
+> the artifact is always uploaded but findings are only ingested when the
+> producing job succeeds. A failed job, including one with `allow_failure: true`,
+> does not produce ingested findings. For more information, see
+> [scanner exit codes](../../user/application_security/detect/sarif.md#scanner-exit-codes).
+
 You can use [`artifacts:expire_in`](_index.md#artifactsexpire_in) to set an expiration
 time for the artifacts, which overrides the instance's [default setting](../../administration/settings/continuous_integration.md#set-default-artifacts-expiration).
 GitLab.com might have a [different default artifacts expiry value](../../user/gitlab_com/_index.md#cicd).
@@ -53,6 +62,10 @@ The `annotations` report is used to attach auxiliary data to a job.
 An annotations report is a JSON file with annotation sections. Each annotation
 section can have any desired name and can have any number of annotations of the
 same or differing types.
+
+If the report path matches more than one file, each section name must be unique
+across all matched files. If two files contain a section with the same name,
+the artifact upload fails.
 
 Each annotation is a single key (the annotation type), containing the subkeys with
 the data for that annotation.
@@ -108,7 +121,7 @@ GitLab can display the results of one or more reports in:
 
 - The merge request [security scan report](../../user/project/merge_requests/reports.md#security-scan-report).
 - The [Project Vulnerability report](../../user/application_security/vulnerability_report/_index.md).
-- The pipeline [**Security** tab](../../user/application_security/detect/security_scanning_results.md).
+- The pipeline [{{< ui text="Security" >}} tab](../../user/application_security/detect/security_scanning_results.md).
 - The [security dashboard](../../user/application_security/api_fuzzing/configuration/enabling_the_analyzer.md#security-dashboard).
 
 ## `artifacts:reports:browser_performance`
@@ -186,7 +199,7 @@ The collected container scanning report uploads to GitLab as an artifact.
 GitLab can display the results of one or more reports in:
 
 - The merge request [container scanning widget](../../user/application_security/container_scanning/_index.md).
-- The pipeline [**Security** tab](../../user/application_security/detect/security_scanning_results.md).
+- The pipeline [{{< ui text="Security" >}} tab](../../user/application_security/detect/security_scanning_results.md).
 - The [security dashboard](../../user/application_security/security_dashboard/_index.md).
 - The [Project Vulnerability report](../../user/application_security/vulnerability_report/_index.md).
 
@@ -203,7 +216,7 @@ The collected coverage fuzzing report uploads to GitLab as an artifact.
 GitLab can display the results of one or more reports in:
 
 - The merge request [security scan report](../../user/project/merge_requests/reports.md#security-scan-report).
-- The pipeline [**Security** tab](../../user/application_security/detect/security_scanning_results.md).
+- The pipeline [{{< ui text="Security" >}} tab](../../user/application_security/detect/security_scanning_results.md).
 - The [Project Vulnerability report](../../user/application_security/vulnerability_report/_index.md).
 - The [security dashboard](../../user/application_security/security_dashboard/_index.md).
 
@@ -216,7 +229,7 @@ GitLab can display the results of one or more reports in:
 {{< /details >}}
 
 This report is a Software Bill of Materials describing the components of a project
-following the [CycloneDX](https://cyclonedx.org/docs/1.4) protocol format.
+following the [CycloneDX](https://cyclonedx.org/docs/1.4/json/) protocol format.
 
 You can specify multiple CycloneDX reports per job. These can be either supplied
 as a list of filenames, a filename pattern, or both:
@@ -250,7 +263,7 @@ report uploads to GitLab as an artifact.
 GitLab can display the results of one or more reports in:
 
 - The merge request [security scan report](../../user/project/merge_requests/reports.md#security-scan-report).
-- The pipeline [**Security** tab](../../user/application_security/detect/security_scanning_results.md).
+- The pipeline [{{< ui text="Security" >}} tab](../../user/application_security/detect/security_scanning_results.md).
 - The [Project Vulnerability report](../../user/application_security/vulnerability_report/_index.md).
 - The [security dashboard](../../user/application_security/security_dashboard/_index.md).
 
@@ -268,7 +281,7 @@ The collected dependency scanning report uploads to GitLab as an artifact.
 GitLab can display the results of one or more reports in:
 
 - The merge request [dependency scanning widget](../../user/application_security/dependency_scanning/_index.md).
-- The pipeline [**Security** tab](../../user/application_security/detect/security_scanning_results.md).
+- The pipeline [{{< ui text="Security" >}} tab](../../user/application_security/detect/security_scanning_results.md).
 - The [security dashboard](../../user/application_security/security_dashboard/_index.md).
 - The [Project Vulnerability report](../../user/application_security/vulnerability_report/_index.md).
 - The [dependency list](../../user/application_security/dependency_list/_index.md).
@@ -282,7 +295,7 @@ For more information, see [dotenv variables](../variables/dotenv_variables.md).
 
 ## `artifacts:reports:junit`
 
-The `junit` report collects [JUnit report format XML files](https://www.ibm.com/docs/en/developer-for-zos/16.0?topic=formats-junit-xml-format).
+The `junit` report collects [JUnit report format XML files](https://www.ibm.com/docs/en/developer-for-zos/16.0.x?topic=formats-junit-xml-format).
 The collected Unit test reports upload to GitLab as an artifact. Although JUnit was originally developed in Java, there
 are many third-party ports for other languages such as JavaScript, Python, and Ruby.
 
@@ -302,8 +315,8 @@ rspec:
 
 GitLab can display the results of one or more reports in:
 
-- The merge request [**Test summary** panel](../testing/unit_test_reports.md#view-test-results-in-merge-requests).
-- The [pipeline **Tests** tab](../testing/unit_test_reports.md#view-test-results-in-pipelines).
+- The merge request [{{< ui text="Reports|Test summary" >}} panel](../testing/unit_test_reports.md#view-test-results-in-merge-requests).
+- The [pipeline {{< ui text="Tests" >}} tab](../testing/unit_test_reports.md#view-test-results-in-pipelines).
 
 Some JUnit tools export to multiple XML files. You can specify multiple test report paths in a single job to
 concatenate them into a single file. Use either:
@@ -383,9 +396,13 @@ such as Semgrep, ESLint security plugins, or GitHub Advanced Security tools.
 
 GitLab can display the results of one or more reports in:
 
-- The pipeline [**Security** tab](../../user/application_security/detect/security_scanning_results.md).
+- The pipeline [{{< ui text="Security" >}} tab](../../user/application_security/detect/security_scanning_results.md).
 - The [security dashboard](../../user/application_security/security_dashboard/_index.md).
 - The [Project Vulnerability report](../../user/application_security/vulnerability_report/_index.md).
+
+> [!note]
+> The artifact is always uploaded regardless of job status, but findings are
+> only ingested when the job succeeds.
 
 **Example**:
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::EpicBoards::Visits::CreateService do
+RSpec.describe Boards::EpicBoards::Visits::CreateService, feature_category: :planning_views do
   describe '#execute' do
     let_it_be(:group) { create(:group) }
     let_it_be(:board) { create(:epic_board, group: group) }

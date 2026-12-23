@@ -1,5 +1,5 @@
 <script>
-import { GlBadge, GlTooltipDirective } from '@gitlab/ui';
+import { GlBadge } from '@gitlab/ui';
 import {
   I18N_JOB_STATUS_ACTIVE,
   I18N_JOB_STATUS_IDLE,
@@ -11,9 +11,6 @@ export default {
   name: 'RunnerJobStatusBadge',
   components: {
     GlBadge,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     jobStatus: {

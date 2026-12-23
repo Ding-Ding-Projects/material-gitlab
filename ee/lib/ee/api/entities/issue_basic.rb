@@ -7,9 +7,14 @@ module EE
         extend ActiveSupport::Concern
 
         prepended do
-          expose :weight, documentation: { type: 'Integer', example: 5 }, if: ->(issue, _) { issue.weight_available? }
+          expose :weight,
+            documentation: { type: 'Integer', example: 5, desc: 'Weight of the issue. Premium and Ultimate only.' },
+            if: ->(issue, _) { issue.weight_available? }
 
-          expose(:blocking_issues_count, documentation: { type: 'Integer', example: 2 }) do |issue, options|
+          expose(:blocking_issues_count,
+            documentation: {
+              type: 'Integer', example: 2, desc: 'Number of issues the issue is blocking.'
+            }) do |_issue, _options|
             issuable_metadata.blocking_issues_count
           end
         end

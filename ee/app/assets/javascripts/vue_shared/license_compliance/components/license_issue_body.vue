@@ -1,9 +1,8 @@
 <script>
 import { GlLink } from '@gitlab/ui';
-import api from '~/api';
 import { InternalEvents } from '~/tracking';
 
-import { LICENSE_LINK_TELEMETRY_EVENT, CLICK_EXTERNAL_LINK_LICENSE_COMPLIANCE } from '../constants';
+import { CLICK_EXTERNAL_LINK_LICENSE_COMPLIANCE } from '../constants';
 import LicensePackages from './license_packages.vue';
 
 export default {
@@ -23,7 +22,6 @@ export default {
   },
   methods: {
     trackLinkClick() {
-      api.trackRedisHllUserEvent(LICENSE_LINK_TELEMETRY_EVENT);
       this.trackEvent(CLICK_EXTERNAL_LINK_LICENSE_COMPLIANCE);
     },
   },

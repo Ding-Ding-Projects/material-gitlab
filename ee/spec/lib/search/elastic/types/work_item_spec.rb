@@ -22,6 +22,28 @@ RSpec.describe Search::Elastic::Types::WorkItem, feature_category: :global_searc
       expect(mappings.keys).to include(:id, :title, :description)
     end
 
+    describe 'title' do
+      let(:title_mapping) { mappings[:title] }
+
+      it 'keeps the relevance-side configuration untouched' do
+        expect(title_mapping[:type]).to eq('text')
+        expect(title_mapping[:index_options]).to eq('positions')
+        expect(title_mapping[:analyzer]).to eq(:title_analyzer)
+      end
+
+      it 'adds a sortable keyword sub-field with an explicit ignore_above' do
+        expect(title_mapping[:fields][:keyword]).to eq(
+          type: 'keyword',
+          normalizer: 'lower_case_normalizer',
+          ignore_above: 1024
+        )
+      end
+
+      it 'uses an ignore_above above the model title length limit' do
+        expect(title_mapping.dig(:fields, :keyword, :ignore_above)).to be > Issuable::TITLE_LENGTH_MAX
+      end
+    end
+
     it 'does not contain embedding fields' do
       expect(mappings.keys).not_to include(:embedding_0, :embedding_1)
     end

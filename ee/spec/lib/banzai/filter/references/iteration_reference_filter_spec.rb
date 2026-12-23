@@ -177,7 +177,7 @@ RSpec.describe Banzai::Filter::References::IterationReferenceFilter, feature_cat
     end
   end
 
-  shared_context 'group iterations' do
+  shared_context 'with group iterations' do
     let(:reference) { iteration.to_reference(format: :name) }
 
     include_examples 'reference parsing'
@@ -229,7 +229,7 @@ RSpec.describe Banzai::Filter::References::IterationReferenceFilter, feature_cat
     end
   end
 
-  context 'group context' do
+  context 'with group context' do
     let_it_be(:group) { create(:group) }
     let(:context) { { project: nil, group: group } }
 
@@ -269,22 +269,22 @@ RSpec.describe Banzai::Filter::References::IterationReferenceFilter, feature_cat
   end
 
   context 'when iteration is open' do
-    context 'group iterations' do
+    context 'with group iterations' do
       let(:iteration) { create(:iteration, :with_title, group: group) }
 
-      include_context 'group iterations'
+      include_context 'with group iterations'
     end
   end
 
   context 'when iteration is closed' do
-    context 'group iterations' do
+    context 'with group iterations' do
       let(:iteration) { create(:iteration, :with_title, :closed, group: group) }
 
-      include_context 'group iterations'
+      include_context 'with group iterations'
     end
   end
 
-  context 'checking N+1' do
+  context 'when checking N+1' do
     let_it_be(:group) { create(:group) }
     let_it_be(:group2) { create(:group, parent: group) }
     let_it_be(:iteration) { create(:iteration, :with_title, group: group) }
@@ -353,7 +353,11 @@ RSpec.describe Banzai::Filter::References::IterationReferenceFilter, feature_cat
   end
 
   it_behaves_like 'ReferenceFilter#references_in' do
-    let(:iteration) { create(:iteration, :with_title, group: group) }
+    let(:iteration) do
+      build_stubbed(:iteration, :with_title, group: group,
+        iterations_cadence: build_stubbed(:iterations_cadence, group: group))
+    end
+
     let(:reference) { %(#{Iteration.reference_prefix}"#{iteration.name}") }
     let(:filter_instance) { described_class.new(nil, { project: nil }) }
   end

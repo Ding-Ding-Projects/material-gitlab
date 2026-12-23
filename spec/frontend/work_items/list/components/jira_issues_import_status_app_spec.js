@@ -95,7 +95,7 @@ describe('JiraIssuesImportStatus', () => {
   });
 
   describe('alert', () => {
-    it('is hidden when dismissed', async () => {
+    it('is hidden after dismissal', async () => {
       wrapper = mountComponent({
         shouldShowInProgressAlert: true,
       });

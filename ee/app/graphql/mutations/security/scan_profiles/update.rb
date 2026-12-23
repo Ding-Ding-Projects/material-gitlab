@@ -46,13 +46,9 @@ module Mutations
           profile = authorized_find!(id: id)
           raise_resource_not_available_error! if profile.deleted?
 
-          root_namespace = profile.namespace
-
-          unless Feature.enabled?(:configurable_security_scan_profiles, root_namespace)
-            raise_resource_not_available_error!
-          end
-
           return not_editable_error(profile) if profile.gitlab_recommended?
+
+          validate_scan_type!(profile)
 
           params = build_params(profile, strip_defaults, args)
           result = ::Security::ScanProfiles::UpdateService.new(profile, params, current_user).execute
@@ -65,6 +61,21 @@ module Mutations
         end
 
         private
+
+        def validate_scan_type!(profile)
+          if profile.scan_type == 'business_logic' &&
+              !::Ai::Catalog::FoundationalFlow::BlSecurity::Definition.scan_profiles_enabled_for?(profile.namespace)
+            raise_resource_not_available_error!
+          end
+
+          raise_resource_not_available_error! if profile.scan_type == 'skillguard' &&
+            !::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition.scan_profiles_enabled_for?(profile.namespace)
+
+          return unless profile.scan_type == 'triage_and_remediation'
+
+          raise_resource_not_available_error! unless
+            Feature.enabled?(:triage_and_remediation_profile, profile.namespace)
+        end
 
         def not_editable_error(profile)
           # GitLab-recommended profiles are system-managed and are non-editable

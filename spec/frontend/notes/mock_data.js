@@ -1,5 +1,5 @@
 // Copied to ee/spec/frontend/notes/mock_data.js
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 
 export const notesDataMock = {
   discussionsPath: '/gitlab-org/gitlab-foss/issues/26/discussions.json',
@@ -67,8 +67,6 @@ export const noteableDataMock = {
   blocked_by_issues: [],
   archived: false,
 };
-
-export const lastFetchedAt = '1501862675';
 
 export const individualNote = {
   expanded: true,
@@ -1365,7 +1363,6 @@ export const singleNoteResponseFactory = ({
                   ],
                 },
                 note_html: 'my quick note',
-                body_first_line_html: 'my quick note',
                 created_at: '2020-01-01T10:00:00.000Z',
                 last_edited_at: null,
                 last_edited_by: null,

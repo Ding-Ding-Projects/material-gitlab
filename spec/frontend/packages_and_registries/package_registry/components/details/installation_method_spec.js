@@ -10,12 +10,9 @@ describe('InstallationMethod', () => {
 
   const findPersistedRadiogroup = () => wrapper.findComponent(PersistedRadiogroup);
 
-  function createComponent({ props = {} } = {}) {
+  function createComponent() {
     wrapper = shallowMount(InstallationMethod, {
-      propsData: {
-        ...defaultProps,
-        ...props,
-      },
+      propsData: defaultProps,
     });
   }
 

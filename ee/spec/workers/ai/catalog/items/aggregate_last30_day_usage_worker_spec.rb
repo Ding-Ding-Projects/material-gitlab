@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Items::AggregateLast30DayUsageWorker, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Items::AggregateLast30DayUsageWorker, feature_category: :ai_catalog_curation do
   let_it_be(:service_response) { ServiceResponse.success(message: 'Usage counts updated for AI catalog items') }
 
   it 'has the `until_executed` deduplicate strategy' do

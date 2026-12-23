@@ -83,6 +83,10 @@ RSpec.describe Ai::Catalog::ThirdPartyFlows::UpdateService, feature_category: :w
       end
 
       it_behaves_like 'validates yaml definition syntax', 'ThirdPartyFlow'
+
+      it_behaves_like 'rejects an oversized YAML definition before validation' do
+        let(:oversized_definition) { "image: example/image:latest\n# #{'a' * 40.kilobytes}\n" }
+      end
     end
   end
 

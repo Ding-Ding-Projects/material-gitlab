@@ -26,21 +26,25 @@ module Gitlab
 
     SERVER_VERSION_FILE = 'GITALY_SERVER_VERSION'
     MAXIMUM_GITALY_CALLS = 30
-    CLIENT_NAME = (Gitlab::Runtime.sidekiq? ? 'gitlab-sidekiq' : 'gitlab-web').freeze
-    GITALY_METADATA_FILENAME = '.gitaly-metadata'
     CLIENT_RETRY_DEFAULT_MAX_ATTEMPTS = 4
     CLIENT_RETRY_DEFAULT_MAX_BACKOFF = 1.4
     CLIENT_RETRY_DEFAULT_INITIAL_BACKOFF = 0.4
 
     MUTEX = Mutex.new
 
-    def self.stub(name, storage)
+    # `resolved_address` lets a caller that already resolved the storage's address (`Call` does, once per call) reuse
+    # it, so the stub it dials and the address it reports agree. Resolving may evaluate a feature flag, and under a
+    # percentage-of-time rollout a second evaluation could disagree with the first.
+    #
+    # The address is resolved once, before taking the mutex, so the cache key and the channel always agree and a flag
+    # lookup never blocks every other Gitaly call.
+    def self.stub(name, storage, resolved_address = address(storage))
       MUTEX.synchronize do
         @stubs ||= {}
-        @stubs[storage] ||= {}
-        @stubs[storage][name] ||= begin
+        @stubs[[storage, resolved_address]] ||= {}
+        @stubs[[storage, resolved_address]][name] ||= begin
           klass = stub_class(name)
-          channel = create_channel(storage)
+          channel = create_channel(storage, resolved_address)
           klass.new(channel.target, nil, interceptors: interceptors, channel_override: channel)
         end
       end
@@ -89,7 +93,7 @@ module Gitlab
       }
     end
 
-    def self.channel_args(storage = nil)
+    def self.channel_args(address = nil)
       args = {
         # These keepalive values match the go Gitaly client
         # https://gitlab.com/gitlab-org/gitaly/-/blob/bf9f52bc/client/dial.go#L78
@@ -213,9 +217,9 @@ module Gitlab
         }.to_json
       }
 
-      # Add TLS-specific channel arguments if storage is provided and TLS is enabled
-      if storage
-        uri = URI(address(storage))
+      # Add TLS-specific channel arguments if an address is provided and TLS is enabled
+      if address
+        uri = URI(address)
 
         # For dns+tls:// scheme, extract hostname for SNI override
         # This ensures proper certificate validation during TLS handshake when using DNS resolution
@@ -242,8 +246,8 @@ module Gitlab
     end
     private_class_method :channel_args
 
-    def self.stub_creds(storage)
-      uri = URI(address(storage))
+    def self.stub_creds(address)
+      uri = URI(address)
 
       # Check if TLS is enabled via URI scheme
       # Supported TLS schemes:
@@ -264,17 +268,26 @@ module Gitlab
       end
     end
 
-    def self.stub_address(storage)
-      address(storage).sub(%r{^tcp://|^tls://}, '').sub(%r{^dns\+tls:}, 'dns:')
+    def self.stub_address(address)
+      address.sub(%r{^tcp://|^tls://}, '').sub(%r{^dns\+tls:}, 'dns:')
     end
 
-    # Cache gRPC servers by storage. All the client stubs in the same process can share the underlying connection to the
-    # same host thanks to HTTP2 framing protocol that gRPC is built on top. This method is not thread-safe. It is
-    # intended to be a part of `stub`, method behind a mutex protection.
-    def self.create_channel(storage)
+    # Cache gRPC servers by storage and address. All the client stubs in the same process can share the underlying
+    # connection to the same host thanks to HTTP2 framing protocol that gRPC is built on top.
+    #
+    # The address is part of the key because it is not fixed per storage: the `route_gitaly_through_gitway*` feature
+    # flags switch a storage between its `gitaly_address` and `gitway_address` at runtime, and per call when a user or
+    # project is routed on its own. Keying by storage alone
+    # would pin the process to whichever address the first call resolved until `clear_stubs!` or a restart, so a flag
+    # flip would reach Workhorse and gitlab-shell but not Rails' own connections. The channel for the address no
+    # longer in use stays open until `clear_stubs!`, which bounds the cost at two channels per storage.
+    #
+    # `address` must be the one `stub` already resolved, not re-read here, so a channel never mixes two evaluations of
+    # the flag. This method is not thread-safe. It is intended to be a part of `stub`, method behind a mutex protection.
+    def self.create_channel(storage, address)
       @channels ||= {}
-      @channels[storage] ||= GRPC::ClientStub.setup_channel(
-        nil, stub_address(storage), stub_creds(storage), channel_args(storage)
+      @channels[[storage, address]] ||= GRPC::ClientStub.setup_channel(
+        nil, stub_address(address), stub_creds(address), channel_args(address)
       )
     end
 
@@ -290,28 +303,113 @@ module Gitlab
       Gitlab.config.repositories.storages.keys.sample
     end
 
-    def self.address(storage)
+    # @note Pass the container when handing the address to another client, so a project routed through gitway is
+    #   routed for it too. Rails' own calls leave it out and use the project of the call in flight.
+    def self.address(storage, container: nil)
+      params = storage_params(storage)
+
+      validate_address!(
+        route_through_gitway?(storage, params, container) ? params['gitway_address'] : params['gitaly_address']
+      )
+    end
+
+    # The storage's Gitaly node itself, never gitway, and without evaluating the feature flag. Use this where the
+    # answer must identify the node rather than the hop in front of it, such as a metrics label.
+    def self.gitaly_address(storage)
+      validate_address!(storage_params(storage)['gitaly_address'])
+    end
+
+    # Validates every address configured for the storage without evaluating the feature flag. `address` only checks
+    # the one the flag selects, so a malformed gitway_address would pass boot and only fail, on every call for the
+    # storage, once the flag is enabled.
+    def self.validate_storage_addresses!(storage)
+      params = storage_params(storage)
+
+      validate_address!(params['gitaly_address'])
+      validate_address!(params['gitway_address']) if params['gitway_address'].present?
+
+      nil
+    end
+
+    def self.storage_params(storage)
       params = Gitlab.config.repositories.storages[storage]
       raise "storage not found: #{storage.inspect}" if params.nil?
 
-      address = params['gitaly_address']
-      unless address.present?
-        raise "storage #{storage.inspect} is missing a gitaly_address"
-      end
+      # gitaly_address stays required even when a gitway_address is set: it is the fallback whenever the flag is off.
+      raise "storage #{storage.inspect} is missing a gitaly_address" unless params['gitaly_address'].present?
 
+      params
+    end
+    private_class_method :storage_params
+
+    def self.validate_address!(address)
       unless %w[tcp unix tls dns dns+tls].include?(URI(address).scheme)
         raise "Unsupported Gitaly address: #{address.inspect} does not use URL scheme 'tcp' or 'unix' or 'tls' or 'dns' or 'dns+tls'"
       end
 
       address
     end
+    private_class_method :validate_address!
 
+    # The flag is only evaluated when the storage has a gitway_address, so installs without one pay nothing and see no
+    # change. The actor is the storage, so the flag can be enabled one storage at a time. The current request's user
+    # and the repository's project can be enabled too: see `current_user_enabled_for_gitway?` and
+    # `project_enabled_for_gitway?`.
+    #
+    # The table guard is needed because `Feature.enabled?` only tolerates a missing database, not a missing `features`
+    # table: without it, `db:schema:load` and `gitlab:db:configure` raise PG::UndefinedTable on any install that
+    # configures a gitway_address. Falling back to the gitaly_address is always safe. This mirrors
+    # `Feature::Gitaly.enabled_for_any?`.
+    def self.route_through_gitway?(storage, params, container)
+      return false unless params['gitway_address'].present?
+      return false unless Feature::FlipperFeature.table_exists?
+      return true if current_user_enabled_for_gitway?
+      return true if project_enabled_for_gitway?(container)
+
+      Feature.enabled?(
+        :route_gitaly_through_gitway,
+        Feature::ActorWrapper.new(StorageSettings, storage),
+        type: :ops
+      )
+    rescue ActiveRecord::NoDatabaseError, PG::ConnectionBad
+      false
+    end
+    private_class_method :route_through_gitway?
+
+    # A user can be canaried through gitway with ChatOps' --user, which can't name a storage. It has its own flag, so
+    # percentages stay on the storage flag and are rolled once per call.
+    #
+    # The user comes from the application context, which also holds while Rails hands an address to Workhorse or
+    # gitlab-shell, and in Sidekiq jobs enqueued on their behalf, so all of their traffic follows Rails'.
+    def self.current_user_enabled_for_gitway?
+      user = Feature::Gitaly.user_actor
+      return false unless user
+
+      Feature.enabled?(:route_gitaly_through_gitway_for_user, user, type: :ops)
+    end
+    private_class_method :current_user_enabled_for_gitway?
+
+    # @note A separate flag so percentages stay on `route_gitaly_through_gitway`. A container passed in wins over the
+    #   call in flight, so a wiki or snippet keeps the storage's routing, as Rails' own calls for it do.
+    def self.project_enabled_for_gitway?(container)
+      project = container ? Feature::Gitaly.project_actor(container) : feature_flag_actors[:project]
+      return false unless project
+
+      Feature.enabled?(:route_gitaly_through_gitway_for_project, project, type: :ops)
+    end
+    private_class_method :project_enabled_for_gitway?
+
+    # Used for the `gitaly-servers` header, which tells one Gitaly node how to reach another. That traffic is
+    # server-to-server between Gitaly nodes and gains nothing from the gitway hop, so it always gets the storage's
+    # gitaly_address and never evaluates the flag. Clients outside Rails get `connection_data` instead, which does.
     def self.address_metadata(storage)
-      Base64.strict_encode64(Gitlab::Json.dump(storage => connection_data(storage)))
+      Base64.strict_encode64(
+        Gitlab::Json.dump(storage => { 'address' => gitaly_address(storage), 'token' => token(storage) })
+      )
     end
 
-    def self.connection_data(storage)
-      { 'address' => address(storage), 'token' => token(storage) }
+    def self.connection_data(storage, container: nil)
+      { 'address' => address(storage, container: container), 'token' => token(storage) }
     end
 
     # All Gitaly RPC call sites should use GitalyClient.call. This method
@@ -342,8 +440,14 @@ module Gitlab
     # `remote_storage: 'gitaly-2'`. And then the metadata would say
     # "gitaly-2 is at network address tcp://10.0.1.2:8075".
     #
-    def self.call(storage, service, rpc, request, remote_storage: nil, timeout: default_timeout, gitaly_context: {}, &block)
-      Gitlab::GitalyClient::Call.new(storage, service, rpc, request, remote_storage, timeout, gitaly_context: gitaly_context).call(&block)
+    # Set `cancel_abandoned_stream: true` for a streaming RPC whose consumer may stop reading early for good. The call
+    # is then cancelled, so Gitaly releases it. Leave it off if the consumer may resume reading the stream later.
+    #
+    def self.call(storage, service, rpc, request, remote_storage: nil, timeout: default_timeout, gitaly_context: {}, cancel_abandoned_stream: false, &block)
+      Gitlab::GitalyClient::Call.new(
+        storage, service, rpc, request, remote_storage, timeout,
+        gitaly_context: gitaly_context, cancel_abandoned_stream: cancel_abandoned_stream
+      ).call(&block)
     end
 
     # Executes a Gitaly RPC and returns an operation. The
@@ -351,7 +455,9 @@ module Gitlab
     # which is how callers read the x-gitaly-cost trailer. For streaming
     # responses the trailer is only available after the stream is fully
     # consumed.
-    def self.execute(storage, service, rpc, request, remote_storage:, timeout:, gitaly_context: {})
+    #
+    # `resolved_address` is the storage's address as the caller already resolved it; see `stub`.
+    def self.execute(storage, service, rpc, request, remote_storage:, timeout:, gitaly_context: {}, resolved_address: nil)
       enforce_gitaly_request_limits(:call)
       Gitlab::RequestContext.instance.ensure_deadline_not_exceeded!
       raise_if_concurrent_ruby!
@@ -359,7 +465,7 @@ module Gitlab
       kwargs = request_kwargs(storage, timeout: timeout.to_f, remote_storage: remote_storage, gitaly_context: gitaly_context)
       kwargs = yield(kwargs) if block_given?
 
-      stub(service, storage).__send__(rpc, request, kwargs.merge(return_op: true)) # rubocop:disable GitlabSecurity/PublicSend
+      stub(service, storage, resolved_address || address(storage)).__send__(rpc, request, kwargs.merge(return_op: true)) # rubocop:disable GitlabSecurity/PublicSend -- rpc is a gRPC method name from internal callers, not user input
     end
 
     def self.query_time
@@ -381,7 +487,7 @@ module Gitlab
     # `Time.at(Process.clock_gettime(Process::CLOCK_REALTIME))` will circumvent
     # timecop.
     def self.real_time
-      Time.at(Process.clock_gettime(Process::CLOCK_REALTIME))
+      Time.at(Process.clock_gettime(Process::CLOCK_REALTIME)).utc
     end
     private_class_method :real_time
 
@@ -394,10 +500,14 @@ module Gitlab
     end
     private_class_method :authorization_token
 
+    def self.client_name
+      @client_name ||= (Gitlab::Runtime.sidekiq? ? 'gitlab-sidekiq' : 'gitlab-web').freeze
+    end
+
     def self.request_kwargs(storage, timeout:, remote_storage: nil, gitaly_context: {})
       metadata = {
         'authorization' => "Bearer #{authorization_token(storage)}",
-        'client_name' => CLIENT_NAME
+        'client_name' => client_name
       }
 
       relative_path = fetch_relative_path
@@ -412,8 +522,13 @@ module Gitlab
       feature = feature_stack && feature_stack[0]
       metadata['call_site'] = feature.to_s if feature
       metadata['gitaly-servers'] = address_metadata(remote_storage) if remote_storage
-      metadata['x-gitlab-correlation-id'] = Labkit::Correlation::CorrelationId.current_id if Labkit::Correlation::CorrelationId.current_id
+      if Labkit::Correlation::CorrelationId.current_id
+        metadata['x-gitlab-correlation-id'] = Labkit::Correlation::CorrelationId.current_id
+      end
+
       metadata['gitaly-session-id'] = session_id
+      # Lets gitway route RPCs that name no repository, like ServerService.
+      metadata['gitaly-storage'] = storage.to_s
       metadata['relative-path-bin'] = relative_path if relative_path
       metadata['gitaly-client-context-bin'] = gitaly_context.to_json if gitaly_context.present?
 
@@ -437,6 +552,7 @@ module Gitlab
       metadata['user_id'] = context_data['meta.user_id'].to_s if context_data['meta.user_id']
       metadata[Labkit::Fields::GL_USER_ID] = context_data['meta.gl_user_id'].to_s if context_data['meta.gl_user_id']
       metadata['remote_ip'] = context_data['meta.remote_ip'] if context_data['meta.remote_ip']
+      metadata[Labkit::Fields::CALLER_ID] = context_data['meta.caller_id'] if context_data['meta.caller_id']
       metadata
     end
 
@@ -493,7 +609,7 @@ module Gitlab
       return { deadline: regular_deadline } unless Gitlab::RequestContext.instance.request_deadline
 
       limited_deadline = [regular_deadline, Gitlab::RequestContext.instance.request_deadline].compact.min
-      limited = limited_deadline < regular_deadline
+      limited = regular_deadline.nil? || limited_deadline < regular_deadline
 
       { deadline: limited_deadline, deadline_type: limited ? "limited" : "regular" }
     end
@@ -579,6 +695,28 @@ module Gitlab
 
     def self.ref_name_caching_allowed?
       Gitlab::SafeRequestStore[:allow_ref_name_caching]
+    end
+
+    # FindMergeBase uses fast_timeout to protect web requests. Background
+    # callers like importers can opt into default_timeout for large repositories.
+    def self.allow_slow_merge_base
+      return yield unless Gitlab::SafeRequestStore.active?
+      return yield if slow_merge_base_allowed?
+
+      begin
+        Gitlab::SafeRequestStore[:allow_slow_merge_base] = true
+        yield
+      ensure
+        Gitlab::SafeRequestStore[:allow_slow_merge_base] = false
+      end
+    end
+
+    def self.slow_merge_base_allowed?
+      Gitlab::SafeRequestStore[:allow_slow_merge_base]
+    end
+
+    def self.merge_base_timeout
+      slow_merge_base_allowed? ? default_timeout : fast_timeout
     end
 
     def self.get_call_count(key)
@@ -713,7 +851,7 @@ module Gitlab
 
       return unless detailed_error.present?
 
-      prefix = %r{type\.googleapis\.com\/gitaly\.(?<error_type>.+)}
+      prefix = %r{type\.googleapis\.com/gitaly\.(?<error_type>.+)}
       error_type = prefix.match(detailed_error.type_url)[:error_type]
 
       Gitaly.const_get(error_type, false).decode(detailed_error.value)

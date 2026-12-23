@@ -47,4 +47,32 @@ RSpec.describe Bitbucket::Page do
       expect(page.next).to eq('')
     end
   end
+
+  describe 'when raw is not a Hash' do
+    context 'when raw is a String (e.g., HTML error page)' do
+      it 'raises InvalidResponse error' do
+        expect { described_class.new('<html>Unauthorized</html>', :user) }
+          .to raise_error(Bitbucket::Error::InvalidResponse, /Expected Hash response, got String/)
+      end
+
+      it 'includes the response body in the error message' do
+        expect { described_class.new('<html>401 Unauthorized</html>', :user) }
+          .to raise_error(Bitbucket::Error::InvalidResponse, %r{<html>401 Unauthorized</html>})
+      end
+    end
+
+    context 'when raw is nil' do
+      it 'raises InvalidResponse error' do
+        expect { described_class.new(nil, :user) }
+          .to raise_error(Bitbucket::Error::InvalidResponse, /Expected Hash response, got NilClass/)
+      end
+    end
+
+    context 'when raw is an Array' do
+      it 'raises InvalidResponse error' do
+        expect { described_class.new([1, 2, 3], :user) }
+          .to raise_error(Bitbucket::Error::InvalidResponse, /Expected Hash response, got Array/)
+      end
+    end
+  end
 end

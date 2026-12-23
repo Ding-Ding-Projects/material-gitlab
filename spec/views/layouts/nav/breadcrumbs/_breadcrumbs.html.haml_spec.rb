@@ -21,7 +21,7 @@ RSpec.describe 'layouts/nav/breadcrumbs/_breadcrumbs', feature_category: :naviga
 
       it 'has the correct data attribute value' do
         render
-        expect(rendered).to have_selector("#js-vue-page-breadcrumbs[data-breadcrumbs-json='#{expected_json}']")
+        expect(rendered).to have_css("#js-vue-page-breadcrumbs[data-breadcrumbs-json='#{expected_json}']")
       end
     end
 
@@ -34,7 +34,7 @@ RSpec.describe 'layouts/nav/breadcrumbs/_breadcrumbs', feature_category: :naviga
 
       it 'still renders the element with an empty array as data attribute value' do
         render
-        expect(rendered).to have_selector("#js-vue-page-breadcrumbs[data-breadcrumbs-json='#{expected_json}']")
+        expect(rendered).to have_css("#js-vue-page-breadcrumbs[data-breadcrumbs-json='#{expected_json}']")
       end
     end
   end

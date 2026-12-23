@@ -32,15 +32,12 @@ export default {
       }
     },
   },
-  i18n: {
-    header: __('Epics'),
-  },
 };
 </script>
 
 <template>
   <div>
-    <gl-form-group class="gl-mb-0" :label="$options.i18n.header" data-testid="roadmap-epics-state">
+    <gl-form-group class="gl-mb-0" :label="__('Epics')" data-testid="roadmap-epics-state">
       <gl-form-radio-group
         :checked="epicsState"
         stacked

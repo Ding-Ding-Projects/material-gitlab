@@ -461,6 +461,101 @@ RSpec.describe Groups::DependenciesController, feature_category: :dependency_man
               end
             end
 
+            context 'with malware' do
+              let_it_be(:sibling_project) { create(:project, group: group) }
+
+              # Same component version as sbom_occurrence_npm, but in another project, so the
+              # aggregation collapses both into one MIN(id) row. Which occurrence represents
+              # the row must not change the answer.
+              let_it_be(:sibling_occurrence) do
+                create(:sbom_occurrence,
+                  project: sibling_project,
+                  component: component_1,
+                  component_version: sbom_occurrence_npm.component_version)
+              end
+
+              let(:advisory) { create(:pm_malware_advisory) }
+
+              before do
+                create(:pm_malware_affected_package,
+                  malware_advisory: advisory,
+                  purl_type: sbom_occurrence_npm.purl_type,
+                  package_name: sbom_occurrence_npm.name,
+                  affected_range: "=#{sbom_occurrence_npm.version}")
+
+                stub_licensed_features(dependency_scanning: true, license_scanning: true, security_dashboard: true)
+              end
+
+              it 'reports the aggregated component version as malware' do
+                subject
+
+                dependencies = json_response['dependencies']
+                npm_dep = dependencies.find { |dep| dep['name'] == sbom_occurrence_npm.name }
+                bundler_dep = dependencies.find { |dep| dep['name'] == sbom_occurrence_bundler.name }
+
+                expect(npm_dep['malware']).to be true
+                expect(bundler_dep['malware']).to be false
+              end
+
+              context 'when the advisory has been withdrawn' do
+                let(:advisory) { create(:pm_malware_advisory, withdrawn_date: Date.current) }
+
+                it 'reports false' do
+                  subject
+
+                  npm_dep = json_response['dependencies'].find { |dep| dep['name'] == sbom_occurrence_npm.name }
+
+                  expect(npm_dep['malware']).to be false
+                end
+              end
+
+              it 'does not query per dependency' do
+                # The first request after sign_in reuses the shared user object and fills the
+                # Geo cache. Warm up so the control and measured requests see the same state.
+                get group_dependencies_path(group_id: group.full_path, format: :json)
+
+                control = ActiveRecord::QueryRecorder.new do
+                  get group_dependencies_path(group_id: group.full_path, format: :json)
+                end
+
+                extra_project = create(:project, group: group)
+                create(:sbom_occurrence, :mit, :bundler, project: extra_project)
+
+                expect { get group_dependencies_path(group_id: group.full_path, format: :json) }
+                  .not_to exceed_query_limit(control)
+              end
+
+              context 'when filtering by project_ids' do
+                let(:params) { { project_ids: [project.id] } }
+
+                # project_ids switches the finder to per-occurrence rows. Malware is a property
+                # of the package version, so the answer must not depend on which rows the
+                # finder returns.
+                it 'reports the same status as the aggregated list' do
+                  subject
+
+                  npm_dep = json_response['dependencies'].find { |dep| dep['name'] == sbom_occurrence_npm.name }
+
+                  expect(npm_dep['malware']).to be true
+                end
+              end
+
+              context 'when the user cannot read security resources' do
+                before do
+                  stub_licensed_features(dependency_scanning: true, license_scanning: true,
+                    security_dashboard: false)
+                end
+
+                it 'omits the malware field' do
+                  subject
+
+                  json_response['dependencies'].each do |dep|
+                    expect(dep).not_to have_key('malware')
+                  end
+                end
+              end
+            end
+
             context 'with dependencies from subgroups' do
               let_it_be(:subgroup) { create(:group, parent: group) }
               let_it_be(:subgroup_project) { create(:project, group: subgroup) }
@@ -886,7 +981,7 @@ RSpec.describe Groups::DependenciesController, feature_category: :dependency_man
       end
 
       context 'and user is allowed to access group level dependencies' do
-        before do
+        before_all do
           group.add_developer(user)
         end
 
@@ -984,7 +1079,7 @@ RSpec.describe Groups::DependenciesController, feature_category: :dependency_man
       end
 
       context 'and user is allowed to access group level dependencies' do
-        before do
+        before_all do
           group.add_developer(user)
         end
 

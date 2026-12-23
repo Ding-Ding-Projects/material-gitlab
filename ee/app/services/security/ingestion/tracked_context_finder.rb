@@ -28,7 +28,7 @@ module Security
       strong_memoize_attr :project_cache
 
       def find_or_create_context(find_or_create_service)
-        result = find_or_create_service.execute
+        result = find_or_create_service.execute!
 
         raise ArgumentError, result.message unless result.success?
 

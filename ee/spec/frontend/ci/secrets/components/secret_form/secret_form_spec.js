@@ -42,18 +42,21 @@ describe('SecretForm component', () => {
   };
 
   const findConfirmEditModal = () => wrapper.findComponent(GlModal);
-  const findBranchFieldGroup = () => wrapper.findByTestId('secret-branches');
+  const findBranchFieldGroup = () => wrapper.findComponentByTestId('secret-branches');
   const findBranchField = () => wrapper.findComponent(SecretBranchesField);
   const findDescriptionField = () => wrapper.findComponentByTestId('secret-description');
-  const findDescriptionFieldGroup = () => wrapper.findByTestId('secret-description-field-group');
-  const findEnvironmentsDropdownGroup = () => wrapper.findByTestId('secret-environments');
+  const findDescriptionFieldGroup = () =>
+    wrapper.findComponentByTestId('secret-description-field-group');
+  const findEnvironmentsDropdownGroup = () => wrapper.findComponentByTestId('secret-environments');
   const findEnvironmentsDropdown = () => wrapper.findComponent(CiEnvironmentsDropdown);
-  const findNameFieldGroup = () => wrapper.findByTestId('secret-name-field-group');
+  const findNameFieldGroup = () => wrapper.findComponentByTestId('secret-name-field-group');
+  const findNameFieldGroupComponent = () =>
+    wrapper.findComponentByTestId('secret-name-field-group');
   const findNameField = () => findNameFieldGroup().findComponent(GlFormInput);
   const findProtectedBranchesCheckbox = () => wrapper.findComponent(GlFormCheckbox);
-  const findRotationFieldGroup = () => wrapper.findByTestId('secret-rotation-field-group');
+  const findRotationFieldGroup = () => wrapper.findComponentByTestId('secret-rotation-field-group');
   const findRotationField = () => findRotationFieldGroup().findComponent(GlFormInput);
-  const findValueFieldGroup = () => wrapper.findByTestId('secret-value-field-group');
+  const findValueFieldGroup = () => wrapper.findComponentByTestId('secret-value-field-group');
   const findValueField = () => findValueFieldGroup().findComponent(GlFormTextarea);
   const findSubmitButton = () => wrapper.findComponentByTestId('submit-form-button');
 
@@ -141,6 +144,37 @@ describe('SecretForm component', () => {
 
       expect(findConfirmEditModal().props('visible')).toBe(false);
     });
+
+    it.each([ENTITY_PROJECT, ENTITY_GROUP])(
+      'shows a label description and no help text for the name field in %s context',
+      (context) => {
+        createComponent({ context });
+
+        expect(findNameFieldGroupComponent().props('labelDescription')).toBe(
+          'The secret name cannot be changed after form submission.',
+        );
+        expect(findNameFieldGroup().attributes('description')).toBeUndefined();
+      },
+    );
+
+    describe('password manager opt-out', () => {
+      beforeEach(() => {
+        createComponent({ mountFn: mountExtended });
+      });
+
+      it.each`
+        field            | findField
+        ${'name'}        | ${() => findNameField()}
+        ${'description'} | ${() => findDescriptionField()}
+      `('tells password managers to ignore the $field input', ({ findField }) => {
+        expect(findField().element.dataset).toMatchObject({
+          '1pIgnore': 'true',
+          bwignore: 'true',
+          formType: 'other',
+          lpignore: 'true',
+        });
+      });
+    });
   });
 
   describe('environment dropdown', () => {
@@ -192,12 +226,77 @@ describe('SecretForm component', () => {
       await nextTick();
 
       expect(findNameField().attributes('state')).toBeUndefined();
-      expect(findNameFieldGroup().attributes('invalid-feedback')).toBe('This field is required.');
+      expect(findNameFieldGroup().props('invalidFeedback')).toBe('This field is required.');
 
       findNameField().vm.$emit('input', 'SECRET_KEY');
       await nextTick();
 
       expect(findNameField().attributes('state')).toBe('true');
+    });
+
+    describe('when a valid name is cleared', () => {
+      beforeEach(async () => {
+        findNameField().vm.$emit('input', 'SECRET_KEY');
+        await nextTick();
+      });
+
+      it('shows required feedback live', async () => {
+        expect(findNameField().attributes('state')).toBe('true');
+
+        findNameField().vm.$emit('input', '');
+        await nextTick();
+
+        expect(findNameField().attributes('state')).toBeUndefined();
+        expect(findNameFieldGroup().props('invalidFeedback')).toBe('This field is required.');
+        expect(mockCreateSecretResponse).not.toHaveBeenCalled();
+      });
+    });
+
+    it.each`
+      desc                        | name               | feedback
+      ${'contains a hyphen'}      | ${'my-secret'}     | ${"The name can only contain letters, digits, and '_'."}
+      ${'contains a space'}       | ${'my secret'}     | ${"The name can only contain letters, digits, and '_'."}
+      ${'contains a symbol'}      | ${'SECRET&KEY'}    | ${"The name can only contain letters, digits, and '_'."}
+      ${'has a leading space'}    | ${' SECRET_KEY'}   | ${"The name can only contain letters, digits, and '_'."}
+      ${'exceeds 255 characters'} | ${'A'.repeat(256)} | ${'The name must be 255 characters or fewer.'}
+    `('shows invalid feedback while typing a name that $desc', async ({ name, feedback }) => {
+      findNameField().vm.$emit('input', name);
+      await nextTick();
+
+      expect(findNameField().attributes('state')).toBeUndefined();
+      expect(findNameFieldGroup().props('invalidFeedback')).toBe(feedback);
+    });
+
+    it.each`
+      desc                                 | name
+      ${'uppercase letters, digits and _'} | ${'MY_SECRET_1'}
+      ${'lowercase letters'}               | ${'secret'}
+      ${'a single underscore'}             | ${'_'}
+      ${'exactly 255 characters'}          | ${'A'.repeat(255)}
+    `('accepts a valid name with $desc', async ({ name }) => {
+      findNameField().vm.$emit('input', name);
+      await nextTick();
+
+      expect(findNameField().attributes('state')).toBe('true');
+    });
+
+    describe('when the name is invalid', () => {
+      beforeEach(async () => {
+        await inputRequiredFields();
+        findNameField().vm.$emit('input', 'my-secret');
+        await nextTick();
+      });
+
+      it('does not submit the form', async () => {
+        findSubmitButton().vm.$emit('click');
+        await waitForPromises();
+
+        expect(findNameField().attributes('state')).toBeUndefined();
+        expect(findNameFieldGroup().props('invalidFeedback')).toBe(
+          "The name can only contain letters, digits, and '_'.",
+        );
+        expect(mockCreateSecretResponse).not.toHaveBeenCalled();
+      });
     });
 
     it('validates value field', async () => {
@@ -207,7 +306,7 @@ describe('SecretForm component', () => {
       await nextTick();
 
       expect(findValueField().attributes('state')).toBeUndefined();
-      expect(findValueFieldGroup().attributes('invalid-feedback')).toBe('This field is required.');
+      expect(findValueFieldGroup().props('invalidFeedback')).toBe('This field is required.');
 
       findValueField().vm.$emit('input', 'SECRET_VALUE');
       await nextTick();
@@ -226,7 +325,7 @@ describe('SecretForm component', () => {
       await nextTick();
 
       expect(findDescriptionField().attributes('state')).toBeUndefined();
-      expect(findDescriptionFieldGroup().attributes('invalid-feedback')).toBe(
+      expect(findDescriptionFieldGroup().props('invalidFeedback')).toBe(
         'This field is required and must be 200 characters or less.',
       );
 
@@ -248,7 +347,7 @@ describe('SecretForm component', () => {
       await nextTick();
 
       expect(findRotationField().attributes('state')).toBeUndefined();
-      expect(findRotationFieldGroup().attributes('invalid-feedback')).toBe(
+      expect(findRotationFieldGroup().props('invalidFeedback')).toBe(
         'This field must be a number greater than or equal to 7.',
       );
 
@@ -257,7 +356,7 @@ describe('SecretForm component', () => {
       await nextTick();
 
       expect(findRotationField().attributes('state')).toBeUndefined();
-      expect(findRotationFieldGroup().attributes('invalid-feedback')).toBe(
+      expect(findRotationFieldGroup().props('invalidFeedback')).toBe(
         'This field must be a number greater than or equal to 7.',
       );
 
@@ -324,70 +423,113 @@ describe('SecretForm component', () => {
       },
     ];
 
-    const PROJECT_NAME_HELP_TEXT =
-      "The name should be unique within this project and can contain only letters, digits, and '_'.";
-    const GROUP_NAME_HELP_TEXT =
-      "The name should be unique within this group and can contain only letters, digits, and '_'.";
+    const ENVIRONMENT_SCOPE = {
+      name: 'environment',
+      field: findEnvironmentsDropdown,
+      fill: () => findEnvironmentsDropdown().vm.$emit('select-environment', 'production'),
+    };
+
+    const BRANCH_SCOPE = {
+      name: 'branch',
+      field: findBranchField,
+      fill: () => findBranchField().vm.$emit('select-branch', 'main'),
+    };
 
     describe.each`
-      context           | requiredFields             | nameHelpText
-      ${ENTITY_PROJECT} | ${PROJECT_REQUIRED_FIELDS} | ${PROJECT_NAME_HELP_TEXT}
-      ${ENTITY_GROUP}   | ${GROUP_REQUIRED_FIELDS}   | ${GROUP_NAME_HELP_TEXT}
-    `(
-      'validates required fields in $context context',
-      ({ context, requiredFields, nameHelpText }) => {
-        beforeEach(() => {
-          createComponent({ context });
+      context           | requiredFields             | scopes
+      ${ENTITY_PROJECT} | ${PROJECT_REQUIRED_FIELDS} | ${[ENVIRONMENT_SCOPE, BRANCH_SCOPE]}
+      ${ENTITY_GROUP}   | ${GROUP_REQUIRED_FIELDS}   | ${[ENVIRONMENT_SCOPE]}
+    `('validates required fields in $context context', ({ context, requiredFields, scopes }) => {
+      beforeEach(() => {
+        createComponent({ context });
+      });
+
+      it('shows validation messages for required fields after submitting empty form', async () => {
+        requiredFields.forEach(({ field }) => {
+          expect(field().attributes('state')).toBe('true');
         });
 
-        it('shows validation messages for required fields after submitting empty form', async () => {
-          requiredFields.forEach(({ field }) => {
+        // submit empty form
+        findSubmitButton().vm.$emit('click');
+        await nextTick();
+
+        requiredFields.forEach(({ field, fieldGroup, feedback }) => {
+          expect(field().attributes('state')).toBeUndefined();
+          expect(fieldGroup().props('invalidFeedback')).toBe(feedback);
+        });
+
+        // does not submit the form
+        expect(mockCreateSecretResponse).toHaveBeenCalledTimes(0);
+      });
+
+      it('removes validation error messages and makes form submittable after validation passes', async () => {
+        // submit empty form
+        findSubmitButton().vm.$emit('click');
+        await nextTick();
+
+        // fields are invalid
+        requiredFields.forEach(({ field }) => {
+          expect(field().attributes('state')).toBeUndefined();
+        });
+        expect(mockCreateSecretResponse).toHaveBeenCalledTimes(0);
+
+        inputRequiredFields(context);
+        await nextTick();
+
+        // fields are valid again
+        requiredFields.forEach(({ field }) => {
+          expect(field().attributes('state')).toBe('true');
+        });
+
+        // can submit form
+        findSubmitButton().vm.$emit('click');
+
+        expect(mockCreateSecretResponse).toHaveBeenCalledTimes(1);
+      });
+
+      describe('when editing a secret with null scopes', () => {
+        beforeEach(async () => {
+          createComponent({
+            context,
+            props: {
+              isEditing: true,
+              secretData: {
+                name: 'STALE_SECRET',
+                description: null,
+                environment: null,
+                branch: null,
+                metadataVersion: 0,
+              },
+            },
+          });
+
+          await nextTick();
+        });
+
+        it('renders the scope fields untouched', () => {
+          scopes.forEach(({ field }) => {
             expect(field().attributes('state')).toBe('true');
           });
-
-          // submit empty form
-          findSubmitButton().vm.$emit('click');
-          await nextTick();
-
-          requiredFields.forEach(({ field, fieldGroup, feedback }) => {
-            expect(field().attributes('state')).toBeUndefined();
-            expect(fieldGroup().attributes('invalid-feedback')).toBe(feedback);
-          });
-
-          // does not submit the form
-          expect(mockCreateSecretResponse).toHaveBeenCalledTimes(0);
         });
 
-        it('removes validation error messages and makes form submittable after validation passes', async () => {
-          // submit empty form
-          findSubmitButton().vm.$emit('click');
-          await nextTick();
+        it.each(scopes)(
+          'requires the $name on submit instead of opening the confirmation',
+          async (missingScope) => {
+            findDescriptionField().vm.$emit('input', 'This is a secret');
+            scopes.filter((scope) => scope !== missingScope).forEach(({ fill }) => fill());
+            findSubmitButton().vm.$emit('click');
+            await nextTick();
 
-          // fields are invalid
-          requiredFields.forEach(({ field }) => {
-            expect(field().attributes('state')).toBeUndefined();
-          });
-          expect(mockCreateSecretResponse).toHaveBeenCalledTimes(0);
-
-          inputRequiredFields(context);
-          await nextTick();
-
-          // fields are valid again
-          requiredFields.forEach(({ field }) => {
-            expect(field().attributes('state')).toBe('true');
-          });
-
-          // can submit form
-          findSubmitButton().vm.$emit('click');
-
-          expect(mockCreateSecretResponse).toHaveBeenCalledTimes(1);
-        });
-
-        it('shows help text for name field', () => {
-          expect(findNameFieldGroup().attributes('description')).toBe(nameHelpText);
-        });
-      },
-    );
+            scopes.forEach((scope) => {
+              expect(scope.field().attributes('state')).toBe(
+                scope === missingScope ? undefined : 'true',
+              );
+            });
+            expect(findConfirmEditModal().props('visible')).toBe(false);
+          },
+        );
+      });
+    });
   });
 
   const createSecret = async (context) => {
@@ -507,47 +649,59 @@ describe('SecretForm component', () => {
         createComponent({ mountFn: mountExtended, context });
       });
 
-      it('calls the create mutation with null rotation when no rotation period is set', async () => {
-        await createSecret(context);
-        await waitForPromises();
+      describe('when no rotation period is set', () => {
+        beforeEach(async () => {
+          await createSecret(context);
+          await waitForPromises();
+        });
 
-        expect(mockCreateSecretResponse).toHaveBeenCalledWith(
-          expect.objectContaining({
-            rotationIntervalDays: null,
-          }),
-        );
+        it('calls the create mutation with null rotation', () => {
+          expect(mockCreateSecretResponse).toHaveBeenCalledWith(
+            expect.objectContaining({
+              rotationIntervalDays: null,
+            }),
+          );
+        });
       });
 
-      it('calls the create mutation with correct rotation period when set to typical value', async () => {
-        await inputRequiredFields(context);
-        findRotationField().vm.$emit('input', '30');
-        await nextTick();
+      describe('when the rotation period is set to a typical value', () => {
+        beforeEach(async () => {
+          await inputRequiredFields(context);
+          findRotationField().vm.$emit('input', '30');
+          await nextTick();
+        });
 
-        findSubmitButton().vm.$emit('click');
-        await waitForPromises();
+        it('calls the create mutation with correct rotation period', async () => {
+          findSubmitButton().vm.$emit('click');
+          await waitForPromises();
 
-        expect(mockCreateSecretResponse).toHaveBeenCalledWith(
-          expect.objectContaining({
-            rotationIntervalDays: 30,
-          }),
-        );
+          expect(mockCreateSecretResponse).toHaveBeenCalledWith(
+            expect.objectContaining({
+              rotationIntervalDays: 30,
+            }),
+          );
+        });
       });
 
-      it('calls the create mutation with null rotation when value is set then cleared', async () => {
-        await inputRequiredFields(context);
-        findRotationField().vm.$emit('input', '30');
-        await nextTick();
-        findRotationField().vm.$emit('input', '');
-        await nextTick();
+      describe('when the rotation period is set then cleared', () => {
+        beforeEach(async () => {
+          await inputRequiredFields(context);
+          findRotationField().vm.$emit('input', '30');
+          await nextTick();
+          findRotationField().vm.$emit('input', '');
+          await nextTick();
+        });
 
-        findSubmitButton().vm.$emit('click');
-        await waitForPromises();
+        it('calls the create mutation with null rotation', async () => {
+          findSubmitButton().vm.$emit('click');
+          await waitForPromises();
 
-        expect(mockCreateSecretResponse).toHaveBeenCalledWith(
-          expect.objectContaining({
-            rotationIntervalDays: null,
-          }),
-        );
+          expect(mockCreateSecretResponse).toHaveBeenCalledWith(
+            expect.objectContaining({
+              rotationIntervalDays: null,
+            }),
+          );
+        });
       });
 
       it('calls the create mutation with trimmed rotation period', async () => {
@@ -658,31 +812,39 @@ describe('SecretForm component', () => {
       expect(findSubmitButton().props('disabled')).toBe(false);
     });
 
-    it('opens confirmation modal when submitting', async () => {
-      findSubmitButton().vm.$emit('click');
-      await nextTick();
+    describe('when submitting', () => {
+      beforeEach(async () => {
+        findSubmitButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(findConfirmEditModal().text()).toContain(
-        'Are you sure you want to update secret PROD_PWD?',
-      );
-      expect(findConfirmEditModal().props('visible')).toBe(true);
+      it('opens confirmation modal', () => {
+        expect(findConfirmEditModal().text()).toContain(
+          'Are you sure you want to update secret PROD_PWD?',
+        );
+        expect(findConfirmEditModal().props('visible')).toBe(true);
+      });
     });
 
-    it.each`
+    describe.each`
       modalEvent
       ${'canceled'}
       ${'hidden'}
       ${'secondary'}
-    `('hides modal when $modalEvent event is triggered', async ({ modalEvent }) => {
-      findSubmitButton().vm.$emit('click');
-      await nextTick();
+    `('when $modalEvent event is triggered on the confirmation modal', ({ modalEvent }) => {
+      beforeEach(async () => {
+        findSubmitButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(findConfirmEditModal().props('visible')).toBe(true);
+      it('hides modal', async () => {
+        expect(findConfirmEditModal().props('visible')).toBe(true);
 
-      findConfirmEditModal().vm.$emit(modalEvent);
-      await nextTick();
+        findConfirmEditModal().vm.$emit(modalEvent);
+        await nextTick();
 
-      expect(findConfirmEditModal().props('visible')).toBe(false);
+        expect(findConfirmEditModal().props('visible')).toBe(false);
+      });
     });
 
     describe('when submitting form', () => {
@@ -730,13 +892,17 @@ describe('SecretForm component', () => {
         });
       });
 
-      it('leaves value blank when it is not edited', async () => {
-        await editSecret({ context, editValue: false });
+      describe('when the value is not edited', () => {
+        beforeEach(async () => {
+          await editSecret({ context, editValue: false });
+        });
 
-        expect(mockUpdateSecretResponse).toHaveBeenCalledTimes(1);
-        expect(mockUpdateSecretResponse).toHaveBeenCalledWith(
-          expect.objectContaining({ secret: undefined }),
-        );
+        it('leaves value blank', () => {
+          expect(mockUpdateSecretResponse).toHaveBeenCalledTimes(1);
+          expect(mockUpdateSecretResponse).toHaveBeenCalledWith(
+            expect.objectContaining({ secret: undefined }),
+          );
+        });
       });
 
       it('triggers toast message', async () => {
@@ -811,27 +977,35 @@ describe('SecretForm component', () => {
         );
       });
 
-      it('calls the update mutation with rotation period when set', async () => {
-        findRotationField().vm.$emit('input', '14');
-        await nextTick();
+      describe('when a rotation period is set', () => {
+        beforeEach(async () => {
+          findRotationField().vm.$emit('input', '14');
+          await nextTick();
 
-        await editSecret({ context });
+          await editSecret({ context });
+        });
 
-        expect(mockUpdateSecretResponse).toHaveBeenCalledWith(
-          expect.objectContaining({
-            rotationIntervalDays: 14,
-          }),
-        );
+        it('calls the update mutation with rotation period', () => {
+          expect(mockUpdateSecretResponse).toHaveBeenCalledWith(
+            expect.objectContaining({
+              rotationIntervalDays: 14,
+            }),
+          );
+        });
       });
 
-      it('calls the update mutation with null rotation when no rotation period is set', async () => {
-        await editSecret({ context });
+      describe('when no rotation period is set', () => {
+        beforeEach(async () => {
+          await editSecret({ context });
+        });
 
-        expect(mockUpdateSecretResponse).toHaveBeenCalledWith(
-          expect.objectContaining({
-            rotationIntervalDays: null,
-          }),
-        );
+        it('calls the update mutation with null rotation', () => {
+          expect(mockUpdateSecretResponse).toHaveBeenCalledWith(
+            expect.objectContaining({
+              rotationIntervalDays: null,
+            }),
+          );
+        });
       });
     });
   });

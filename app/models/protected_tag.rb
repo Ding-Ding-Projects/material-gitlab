@@ -2,7 +2,6 @@
 
 class ProtectedTag < ApplicationRecord
   include ProtectedRef
-  include EachBatch
 
   validates :name, uniqueness: { scope: :project_id }
   validates :project, presence: true
@@ -18,6 +17,6 @@ class ProtectedTag < ApplicationRecord
       project.protected_tags.select(:name)
     end
 
-    self.matching(ref_name, protected_refs: refs).present?
+    matching(ref_name, protected_refs: refs).present?
   end
 end

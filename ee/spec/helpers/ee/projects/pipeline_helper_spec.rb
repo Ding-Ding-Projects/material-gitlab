@@ -7,19 +7,12 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
   include Devise::Test::ControllerHelpers
 
   let_it_be(:user) { create(:user) }
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project, :repository, developers: user) }
   let_it_be(:raw_pipeline) { create(:ee_ci_pipeline, :with_cyclonedx_report, project: project, ref: 'master', sha: project.commit.id) }
-  # `freeze: false` is kept here because this `let_it_be` subject is not an
-  # ActiveRecord record (or memoizes internal state); freezing raises
-  # FrozenError and reload/refind are no-ops on it. Keep as-is (see
-  # gitlab-org/gitlab#602925).
-  let_it_be(:pipeline, freeze: false) { Ci::PipelinePresenter.new(raw_pipeline, current_user: user) }
+
+  let(:pipeline) { Ci::PipelinePresenter.new(raw_pipeline, current_user: user) }
 
   describe '#js_pipeline_tabs_data' do
-    before do
-      project.add_developer(user)
-    end
-
     subject(:pipeline_tabs_data) { helper.js_pipeline_tabs_data(project, pipeline, user) }
 
     it 'returns pipeline tabs data' do
@@ -100,10 +93,6 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
   end
 
   describe 'codequality_report_download_path' do
-    before do
-      project.add_developer(user)
-    end
-
     subject(:codequality_report_path) { helper.codequality_report_download_path(project, pipeline) }
 
     describe 'when `full_codequality_report` feature is not available' do
@@ -141,10 +130,6 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
   end
 
   describe 'licenses_api_path' do
-    before do
-      project.add_developer(user)
-    end
-
     subject(:licenses_api_path) { helper.licenses_api_path(project, pipeline) }
 
     describe 'when `license_scanning` feature is not available' do
@@ -169,10 +154,6 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
   end
 
   describe 'expose_license_scanning_data?' do
-    before do
-      project.add_developer(user)
-    end
-
     subject(:expose_license_scanning_data?) { helper.expose_license_scanning_data?(project, pipeline) }
 
     describe 'when `license_scanning` feature is not available' do
@@ -193,14 +174,34 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
       it 'returns true' do
         is_expected.to be(true)
       end
+
+      context 'when the sbom report is only in a child pipeline' do
+        let_it_be(:parent_pipeline) { create(:ee_ci_pipeline, :success, project: project) }
+        let_it_be(:child_pipeline) { create(:ee_ci_pipeline, :success, child_of: parent_pipeline, project: project) }
+        let(:pipeline) { Ci::PipelinePresenter.new(parent_pipeline, current_user: user) }
+
+        before_all do
+          create(:ee_ci_build, :success, :cyclonedx, pipeline: child_pipeline, project: project)
+        end
+
+        it 'returns true' do
+          is_expected.to be(true)
+        end
+
+        context 'when the include_child_pipeline_sboms_in_pipeline_licenses feature flag is disabled' do
+          before do
+            stub_feature_flags(include_child_pipeline_sboms_in_pipeline_licenses: false)
+          end
+
+          it 'returns false' do
+            is_expected.to be(false)
+          end
+        end
+      end
     end
   end
 
   describe 'vulnerability_report_data' do
-    before do
-      project.add_developer(user)
-    end
-
     subject(:vulnerability_report_data) { helper.vulnerability_report_data(project, pipeline, user) }
 
     it "returns the vulnerability report's data" do
@@ -220,7 +221,6 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
 
   describe '#js_pipeline_header_data' do
     before do
-      project.add_developer(user)
       allow(helper).to receive(:current_user).and_return(user)
     end
 
@@ -240,14 +240,20 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
       })
     end
 
+    context 'when the user cannot read merge trains' do
+      before do
+        allow(helper).to receive(:current_user).and_return(build_stubbed(:user))
+      end
+
+      it 'returns can_read_merge_train as false' do
+        expect(pipeline_header_data).to include(can_read_merge_train: 'false')
+      end
+    end
+
     describe 'identity_verification_required field' do
       using RSpec::Parameterized::TableSyntax
 
-      # `freeze: false` is kept here because this `let_it_be` subject is not an
-      # ActiveRecord record (or memoizes internal state); freezing raises
-      # FrozenError and reload/refind are no-ops on it. Keep as-is (see
-      # gitlab-org/gitlab#602925).
-      let_it_be(:pipeline, freeze: false) { create(:ci_empty_pipeline, project: project, status: 'failed', user: user) }
+      let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project, status: 'failed', user: user) }
 
       subject(:identity_verification_required) { pipeline_header_data[:identity_verification_required] }
 
@@ -272,6 +278,41 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
 
         it { is_expected.to eq(result.to_s) }
       end
+
+      context 'when the pipeline was triggered by a bot' do
+        let(:service_account) { create(:service_account) }
+        let(:pipeline) do
+          create(:ci_pipeline, project: project, status: 'failed', failure_reason: :user_not_verified,
+            user: service_account)
+        end
+
+        before do
+          allow_next_instance_of(Users::IdentityVerification::AuthorizeCi,
+            { user: service_account, project: project }) do |instance|
+            allow(instance).to receive(:user_can_run_jobs?).and_return(false)
+          end
+        end
+
+        it 'shows the alert to a user who can resolve the failure' do
+          allow(service_account).to receive(:identity_verification_resolvable_by?).with(user).and_return(true)
+
+          expect(identity_verification_required).to eq('true')
+        end
+
+        it 'does not show the alert to a user who cannot resolve the failure' do
+          allow(service_account).to receive(:identity_verification_resolvable_by?).with(user).and_return(false)
+
+          expect(identity_verification_required).to eq('false')
+        end
+      end
+
+      context 'when the pipeline has no user' do
+        let(:pipeline) do
+          create(:ci_pipeline, project: project, status: 'failed', failure_reason: :user_not_verified, user: nil)
+        end
+
+        it { is_expected.to eq('false') }
+      end
     end
 
     context 'when pipeline is a merge request event pipeline' do
@@ -285,15 +326,6 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
           ref: 'master',
           sha: project.commit.id,
           merge_request: merge_request)
-      end
-
-      # `freeze: false` is kept here because this `let_it_be` subject is not an
-      # ActiveRecord record (or memoizes internal state); freezing raises
-      # FrozenError and reload/refind are no-ops on it. Keep as-is (see
-      # gitlab-org/gitlab#602925).
-      let_it_be(:pipeline, freeze: false) do
-        Ci::PipelinePresenter.new(raw_pipeline, current_user:
-          user)
       end
 
       it 'includes the merge request path' do
@@ -316,15 +348,6 @@ RSpec.describe Projects::PipelineHelper, feature_category: :pipeline_composition
           project: project,
           ref: branch_merge_request.source_branch,
           sha: branch_merge_request.diff_head_sha)
-      end
-
-      # `freeze: false` is kept here because this `let_it_be` subject is not an
-      # ActiveRecord record (or memoizes internal state); freezing raises
-      # FrozenError and reload/refind are no-ops on it. Keep as-is (see
-      # gitlab-org/gitlab#602925).
-      let_it_be(:pipeline, freeze: false) do
-        Ci::PipelinePresenter.new(raw_pipeline, current_user:
-          user)
       end
 
       it 'falls back to the associated open merge request' do

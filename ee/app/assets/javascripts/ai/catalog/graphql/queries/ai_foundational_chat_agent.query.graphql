@@ -10,8 +10,13 @@ query aiFoundationalChatAgent($reference: String!) {
     version
     avatarUrl
     systemPrompt
+    visibility
+    flowConfig {
+      flowVersion
+    }
     tools {
       id
+      name
       title
       description
     }

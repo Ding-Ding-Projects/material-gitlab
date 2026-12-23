@@ -142,8 +142,7 @@ RSpec.describe Gitlab::Suggestions::CommitMessage, feature_category: :code_revie
         end
       end
 
-      context 'is specified and includes all placeholders' do
-        let(:suggestion_author) { suggestion_set.authors.first }
+      context 'when specified and including all placeholders' do
         let(:message) do
           <<~MESSAGE
           ***
@@ -194,6 +193,23 @@ RSpec.describe Gitlab::Suggestions::CommitMessage, feature_category: :code_revie
           end
         end
       end
+    end
+  end
+
+  describe '.context_values' do
+    it 'returns the values that do not depend on the suggestions' do
+      expect(described_class.context_values(user, project, 'feature')).to eq(
+        'branch_name' => 'feature',
+        'project_name' => 'Project_1',
+        'project_path' => 'project-1',
+        'user_full_name' => 'Test User',
+        'username' => 'test.user'
+      )
+    end
+
+    it 'leaves user values empty without a user' do
+      expect(described_class.context_values(nil, project, 'feature'))
+        .to include('user_full_name' => nil, 'username' => nil)
     end
   end
 end

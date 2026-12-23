@@ -326,31 +326,6 @@ RSpec.shared_examples 'graphql issue list request spec' do
         end
       end
     end
-
-    # Querying Service Desk issues uses `support-bot` `author_username`.
-    # This is a workaround that selects both legacy Service Desk issues and ticket work items
-    # until we migrated Service Desk issues to work items of type ticket.
-    # Will be removed with https://gitlab.com/gitlab-org/gitlab/-/issues/505024
-    context 'when filtering by Service Desk issues/tickets' do
-      # Use items only for this context because it's temporary. This way we don't need to modify other examples.
-      let_it_be(:service_desk_issue, freeze: false) { create(:issue, project: project, author: create(:support_bot)) }
-
-      # don't use support bot because this isn't a req for ticket WIT
-      let_it_be(:ticket, freeze: false) { create(:work_item, :ticket, project: project, author: current_user) }
-
-      # Get work item as issue because this query only returns issues.
-      let(:service_desk_items) { [service_desk_issue, Issue.find(ticket.id)] }
-
-      let(:base_params) { { iids: service_desk_items.map { |issue| issue.iid.to_s } } }
-
-      let(:issue_filter_params) { { author_username: 'support-bot' } }
-
-      it 'returns Service Desk issue and ticket work item' do
-        post_query
-
-        expect(issue_ids).to match_array(to_gid_list(service_desk_items))
-      end
-    end
   end
 
   describe 'sorting and pagination' do
@@ -496,8 +471,8 @@ RSpec.shared_examples 'graphql issue list request spec' do
       let(:requested_fields) { 'mergeRequestsCount' }
 
       before do
-        create_list(:merge_requests_closing_issues, 2, issue: issue_a)
-        create_list(:merge_requests_closing_issues, 3, issue: issue_b)
+        create_list(:merge_request_issue, 2, issue: issue_a)
+        create_list(:merge_request_issue, 3, issue: issue_b)
         # Warm up sign-in side effects so they don't pollute control vs. test runs
         post_graphql(query, current_user: current_user)
       end
@@ -739,7 +714,7 @@ RSpec.shared_examples 'graphql issue list request spec' do
         alert_titles = issues_data.map { |issue| issue.dig('alertManagementAlert', 'title') }
         expected_titles = issues.map { |issue| issue.alert_management_alerts.first&.title }
 
-        expect(alert_titles).to contain_exactly(*expected_titles)
+        expect(alert_titles).to match_array(expected_titles)
       end
 
       it 'returns the alerts data' do
@@ -750,7 +725,7 @@ RSpec.shared_examples 'graphql issue list request spec' do
           issue.alert_management_alerts.map { |alert| { 'title' => alert.title } }
         end
 
-        expect(alert_titles).to contain_exactly(*expected_titles)
+        expect(alert_titles).to match_array(expected_titles)
       end
     end
 
@@ -925,9 +900,9 @@ RSpec.shared_examples 'graphql issue list request spec' do
   it 'includes discussion locked' do
     post_query
 
-    expect(issues_data).to contain_exactly(
-      *locked_discussion_issues.map { |i| hash_including('id' => i.to_gid.to_s, 'discussionLocked' => true) },
-      *unlocked_discussion_issues.map { |i| hash_including('id' => i.to_gid.to_s, 'discussionLocked' => false) }
+    expect(issues_data).to match_array(
+      locked_discussion_issues.map { |i| hash_including('id' => i.to_gid.to_s, 'discussionLocked' => true) } +
+        unlocked_discussion_issues.map { |i| hash_including('id' => i.to_gid.to_s, 'discussionLocked' => false) }
     )
   end
 

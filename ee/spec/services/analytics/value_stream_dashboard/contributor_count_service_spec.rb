@@ -22,12 +22,26 @@ RSpec.describe Analytics::ValueStreamDashboard::ContributorCountService, :freeze
   end
 
   before do
-    allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
+    allow(Gitlab::ClickHouse).to receive_messages(enabled_for_analytics?: true, siphon_enabled?: true)
+  end
+
+  it_behaves_like 'a reader that surfaces a failed Siphon probe' do
+    let(:call_reader) { service_response }
+
+    before do
+      stub_licensed_features(group_level_analytics_dashboard: true)
+    end
   end
 
   context 'when the clickhouse is not available for analytics' do
     before do
       allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(false)
+    end
+
+    it 'does not check Siphon' do
+      expect(Gitlab::ClickHouse).not_to receive(:siphon_enabled?)
+
+      service_response
     end
 
     it 'returns service error' do
@@ -94,11 +108,11 @@ RSpec.describe Analytics::ValueStreamDashboard::ContributorCountService, :freeze
         expect(service_response.payload[:count]).to eq(2)
       end
 
-      context 'when fetch_contributions_data_from_new_tables is disabled' do
+      context 'when Siphon does not replicate events' do
         let(:path) { "#{group.id}/#{namespace.id}/" }
 
         before do
-          stub_feature_flags(fetch_contributions_data_from_new_tables: false)
+          allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(false)
 
           clickhouse_fixture(:events, [
             # push event
@@ -189,6 +203,21 @@ RSpec.describe Analytics::ValueStreamDashboard::ContributorCountService, :freeze
         expect(service_response.payload[:count]).to eq(2)
       end
 
+      context 'when events are created at the edges of the last day' do
+        before do
+          clickhouse_fixture(:siphon_events, [
+            { id: 6, path: path, author_id: 300, target_id: 0, target_type: '', action: 5,
+              created_at: to.end_of_day, updated_at: to.end_of_day },
+            { id: 7, path: path, author_id: 400, target_id: 0, target_type: '', action: 5,
+              created_at: to.next_day.beginning_of_day, updated_at: to.next_day.beginning_of_day }
+          ])
+        end
+
+        it 'counts the last day and nothing after it' do
+          expect(service_response.payload[:count]).to eq(3)
+        end
+      end
+
       context 'when event is marked as deleted' do
         it 'clears out user-related events' do
           # mark all events deleted
@@ -202,11 +231,11 @@ RSpec.describe Analytics::ValueStreamDashboard::ContributorCountService, :freeze
       end
     end
 
-    context 'when fetch_contributions_data_from_new_tables is disabled' do
+    context 'when Siphon does not replicate events' do
       let(:path) { "#{group.id}/" }
 
       before do
-        stub_feature_flags(fetch_contributions_data_from_new_tables: false)
+        allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(false)
 
         clickhouse_fixture(:events, [
           *events_for_user1,

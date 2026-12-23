@@ -32,7 +32,8 @@ module Vulnerabilities
           if to_state != :dismissed
             Vulnerabilities::Reads::UpsertService.new(@vulnerability,
               { state: to_state, dismissal_reason: nil },
-              projects: @project
+              projects: @project,
+              findings: Array(@vulnerability.finding)
             ).execute
           end
         end

@@ -10,7 +10,8 @@ class Groups::IssuesController < Groups::BulkUpdateController
 
   def disable_query_limit!
     # As of https://gitlab.com/gitlab-org/gitlab/-/jobs/7162705551, this was
-    # exceeding 300 queries
-    Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/390722', new_threshold: 426)
+    # exceeding 300 queries. 432 -> 433: the ProjectPolicy scheduled-for-deletion condition, see
+    # https://gitlab.com/groups/gitlab-org/-/work_items/21607.
+    Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/390722', new_threshold: 433)
   end
 end

@@ -36,12 +36,12 @@ module API
       not_found! unless Gitlab::CurrentSettings.bulk_import_enabled?
 
       authenticate!
-      set_current_organization
     end
 
     resource :bulk_imports do
       desc 'Start a group or project migration' do
-        detail 'Starts a group or project migration. To migrate a project, specify `entities[project_entity]`.'
+        detail 'Starts a group or project migration. ' \
+          'To migrate a project, set `entities[source_type]` to `project_entity`.'
         success code: 201, model: Entities::BulkImport
         consumes ['application/x-www-form-urlencoded']
         failure [
@@ -70,12 +70,16 @@ module API
             documentation: { example: "'source/full/path' not 'https://example.com/source/full/path'" }
           requires :destination_namespace,
             type: String,
-            desc: 'Destination namespace for the entity',
+            desc: 'Destination namespace for the entity. Full path of an existing group on the destination ' \
+              'instance. For `group_entity`, an empty string `""` creates a top-level group instead. ' \
+              'Personal namespaces are not supported.',
             destination_namespace_path: true,
             documentation: { example: "'destination_namespace' or 'destination/namespace'" }
           optional :destination_slug,
             type: String,
-            desc: 'Destination slug for the entity',
+            desc: 'Destination slug for the entity. GitLab uses the slug as the URL path to the entity. ' \
+              'The name of the imported entity is copied from the name of the source entity, not the slug. ' \
+              'Required unless the deprecated `destination_name` is set.',
             destination_slug_path: true,
             documentation: { example: "'destination_slug' not 'destination/slug'" }
           optional :destination_name,
@@ -98,7 +102,7 @@ module API
       end
       route_setting :authorization, permissions: :create_bulk_import, boundary_type: :instance
       post do
-        check_rate_limit!(:bulk_import, scope: current_user)
+        check_rate_limit!(:bulk_import, scope: { user: current_user })
 
         params[:entities].each do |entity|
           if entity[:destination_name]
@@ -111,7 +115,8 @@ module API
           current_user,
           params[:entities],
           params[:configuration].slice(:url, :access_token),
-          fallback_organization: Current.organization
+          fallback_organization: Current.organization,
+          request_channel: ::Gitlab::Import::RequestChannel.detect(request)
         ).execute
 
         if response.success?
@@ -135,9 +140,9 @@ module API
       params do
         use :pagination
         optional :sort, type: String, values: %w[asc desc], default: 'desc',
-          desc: 'Return GitLab Migrations sorted in created by `asc` or `desc` order.'
+          desc: 'Sort results in ascending or descending order by creation date.'
         optional :status, type: String, values: BulkImport.all_human_statuses,
-          desc: 'Return GitLab Migrations with specified status'
+          desc: 'Filter migrations by import status.'
       end
       route_setting :authorization, permissions: :read_bulk_import, boundary_type: :instance
       get do
@@ -158,9 +163,9 @@ module API
       params do
         use :pagination
         optional :sort, type: String, values: %w[asc desc], default: 'desc',
-          desc: 'Return GitLab Migrations sorted in created by `asc` or `desc` order.'
+          desc: 'Sort results in ascending or descending order by creation date.'
         optional :status, type: String, values: ::BulkImports::Entity.all_human_statuses,
-          desc: "Return all GitLab Migrations' entities with specified status"
+          desc: 'Filter entities by import status.'
       end
       route_setting :authorization, permissions: :read_bulk_import_entity, boundary_type: :instance
       get :entities do
@@ -183,7 +188,7 @@ module API
         tags %w[imports]
       end
       params do
-        requires :import_id, type: Integer, desc: "The ID of user's GitLab Migration"
+        requires :import_id, type: Integer, desc: 'ID of the GitLab Migration.'
       end
       route_setting :authorization, permissions: :read_bulk_import, boundary_type: :instance
       get ':import_id' do
@@ -202,9 +207,9 @@ module API
         tags %w[imports]
       end
       params do
-        requires :import_id, type: Integer, desc: "The ID of user's GitLab Migration"
+        requires :import_id, type: Integer, desc: 'ID of the GitLab Migration.'
         optional :status, type: String, values: ::BulkImports::Entity.all_human_statuses,
-          desc: 'Return import entities with specified status'
+          desc: 'Filter entities by import status.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_bulk_import_entity, boundary_type: :instance
@@ -223,8 +228,8 @@ module API
         tags %w[imports]
       end
       params do
-        requires :import_id, type: Integer, desc: "The ID of user's GitLab Migration"
-        requires :entity_id, type: Integer, desc: "The ID of GitLab Migration entity"
+        requires :import_id, type: Integer, desc: 'ID of the GitLab Migration.'
+        requires :entity_id, type: Integer, desc: 'ID of the GitLab Migration entity.'
       end
       route_setting :authorization, permissions: :read_bulk_import_entity, boundary_type: :instance
       get ':import_id/entities/:entity_id' do
@@ -235,6 +240,7 @@ module API
         detail 'Lists all failed import records for a group or project migration entity. This feature was ' \
           'introduced in GitLab 16.6.'
         success code: 200, model: Entities::BulkImports::EntityFailure
+        is_array true
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 404, message: 'Not found' },
@@ -243,8 +249,8 @@ module API
         tags %w[imports]
       end
       params do
-        requires :import_id, type: Integer, desc: "The ID of user's GitLab Migration"
-        requires :entity_id, type: Integer, desc: "The ID of GitLab Migration entity"
+        requires :import_id, type: Integer, desc: 'ID of the GitLab Migration.'
+        requires :entity_id, type: Integer, desc: 'ID of the GitLab Migration entity.'
       end
       route_setting :authorization, permissions: :read_bulk_import_entity_failure, boundary_type: :instance
       get ':import_id/entities/:entity_id/failures' do
@@ -252,7 +258,9 @@ module API
       end
 
       desc 'Cancel a migration' do
-        detail 'Cancels a direct transfer migration. This feature was introduced in GitLab 17.1.'
+        detail 'Cancels a direct transfer or offline transfer migration. Migrations that already finished, ' \
+          'failed, timed out, or were canceled keep their status, but any entities still running are canceled. ' \
+          'This feature was introduced in GitLab 17.1.'
         success code: 200, model: Entities::BulkImport
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -264,7 +272,7 @@ module API
       end
 
       params do
-        requires :import_id, type: Integer, desc: "The ID of user's GitLab Migration"
+        requires :import_id, type: Integer, desc: 'ID of the GitLab Migration.'
       end
       route_setting :authorization, permissions: :cancel_bulk_import, boundary_type: :instance
       post ':import_id/cancel' do
@@ -273,7 +281,12 @@ module API
         not_found! unless bulk_import
         authenticated_as_admin! unless bulk_import.user == current_user
 
-        bulk_import.cancel!
+        if bulk_import.can_cancel?
+          bulk_import.cancel!
+        else
+          # A failed or timed out import can still have entities running, so stop those.
+          bulk_import.propagate_cancel
+        end
 
         status :ok
         present bulk_import, with: Entities::BulkImport

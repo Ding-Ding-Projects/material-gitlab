@@ -29,19 +29,17 @@ RSpec.shared_examples 'a GraphQL query for listing secrets permissions' do |reso
         user: current_user, actions: %w[write read delete],
         principal: { id: member_role.id, type: 'MemberRole' }
       )
-      update_permission(
-        user: current_user, actions: %w[write read delete],
-        principal: { id: shared_resource.id, type: 'Group' }
-      )
+      create_legacy_group_policies(secrets_manager, shared_resource.id, read_value: true)
     end
 
     shared_examples 'returns secrets permissions successfully' do
-      it 'returns secrets permissions' do
+      it 'returns secrets permissions and skips leftover group policies' do
         post_graphql_query
 
         expect(response).to have_gitlab_http_status(:success)
 
         expected_actions = a_collection_containing_exactly("WRITE", "DELETE", "READ")
+        expect(graphql_data_at(query_name, :nodes).pluck('principal').pluck('type')).not_to include('GROUP')
         expect(graphql_data_at(query_name, :nodes))
           .to include(
             a_graphql_entity_for(
@@ -72,14 +70,6 @@ RSpec.shared_examples 'a GraphQL query for listing secrets permissions' do |reso
               principal: a_graphql_entity_for(
                 type: "MEMBER_ROLE",
                 id: member_role.id.to_s
-              ),
-              actions: expected_actions,
-              granted_by: a_graphql_entity_for(current_user)
-            ),
-            a_graphql_entity_for(
-              principal: a_graphql_entity_for(
-                type: "GROUP",
-                id: shared_resource.id.to_s
               ),
               actions: expected_actions,
               granted_by: a_graphql_entity_for(current_user)

@@ -2,9 +2,7 @@
 
 module Vulnerabilities
   class Export < ::SecApplicationRecord
-    include Gitlab::Utils::StrongMemoize
     include FileStoreMounter
-    include EachBatch
 
     EXPORTER_CLASS = {
       csv: VulnerabilityExports::ExportService,
@@ -32,9 +30,11 @@ module Vulnerabilities
     }
 
     attribute :report_data, ::Gitlab::Database::Type::IndifferentJsonb.new, default: -> { {} }
+    attribute :filters, ::Gitlab::Database::Type::IndifferentJsonb.new, default: -> { {} }
 
     # rubocop:disable Database/JsonbSizeLimit -- exports are ephemeral
     validates :report_data, json_schema: { filename: 'vulnerabilities_export' }
+    validates :filters, json_schema: { filename: 'vulnerability_export_filters' }
     # rubocop:enable Database/JsonbSizeLimit
     validates :status, presence: true
     validates :format, presence: true
@@ -81,7 +81,7 @@ module Vulnerabilities
     end
 
     def exportable
-      project || group || author.security_dashboard
+      project || group || InstanceSecurityDashboard.new(author)
     end
 
     def exportable=(value)

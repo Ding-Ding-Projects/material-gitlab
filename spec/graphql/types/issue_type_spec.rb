@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be_with_reload(:project) { create(:project, :public) }
   let_it_be(:user) { create(:user) }
 
@@ -19,7 +21,7 @@ RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
   specify { expect(described_class.interfaces).to include(Types::CurrentUserTodos) }
 
   it 'has specific fields' do
-    fields = %i[id iid title description state reference author assignees updated_by participants labels milestone due_date
+    fields = %i[id iid title lock_version description state reference author assignees updated_by participants labels milestone due_date start_date
       confidential hidden discussion_locked upvotes downvotes merge_requests_count user_notes_count user_discussions_count web_path web_url relative_position
       emails_disabled emails_enabled subscribed time_estimate total_time_spent human_time_estimate human_total_time_spent closed_at created_at updated_at task_completion_status
       design_collection alert_management_alert alert_management_alerts severity current_user_todos moved moved_to
@@ -89,7 +91,7 @@ RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
       )
     end
 
-    context 'query issue notes' do
+    context 'when querying issue notes' do
       subject { GitlabSchema.execute(query, context: { current_user: current_user }).as_json }
 
       shared_examples_for 'does not include private notes' do
@@ -155,11 +157,11 @@ RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
       )
     end
 
-    subject { GitlabSchema.execute(query, context: { current_user: admin }).as_json }
+    subject(:result) { GitlabSchema.execute(query, context: { current_user: admin }).as_json }
 
     context 'when issue is hidden' do
       it 'returns `true`' do
-        expect(subject.dig('data', 'project', 'issue', 'hidden')).to eq(true)
+        expect(result.dig('data', 'project', 'issue', 'hidden')).to be(true)
       end
     end
 
@@ -167,7 +169,7 @@ RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
       let(:issue) { visible_issue }
 
       it 'returns `false`' do
-        expect(subject.dig('data', 'project', 'issue', 'hidden')).to eq(false)
+        expect(result.dig('data', 'project', 'issue', 'hidden')).to be(false)
       end
     end
   end
@@ -223,7 +225,7 @@ RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
 
     subject(:status) { execute.dig('data', 'project', 'issue', 'escalationStatus') }
 
-    it { is_expected.to be_nil }
+    it { expect(status).to be_nil }
 
     context 'for an incident' do
       before do
@@ -232,12 +234,92 @@ RSpec.describe GitlabSchema.types['Issue'], feature_category: :team_planning do
         )
       end
 
-      it { is_expected.to be_nil }
+      it { expect(status).to be_nil }
 
       context 'with an escalation status record' do
         let!(:escalation_status) { create(:incident_management_issuable_escalation_status, issue: issue) }
 
-        it { is_expected.to eq(escalation_status.status_name.to_s.upcase) }
+        it { expect(status).to eq(escalation_status.status_name.to_s.upcase) }
+      end
+    end
+  end
+
+  describe 'relative_position' do
+    let_it_be(:issue) { create(:issue, project: project, relative_position: 100) }
+
+    let(:query) do
+      %(
+        query {
+          project(fullPath: "#{project.full_path}") {
+            issue(iid: "#{issue.iid}") {
+              relativePosition
+            }
+          }
+        }
+      )
+    end
+
+    subject(:result) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+
+    where(:position, :expected) do
+      nil                            | nil
+      100                            | 100
+      GraphQL::Types::Int::MAX       | GraphQL::Types::Int::MAX
+      GraphQL::Types::Int::MIN       | GraphQL::Types::Int::MIN
+      (GraphQL::Types::Int::MAX + 1) | nil
+      (GraphQL::Types::Int::MIN - 1) | nil
+    end
+
+    with_them do
+      before do
+        WorkItems::Position.where(work_item_id: issue.id).update_all(relative_position: position)
+      end
+
+      it 'returns the position when it fits in an Int, otherwise nil without failing the query' do
+        expect(result['errors']).to be_nil
+        expect(result.dig('data', 'project', 'issue', 'relativePosition')).to eq(expected)
+      end
+    end
+  end
+
+  describe '.authorization_scopes' do
+    it 'includes :ai_workflows' do
+      expect(described_class.authorization_scopes).to include(:ai_workflows)
+    end
+  end
+
+  describe 'fields with :ai_workflows scope' do
+    it 'is limited to the expected fields, so a new interface cannot widen the exposure unnoticed' do
+      exposed = described_class.fields.select { |_, field| field.scopes.include?(:ai_workflows) }.keys
+
+      expect(exposed).to match_array(%w[id iid state severity reference webPath webUrl])
+    end
+
+    describe 'currentUserTodos' do
+      let(:interface_field) { Types::CurrentUserTodos.fields['currentUserTodos'] }
+      let(:field) { described_class.fields['currentUserTodos'] }
+
+      def argument_definition(argument)
+        [argument.type.to_type_signature, argument.description, argument.deprecation_reason]
+      end
+
+      it 'matches the Types::CurrentUserTodos definition apart from the scopes' do
+        expect(field.type.to_type_signature).to eq(interface_field.type.to_type_signature)
+        expect(field.description).to eq(interface_field.description)
+        expect(field.deprecation_reason).to eq(interface_field.deprecation_reason)
+        expect(field.arguments.transform_values { |a| argument_definition(a) })
+          .to eq(interface_field.arguments.transform_values { |a| argument_definition(a) })
+      end
+
+      it 'drops only :ai_workflows from the scopes of the interface field' do
+        expect(field.scopes).to match_array(interface_field.scopes - [:ai_workflows])
+      end
+    end
+
+    %w[title titleHtml description descriptionHtml author assignees labels milestone confidential
+      escalationStatus alertManagementAlert alertManagementAlerts timelogs participants currentUserTodos].each do |field_name|
+      it "does not include :ai_workflows scope for the #{field_name} field" do
+        expect(described_class.fields[field_name].scopes).not_to include(:ai_workflows)
       end
     end
   end

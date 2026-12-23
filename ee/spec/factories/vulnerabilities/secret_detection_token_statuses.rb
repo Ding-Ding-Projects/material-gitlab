@@ -2,7 +2,7 @@
 
 FactoryBot.define do
   factory :finding_token_status, class: 'Vulnerabilities::FindingTokenStatus' do
-    association :finding, factory: :vulnerabilities_finding, strategy: :create
+    finding { association(:vulnerabilities_finding, **@overrides.slice(:project).compact, strategy: :create) }
 
     vulnerability_occurrence_id { finding.id }
     last_verified_at { Time.current }
@@ -10,7 +10,11 @@ FactoryBot.define do
     status { :active }
 
     trait :with_secret_detection_finding do
-      association :finding, factory: [:vulnerabilities_finding, :with_secret_detection], strategy: :create
+      finding do
+        association(
+          :vulnerabilities_finding, :with_secret_detection, **@overrides.slice(:project).compact, strategy: :create
+        )
+      end
     end
 
     trait :inactive do

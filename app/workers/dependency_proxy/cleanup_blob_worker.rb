@@ -4,7 +4,6 @@ module DependencyProxy
   class CleanupBlobWorker
     include ApplicationWorker
     include ::Packages::CleanupArtifactWorker
-    include Gitlab::Utils::StrongMemoize
 
     data_consistency :sticky
 

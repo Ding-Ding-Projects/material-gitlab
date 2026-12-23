@@ -6,7 +6,7 @@ const mockProjects = [
     path: 'security-reports-example',
     fullPath: 'flightjs/security-reports-example',
     avatarUrl: null,
-    webUrl: 'http://gdk.test:3000/flightjs/security-reports-example',
+    webPath: '/flightjs/security-reports-example',
     updatedAt: '2025-01-01T09:55:10Z',
     secretPushProtectionEnabled: false,
     containerScanningForRegistryEnabled: false,
@@ -39,7 +39,7 @@ const mockProjects = [
     path: 'Flight',
     fullPath: 'flightjs/Flight',
     avatarUrl: null,
-    webUrl: 'http://gdk.test:3000/flightjs/Flight',
+    webPath: '/flightjs/Flight',
     updatedAt: '2025-01-01T09:55:10Z',
     secretPushProtectionEnabled: false,
     containerScanningForRegistryEnabled: false,
@@ -84,11 +84,19 @@ const mockSubgroups = [
     path: 'test-subgroup',
     fullPath: 'flightjs/test-subgroup',
     avatarUrl: '/avatar.png',
-    webUrl: 'http://gdk.test:3000/groups/flightjs/test-subgroup',
+    webPath: '/groups/flightjs/test-subgroup',
     updatedAt: '2025-01-01T09:55:10Z',
+    triageAndRemediationCoverageCounters: {
+      __typename: 'TriageAndRemediationCoverageCounters',
+      enabledCount: 1,
+      needsAttentionCount: 0,
+      notEnabledCount: 0,
+      flowMissingCount: 0,
+    },
     analyzerStatuses: [
       {
         __typename: 'AnalyzerGroupStatusType',
+        totalProjectsCount: 1,
         success: 0,
         failure: 1,
         stale: 2,
@@ -98,6 +106,7 @@ const mockSubgroups = [
       },
       {
         __typename: 'AnalyzerGroupStatusType',
+        totalProjectsCount: 1,
         success: 0,
         failure: 1,
         stale: 2,
@@ -107,6 +116,7 @@ const mockSubgroups = [
       },
       {
         __typename: 'AnalyzerGroupStatusType',
+        totalProjectsCount: 1,
         success: 1,
         failure: 0,
         stale: 2,
@@ -116,6 +126,7 @@ const mockSubgroups = [
       },
       {
         __typename: 'AnalyzerGroupStatusType',
+        totalProjectsCount: 1,
         success: 1,
         failure: 0,
         stale: 2,
@@ -125,6 +136,7 @@ const mockSubgroups = [
       },
       {
         __typename: 'AnalyzerGroupStatusType',
+        totalProjectsCount: 1,
         success: 1,
         failure: 0,
         stale: 2,
@@ -134,6 +146,7 @@ const mockSubgroups = [
       },
       {
         __typename: 'AnalyzerGroupStatusType',
+        totalProjectsCount: 1,
         success: 4,
         failure: 0,
         stale: 2,
@@ -143,6 +156,7 @@ const mockSubgroups = [
       },
       {
         __typename: 'AnalyzerGroupStatusType',
+        totalProjectsCount: 1,
         success: 4,
         failure: 0,
         stale: 2,
@@ -163,7 +177,7 @@ const mockSubgroups = [
   },
 ];
 
-export const subgroupsAndProjects = {
+export const subgroupsSecurityDetails = {
   data: {
     group: {
       id: 'gid://gitlab/Group/33',
@@ -172,15 +186,6 @@ export const subgroupsAndProjects = {
       avatarUrl: null,
       descendantGroups: {
         nodes: mockSubgroups,
-        pageInfo: {
-          hasNextPage: false,
-          hasPreviousPage: false,
-          startCursor: null,
-          endCursor: null,
-        },
-      },
-      projects: {
-        nodes: mockProjects,
         pageInfo: {
           hasNextPage: false,
           hasPreviousPage: false,
@@ -309,4 +314,56 @@ export const mockVulnerabilityFilter = {
 export const mockAttributeFilter = {
   operator: 'IS_NOT_ONE_OF',
   attributes: ['gid://gitlab/Security::Attribute/3', 'gid://gitlab/Security::Attribute/4'],
+};
+
+export const groupToolCoverageResponse = {
+  data: {
+    group: {
+      __typename: 'Group',
+      id: 'gid://gitlab/Group/1',
+      descendantGroups: {
+        __typename: 'GroupConnection',
+        count: 3,
+      },
+      analyzerStatuses: [
+        {
+          __typename: 'AnalyzerGroupStatusType',
+          analyzerType: 'SAST',
+          success: 700,
+          failure: 200,
+          stale: 300,
+          notConfigured: 100,
+          totalProjectsCount: 1520,
+          updatedAt: '2026-08-20T10:00:00Z',
+        },
+        {
+          __typename: 'AnalyzerGroupStatusType',
+          analyzerType: 'DAST',
+          success: 88,
+          failure: 99,
+          stale: 6,
+          notConfigured: 27,
+          totalProjectsCount: 1520,
+          updatedAt: '2026-08-21T10:00:00Z',
+        },
+      ],
+    },
+  },
+};
+
+export const groupSecurityPostureCountersResponse = {
+  data: {
+    group: {
+      __typename: 'Group',
+      id: 'gid://gitlab/Group/1',
+      securityPostureCounters: {
+        __typename: 'SecurityPostureCounters',
+        total: 1520,
+        withScanners: 1386,
+        withFailures: 316,
+        withStale: 215,
+        withTriageCoverage: 0,
+      },
+    },
+  },
 };

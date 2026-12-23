@@ -293,4 +293,36 @@ RSpec.describe API::AwardEmoji, feature_category: :portfolio_management do
       end
     end
   end
+
+  describe 'when authenticated with a token that has the ai_workflows scope' do
+    context 'on an epic' do
+      it_behaves_like 'read-only award emoji access for the ai_workflows scope' do
+        let(:awardable) { epic }
+        let(:request_path) { "/groups/#{group.id}/epics/#{epic.iid}/award_emoji" }
+      end
+    end
+
+    context 'on an epic note' do
+      it_behaves_like 'read-only award emoji access for the ai_workflows scope' do
+        let(:awardable) { note }
+        let!(:award_emoji) { create(:award_emoji, awardable: note, name: 'rocket') }
+        let(:request_path) { "/groups/#{group.id}/epics/#{epic.iid}/notes/#{note.id}/award_emoji" }
+      end
+    end
+
+    context 'when the user cannot read the epic' do
+      # The shared group is public, so a non-member needs a private group to be denied.
+      let_it_be(:private_group) { create(:group, :private) }
+      let_it_be(:private_epic) { create(:epic, group: private_group) }
+
+      let(:oauth_token) { create(:oauth_access_token, user: create(:user), scopes: [:ai_workflows]) }
+
+      it 'returns 404' do
+        get api("/groups/#{private_group.id}/epics/#{private_epic.iid}/award_emoji",
+          oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+  end
 end

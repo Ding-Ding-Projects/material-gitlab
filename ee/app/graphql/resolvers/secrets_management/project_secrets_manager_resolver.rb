@@ -17,7 +17,7 @@ module Resolvers
 
       def resolve(project_path:)
         project = authorized_find!(project_path: project_path)
-        sm = project.secrets_manager
+        sm = project.secrets_manager&.refreshed_after_activation
         return sm if sm
 
         # SM row may have been deleted while OpenBao cleanup is still

@@ -1,5 +1,5 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { __ } from '~/locale';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import apolloProvider from 'ee/usage_quotas/shared/provider';
 import { isNumeric } from '~/lib/utils/number_utils';
 import { createAsyncTabContentWrapper } from '~/usage_quotas/components/async_tab_content_wrapper';
@@ -53,7 +53,9 @@ export const getPipelineTabMetadata = ({ includeEl = false } = {}) => {
   if (!el) return false;
 
   const PipelineUsageApp = () => {
-    const component = import(/* webpackChunkName: 'uq_pipelines' */ './components/app.vue');
+    const component = import(
+      /* webpackChunkName: 'uq_pipelines' */ './components/pipeline_usage_app.vue'
+    );
     return createAsyncTabContentWrapper(component);
   };
 

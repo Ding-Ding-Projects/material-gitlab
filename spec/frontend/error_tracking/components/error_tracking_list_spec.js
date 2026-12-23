@@ -170,8 +170,10 @@ describe('ErrorTrackingList', () => {
     });
 
     it('each error in the list should have an action button set', () => {
-      findErrorListRows().wrappers.forEach((row) => {
-        expect(row.findComponent(ErrorTrackingActions).exists()).toBe(true);
+      findErrorListRows().wrappers.forEach((row, index) => {
+        expect(row.findComponent(ErrorTrackingActions).props('detailsPath')).toBe(
+          `/error_tracking/${errorsList[index].id}/details`,
+        );
       });
     });
 
@@ -442,18 +444,27 @@ describe('ErrorTrackingList', () => {
     describe('clear', () => {
       const clearRecentButton = () => wrapper.findComponent({ ref: 'clearRecentSearches' });
 
-      it('is hidden when list empty', () => {
-        store.state.list.recentSearches = [];
+      describe('when list empty', () => {
+        beforeEach(() => {
+          store.state.list.recentSearches = [];
+        });
 
-        expect(clearRecentButton().exists()).toBe(false);
+        it('is hidden', () => {
+          expect(clearRecentButton().exists()).toBe(false);
+        });
       });
 
-      it('is visible when list has items', async () => {
-        store.state.list.recentSearches = ['some', 'searches'];
+      describe('when list has items', () => {
+        beforeEach(async () => {
+          store.state.list.recentSearches = ['some', 'searches'];
 
-        await nextTick();
-        expect(clearRecentButton().exists()).toBe(true);
-        expect(clearRecentButton().text()).toBe('Clear recent searches');
+          await nextTick();
+        });
+
+        it('is visible', () => {
+          expect(clearRecentButton().exists()).toBe(true);
+          expect(clearRecentButton().text()).toBe('Clear recent searches');
+        });
       });
 
       it('clears items on click', async () => {

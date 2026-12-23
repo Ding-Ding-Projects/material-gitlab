@@ -8,6 +8,14 @@ module Types
 
     authorize :read_custom_attribute
 
+    authorize_granular_token permissions: :read_custom_attribute,
+      boundaries: [
+        { boundary: :project, boundary_type: :project },
+        { boundary: :group, boundary_type: :group },
+        { boundary: :instance, boundary_type: :instance }
+      ],
+      assignable_when: [:admin]
+
     field :key, GraphQL::Types::String,
       null: false,
       description: 'Key of the custom attribute.'

@@ -91,50 +91,6 @@
         "description": "Number of Achievement Uploads verified on the secondary",
         "type": "number"
       },
-      "ai_vectorizable_file_uploads_checksum_failed_count": {
-        "description": "Number of AI Vectorizable File Uploads failed to checksum on primary",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_checksum_total_count": {
-        "description": "Number of AI Vectorizable File Uploads available to checksum on primary",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_checksummed_count": {
-        "description": "Number of AI Vectorizable File Uploads checksummed on the primary",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_count": {
-        "description": "Number of AI Vectorizable File Uploads on the primary",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_failed_count": {
-        "description": "Number of AI Vectorizable File Uploads failed on secondary",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_oldest_unsynced_time": {
-        "description": "Timestamp of the oldest out of sync AI Vectorizable File Uploads on secondary",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_registry_count": {
-        "description": "Number of AI Vectorizable File Uploads synced to sync on secondary",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_synced_count": {
-        "description": "Number of AI Vectorizable File Uploads in the registry",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_verification_failed_count": {
-        "description": "Number of AI Vectorizable File Uploads failed to verify on secondary",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_verification_total_count": {
-        "description": "Number of AI Vectorizable File Uploads available to verify on secondary",
-        "type": "number"
-      },
-      "ai_vectorizable_file_uploads_verified_count": {
-        "description": "Number of AI Vectorizable File Uploads verified on the secondary",
-        "type": "number"
-      },
       "alert_management_metric_image_uploads_checksum_failed_count": {
         "description": "Number of Alert Management Metric Image Uploads failed to checksum on primary",
         "type": "number"
@@ -621,6 +577,50 @@
       },
       "design_management_repositories_verified_count": {
         "description": "Number of Design Management Repositories verified on the secondary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_checksum_failed_count": {
+        "description": "Number of Duo Workflows Session Files failed to checksum on primary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_checksum_total_count": {
+        "description": "Number of Duo Workflows Session Files available to checksum on primary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_checksummed_count": {
+        "description": "Number of Duo Workflows Session Files checksummed on the primary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_count": {
+        "description": "Number of Duo Workflows Session Files on the primary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_failed_count": {
+        "description": "Number of Duo Workflows Session Files failed on secondary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_oldest_unsynced_time": {
+        "description": "Timestamp of the oldest out of sync Duo Workflows Session Files on secondary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_registry_count": {
+        "description": "Number of Duo Workflows Session Files synced to sync on secondary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_synced_count": {
+        "description": "Number of Duo Workflows Session Files in the registry",
+        "type": "number"
+      },
+      "duo_workflows_session_files_verification_failed_count": {
+        "description": "Number of Duo Workflows Session Files failed to verify on secondary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_verification_total_count": {
+        "description": "Number of Duo Workflows Session Files available to verify on secondary",
+        "type": "number"
+      },
+      "duo_workflows_session_files_verified_count": {
+        "description": "Number of Duo Workflows Session Files verified on the secondary",
         "type": "number"
       },
       "git_fetch_event_count_weekly": {

@@ -36,7 +36,7 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
 
   shared_examples 'zoekt search results' do |result_count|
     it 'displays the expected search results with the correct UI elements' do
-      expect(page).to have_selector('.file-content .blob-content', count: result_count, wait: 60)
+      expect(page).to have_css('.file-content .blob-content', count: result_count, wait: 60)
       expect(page).to have_link(_('Exact code search (powered by Zoekt)'),
         href: help_page_path('user/search/exact_code_search.md'))
       expect(page).to have_button(_('Copy file path'))
@@ -82,7 +82,7 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
     end
 
     it 'excludes archived projects by default' do
-      expect(page).to have_selector('.file-content .blob-content', count: 3, wait: 60)
+      expect(page).to have_css('.file-content .blob-content', count: 3, wait: 60)
     end
 
     context 'when including archived projects' do
@@ -92,7 +92,7 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
       end
 
       it 'includes archived projects in search results' do
-        expect(page).to have_selector('.file-content .blob-content', count: 4, wait: 60)
+        expect(page).to have_css('.file-content .blob-content', count: 4, wait: 60)
       end
     end
   end
@@ -103,7 +103,7 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
     end
 
     it 'includes forks by default' do
-      expect(page).to have_selector('.file-content .blob-content', count: 3, wait: 60)
+      expect(page).to have_css('.file-content .blob-content', count: 3, wait: 60)
     end
 
     context 'when excluding forks' do
@@ -113,7 +113,7 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
       end
 
       it 'excludes forked projects from search results' do
-        expect(page).to have_selector('.file-content .blob-content', count: 2, wait: 60)
+        expect(page).to have_css('.file-content .blob-content', count: 2, wait: 60)
       end
     end
   end
@@ -126,10 +126,10 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
     end
 
     it 'returns results from multiple projects in the group' do
-      expect(page).to have_selector('.file-content .blob-content', count: 2, wait: 60)
+      expect(page).to have_css('.file-content .blob-content', count: 2, wait: 60)
       expect(page).to have_content(project1.full_path)
       expect(page).to have_content(project2.full_path)
-      expect(page).not_to have_content(project3.full_path)
+      expect(page).to have_no_content(project3.full_path)
     end
   end
 
@@ -139,8 +139,8 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
     end
 
     it 'returns only results from the selected group' do
-      expect(page).to have_selector('.file-content .blob-content', count: 3, wait: 60)
-      expect(page).not_to have_content(project3.full_path)
+      expect(page).to have_css('.file-content .blob-content', count: 3, wait: 60)
+      expect(page).to have_no_content(project3.full_path)
     end
 
     context 'when switching to a different group' do
@@ -150,10 +150,10 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
       end
 
       it 'returns only results from the new group' do
-        expect(page).to have_selector('.file-content .blob-content', count: 1, wait: 60)
+        expect(page).to have_css('.file-content .blob-content', count: 1, wait: 60)
         expect(page).to have_content(project3.full_path)
-        expect(page).not_to have_content(project1.full_path)
-        expect(page).not_to have_content(project2.full_path)
+        expect(page).to have_no_content(project1.full_path)
+        expect(page).to have_no_content(project2.full_path)
       end
     end
   end
@@ -167,7 +167,7 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
     it 'does not show any search result' do
       submit_search('username_regex')
 
-      expect(page).not_to have_selector('.file-content .blob-content')
+      expect(page).to have_no_css('.file-content .blob-content')
     end
   end
 
@@ -178,9 +178,9 @@ RSpec.describe 'Zoekt search', :js, :disable_rate_limiter, :zoekt_settings_enabl
     end
 
     it 'searches only within the passed projects' do
-      expect(page).to have_selector('.file-content .blob-content', count: 1, wait: 60)
+      expect(page).to have_css('.file-content .blob-content', count: 1, wait: 60)
       expect(page).to have_content(project1.full_path)
-      expect(page).not_to have_content(project2.full_path)
+      expect(page).to have_no_content(project2.full_path)
     end
   end
 

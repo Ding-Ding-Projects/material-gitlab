@@ -1,4 +1,9 @@
 import { DocAttrStep } from '@tiptap/pm/transform';
+import { isIframeSrcAllowed } from '~/behaviors/markdown/render_iframe';
+
+export const COLLABORATION_SYNC_TIMEOUT_MS = 10000;
+
+const SYNC_TIMEOUT_ERROR = 'Timed out waiting for the collaborative session to sync';
 
 /* eslint-disable no-underscore-dangle */
 export class ContentEditor {
@@ -10,8 +15,10 @@ export class ContentEditor {
     eventHub,
     drawioEnabled,
     supportsTableOfContents,
+    iframeEnabled,
     codeSuggestionsConfig,
     autocompleteHelper,
+    collaborationProvider = null,
   }) {
     this._tiptapEditor = tiptapEditor;
     this._serializer = serializer;
@@ -19,10 +26,12 @@ export class ContentEditor {
     this._eventHub = eventHub;
     this._assetResolver = assetResolver;
     this._autocompleteHelper = autocompleteHelper;
+    this._collaborationProvider = collaborationProvider;
 
     this.codeSuggestionsConfig = codeSuggestionsConfig;
     this.drawioEnabled = drawioEnabled;
     this.supportsTableOfContents = supportsTableOfContents;
+    this.iframeEnabled = iframeEnabled;
   }
 
   /**
@@ -42,6 +51,10 @@ export class ContentEditor {
 
   get editable() {
     return this.tiptapEditor.isEditable;
+  }
+
+  get isCollaborative() {
+    return Boolean(this._collaborationProvider);
   }
 
   dispose() {
@@ -65,8 +78,10 @@ export class ContentEditor {
     return this._assetResolver.resolveUrl(canonicalSrc);
   }
 
-  resolveIframeSrc(canonicalSrc) {
-    return this._assetResolver.resolveIframeSrc(canonicalSrc);
+  async resolveEmbed(canonicalSrc) {
+    const { src, providerId } = await this._assetResolver.resolveIframeSrc(canonicalSrc);
+
+    return isIframeSrcAllowed(src, providerId) ? { src, providerId } : null;
   }
 
   resolveReference(originalText) {
@@ -91,8 +106,50 @@ export class ContentEditor {
     this._autocompleteHelper.updateDataSources(dataSources);
   }
 
-  async setSerializedContent(serializedContent) {
+  updateThreadParticipants(usernames) {
+    this._autocompleteHelper.threadParticipants = usernames;
+  }
+
+  async _whenSyncedOrTimeout() {
+    let timeoutId;
+
+    const timeout = new Promise((_resolve, reject) => {
+      timeoutId = setTimeout(
+        () => reject(new Error(SYNC_TIMEOUT_ERROR)),
+        COLLABORATION_SYNC_TIMEOUT_MS,
+      );
+    });
+
+    try {
+      return await Promise.race([this._collaborationProvider.whenSynced, timeout]);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
+  async setSerializedContent(serializedContent, { addToHistory = false } = {}) {
     const { _tiptapEditor: editor } = this;
+
+    if (this._collaborationProvider) {
+      const { seed } = await this._whenSyncedOrTimeout();
+
+      // Every other client receives the document through the CRDT.
+      if (!seed) return;
+
+      await this._collaborationProvider.seed(async () => {
+        const { document } = await this.deserialize(serializedContent);
+
+        if (document) {
+          editor
+            .chain()
+            .setMeta('addToHistory', addToHistory)
+            .setContent(document.toJSON(), false)
+            .run();
+        }
+      });
+
+      return;
+    }
 
     const { document } = await this.deserialize(serializedContent);
     const { doc } = editor.state;
@@ -102,7 +159,7 @@ export class ContentEditor {
       for (const [key, value] of Object.entries(document.attrs)) {
         tr = tr.step(new DocAttrStep(key, value));
       }
-      editor.view.dispatch(tr.setMeta('preventUpdate', true));
+      editor.view.dispatch(tr.setMeta('preventUpdate', true).setMeta('addToHistory', addToHistory));
     }
   }
 

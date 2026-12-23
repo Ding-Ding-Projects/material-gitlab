@@ -127,7 +127,9 @@ RSpec.describe Gitlab::Database::DeduplicateCiTags, :aggregate_failures, feature
   private
 
   def create_runner
-    connection.select_value("INSERT INTO ci_runners (runner_type) VALUES (#{project_id}) RETURNING id")
+    connection.select_value(<<~SQL)
+      INSERT INTO ci_runners (runner_type, uuid) VALUES (#{project_id}, gen_random_uuid_v7()) RETURNING id
+    SQL
   end
 
   def create_build

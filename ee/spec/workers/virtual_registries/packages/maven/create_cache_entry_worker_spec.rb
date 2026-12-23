@@ -9,6 +9,7 @@ RSpec.describe VirtualRegistries::Packages::Maven::CreateCacheEntryWorker, featu
   let(:path) { 'maven/package-name.pom' }
   let(:upstream_resource_url) { upstream.url_for(path) }
   let(:etag) { 'W/"51f828b51a27ae904e020f679d8f8ce0"' }
+  let(:last_modified) { 'Fri, 02 Jan 2026 00:00:00 GMT' }
   let(:content_type) { 'application/octet-stream' }
   let(:mock_response) do
     {
@@ -16,6 +17,7 @@ RSpec.describe VirtualRegistries::Packages::Maven::CreateCacheEntryWorker, featu
       body: 'file-content',
       headers: {
         'etag' => etag,
+        'last-modified' => last_modified,
         'content-type' => content_type
       }
     }
@@ -55,6 +57,7 @@ RSpec.describe VirtualRegistries::Packages::Maven::CreateCacheEntryWorker, featu
               path: path,
               file: be_an(UploadedFile).and(have_attributes(expected_file_attrs)),
               etag: etag,
+              last_modified: last_modified,
               content_type: content_type,
               skip_permission_check: true
             }
@@ -71,6 +74,7 @@ RSpec.describe VirtualRegistries::Packages::Maven::CreateCacheEntryWorker, featu
               path: path,
               file: be_an(UploadedFile).and(have_attributes(md5: nil)),
               etag: etag,
+              last_modified: last_modified,
               content_type: content_type,
               skip_permission_check: true
             }
@@ -147,6 +151,14 @@ RSpec.describe VirtualRegistries::Packages::Maven::CreateCacheEntryWorker, featu
 
             perform
           end
+        end
+      end
+
+      context 'when upstream returns an empty body' do
+        let(:mock_response) { super().merge(body: '') }
+
+        it 'does not create a cache entry' do
+          expect { perform }.not_to change { upstream.cache_entries.count }
         end
       end
 

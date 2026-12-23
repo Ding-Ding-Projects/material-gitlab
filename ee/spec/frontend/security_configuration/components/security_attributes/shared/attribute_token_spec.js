@@ -1,4 +1,9 @@
-import { GlFilteredSearchSuggestion, GlFilteredSearchToken, GlIcon } from '@gitlab/ui';
+import {
+  GlFilteredSearchSuggestion,
+  GlFilteredSearchToken,
+  GlIcon,
+  GlLoadingIcon,
+} from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { OPERATOR_IS, OPERATOR_OR } from '~/vue_shared/components/filtered_search_bar/constants';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -22,6 +27,7 @@ describe('Security attribute token', () => {
     value = { operator: OPERATOR_IS },
     active = true,
     config = {},
+    attrs = {},
   } = {}) => {
     wrapper = shallowMountExtended(AttributeToken, {
       propsData: {
@@ -32,11 +38,13 @@ describe('Security attribute token', () => {
         value,
         active,
       },
+      attrs,
       stubs: {
         GlFilteredSearchToken: stubComponent(GlFilteredSearchToken, {
           template: `
           <div>
             <slot name="view-token"></slot>
+            <slot name="view"></slot>
             <slot name="suggestions"></slot>
           </div>
         `,
@@ -44,6 +52,45 @@ describe('Security attribute token', () => {
       },
     });
   };
+
+  describe('while the attribute options are loading', () => {
+    const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
+
+    beforeEach(() => {
+      createComponent({
+        config: { isPlaceholder: true, attributeOptions: [{ id: '10' }] },
+        value: { operator: OPERATOR_OR, data: ['10'] },
+        active: false,
+        // The bar forwards its own `view-only`; on Vue 3 it must not override the placeholder.
+        attrs: { 'view-only': false },
+      });
+    });
+
+    it('renders a loading icon in place of the selected attributes', () => {
+      expect(findLoadingIcon().exists()).toBe(true);
+    });
+
+    it('renders the token view-only so it cannot be edited or removed', () => {
+      expect(findSearchToken().props('viewOnly')).toBe(true);
+    });
+
+    it('renders the selected attributes once the options arrive', async () => {
+      await wrapper.setProps({ config: mockConfig });
+
+      expect(findLoadingIcon().exists()).toBe(false);
+      expect(findSearchToken().props('viewOnly')).toBe(false);
+    });
+  });
+
+  describe('when the filtered search is view-only', () => {
+    beforeEach(() => {
+      createComponent({ attrs: { 'view-only': true } });
+    });
+
+    it('renders the token view-only', () => {
+      expect(findSearchToken().props('viewOnly')).toBe(true);
+    });
+  });
 
   describe('attribute options', () => {
     beforeEach(() => createComponent());
@@ -66,10 +113,14 @@ describe('Security attribute token', () => {
       expect(suggestionText).toEqual(['Business Critical', 'Mission Critical']);
     });
 
-    it('shows all options when the input is empty', () => {
-      createComponent({ value: { operator: OPERATOR_IS, data: '' } });
+    describe('when the input is empty', () => {
+      beforeEach(() => {
+        createComponent({ value: { operator: OPERATOR_IS, data: '' } });
+      });
 
-      expect(findSearchSuggestions()).toHaveLength(expectedAttributeOptions.length);
+      it('shows all options', () => {
+        expect(findSearchSuggestions()).toHaveLength(expectedAttributeOptions.length);
+      });
     });
 
     it('does not treat the selected array as a search term', () => {
@@ -78,16 +129,24 @@ describe('Security attribute token', () => {
       expect(findSearchSuggestions()).toHaveLength(expectedAttributeOptions.length);
     });
 
-    it('ignores typed text when the token is inactive', () => {
-      createComponent({ value: { operator: OPERATOR_IS, data: 'critical' }, active: false });
+    describe('when the token is inactive', () => {
+      beforeEach(() => {
+        createComponent({ value: { operator: OPERATOR_IS, data: 'critical' }, active: false });
+      });
 
-      expect(findSearchSuggestions()).toHaveLength(expectedAttributeOptions.length);
+      it('ignores typed text', () => {
+        expect(findSearchSuggestions()).toHaveLength(expectedAttributeOptions.length);
+      });
     });
 
-    it('shows no options when the search term matches nothing', () => {
-      createComponent({ value: { operator: OPERATOR_IS, data: 'zzz-no-match' } });
+    describe('when the search term matches nothing', () => {
+      beforeEach(() => {
+        createComponent({ value: { operator: OPERATOR_IS, data: 'zzz-no-match' } });
+      });
 
-      expect(findSearchSuggestions()).toHaveLength(0);
+      it('shows no options', () => {
+        expect(findSearchSuggestions()).toHaveLength(0);
+      });
     });
   });
 

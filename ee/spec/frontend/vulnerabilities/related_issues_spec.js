@@ -27,7 +27,6 @@ describe('Vulnerability related issues component', () => {
     projectPath: 'project/path',
     helpPath: 'help/path',
     canModifyRelatedIssues: true,
-    hasErrors: false,
   };
 
   const vulnerabilityId = 5131;
@@ -36,10 +35,9 @@ describe('Vulnerability related issues component', () => {
   const issue1 = { id: 3, vulnerabilityLinkId: 987 };
   const issue2 = { id: 25, vulnerabilityLinkId: 876 };
 
-  const createWrapper = ({ data = {}, provide = {}, stubs = {} } = {}) => {
+  const createWrapper = ({ provide = {}, stubs = {} } = {}) => {
     wrapper = shallowMount(RelatedIssues, {
       propsData,
-      data: () => data,
       provide: {
         vulnerabilityId,
         projectFingerprint,
@@ -51,11 +49,6 @@ describe('Vulnerability related issues component', () => {
         ...stubs,
       },
     });
-    // Need this special check because RelatedIssues creates the store and uses its state in the data function, so we
-    // need to set the state of the store, not replace the state property.
-    if (data.state) {
-      wrapper.vm.store.state = data.state;
-    }
   };
 
   const relatedIssuesBlock = () => wrapper.findComponent(RelatedIssuesBlock);
@@ -67,30 +60,28 @@ describe('Vulnerability related issues component', () => {
     mockAxios.reset();
   });
 
-  it('passes the expected props to the RelatedIssuesBlock component', () => {
+  it('passes the expected props to the RelatedIssuesBlock component', async () => {
     window.gl = { GfmAutoComplete: { dataSources: {} } };
-    const data = {
-      isFetching: true,
-      isSubmitting: true,
-      isFormVisible: true,
-      inputValue: 'input value',
-      state: {
-        relatedIssues: [{}, {}, {}],
-        pendingReferences: ['#1', '#2', '#3'],
-      },
-    };
+    mockAxios.onGet(propsData.endpoint).replyOnce(HTTP_STATUS_OK, [issue1, issue2]);
+    createWrapper();
+    await axios.waitForAll();
 
-    createWrapper({ data });
+    blockEmit('show-form');
+    blockEmit('add-issuable-form-input', {
+      untouchedRawReferences: ['#1', '#2'],
+      touchedReference: 'input value',
+    });
+    await nextTick();
 
     expect(relatedIssuesBlock().props()).toMatchObject({
       helpPath: propsData.helpPath,
-      isFetching: data.isFetching,
-      isSubmitting: data.isSubmitting,
-      relatedIssues: data.state.relatedIssues,
+      isFetching: false,
+      isSubmitting: false,
+      relatedIssues: [issue1, issue2],
       canAdmin: propsData.canModifyRelatedIssues,
-      pendingReferences: data.state.pendingReferences,
-      isFormVisible: data.isFormVisible,
-      inputValue: data.inputValue,
+      pendingReferences: ['#1', '#2'],
+      isFormVisible: true,
+      inputValue: 'input value',
       autoCompleteSources: window.gl.GfmAutoComplete.dataSources,
       issuableType: TYPE_ISSUE,
       pathIdSeparator: PathIdSeparator.Issue,
@@ -101,13 +92,28 @@ describe('Vulnerability related issues component', () => {
   });
 
   describe('fetch related issues', () => {
-    it('fetches related issues when the component is created', async () => {
-      mockAxios.onGet(propsData.endpoint).replyOnce(HTTP_STATUS_OK, [issue1, issue2]);
+    it('sets isFetching while related issues are fetched', async () => {
+      mockAxios.onGet(propsData.endpoint).replyOnce(HTTP_STATUS_OK, []);
       createWrapper();
+
+      expect(blockProp('isFetching')).toBe(true);
+
       await axios.waitForAll();
 
-      expect(mockAxios.history.get).toHaveLength(1);
-      expect(blockProp('relatedIssues')).toMatchObject([issue1, issue2]);
+      expect(blockProp('isFetching')).toBe(false);
+    });
+
+    describe('when the component is created', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(propsData.endpoint).replyOnce(HTTP_STATUS_OK, [issue1, issue2]);
+        createWrapper();
+        await axios.waitForAll();
+      });
+
+      it('fetches related issues', () => {
+        expect(mockAxios.history.get).toHaveLength(1);
+        expect(blockProp('relatedIssues')).toMatchObject([issue1, issue2]);
+      });
     });
 
     it('shows an error message if the fetch fails', async () => {
@@ -121,9 +127,24 @@ describe('Vulnerability related issues component', () => {
   });
 
   describe('add related issue', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
       mockAxios.onGet(propsData.endpoint).replyOnce(HTTP_STATUS_OK, []);
-      createWrapper({ data: { isFormVisible: true } });
+      createWrapper();
+      await axios.waitForAll();
+      blockEmit('show-form');
+      await nextTick();
+    });
+
+    it('sets isSubmitting while the issues are added', async () => {
+      mockAxios.onPost(propsData.endpoint).reply(HTTP_STATUS_OK, { issue: {} });
+      blockEmit('add-issuable-form-submit', { pendingReferences: '#1' });
+      await nextTick();
+
+      expect(blockProp('isSubmitting')).toBe(true);
+
+      await axios.waitForAll();
+
+      expect(blockProp('isSubmitting')).toBe(false);
     });
 
     it('adds related issue with vulnerabilityLinkId populated', async () => {
@@ -176,13 +197,17 @@ describe('Vulnerability related issues component', () => {
 
   describe('related issues form', () => {
     it('resets form and hides it', async () => {
-      createWrapper({
-        data: {
-          inputValue: 'some input value',
-          isFormVisible: true,
-          state: { pendingReferences: ['135', '246'], relatedIssues: [] },
-        },
+      createWrapper();
+      blockEmit('show-form');
+      blockEmit('add-issuable-form-input', {
+        untouchedRawReferences: ['135', '246'],
+        touchedReference: 'some input value',
       });
+      await nextTick();
+
+      expect(blockProp('isFormVisible')).toBe(true);
+      expect(blockProp('inputValue')).toBe('some input value');
+      expect(blockProp('pendingReferences')).toEqual(['135', '246']);
 
       blockEmit('add-issuable-form-cancel');
       await nextTick();
@@ -198,7 +223,8 @@ describe('Vulnerability related issues component', () => {
       const pendingReferences = ['135', '246'];
       const untouchedRawReferences = ['357', '468'];
       const touchedReference = 'touchedReference';
-      createWrapper({ data: { state: { pendingReferences, relatedIssues: [] } } });
+      createWrapper();
+      blockEmit('add-issuable-form-blur', pendingReferences.join(' '));
       blockEmit('add-issuable-form-input', { untouchedRawReferences, touchedReference });
       await nextTick();
 
@@ -218,9 +244,8 @@ describe('Vulnerability related issues component', () => {
     });
 
     it('removes pending reference', async () => {
-      createWrapper({
-        data: { state: { pendingReferences: ['135', '246', '357'], relatedIssues: [] } },
-      });
+      createWrapper();
+      blockEmit('add-issuable-form-blur', '135 246 357');
       blockEmit('pending-issuable-remove-request', 1);
       await nextTick();
 
@@ -268,30 +293,32 @@ describe('Vulnerability related issues component', () => {
       expect(wrapper.emitted('issues-count-change')).toEqual([[2]]);
     });
 
-    it('emits the updated count when a related issue is removed', async () => {
-      mockAxios.onGet(propsData.endpoint).replyOnce(HTTP_STATUS_OK, [issue1, issue2]);
-      createWrapper();
-      await axios.waitForAll();
+    describe('when a related issue is removed', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(propsData.endpoint).replyOnce(HTTP_STATUS_OK, [issue1, issue2]);
+        createWrapper();
+        await axios.waitForAll();
 
-      mockAxios
-        .onDelete(`${propsData.endpoint}/${issue1.vulnerabilityLinkId}`)
-        .replyOnce(HTTP_STATUS_OK);
-      blockEmit('related-issue-remove-request', issue1.id);
-      await axios.waitForAll();
+        mockAxios
+          .onDelete(`${propsData.endpoint}/${issue1.vulnerabilityLinkId}`)
+          .replyOnce(HTTP_STATUS_OK);
+        blockEmit('related-issue-remove-request', issue1.id);
+        await axios.waitForAll();
+      });
 
-      expect(wrapper.emitted('issues-count-change')).toEqual([[2], [1]]);
+      it('emits the updated count', () => {
+        expect(wrapper.emitted('issues-count-change')).toEqual([[2], [1]]);
+      });
     });
   });
 
   describe('when linked issue is already created', () => {
-    beforeEach(() => {
-      createWrapper({
-        data: {
-          isFetching: false,
-          state: { relatedIssues: [issue1, { ...issue2, vulnerabilityLinkType: 'created' }] },
-        },
-        stubs: { RelatedIssuesBlock },
-      });
+    beforeEach(async () => {
+      mockAxios
+        .onGet(propsData.endpoint)
+        .replyOnce(HTTP_STATUS_OK, [issue1, { ...issue2, vulnerability_link_type: 'created' }]);
+      createWrapper({ stubs: { RelatedIssuesBlock } });
+      await axios.waitForAll();
     });
 
     it('does not display the create issue button', () => {

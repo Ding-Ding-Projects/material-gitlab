@@ -25,7 +25,7 @@ describe('JiraAuthFields', () => {
 
     wrapper = shallowMountExtended(JiraAuthFields, {
       propsData: { ...defaultProps, ...props },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -62,22 +62,26 @@ describe('JiraAuthFields', () => {
       expect(findAuthTypeRadio().attributes('checked')).toBe(String(jiraAuthTypes.BASIC));
     });
 
-    it('selects correct authentication when passed from backend', async () => {
-      createComponent({
-        props: {
-          fields: [
-            {
-              ...mockJiraAuthFields[0],
-              value: 1,
-            },
-            mockJiraAuthFields[1],
-            mockJiraAuthFields[2],
-          ],
-        },
+    describe('when the authentication is passed from backend', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            fields: [
+              {
+                ...mockJiraAuthFields[0],
+                value: 1,
+              },
+              mockJiraAuthFields[1],
+              mockJiraAuthFields[2],
+            ],
+          },
+        });
+        await nextTick();
       });
-      await nextTick();
 
-      expect(findAuthTypeRadio().attributes('checked')).toBe('1');
+      it('selects correct authentication', () => {
+        expect(findAuthTypeRadio().attributes('checked')).toBe('1');
+      });
     });
 
     describe('when "Basic" authentication is selected', () => {
@@ -97,16 +101,20 @@ describe('JiraAuthFields', () => {
         });
       });
 
-      it('renders new password title when value is present', () => {
-        createComponent({
-          props: {
-            fields: mockFieldsWithPasswordValue,
-          },
+      describe('when value is present', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              fields: mockFieldsWithPasswordValue,
+            },
+          });
         });
 
-        expect(findPasswordField().props('title')).toBe(
-          jiraAuthTypeFieldProps[jiraAuthTypes.BASIC].nonEmptyPassword,
-        );
+        it('renders new password title', () => {
+          expect(findPasswordField().props('title')).toBe(
+            jiraAuthTypeFieldProps[jiraAuthTypes.BASIC].nonEmptyPassword,
+          );
+        });
       });
     });
 
@@ -133,18 +141,22 @@ describe('JiraAuthFields', () => {
         });
       });
 
-      it('renders new password title when value is present', async () => {
-        createComponent({
-          props: {
-            fields: mockFieldsWithPasswordValue,
-          },
+      describe('when value is present', () => {
+        beforeEach(async () => {
+          createComponent({
+            props: {
+              fields: mockFieldsWithPasswordValue,
+            },
+          });
+
+          await selectRadioOption(jiraAuthTypes.PAT);
         });
 
-        await selectRadioOption(jiraAuthTypes.PAT);
-
-        expect(findPasswordField().props('title')).toBe(
-          jiraAuthTypeFieldProps[jiraAuthTypes.PAT].nonEmptyPassword,
-        );
+        it('renders new password title', () => {
+          expect(findPasswordField().props('title')).toBe(
+            jiraAuthTypeFieldProps[jiraAuthTypes.PAT].nonEmptyPassword,
+          );
+        });
       });
     });
 
@@ -172,16 +184,20 @@ describe('JiraAuthFields', () => {
         });
       });
 
-      it('renders new password title when value is present (service account)', async () => {
-        createComponent({
-          props: { fields: mockFieldsWithPasswordValue },
+      describe('when value is present', () => {
+        beforeEach(async () => {
+          createComponent({
+            props: { fields: mockFieldsWithPasswordValue },
+          });
+
+          await selectRadioOption(jiraAuthTypes.SERVICE_ACCOUNT);
         });
 
-        await selectRadioOption(jiraAuthTypes.SERVICE_ACCOUNT);
-
-        expect(findPasswordField().props('title')).toBe(
-          jiraAuthTypeFieldProps[jiraAuthTypes.SERVICE_ACCOUNT].nonEmptyPassword,
-        );
+        it('renders new password title', () => {
+          expect(findPasswordField().props('title')).toBe(
+            jiraAuthTypeFieldProps[jiraAuthTypes.SERVICE_ACCOUNT].nonEmptyPassword,
+          );
+        });
       });
     });
   });

@@ -14,7 +14,7 @@ module QA
           end
         end
 
-        EVENT_TRIGGERS = QA::Resource::ProjectWebHook::EVENT_TRIGGERS + %i[subgroup]
+        EVENT_TRIGGERS = QA::Resource::ProjectWebHook::EVENT_TRIGGERS + %i[subgroup member]
 
         EVENT_TRIGGERS.each do |trigger|
           attribute :"#{trigger}_events" do

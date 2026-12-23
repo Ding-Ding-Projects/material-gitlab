@@ -73,7 +73,6 @@ describe('ReplyCommentForm', () => {
   };
 
   const createComponent = ({
-    props = {},
     createNoteMutationHandler = jest.fn().mockResolvedValue(mockCreateNoteSuccess),
   } = {}) => {
     mockApollo = createMockApollo([[createNoteMutation, createNoteMutationHandler]]);
@@ -84,10 +83,7 @@ describe('ReplyCommentForm', () => {
     mockApollo.defaultClient.cache.writeQuery = jest.fn();
 
     wrapper = shallowMountExtended(ReplyCommentForm, {
-      propsData: {
-        ...defaultProps,
-        ...props,
-      },
+      propsData: defaultProps,
       apolloProvider: mockApollo,
     });
   };
@@ -172,31 +168,30 @@ describe('ReplyCommentForm', () => {
   });
 
   describe('cache updates', () => {
-    it('updates Apollo cache when reply is created', async () => {
-      const createNoteMutationHandler = jest.fn().mockResolvedValue(mockCreateNoteSuccess);
-      createComponent({ createNoteMutationHandler });
-
-      const baseForm = findBaseCommentForm();
-      await baseForm.vm.$emit('submit', 'Test reply');
-      await waitForPromises();
-
-      expect(mockApollo.defaultClient.cache.readQuery).toHaveBeenCalledWith({
-        query: complianceViolationQuery,
-        variables: { id: 'gid://gitlab/ComplianceViolation/123' },
+    describe('when reply is created', () => {
+      beforeEach(async () => {
+        const createNoteMutationHandler = jest.fn().mockResolvedValue(mockCreateNoteSuccess);
+        createComponent({ createNoteMutationHandler });
+        const baseForm = findBaseCommentForm();
+        await baseForm.vm.$emit('submit', 'Test reply');
+        await waitForPromises();
       });
 
-      expect(mockApollo.defaultClient.cache.writeQuery).toHaveBeenCalled();
-
-      const writeQueryCall = mockApollo.defaultClient.cache.writeQuery.mock.calls[0][0];
-      expect(writeQueryCall.query).toBe(complianceViolationQuery);
-      expect(writeQueryCall.variables).toEqual({ id: 'gid://gitlab/ComplianceViolation/123' });
-
-      const updatedData = writeQueryCall.data;
-      const updatedDiscussion = updatedData.projectComplianceViolation.discussions.nodes.find(
-        (d) => d.id === 'gid://gitlab/Discussion/456',
-      );
-
-      expect(updatedDiscussion.notes.nodes).toHaveLength(2);
+      it('updates Apollo cache', () => {
+        expect(mockApollo.defaultClient.cache.readQuery).toHaveBeenCalledWith({
+          query: complianceViolationQuery,
+          variables: { id: 'gid://gitlab/ComplianceViolation/123' },
+        });
+        expect(mockApollo.defaultClient.cache.writeQuery).toHaveBeenCalled();
+        const writeQueryCall = mockApollo.defaultClient.cache.writeQuery.mock.calls[0][0];
+        expect(writeQueryCall.query).toBe(complianceViolationQuery);
+        expect(writeQueryCall.variables).toEqual({ id: 'gid://gitlab/ComplianceViolation/123' });
+        const updatedData = writeQueryCall.data;
+        const updatedDiscussion = updatedData.projectComplianceViolation.discussions.nodes.find(
+          (d) => d.id === 'gid://gitlab/Discussion/456',
+        );
+        expect(updatedDiscussion.notes.nodes).toHaveLength(2);
+      });
     });
 
     it('handles missing cache data gracefully', async () => {
@@ -267,14 +262,17 @@ describe('ReplyCommentForm', () => {
   });
 
   describe('cancel functionality', () => {
-    it('emits cancel event when form is cancelled', async () => {
-      createComponent();
+    describe('when form is cancelled', () => {
+      beforeEach(async () => {
+        createComponent();
+        const baseForm = findBaseCommentForm();
+        await baseForm.vm.$emit('cancel');
+      });
 
-      const baseForm = findBaseCommentForm();
-      await baseForm.vm.$emit('cancel');
-
-      expect(wrapper.emitted('cancel')).toBeDefined();
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      it('emits cancel event', () => {
+        expect(wrapper.emitted('cancel')).toBeDefined();
+        expect(wrapper.emitted('cancel')).toHaveLength(1);
+      });
     });
   });
 });

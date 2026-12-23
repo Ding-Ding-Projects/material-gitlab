@@ -39,6 +39,7 @@ describe('DevopsAdoptionTable', () => {
   const findColRowChild = (col, row, child) =>
     wrapper.findAllByTestId(col).at(row).findComponent(child);
   const findColRowHtmlElementChild = (col, row, child) =>
+    // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
     wrapper.findAllByTestId(col).at(row).find(child);
   const findColSubComponent = (colTestId, childComponent) =>
     findCol(colTestId).findComponent(childComponent);
@@ -240,7 +241,7 @@ describe('DevopsAdoptionTable', () => {
       );
     });
 
-    it('should update local storage when the sort column changes', async () => {
+    it('updates local storage on sort column change', async () => {
       expect(findSortByLocalStorageSync().props('value')).toBe('name');
 
       await headers.at(1).trigger('click');
@@ -248,7 +249,7 @@ describe('DevopsAdoptionTable', () => {
       expect(findSortByLocalStorageSync().props('value')).toBe('mergeRequestApproved');
     });
 
-    it('should update local storage when the sort direction changes', async () => {
+    it('updates local storage on sort direction change', async () => {
       expect(findSortDescLocalStorageSync().props('value')).toBe(false);
 
       await headers.at(0).trigger('click');

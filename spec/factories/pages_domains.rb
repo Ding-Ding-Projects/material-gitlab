@@ -7,11 +7,11 @@ FactoryBot.define do
     enabled_until { 1.week.from_now }
 
     certificate do
-      File.read(Rails.root.join('spec/fixtures/', 'ssl_certificate.pem'))
+      File.read(Rails.root.join('spec/fixtures/ssl_certificate.pem'))
     end
 
     key do
-      File.read(Rails.root.join('spec/fixtures/', 'ssl_key.pem'))
+      File.read(Rails.root.join('spec/fixtures/ssl_key.pem'))
     end
 
     trait :disabled do
@@ -227,7 +227,7 @@ NVOFBkpdn627G190
       end
 
       key do
-        File.read(Rails.root.join('spec/fixtures/', 'origin_cert_key.pem'))
+        File.read(Rails.root.join('spec/fixtures/origin_cert_key.pem'))
       end
     end
 

@@ -7,14 +7,10 @@ module EE
       include ::Nav::GitlabDuoSettingsPage
 
       ACTIVE_USER_COUNT_THRESHOLD = 'active_user_count_threshold'
-      GEO_ENABLE_HASHED_STORAGE = 'geo_enable_hashed_storage'
-      GEO_MIGRATE_HASHED_STORAGE = 'geo_migrate_hashed_storage'
       NEW_USER_SIGNUPS_CAP_REACHED = 'new_user_signups_cap_reached'
-      PERSONAL_ACCESS_TOKEN_EXPIRY = 'personal_access_token_expiry'
-      PROFILE_PERSONAL_ACCESS_TOKEN_EXPIRY = 'profile_personal_access_token_expiry'
       JOINING_A_PROJECT_ALERT = 'joining_a_project_alert'
       PIPL_COMPLIANCE_ALERT = 'pipl_compliance_alert'
-      DUO_CORE_RELEASE_DATE = Date.new(2025, 5, 15)
+      REBASED_2026_PROMO = 'rebased_2026_promo'
 
       override :render_dashboard_ultimate_trial
       def render_dashboard_ultimate_trial(user)
@@ -24,6 +20,20 @@ module EE
         return unless !user.owns_paid_namespace? && user.owns_group_without_trial?
 
         render 'shared/ultimate_with_enterprise_trial_callout_content'
+      end
+
+      # @param profile_user [User] the profile being viewed; the promo shows only on the viewer's own
+      def show_rebased_2026_promo?(profile_user = current_user)
+        return false unless current_user && profile_user == current_user
+        return false unless ::Gitlab::Saas.feature_available?(:rebased_2026_promo)
+        return false unless ::Feature.enabled?(:rebased_2026_promo, current_user)
+
+        !user_dismissed?(REBASED_2026_PROMO)
+      end
+
+      def orbit_discovery_card_possible?(project)
+        ::Analytics::Orbit::DiscoveryCard
+          .new(group: project.namespace, user: current_user, page: :project_overview).possible?
       end
 
       def show_pipl_compliance_alert?
@@ -62,12 +72,6 @@ module EE
         !gitlab_com_subscription? && !has_active_license? && super
       end
 
-      def render_default_duo_namespace_required_alert?
-        return false unless current_user
-
-        Ai::ModelSelection::DefaultDuoNamespaceService.new(current_user).default_duo_namespace_required?
-      end
-
       private
 
       override :dismissed_callout?
@@ -75,10 +79,6 @@ module EE
         return super if object.is_a?(Project)
 
         current_user.dismissed_callout_for_group?(group: object, **query)
-      end
-
-      def hashed_storage_enabled?
-        ::Gitlab::CurrentSettings.current_application_settings.hashed_storage_enabled
       end
     end
   end

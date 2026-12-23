@@ -3,6 +3,10 @@
 module Gitlab
   module CodeOwners
     class PatternIndex
+      # `FNM_DOTMATCH` makes sure we also match files starting with a `.`
+      # `FNM_PATHNAME` makes sure ** matches path separators
+      FNMATCH_FLAGS = (::File::FNM_DOTMATCH | ::File::FNM_PATHNAME).freeze
+
       # @param parsed_data [Hash{String => Hash{String => Entry}}]
       #   Section-keyed hash of pattern => Entry, as produced by CodeOwners::File#parsed_data.
       def initialize(parsed_data)
@@ -151,7 +155,7 @@ module Gitlab
       end
 
       def path_matches?(pattern, path)
-        ::File.fnmatch?(pattern, path, Gitlab::CodeOwners::File::FNMATCH_FLAGS)
+        ::File.fnmatch?(pattern, path, FNMATCH_FLAGS)
       end
     end
   end

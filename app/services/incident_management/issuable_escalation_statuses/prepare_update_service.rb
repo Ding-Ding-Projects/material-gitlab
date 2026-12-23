@@ -35,7 +35,7 @@ module IncidentManagement
       end
 
       def user_has_permissions?
-        current_user&.can?(:update_escalation_status, issuable)
+        Ability.allowed?(current_user, :update_escalation_status, issuable)
       end
 
       def escalation_status

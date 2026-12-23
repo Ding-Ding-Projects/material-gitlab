@@ -185,6 +185,37 @@ RSpec.describe Integration, feature_category: :not_owned do # rubocop:disable RS
       end
     end
 
+    context 'with workday integration' do
+      it 'does not include workday integration without the licensed feature' do
+        expect(described_class.available_integration_names).not_to include('workday')
+      end
+
+      context 'with the licensed feature' do
+        before do
+          stub_licensed_features(workforce_hierarchies: true)
+        end
+
+        it 'includes workday integration for the instance only', :aggregate_failures do
+          expect(described_class.available_integration_names(include_project_specific: false)).to include('workday')
+          expect(described_class.available_integration_names(include_instance_specific: false))
+            .not_to include('workday')
+        end
+      end
+
+      context 'when on GitLab.com', :saas_workday_group_integration do
+        it 'includes workday integration for groups only', :aggregate_failures do
+          expect(described_class.available_integration_names(include_project_specific: false)).to include('workday')
+          expect(described_class.available_integration_names(include_group_specific: false)).not_to include('workday')
+        end
+
+        it 'includes workday integration without the licensed feature on the instance' do
+          stub_licensed_features(workforce_hierarchies: false)
+
+          expect(described_class.available_integration_names(include_project_specific: false)).to include('workday')
+        end
+      end
+    end
+
     context 'with amazon q integration' do
       it 'does not include amazon q integration' do
         expect(described_class.available_integration_names).not_to include('amazon_q')
@@ -377,6 +408,10 @@ RSpec.describe Integration, feature_category: :not_owned do # rubocop:disable RS
   describe '.instance_specific_integration_types' do
     subject { described_class.instance_specific_integration_types }
 
-    it { is_expected.to eq(['Integrations::AmazonQ', 'Integrations::BeyondIdentity']) }
+    it { is_expected.to match_array(%w[Integrations::AmazonQ Integrations::BeyondIdentity Integrations::Workday]) }
+
+    context 'when on GitLab.com', :saas_workday_group_integration do
+      it { is_expected.to match_array(%w[Integrations::AmazonQ Integrations::BeyondIdentity]) }
+    end
   end
 end

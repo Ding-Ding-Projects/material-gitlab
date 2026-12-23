@@ -9,6 +9,7 @@ module Types
         description 'Project-level Dependency Proxy for packages settings'
 
         authorize :admin_dependency_proxy_packages_settings
+        authorize_granular_token parent_authorizes: :read_dependency_proxy_package_setting
 
         field :enabled,
           GraphQL::Types::Boolean,

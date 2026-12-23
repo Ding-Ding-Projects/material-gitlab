@@ -83,7 +83,6 @@ describe('TimeTrackingReport component', () => {
     it('calls correct query', () => {
       expect(successIssueQueryHandler).toHaveBeenCalledWith({
         id: 'gid://gitlab/Issue/1',
-        useWorkItemFeatures: false,
       });
     });
 
@@ -121,7 +120,6 @@ describe('TimeTrackingReport component', () => {
     it('calls correct query', () => {
       expect(successMrQueryHandler).toHaveBeenCalledWith({
         id: 'gid://gitlab/MergeRequest/1',
-        useWorkItemFeatures: false,
       });
     });
 
@@ -158,6 +156,32 @@ describe('TimeTrackingReport component', () => {
 
         expect(getByRole(wrapper.element, 'columnheader', { name: /8h 30m/i })).not.toBeNull();
       });
+    });
+  });
+
+  describe('when the language is not English', () => {
+    beforeEach(() => {
+      document.querySelector('html').setAttribute('lang', 'de');
+      mountComponent({ limitToHours: true, mountFunction: mountExtended });
+    });
+
+    afterEach(() => {
+      document.querySelector('html').removeAttribute('lang');
+    });
+
+    it('renders the total time spent with localized units', async () => {
+      await waitForPromises();
+
+      const unit = (value, name) =>
+        new Intl.NumberFormat('de', { style: 'unit', unit: name, unitDisplay: 'short' }).format(
+          value,
+        );
+      const total = new Intl.ListFormat('de', { type: 'unit', style: 'short' }).format([
+        unit(8, 'hour'),
+        unit(30, 'minute'),
+      ]);
+
+      expect(getByRole(wrapper.element, 'columnheader', { name: total })).not.toBeNull();
     });
   });
 

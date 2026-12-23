@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Agents::UpdateService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Agents::UpdateService, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:project) { create(:project, :in_group) }
@@ -77,6 +77,10 @@ RSpec.describe Ai::Catalog::Agents::UpdateService, feature_category: :workflow_c
         end
 
         it_behaves_like 'an error response', ['Component missing input variables: goal']
+      end
+
+      it_behaves_like 'rejects an oversized definition before validation' do
+        let(:oversized_params) { { system_prompt: 'a' * 80.kilobytes } }
       end
 
       context 'when updating without a definition change' do

@@ -30,7 +30,10 @@ module Gitlab
             url = "#{Gitlab.doc_url}/ee/user/gitlab_duo_chat/troubleshooting.html" \
               "#error-#{ai_response.error_code.downcase}"
 
-            message += " #{_('Error code')}: [#{ai_response.error_code}](#{url})"
+            error_code_text = format(
+              _('Error code: [%{error_code}](%{url})'), error_code: ai_response.error_code, url: url
+            )
+            message += " #{error_code_text}"
           end
 
           message

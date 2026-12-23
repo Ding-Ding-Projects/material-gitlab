@@ -212,4 +212,65 @@ RSpec.describe ::Gitlab::Search::Zoekt::Response, feature_category: :global_sear
       end
     end
   end
+
+  describe '#language_aggregation' do
+    let(:parsed_response) do
+      resp = Gitlab::Json.safe_parse(raw_response)
+      resp['Result']['Aggregations'] = aggregations
+      resp
+    end
+
+    context 'when the indexer returned counts' do
+      let(:aggregations) { { 'Counts' => { 'language' => { 'Ruby' => 120, 'HTML' => 717 } }, 'Truncated' => false } }
+
+      it 'returns the tally' do
+        expect(zoekt_response.language_aggregation).to eq('Ruby' => 120, 'HTML' => 717)
+      end
+    end
+
+    context 'when the indexer counted but found nothing' do
+      let(:aggregations) { { 'Counts' => { 'language' => {} }, 'Truncated' => false } }
+
+      it 'passes the empty tally through rather than coercing it to nil' do
+        expect(zoekt_response.language_aggregation).to eq({})
+      end
+    end
+
+    context 'when the response carries no aggregations' do
+      let(:parsed_response) { Gitlab::Json.safe_parse(raw_response) }
+
+      it 'returns nil' do
+        expect(zoekt_response.language_aggregation).to be_nil
+        expect(zoekt_response.aggregations).to be_nil
+      end
+    end
+  end
+
+  describe '#aggregations_truncated?' do
+    let(:parsed_response) do
+      resp = Gitlab::Json.safe_parse(raw_response)
+      resp['Result']['Aggregations'] = aggregations
+      resp
+    end
+
+    context 'when the indexer counted the whole stream' do
+      let(:aggregations) { { 'Counts' => { 'language' => { 'Ruby' => 120 } }, 'Truncated' => false } }
+
+      it { expect(zoekt_response.aggregations_truncated?).to be false }
+    end
+
+    context 'when the indexer ran out of match budget' do
+      let(:aggregations) { { 'Counts' => { 'language' => { 'Ruby' => 120 } }, 'Truncated' => true } }
+
+      it { expect(zoekt_response.aggregations_truncated?).to be true }
+    end
+
+    context 'when the response carries no aggregations' do
+      let(:parsed_response) { Gitlab::Json.safe_parse(raw_response) }
+
+      it 'is false rather than nil, so callers need no nil check' do
+        expect(zoekt_response.aggregations_truncated?).to be false
+      end
+    end
+  end
 end

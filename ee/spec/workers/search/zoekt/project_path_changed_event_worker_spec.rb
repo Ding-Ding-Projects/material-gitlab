@@ -18,6 +18,11 @@ RSpec.describe Search::Zoekt::ProjectPathChangedEventWorker, :zoekt_settings_ena
   end
 
   it_behaves_like 'subscribes to event'
+
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of', [:zoekt_repositories, :zoekt_tasks]
+
+  it_behaves_like 'a Zoekt worker skipping the WAL health indicator', :zoekt_indexing_skip_wal_health_check
+
   it_behaves_like 'worker with data consistency', described_class, data_consistency: :delayed
 
   context 'when zoekt is disabled' do

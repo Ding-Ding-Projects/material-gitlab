@@ -48,7 +48,7 @@ RSpec.describe PersonalFileUploader, feature_category: :source_code_management d
     end
   end
 
-  context 'object_store is LOCAL' do
+  context 'when object_store is LOCAL' do
     it_behaves_like 'builds correct paths',
       store_dir: %r{uploads/-/system/personal_snippet/\d+/\h+},
       upload_path: %r{\h+/\S+},
@@ -58,7 +58,7 @@ RSpec.describe PersonalFileUploader, feature_category: :source_code_management d
     it_behaves_like '#to_h'
   end
 
-  context "object_store is REMOTE" do
+  context "when object_store is REMOTE" do
     before do
       stub_uploads_object_storage
     end

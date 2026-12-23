@@ -7,7 +7,8 @@ module Mutations
         graphql_name 'MemberRoleAdminUpdate'
 
         authorize :update_admin_role
-        authorize_granular_token permissions: :update_admin_member_role, boundary: :instance, boundary_type: :instance
+        authorize_granular_token permissions: :update_admin_member_role, boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
 
         argument :id, ::Types::GlobalIDType[::MemberRole],
           required: true,
@@ -29,7 +30,7 @@ module Mutations
           end
 
           params = canonicalize_for_update(args,
-            available_permissions: MemberRole.all_customizable_admin_permission_keys)
+            available_permissions: ::Gitlab::CustomRoles::Definition.admin.keys)
 
           response = ::MemberRoles::UpdateService.new(current_user, params).execute(member_role)
 

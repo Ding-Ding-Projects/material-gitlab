@@ -69,6 +69,20 @@ RSpec.describe Gitlab::Email::Handler::CreateMergeRequestHandler do
       project.add_developer(user)
     end
 
+    context "when the user is throttled" do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:merge_requests_create, hash_including(scope: { user: user })).and_return(true)
+      end
+
+      it "raises an error without creating a merge request" do
+        expect { receiver.execute }
+          .to raise_error(RateLimitedService::RateLimitedError)
+          .and not_change { project.merge_requests.count }
+      end
+    end
+
     context "when everything is fine" do
       shared_examples "a new merge request" do
         it "creates a new merge request" do

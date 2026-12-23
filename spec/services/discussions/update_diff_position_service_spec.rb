@@ -154,10 +154,12 @@ RSpec.describe Discussions::UpdateDiffPositionService, feature_category: :code_r
 
     shared_examples 'outdated diff note' do
       it "doesn't update the position" do
+        created_position = discussion.position
+
         subject.execute(discussion)
 
-        expect(discussion.original_position).to eq(old_position)
-        expect(discussion.position).to eq(old_position)
+        expect(discussion.original_position).to eq(created_position)
+        expect(discussion.position).to eq(created_position)
       end
 
       it 'sets the change position' do
@@ -168,6 +170,8 @@ RSpec.describe Discussions::UpdateDiffPositionService, feature_category: :code_r
         expect(change_position.head_sha).to eq(new_diff_refs.head_sha)
         expect(change_position.formatter.old_line).to eq(9)
         expect(change_position.formatter.new_line).to be_nil
+        expect(change_position.line_range['start']).to eq(change_position.line_range['end'])
+        expect(change_position.line_range.dig('start', 'new_line')).to eq(9)
       end
 
       it 'creates a system discussion' do
@@ -176,16 +180,25 @@ RSpec.describe Discussions::UpdateDiffPositionService, feature_category: :code_r
 
         subject.execute(discussion)
       end
+
+      it 'lets the system note show the outdated changes' do
+        subject.execute(discussion)
+
+        system_note = discussion.noteable.notes.system.find_by(discussion_id: discussion.id)
+        expect(system_note).to be_show_outdated_changes
+      end
     end
 
     context "when the diff line is the same" do
       let(:line) { 16 }
 
       it "updates the position" do
+        created_position = discussion.original_position
+
         subject.execute(discussion)
 
-        expect(discussion.original_position).to eq(old_position)
-        expect(discussion.position).not_to eq(old_position)
+        expect(discussion.original_position).to eq(created_position)
+        expect(discussion.position).not_to eq(created_position)
         expect(discussion.position.formatter.new_line).to eq(22)
       end
 
@@ -207,6 +220,56 @@ RSpec.describe Discussions::UpdateDiffPositionService, feature_category: :code_r
       let(:line) { 9 }
 
       include_examples 'outdated diff note'
+
+      context 'when the system note links to the changed line' do
+        before do
+          # The system note links to the diff version whose head is the new head.
+          discussion.noteable.merge_request_diff.update_column(:head_commit_sha, new_diff_refs.head_sha)
+        end
+
+        it 'reads the line code from Gitaly before the transaction opens' do
+          traced = spy_on_traced_position
+
+          allow(Note).to receive(:transaction).and_wrap_original do |original, *args, **kwargs, &block|
+            expect(traced[:position]).not_to receive(:diff_file)
+
+            original.call(*args, **kwargs, &block)
+          end
+
+          subject.execute(discussion)
+
+          system_note = discussion.noteable.notes.system.last
+          expect(system_note.note).to include("##{traced[:position].line_code(project.repository)}")
+        end
+      end
+
+      context 'when the system note has no version to link to' do
+        before do
+          discussion # Creating the note traces its position too, so create it before the spy is set up.
+        end
+
+        it 'does not read the line code' do
+          traced = spy_on_traced_position
+
+          subject.execute(discussion)
+
+          expect(traced[:position]).not_to have_received(:diff_file)
+          expect(discussion.noteable.notes.system.last.note).to eq('changed this line in version 1 of the diff')
+        end
+      end
+
+      def spy_on_traced_position
+        {}.tap do |traced|
+          allow_next_instance_of(Gitlab::Diff::PositionTracer) do |tracer|
+            allow(tracer).to receive(:trace).and_wrap_original do |original, *args|
+              original.call(*args).tap do |result|
+                traced[:position] = result[:position]
+                allow(traced[:position]).to receive(:diff_file).and_call_original
+              end
+            end
+          end
+        end
+      end
 
       context 'when the resolve_outdated_diff_discussions setting is set' do
         before do
@@ -234,10 +297,12 @@ RSpec.describe Discussions::UpdateDiffPositionService, feature_category: :code_r
       end
 
       it "doesn't update the position" do
+        created_position = discussion.position
+
         subject.execute(discussion)
 
-        expect(discussion.original_position).to eq(old_position)
-        expect(discussion.position).to eq(old_position)
+        expect(discussion.original_position).to eq(created_position)
+        expect(discussion.position).to eq(created_position)
       end
 
       it 'creates a system discussion' do

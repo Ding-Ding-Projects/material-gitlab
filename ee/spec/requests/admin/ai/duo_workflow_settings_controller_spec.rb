@@ -5,12 +5,6 @@ require 'spec_helper'
 RSpec.describe Admin::Ai::DuoWorkflowSettingsController, :with_current_organization, :enable_admin_mode, feature_category: :ai_abstraction_layer do
   let_it_be(:admin) { create(:admin, organizations: [current_organization]) }
 
-  let(:actual_view_model) do
-    Gitlab::Json.parse(
-      Nokogiri::HTML(response.body).css('#js-duo-workflow-settings').first['data-view-model']
-    )
-  end
-
   before do
     allow(::Ai::DuoWorkflow).to receive(:enabled?).and_return(true)
     sign_in(admin)

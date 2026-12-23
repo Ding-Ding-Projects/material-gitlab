@@ -41,11 +41,7 @@ RSpec.describe Ai::FeatureSettingSelectionService, feature_category: :"self-host
       end
     end
 
-    context 'when running on GitLab.com or GitLab.org' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when running on GitLab.com or GitLab.org', :saas_gitlab_com_subscriptions do
       context 'when root namespace is present' do
         before_all do
           root_namespace.add_developer(user)

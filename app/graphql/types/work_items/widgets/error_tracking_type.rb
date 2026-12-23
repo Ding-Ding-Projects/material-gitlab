@@ -10,7 +10,7 @@ module Types
         graphql_name 'WorkItemWidgetErrorTracking'
         description 'Represents the error tracking widget'
 
-        authorize_granular_token skip_reason: :parent_authorizes
+        authorize_granular_token parent_authorizes: :read_work_item
 
         implements ::Types::WorkItems::WidgetInterface
 
@@ -51,7 +51,7 @@ module Types
 
           if latest_event_result[:status] == :success
             :success
-          elsif latest_event_result[:http_status] == :no_content
+          elsif %i[no_content too_many_requests].include?(latest_event_result[:http_status])
             :retry
           else
             :error

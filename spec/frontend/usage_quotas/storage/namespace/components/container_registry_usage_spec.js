@@ -27,8 +27,10 @@ describe('Container registry usage component', () => {
     createComponent();
   });
 
-  it('displays the total size section when prop is provided', () => {
-    expect(findTotalSizeSection().props('value')).toBe(defaultProps.containerRegistrySize);
+  describe('when prop is provided', () => {
+    it('displays the total size section', () => {
+      expect(findTotalSizeSection().props('value')).toBe(defaultProps.containerRegistrySize);
+    });
   });
 
   describe('estimated value indication', () => {

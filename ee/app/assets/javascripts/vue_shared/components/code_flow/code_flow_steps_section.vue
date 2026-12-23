@@ -123,12 +123,18 @@ export default {
     },
     showNodeTypePopover(nodeType) {
       if (nodeType === SOURCE_NODE_TYPE && this.isUnverifiedSource) {
-        return this.$options.i18n.unverifiedSourceNodeTypePopover;
+        return s__(
+          "Vulnerability|This vulnerability was found but couldn't be traced back to the untrusted input that caused it. The root cause isn't fully understood, so review it carefully before making changes.",
+        );
       }
 
       return nodeType === SOURCE_NODE_TYPE
-        ? this.$options.i18n.sourceNodeTypePopover
-        : this.$options.i18n.sinkNodeTypePopover;
+        ? s__(
+            "Vulnerability|A 'source' refers to untrusted inputs like user data or external data sources. These inputs can introduce security risks into the software system and are monitored to prevent vulnerabilities.",
+          )
+        : s__(
+            "Vulnerability|A 'sink' is where untrusted data is used in a potentially risky way, such as in SQL queries or HTML output. Sink points are monitored to prevent security vulnerabilities in the software.",
+          );
     },
     toggleAriaLabel(index) {
       return this.stepsExpanded[index] ? __('Collapse') : __('Expand');
@@ -141,27 +147,10 @@ export default {
     },
     nodeTypeLabel(nodeType) {
       if (nodeType === SOURCE_NODE_TYPE && this.isUnverifiedSource) {
-        return this.$options.i18n.unverifiedSource;
+        return s__('Vulnerability|Trace Entry Point');
       }
       return nodeType;
     },
-  },
-  i18n: {
-    codeFlowInfoButton: s__('Vulnerability|What is code flow?'),
-    codeFlowInfoAnswer: s__(
-      "Vulnerability|Code flow helps trace and flag risky data ('tainted data') as it moves through your software. Vulnerabilities are detected by pinpointing how untrusted inputs, like user data or network traffic, are utilized. This technique finds and fixes data handling flaws, securing software from injection and cross-site scripting attacks.",
-    ),
-    steps: s__('Vulnerability|Steps'),
-    sourceNodeTypePopover: s__(
-      "Vulnerability|A 'source' refers to untrusted inputs like user data or external data sources. These inputs can introduce security risks into the software system and are monitored to prevent vulnerabilities.",
-    ),
-    sinkNodeTypePopover: s__(
-      "Vulnerability|A 'sink' is where untrusted data is used in a potentially risky way, such as in SQL queries or HTML output. Sink points are monitored to prevent security vulnerabilities in the software.",
-    ),
-    unverifiedSource: s__('Vulnerability|Trace Entry Point'),
-    unverifiedSourceNodeTypePopover: s__(
-      "Vulnerability|This vulnerability was found but couldn't be traced back to the untrusted input that caused it. The root cause isn't fully understood, so review it carefully before making changes.",
-    ),
   },
 };
 </script>
@@ -170,7 +159,7 @@ export default {
   <div>
     <div class="gl-flex gl-justify-between gl-pt-2">
       <div>
-        <div class="item-title gl-text-lg">{{ $options.i18n.steps }}</div>
+        <div class="item-title gl-text-lg">{{ s__('Vulnerability|Steps') }}</div>
         <div class="gl-pt-2" data-testid="steps-header">{{ stepsHeader }}</div>
       </div>
       <gl-button-group>

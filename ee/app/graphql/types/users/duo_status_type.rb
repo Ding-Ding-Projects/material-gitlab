@@ -7,6 +7,7 @@ module Types
       description 'Represents the Duo status for a user.'
 
       authorize :read_user
+      authorize_granular_token parent_authorizes: :read_user
 
       field :disabled, GraphQL::Types::Boolean, null: false,
         description: 'Indicates if the user is disabled for assignment in Duo features.'
@@ -15,8 +16,28 @@ module Types
       field :flow_trigger_events, [Types::Ai::FlowTrigger::EventTypeEnum], null: false,
         description: 'List of available flow trigger events for the user in Duo features.'
 
+      def self.flow_trigger_events_by_user(parent_entity, user_ids)
+        triggers = case parent_entity
+                   when ::Project, ::Namespace
+                     ::Ai::FlowTrigger.applicable_to_container(parent_entity, by_service_accounts: user_ids)
+                   else
+                     ::Ai::FlowTrigger.active.by_service_accounts(user_ids)
+                   end
+
+        triggers_by_user = triggers.include_parent_item_consumer.group_by(&:service_account_id)
+
+        # EventTypeEnum has no webhook event types yet, so they would not resolve.
+        triggers_by_user.transform_values do |user_triggers|
+          user_triggers.flat_map(&:event_types).uniq - ::Ai::FlowTrigger::WEBHOOK_EVENT_TYPE_IDS
+        end
+      end
+
       def flow_trigger_events
-        filtered_triggers.flat_map(&:event_types).uniq
+        BatchLoader::GraphQL.for(object.id).batch(default_value: [], key: parent_entity) do |user_ids, loader, batch|
+          self.class.flow_trigger_events_by_user(batch[:key], user_ids).each do |user_id, event_types|
+            loader.call(user_id, event_types)
+          end
+        end
       end
 
       def disabled
@@ -35,26 +56,6 @@ module Types
 
       def parent_entity
         @parent_entity ||= context[:duo_status_parent]
-      end
-
-      def filtered_triggers
-        triggers = (object.ai_flow_triggers + object.child_item_consumers_flow_triggers).uniq
-
-        # Apply in-memory filtering to use any preloaded records.
-        case parent_entity
-        when ::Project
-          triggers.select do |trigger|
-            trigger.project_id == parent_entity.id
-          end
-        when ::Namespace
-          project_ids = parent_entity.project_ids
-
-          triggers.select do |trigger|
-            trigger.project_id.in?(project_ids)
-          end
-        else
-          triggers
-        end
       end
     end
   end

@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 module GemExtensions
   module Elasticsearch
     module Model
@@ -21,7 +22,7 @@ module GemExtensions
               @@__types ||= {} # rubocop:disable Style/ClassVars
               helper = ::Search::Elastic::Helper.default
 
-              @@__types[ hit[:_source][:type] ] ||=
+              @@__types[hit[:_source][:type]] ||=
                 ::Elasticsearch::Model::Registry.all.detect do |model|
                   hit_type = hit[:_source][:type]
                   hit_type == model.es_type && helper.target_index_names(target: model.index_name).key?(hit["_index"])

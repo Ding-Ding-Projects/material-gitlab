@@ -1,0 +1,11 @@
+---
+name: read_package_setting
+description: Grants the ability to read package settings
+boundaries:
+  - group
+  - project
+  - user
+available_for:
+  - granular_access_token
+permissions:
+  - read_package_setting

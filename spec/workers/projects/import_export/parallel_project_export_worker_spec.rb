@@ -18,7 +18,7 @@ RSpec.describe Projects::ImportExport::ParallelProjectExportWorker, feature_cate
   describe '#perform' do
     it_behaves_like 'an idempotent worker' do
       it 'sets the export job status to finished' do
-        subject
+        perform_idempotent_work
 
         expect(export_job.reload.finished?).to be true
       end

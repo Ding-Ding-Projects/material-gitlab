@@ -220,5 +220,111 @@ RSpec.describe 'Project Deployment query', feature_category: :continuous_deliver
         expect(summary_data).to be_nil
       end
     end
+
+    context 'with a fine-grained personal access token' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:boundary_object) { project }
+      let(:request) do
+        post_graphql(
+          graphql_query_for(:project, { full_path: project.full_path },
+            query_graphql_field(:deployment, { iid: deployment.iid.to_s }, deployment_fields)),
+          token: { personal_access_token: pat }
+        )
+      end
+
+      before do
+        create(:deployment_approval, deployment: deployment, user: maintainer, approval_rule: maintainer_approval_rule)
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_deployment] do
+        let(:deployment_fields) { 'approvalSummary { status }' }
+        let(:skipped_data_path) { [:project, :deployment, :approval_summary, :status] }
+      end
+
+      context 'when the token reads the approvals and the approval rules' do
+        let(:deployment_fields) do
+          'approvals { status } approvalSummary { rules { requiredApprovals approvals { status } } }'
+        end
+
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+            permissions: %w[read_project read_deployment read_protected_environment])
+        end
+
+        it 'returns them', :aggregate_failures do
+          request
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_data_at(:project, :deployment, :approvals, :status)).to contain_exactly('APPROVED')
+          expect(graphql_data_at(:project, :deployment, :approval_summary, :rules, :required_approvals))
+            .to contain_exactly(1, 1)
+          expect(graphql_data_at(:project, :deployment, :approval_summary, :rules, :approvals, :status))
+            .to contain_exactly('APPROVED')
+        end
+      end
+
+      context 'when the token cannot read the protected environment' do
+        let(:deployment_fields) { 'approvalSummary { status rules { requiredApprovals } }' }
+
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+            permissions: %w[read_project read_deployment])
+        end
+
+        it 'returns the approval summary without its rules', :aggregate_failures do
+          request
+
+          expect(graphql_data_at(:project, :deployment, :approval_summary, :status)).to be_present
+          expect(graphql_data_at(:project, :deployment, :approval_summary, :rules)).to be_nil
+        end
+      end
+    end
+  end
+
+  context 'with an approval rule of a protected environment of the group and a fine-grained personal access token' do
+    let_it_be(:production) { create(:environment, :production, project: project) }
+    let_it_be(:production_deployment) { create(:deployment, environment: production, project: project) }
+    let_it_be(:group_protected_environment) do
+      create(:protected_environment, :group_level, :maintainers_can_deploy, :maintainers_can_approve, group: group)
+    end
+
+    let_it_be(:group_developer) { create(:user, developer_of: group) }
+
+    let(:user) { group_developer }
+    let(:group_scopes) { [] }
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+        permissions: %w[read_project read_deployment read_protected_environment], additional_scopes: group_scopes)
+    end
+
+    let(:rules_path) { [:project, :deployment, :approval_summary, :rules] }
+
+    before do
+      post_graphql(
+        graphql_query_for(:project, { full_path: project.full_path },
+          query_graphql_field(:deployment, { iid: production_deployment.iid.to_s },
+            'approvalSummary { status rules { requiredApprovals } }')),
+        token: { personal_access_token: pat }
+      )
+    end
+
+    it 'does not return the rules to a token that reads protected environments of the project only',
+      :aggregate_failures do
+      expect(graphql_data_at(:project, :deployment, :approval_summary, :status)).to be_present
+      expect(graphql_data_at(*rules_path)).to be_nil
+    end
+
+    context 'when the token can read protected environments of the group' do
+      let(:group_scopes) do
+        [{ boundary: ::Authz::Boundary.for(group), permissions: %w[read_protected_environment] }]
+      end
+
+      it 'returns the rules', :aggregate_failures do
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(*rules_path, :required_approvals)).to contain_exactly(1)
+      end
+    end
   end
 end

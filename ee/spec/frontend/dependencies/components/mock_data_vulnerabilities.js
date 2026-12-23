@@ -1,4 +1,4 @@
-export const issueData = {
+const issueData = {
   id: 2,
   project_id: 1,
   author: {

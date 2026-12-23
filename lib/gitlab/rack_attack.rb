@@ -32,6 +32,7 @@ module Gitlab
 
     ThrottleDefinition = Struct.new(:options, :request_identifier)
 
+    # rubocop:disable Metrics/AbcSize -- A data table: one entry per throttle, no logic
     def self.throttle_definitions
       {
         'throttle_unauthenticated_web' => ThrottleDefinition.new(
@@ -77,8 +78,35 @@ module Gitlab
           Gitlab::Throttle.throttle_authenticated_git_lfs_options,
           ->(req) { req.throttled_identifer([:api]) if req.throttle_authenticated_git_lfs? }
         ),
+        **throttle_definitions_authenticated_dependency_proxy,
+        **throttle_definitions_authenticated_mcp,
         **throttle_definitions_unauthenticated_git_http,
         **throttle_definitions_authenticated_git_http
+      }
+    end
+    # rubocop:enable Metrics/AbcSize
+
+    def self.throttle_definitions_authenticated_dependency_proxy
+      {
+        'throttle_authenticated_dependency_proxy' => ThrottleDefinition.new(
+          Gitlab::Throttle.throttle_authenticated_dependency_proxy_options,
+          # Same format list as the web throttle it excludes: a narrower list can
+          # resolve to no identifier, which would make the excluded request go
+          # uncounted rather than counted here.
+          ->(req) { req.throttled_identifer([:api, :rss, :ics]) if req.throttle_authenticated_dependency_proxy? }
+        )
+      }
+    end
+
+    def self.throttle_definitions_authenticated_mcp
+      {
+        'throttle_authenticated_mcp' => ThrottleDefinition.new(
+          Gitlab::Throttle.throttle_authenticated_mcp_options,
+          ->(req) {
+            req.throttled_identifer(Gitlab::RateLimit::RequestClassification::REQUESTER_FORMATS) if
+              req.throttle_authenticated_mcp?
+          }
+        )
       }
     end
 
@@ -108,6 +136,17 @@ module Gitlab
       rack_attack.safelist('throttle_bypass_header') do |req|
         Gitlab::Throttle.bypass_header.present? &&
           req.get_header(Gitlab::Throttle.bypass_header) == '1'
+      end
+
+      # labkit_fully_enforced below matches every request, so Rack::Attack never
+      # reaches throttled_identifer, which is what records an allowlisted user.
+      # Matching the requests Labkit's user_allowlist rule skipped first keeps the
+      # documented "throttle_safelist":"throttle_user_allowlist" in the request logs.
+      # Keep the fully_enforced? check: the middleware also sets the flag in shadow
+      # mode, and safelisting there would skip Rack::Attack throttles that still enforce.
+      rack_attack.safelist('throttle_user_allowlist') do |req|
+        req.env[::Gitlab::Middleware::LabkitRackRateLimit::USER_ALLOWLISTED_ENV_KEY] == true &&
+          ::Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry.fully_enforced?
       end
 
       # Once every Labkit cohort enforces, Labkit fully owns rate limiting and

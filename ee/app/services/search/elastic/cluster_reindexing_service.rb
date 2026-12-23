@@ -33,42 +33,28 @@ module Search
 
         # Only add for full reindex (no specific targets), not for explicit requests
         # Readiness validation for explicit targets happens in target_readiness_valid?
-        if current_task.targets.blank?
-          if Feature.enabled?(:elasticsearch_migrations_type_class, :instance)
-            classes << ::Search::Elastic::MigrationsIndexConfig if ::Search::Elastic::MigrationsIndexConfig.ready?
-          elsif migrations_index_ready?
-            classes << ::Search::Elastic::MigrationsIndexConfig
-          end
+        if current_task.targets.blank? && ::Search::Elastic::Types::MigrationsIndexConfig.ready?
+          classes << ::Search::Elastic::Types::MigrationsIndexConfig
         end
 
         classes
       end
       strong_memoize_attr :target_classes
 
-      def migrations_index_ready?
-        ::Elastic::DataMigrationService.migration_has_finished?(:delete_legacy_migrations_index)
-      end
-
       def target_readiness_valid?
-        if Feature.enabled?(:elasticsearch_migrations_type_class, :instance)
-          current_task.target_classes.each do |klass|
-            next unless klass.respond_to?(:ready?) && !klass.ready?
+        current_task.target_classes.each do |klass|
+          next unless klass.respond_to?(:ready?) && !klass.ready?
 
-            # Keep backward-compatible error message for MigrationsIndexConfig
-            error_msg = if klass == ::Search::Elastic::MigrationsIndexConfig
-                          'MigrationsIndexConfig was explicitly requested but the delete_legacy_migrations_index ' \
-                            'migration has not finished. Please wait for the migration to complete before reindexing.'
-                        else
-                          "#{klass.name} was explicitly requested but is not ready. " \
-                            "Please wait for required migrations to complete before reindexing."
-                        end
+          # Keep backward-compatible error message for MigrationsIndexConfig
+          error_msg = if klass == ::Search::Elastic::Types::MigrationsIndexConfig
+                        'MigrationsIndexConfig was explicitly requested but the delete_legacy_migrations_index ' \
+                          'migration has not finished. Please wait for the migration to complete before reindexing.'
+                      else
+                        "#{klass.name} was explicitly requested but is not ready. " \
+                          "Please wait for required migrations to complete before reindexing."
+                      end
 
-            abort_reindexing!(error_msg)
-            return false
-          end
-        elsif current_task.target_classes.include?(::Search::Elastic::MigrationsIndexConfig) && !migrations_index_ready?
-          abort_reindexing!('MigrationsIndexConfig was explicitly requested but the delete_legacy_migrations_index ' \
-            'migration has not finished. Please wait for the migration to complete before reindexing.')
+          abort_reindexing!(error_msg)
           return false
         end
 
@@ -82,16 +68,8 @@ module Search
           translog: { durability: 'request' }
         }
 
-        if Feature.enabled?(:elasticsearch_migrations_type_class, :instance)
-          index_setting = ::Elastic::IndexSetting.for_alias_name(alias_name).first
-          options[:number_of_replicas] = index_setting&.number_of_replicas || settings['number_of_replicas'].to_i
-        else
-          options[:number_of_replicas] = if alias_name == elastic_helper.migrations_index_name
-                                           settings['number_of_replicas'].to_i
-                                         else
-                                           ::Elastic::IndexSetting[alias_name].number_of_replicas
-                                         end
-        end
+        index_setting = ::Elastic::IndexSetting.for_alias_name(alias_name).first
+        options[:number_of_replicas] = index_setting&.number_of_replicas || settings['number_of_replicas'].to_i
 
         options
       end
@@ -199,12 +177,12 @@ module Search
             with_alias: false,
             options: { settings: initial_index_options, name_suffix: name_suffix }
           )
-        elsif klass == ::Search::Elastic::MigrationsIndexConfig
-          alias_name = ::Search::Elastic::MigrationsIndexConfig.alias_name
+        elsif klass == ::Search::Elastic::Types::MigrationsIndexConfig
+          alias_name = ::Search::Elastic::Types::MigrationsIndexConfig.index_name
           new_index_name = elastic_helper.index_name_with_timestamp(alias_name, suffix: name_suffix)
 
-          settings = ::Search::Elastic::MigrationsIndexConfig.settings.merge(initial_index_options)
-          mappings = ::Search::Elastic::MigrationsIndexConfig.mappings
+          settings = ::Search::Elastic::Types::MigrationsIndexConfig.settings.merge(initial_index_options)
+          mappings = ::Search::Elastic::Types::MigrationsIndexConfig.mappings
 
           elastic_helper.create_index(
             index_name: new_index_name,

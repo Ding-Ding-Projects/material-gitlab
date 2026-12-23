@@ -25,11 +25,6 @@ export default {
       required: false,
       default: false,
     },
-    detailLoading: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
     hiddenMetadataKeys: {
       type: Array,
       required: false,
@@ -67,11 +62,7 @@ export default {
 </script>
 
 <template>
-  <issue-card-time-info
-    :issue="issue"
-    :detail-loading="detailLoading"
-    :hidden-metadata-keys="hiddenMetadataKeys"
-  >
+  <issue-card-time-info :issue="issue" :hidden-metadata-keys="hiddenMetadataKeys">
     <template #weight>
       <work-item-attribute
         v-if="showWeight"

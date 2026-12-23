@@ -12,7 +12,8 @@ RSpec.describe Tooling::Danger::OutdatedTodo, feature_category: :tooling do
   let(:todos) do
     [
       File.join('spec', 'fixtures', 'tooling', 'danger', 'rubocop_todo', '**', '*.yml'),
-      File.join('spec', 'fixtures', 'tooling', 'danger', 'rspec_order_todo.yml')
+      File.join('spec', 'fixtures', 'tooling', 'danger', 'rspec_order_todo.yml'),
+      File.join('spec', 'fixtures', 'tooling', 'danger', 'eslint_todo', '*.mjs')
     ]
   end
 
@@ -79,6 +80,21 @@ RSpec.describe Tooling::Danger::OutdatedTodo, feature_category: :tooling do
               `ee/app/models/epic.rb` was removed but is mentioned in:
               - `spec/fixtures/tooling/danger/rubocop_todo/cop1.yml:6`
               - `spec/fixtures/tooling/danger/rspec_order_todo.yml:3`
+            MESSAGE
+
+          plugin.check
+        end
+      end
+
+      context 'when the filenames are mentioned in a frontend todo' do
+        let(:filenames) { ['ee/app/assets/javascripts/acme/acme_widget.vue'] }
+
+        it 'warns about mentions' do
+          expect(fake_danger)
+            .to receive(expected_method)
+            .with <<~MESSAGE
+              `ee/app/assets/javascripts/acme/acme_widget.vue` was removed but is mentioned in:
+              - `spec/fixtures/tooling/danger/eslint_todo/rule1.mjs:4`
             MESSAGE
 
           plugin.check

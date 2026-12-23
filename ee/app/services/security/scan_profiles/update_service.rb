@@ -3,6 +3,9 @@
 module Security
   module ScanProfiles
     class UpdateService
+      include Security::ScanProfiles::SchedulesTriageCoverageUpdate
+      include Security::ScanProfiles::SchedulesAnalyzerStatusUpdate
+
       def initialize(profile, params, current_user)
         @profile = profile
         @params = params
@@ -12,7 +15,13 @@ module Security
       def execute
         old_snapshot = snapshot_of(profile)
         update_profile!
-        audit_update(old_snapshot)
+        new_snapshot = snapshot_of(profile)
+        audit_update(old_snapshot, new_snapshot)
+
+        if triggers_changed?(old_snapshot, new_snapshot)
+          schedule_triage_coverage_update_for_profile(profile)
+          schedule_analyzer_status_update(profile, old_snapshot[:triggers].keys, new_snapshot[:triggers].keys)
+        end
 
         ServiceResponse.success(payload: { scan_profile: profile })
       rescue ActiveRecord::RecordInvalid => e
@@ -55,36 +64,43 @@ module Security
         trigger = existing.find { |t| t.trigger_type == trigger_params[:trigger_type].to_s } ||
           profile.scan_profile_triggers.build(namespace: profile.namespace, trigger_type: trigger_params[:trigger_type])
 
-        trigger.configuration = build_configuration(trigger_params[:configuration])
+        trigger.configuration = build_configuration(trigger_params)
+        trigger.configuration&.validate!
         trigger.save!
       end
 
-      def build_configuration(config_input)
-        values = configuration_values(config_input)
+      def build_configuration(trigger_params)
+        trigger_type = trigger_params[:trigger_type]
+        values = configuration_values(trigger_params[:configuration], trigger_type)
         return if values.blank?
 
         Security::ScanProfiles::Configuration.new(
           scan_profile: profile,
           namespace: profile.namespace,
-          configuration: values
+          configuration: values,
+          trigger_type: trigger_type
         )
       end
 
-      def configuration_values(config_input)
+      def configuration_values(config_input, trigger_type)
         return if config_input.blank?
         return config_input unless params[:strip_defaults]
 
         Security::ScanProfiles::Configuration.strip_defaults(
-          config_input, Security::ScanProfiles::Configuration.defaults_for(profile.scan_type)
+          config_input, Security::ScanProfiles::Configuration.defaults_for(profile.scan_type, trigger_type)
         )
       end
 
-      def audit_update(old_snapshot)
+      def triggers_changed?(old_snapshot, new_snapshot)
+        params[:triggers] && old_snapshot[:triggers] != new_snapshot[:triggers]
+      end
+
+      def audit_update(old_snapshot, new_snapshot)
         Security::ScanProfiles::Audit::UpdateService.new(
           profile: profile,
           current_user: current_user,
           old_snapshot: old_snapshot,
-          new_snapshot: snapshot_of(profile)
+          new_snapshot: new_snapshot
         ).execute
       end
 

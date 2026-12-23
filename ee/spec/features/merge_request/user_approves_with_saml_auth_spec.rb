@@ -70,7 +70,7 @@ RSpec.describe 'Merge request > User approves with SAML auth', :js, feature_cate
     expect(page).to have_text('Approved')
 
     page.within('.js-mr-approvals') do
-      expect(page).not_to have_button('Approve with SAML')
+      expect(page).to have_no_button('Approve with SAML')
       expect(page).to have_text('Approved by you')
     end
 
@@ -78,11 +78,12 @@ RSpec.describe 'Merge request > User approves with SAML auth', :js, feature_cate
     revoke_approval
 
     expect(page).to have_button('Approve with SAML')
-    expect(page).not_to have_text('Approved by')
+    expect(page).to have_no_text('Approved by')
 
     # flash message with error when approval fails
     allow_next_instance_of(::MergeRequests::ApprovalService) do |approval_service|
-      allow(approval_service).to receive(:execute).and_return(nil)
+      allow(approval_service).to receive(:execute)
+        .and_return(ServiceResponse.error(message: 'Rejected', reason: :saml_reauthentication_required))
     end
     visit saml_approval_namespace_project_merge_request_path(group, project, merge_request)
 

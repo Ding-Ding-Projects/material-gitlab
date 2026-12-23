@@ -24,8 +24,8 @@ RSpec.describe 'Projects > Files > User wants to add a .gitlab-ci.yml file', :js
     end
 
     expect(page).to have_css('.gl-new-dropdown-button-text', text: 'Jekyll')
-    expect(find('.monaco-editor')).to have_content('This file is a template, and might need editing before it works on your project')
-    expect(find('.monaco-editor')).to have_content('jekyll build -d test')
+    expect(find('.monaco-editor')).to have_text('This file is a template, and might need editing before it works on your project')
+    expect(find('.monaco-editor')).to have_text('jekyll build -d test')
   end
 
   context 'when template param is provided' do
@@ -33,8 +33,8 @@ RSpec.describe 'Projects > Files > User wants to add a .gitlab-ci.yml file', :js
 
     it 'uses the given template' do
       expect(page).to have_css('.gl-new-dropdown-button-text', text: 'Jekyll')
-      expect(find('.monaco-editor')).to have_content('This file is a template, and might need editing before it works on your project')
-      expect(find('.monaco-editor')).to have_content('jekyll build -d test')
+      expect(find('.monaco-editor')).to have_text('This file is a template, and might need editing before it works on your project')
+      expect(find('.monaco-editor')).to have_text('jekyll build -d test')
     end
   end
 
@@ -43,7 +43,8 @@ RSpec.describe 'Projects > Files > User wants to add a .gitlab-ci.yml file', :js
 
     it 'leaves the editor empty' do
       expect(page).to have_css('.gl-new-dropdown-button-text', text: 'Apply a template')
-      expect(find('.monaco-editor')).to have_content('')
+      expect(find('.monaco-editor')).to have_no_text('This file is a template')
+      expect(find('.monaco-editor .view-lines')).to have_text(/\A[[:space:]]*\z/)
     end
   end
 
@@ -52,7 +53,9 @@ RSpec.describe 'Projects > Files > User wants to add a .gitlab-ci.yml file', :js
     let(:params) { { template: 'Jekyll' } }
 
     it 'leaves the editor empty' do
-      expect(find('.monaco-editor')).to have_content('')
+      expect(page).to have_css('.gl-new-dropdown-button-text', text: 'Apply a template')
+      expect(find('.monaco-editor')).to have_no_text('jekyll build -d test')
+      expect(find('.monaco-editor .view-lines')).to have_text(/\A[[:space:]]*\z/)
     end
   end
 end

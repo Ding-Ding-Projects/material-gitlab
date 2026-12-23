@@ -12,7 +12,7 @@ RSpec.describe EE::TermsHelper, feature_category: :system_access do
       it 'returns correct html' do
         expect(result).to have_content(_('By clicking'))
         expect(result).to have_content(button_text)
-        expect(result).not_to have_content(_('you accept the GitLab'))
+        expect(result).to have_no_content(_('you accept the GitLab'))
       end
     end
 

@@ -28,6 +28,12 @@ RSpec.describe API::Integrations::Slack::Options, feature_category: :integration
 
     it_behaves_like 'Slack request verification'
 
+    it_behaves_like 'Slack per-workspace rate limited endpoint', rate_limit_key: :slack_app_interactions do
+      let(:team_id) { 'T0123ABCDEF' }
+      let(:service_class) { ::Integrations::SlackOptionService }
+      let(:payload) { { action_id: 'assignee', team: { id: team_id }, value: 'a' } }
+    end
+
     context 'when type param is unknown' do
       let(:payload) do
         { action_id: 'unknown_action' }

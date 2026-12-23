@@ -9,58 +9,65 @@ module Gitlab
         class_methods do
           # Returns an array of directive hashes suitable for the `directives` parameter in field definitions.
           # Pass `boundaries:` for multi-boundary fields; otherwise a single-element array is returned.
-          # `traversal: true` marks an entry-point field: the token is verified to be scoped to the
-          # boundary (read_boundary), but the listed permissions are not enforced; downstream fields do.
           def granular_scope_directive(
             permissions:, boundary_type: nil, boundary: nil, boundary_argument: nil,
-            boundaries: nil, traversal: nil)
+            boundaries: nil, assignable_when: nil)
             validate_boundaries!(boundaries) if boundaries
 
-            (boundaries || [{ boundary: boundary, boundary_argument: boundary_argument,
-                              boundary_type: boundary_type }]).map do |b|
+            requirement_scopes(permissions, boundaries, assignable_when, false,
+              boundary: boundary, boundary_argument: boundary_argument, boundary_type: boundary_type).map do |b|
               {
-                Directives::Authz::GranularScope => granular_scope_arguments(
-                  permissions: permissions,
-                  boundary: b[:boundary],
-                  boundary_argument: b[:boundary_argument],
-                  boundary_type: b[:boundary_type],
-                  traversal: traversal
-                )
+                Directives::Authz::GranularScope => granular_scope_arguments(**b)
               }
             end
           end
 
           # Applies the GranularScope directives to a type or mutation class.
-          def authorize_granular_token(
+          #
+          # `parent_authorizes:` skips the type's own check, like `skip_reason: :parent_authorizes`,
+          # and names the permissions that every field returning the type checks on its parent.
+          def authorize_granular_token( # rubocop:disable Metrics/ParameterLists -- one keyword per directive option
             permissions: nil, boundary_type: nil, boundary: nil, boundary_argument: nil,
-            boundaries: nil, traversal: nil, skip_reason: nil)
-            other_args = { permissions:, boundary_type:, boundary:, boundary_argument:, boundaries:, traversal: }
+            boundaries: nil, skip_reason: nil, assignable_when: nil, parent_authorizes: nil, per_target: false)
+            other_args = { permissions:, boundary_type:, boundary:, boundary_argument:, boundaries:,
+                           assignable_when:, per_target: }
+
+            if parent_authorizes
+              raise ArgumentError, '`parent_authorizes:` cannot be combined with `skip_reason:`' if skip_reason
+
+              return apply_skip_directive(:parent_authorizes, other_args, parent_authorizes)
+            end
+
             return apply_skip_directive(skip_reason, other_args) if skip_reason
 
             raise ArgumentError, 'missing keyword: :permissions' if permissions.nil?
 
-            validate_no_traversal!(traversal)
             validate_boundaries!(boundaries) if boundaries
 
-            (boundaries || [{ boundary: boundary, boundary_argument: boundary_argument,
-                              boundary_type: boundary_type }]).each do |b|
-              directive Directives::Authz::GranularScope,
-                **granular_scope_arguments(
-                  permissions: permissions,
-                  boundary: b[:boundary],
-                  boundary_argument: b[:boundary_argument],
-                  boundary_type: b[:boundary_type],
-                  traversal: traversal
-                )
+            requirement_scopes(permissions, boundaries, assignable_when, per_target,
+              boundary: boundary, boundary_argument: boundary_argument, boundary_type: boundary_type).each do |b|
+              directive Directives::Authz::GranularScope, **granular_scope_arguments(**b)
             end
           end
 
           private
 
-          def apply_skip_directive(reason, other_args)
+          # The call-level `assignable_when` describes the access gate of the type or
+          # mutation itself, so it applies to every scope; a scope hash can add its own.
+          def requirement_scopes(permissions, boundaries, assignable_when, per_target, **primary)
+            scopes = (boundaries || [primary]).map { |b| b.merge(permissions: permissions, per_target: per_target) }
+            validate_per_target!(scopes) if per_target
+
+            scopes.map { |b| b.merge(assignable_when: Array.wrap(assignable_when) | Array.wrap(b[:assignable_when])) }
+          end
+
+          def apply_skip_directive(reason, other_args, parent_authorizes = nil)
             validate_skip_authorization!(other_args)
 
-            directive Directives::Authz::GranularScope, skip_reason: reason.to_s
+            directive Directives::Authz::GranularScope, **{
+              skip_reason: reason.to_s,
+              parent_authorizes: parent_authorizes && Array.wrap(parent_authorizes).map(&:to_s)
+            }.compact
           end
 
           def validate_skip_authorization!(other_args)
@@ -72,14 +79,6 @@ module Gitlab
                 "A type is either authorized directly or intentionally skipped."
           end
 
-          def validate_no_traversal!(traversal)
-            return unless traversal
-
-            raise ArgumentError,
-              "`traversal:` is not valid on a type-level `authorize_granular_token`. " \
-                "Use `granular_scope_directive(traversal: true)` on the field definition instead."
-          end
-
           def validate_boundaries!(boundaries)
             boundaries.each do |b|
               unless b.is_a?(Hash) && b.key?(:boundary_type)
@@ -89,13 +88,25 @@ module Gitlab
             end
           end
 
-          def granular_scope_arguments(permissions:, boundary:, boundary_argument:, boundary_type:, traversal: nil)
+          # The targets name the boundaries, so a per-target scope only declares their type.
+          def validate_per_target!(scopes)
+            return if scopes.all? { |b| b[:boundary_type] && !b[:boundary] && !b[:boundary_argument] }
+
+            raise ArgumentError,
+              '`per_target: true` needs a `boundary_type:` and cannot be combined with `boundary:` ' \
+                'or `boundary_argument:`'
+          end
+
+          def granular_scope_arguments(
+            permissions:, assignable_when:, per_target: false, boundary: nil, boundary_argument: nil,
+            boundary_type: nil)
             {
               permissions: Array.wrap(permissions).map(&:to_s),
               boundary: boundary&.to_s,
               boundary_argument: boundary_argument&.to_s,
               boundary_type: boundary_type&.to_s&.upcase,
-              traversal: traversal
+              per_target: per_target || nil,
+              assignable_when: assignable_when.map(&:to_s).presence
             }.compact
           end
         end

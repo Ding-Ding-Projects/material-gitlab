@@ -166,17 +166,21 @@ describe('GroupsProjectsDeleteModal', () => {
     expect(findGlModal().props('ariaLabel')).toBe('Delete Foo / Bar');
   });
 
-  it('when confirmLoading switches from true to false, emits `change event`', async () => {
-    createComponent({ confirmLoading: true });
+  describe('when confirmLoading switches from true to false', () => {
+    beforeEach(async () => {
+      createComponent({ confirmLoading: true });
 
-    // setProps is justified here because we are testing the component's
-    // reactive behavior which constitutes an exception
-    // See https://docs.gitlab.com/ee/development/fe_guide/style/vue.html#setting-component-state
-    wrapper.setProps({ confirmLoading: false });
+      // setProps is justified here because we are testing the component's
+      // reactive behavior which constitutes an exception
+      // See https://docs.gitlab.com/ee/development/fe_guide/style/vue.html#setting-component-state
+      wrapper.setProps({ confirmLoading: false });
 
-    await nextTick();
+      await nextTick();
+    });
 
-    expect(wrapper.emitted('change')).toEqual([[false]]);
+    it('emits `change event`', () => {
+      expect(wrapper.emitted('change')).toEqual([[false]]);
+    });
   });
 
   describe('when modal is closed then re-opened', () => {

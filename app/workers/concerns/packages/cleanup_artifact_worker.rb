@@ -19,9 +19,7 @@ module Packages
           artifact.destroy!
         end
       rescue StandardError => exception
-        unless artifact&.destroyed?
-          artifact&.update_column(:status, :error)
-        end
+        artifact&.update_column(:status, :error) unless artifact&.destroyed?
 
         Gitlab::ErrorTracking.log_exception(
           exception,
@@ -39,15 +37,15 @@ module Packages
     private
 
     def model
-      raise NotImplementedError
+      raise ::Gitlab::AbstractMethodError
     end
 
-    def log_metadata
-      raise NotImplementedError
+    def log_metadata(_artifact)
+      raise ::Gitlab::AbstractMethodError
     end
 
-    def log_cleanup_item
-      raise NotImplementedError
+    def log_cleanup_item(_artifact)
+      raise ::Gitlab::AbstractMethodError
     end
 
     def before_destroy
@@ -58,18 +56,16 @@ module Packages
       # no op
     end
 
-    def artifact
-      strong_memoize(:artifact) do
-        model.transaction do
-          to_delete = next_item
+    strong_memoize_attr def artifact
+      model.transaction do
+        to_delete = next_item
 
-          if to_delete
-            to_delete.update_column(:status, :processing)
-            log_cleanup_item(to_delete)
-          end
-
-          to_delete
+        if to_delete
+          to_delete.update_column(:status, :processing)
+          log_cleanup_item(to_delete)
         end
+
+        to_delete
       end
     end
 

@@ -7,7 +7,90 @@ title: Assignable Permissions
 
 ## Assignable Permissions
 
-Assignable permissions bundle one or more raw permissions into user-facing permission groups. They allow you to adjust the level of granularity presented to users, letting the product group decide whether to group permissions finely (e.g., read issue and read snippet permissions separately) or more broadly (e.g., all read work item permissions together). This maintains fine-grained control at the code level while providing a user-friendly experience in the UI.
+Assignable permissions bundle one or more raw permissions into user-facing permission groups. You can use them to adjust the level of granularity presented to users, letting the product group decide whether to group permissions finely (e.g., read issue and read snippet permissions separately) or more broadly (e.g., all read work item permissions together). This maintains fine-grained control at the code level while providing a user-friendly experience in the UI.
+
+### Choose the granularity
+
+An assignable permission sets what users can grant on its own, to a granular token or to a role.
+No single rule fits every resource. The right name and scope depend on how users work with the resource.
+Treat the factors in this section as a starting point, not as rules.
+When the factors point in different directions, explain the choice in the merge request.
+For guidance, contact the [Authorization team](https://handbook.gitlab.com/handbook/engineering/development/sec/software-supply-chain-security/authorization).
+
+Decide the granularity before tokens or roles hold the assignable permission.
+You can add a raw permission to an existing assignable permission later without a migration, but tokens and roles that hold it gain the new access.
+For details, see [Adding raw permissions to an assignable permission](#adding-raw-permissions-to-an-assignable-permission).
+Splitting or merging assignable permissions later changes what existing tokens and roles can do:
+
+- If you move a raw permission to a new assignable permission, tokens and roles that hold the existing one lose that access.
+  For the token migration, see [Removing raw permissions from an assignable permission](#removing-raw-permissions-from-an-assignable-permission).
+- If you merge an assignable permission into a broader one, tokens and roles that hold the narrower one gain access.
+  For the token migration, see [Renaming assignable permissions](#renaming-assignable-permissions).
+
+#### Decide whether a raw permission needs an assignable permission
+
+Add a raw permission to an assignable permission when users should be able to grant the access that the raw permission controls.
+Set `available_for` to where users grant the access:
+
+- `granular_access_token`: token requests check the raw permission, usually through a REST
+  `route_setting :authorization` decorator or a GraphQL `authorize_granular_token` directive.
+- `role`: users can add the access to a custom role.
+
+An assignable permission can declare both.
+The validation task fails when a REST decorator or GraphQL directive checks a raw permission
+that is in no assignable permission.
+
+A raw permission usually needs no assignable permission if it meets either of these conditions:
+
+- The raw permission is private, with a name that starts with `_`.
+- The raw permission only hides or shows fields inside an endpoint or type that another assignable permission
+  already grants. GitLab checks the outer permission first, so a separate grant adds nothing.
+
+Create the assignable permission in the merge request that adds the first check for its raw permissions.
+
+#### Decide between a new or an existing assignable permission
+
+Start from the user permission that authorizes the endpoint, type, or action.
+A request with a granular token runs as the token owner, so that user permission still applies.
+When that permission differs from the permission for the parent resource, a separate assignable permission is often the better fit.
+
+Factors that favor a new assignable permission:
+
+- The action requires more than read access to the parent, such as a higher role, a license, or an add-on.
+- The action exposes sensitive data, or data from other projects or groups, such as secrets, tokens, and keys.
+- The resource has its own endpoints and lifecycle, and users grant access to the resource on its own.
+  For example, `read_pipeline_schedule` is separate from `read_pipeline`.
+- The action has more impact than the existing assignable permission grants.
+  For example, `merge_merge_request` and `approve_merge_request` are separate from `update_merge_request`.
+- The action needs different `assignable_when` conditions than the existing assignable permission at the same boundary.
+  The validation task compares the YAML conditions with the conditions that all endpoints at that boundary share.
+  If you combine an administrator-only endpoint with an endpoint without conditions, the assignable permission cannot declare the `admin` condition.
+
+Factors that favor an existing assignable permission:
+
+- The raw permission covers a nested resource that users reach only through the parent,
+  such as merge request diffs in `read_merge_request`.
+- The raw permission reverses an action that the assignable permission already grants,
+  such as `unarchive_project` in `archive_project`.
+- The raw permission performs the same action on another format or source.
+  For example, `create_package` includes the upload permission of each package format, and `create_import` includes each import source.
+- The raw permission changes the state of the parent.
+  For example, `update_pipeline` includes `cancel_pipeline` and `retry_pipeline`.
+- The raw permission covers metadata that anyone who can read the parent already sees,
+  such as `read_work_item_type` in `read_work_item`.
+
+As a default, keep read, create, update, and delete actions on a resource in separate assignable permissions.
+
+Existing assignable permissions do not always follow these factors.
+For example, `read_pipeline` includes `read_pipeline_variable`, `restore_project` is in `update_project` instead of `delete_project`,
+and merge request notes are in `read_work_item` instead of `read_merge_request`.
+Check related assignable permissions for the resource, and stay consistent with them.
+
+#### Fields with different user permissions
+
+When different user permissions protect the fields in one response, one assignable permission covers the response.
+The user permission checks decide which fields the response includes.
+For example, `read_user` authorizes `GET /users/:id`, and the endpoint returns administrator fields only to users who can read them.
 
 ### Create the Assignable Permission File
 
@@ -34,7 +117,9 @@ boundaries:
 | `permissions` | Array of raw permissions included in this assignable permission (must already exist as [raw permission definition files](permission_definitions.md#permission-definition-file)) |
 | `boundaries` | List of organizational levels where the assignable permission applies |
 | `available_for` | Consumers that may use this permission: `granular_access_token` (granular PATs), `role` (standard and custom roles), or both. An assignable permission that declares `granular_access_token` must have at least one of its raw permissions referenced by a REST authorization decorator or GraphQL granular scope directive. |
+| `assignable_when` | Optional. Conditions the current user must meet for the permission to be offered in the token creation UI. See [Conditionally Assignable Permissions](#conditionally-assignable-permissions). |
 | `deprecated` | Optional. When set to `true`, hides the assignable permission from the UI so users can no longer select it when creating new tokens. Existing tokens that already have this permission continue to work. Use this during [rename migrations](#renaming-assignable-permissions) or when phasing out a permission. |
+| `replaced_by` | Optional, only with `deprecated`. The assignable permissions that replace the deprecated one, the same names its rename migration writes. Leave it out when the permission is retired with no replacement. |
 
 ### Understanding the Directory Structure
 
@@ -48,11 +133,11 @@ The directory structure uses three levels: `<category>/<resource>/<action>.yml`
 | Resource `.metadata.yml` | Optional | Override the generated resource description or titleized resource name |
 
 > [!note]
-> The assignable permission YAML file (at `<category>/<resource>/<action>.yml`) is always required and is not a metadata file—it's the main configuration file that defines the permission bundle.
+> The assignable permission YAML file (at `<category>/<resource>/<action>.yml`) is always required and is not a metadata file - it's the main configuration file that defines the permission bundle.
 
 **Category Level:** The `<category>` subfolder represents the name of the category displayed in the UI where assignable permissions are grouped. The folder name is titleized when displayed (e.g., `project_management` becomes "Project Management"). This category name is displayed in permission selection UIs, helping users organize and find permissions by functional area.
 
-Create a `.metadata.yml` file in the category folder **only if** titleization produces an incorrect display name. For example, acronyms or abbreviations that don't titleize well:
+Create a `.metadata.yml` file in the category folder only if titleization produces an incorrect display name. For example, acronyms or abbreviations that don't titleize well:
 
 ```yaml
 ---
@@ -103,7 +188,7 @@ You do not need a metadata file when the directory name titleizes and pluralizes
 
 ### Determining Boundaries
 
-The `boundaries` field specifies which organizational levels support this assignable permission. Choose based on where the bundled raw permissions can be applied. Use the principle of least privilege—only include boundaries where the permissions actually apply.
+The `boundaries` field specifies which organizational levels support this assignable permission. Choose based on where the bundled raw permissions can be applied. Use the principle of least privilege - only include boundaries where the permissions actually apply.
 
 **Boundary Types:**
 
@@ -114,14 +199,93 @@ The `boundaries` field specifies which organizational levels support this assign
 - `user` - Permissions applicable to user-level resources (personal profile, personal settings, user-owned resources)
   - Include this if your raw permissions work on user endpoints like `/users/:id/...` or personal namespace operations
 - `instance` - Permissions applicable at the GitLab instance level (operations like reading snippets, viewing audit logs, or managing system settings)
-  - **Use sparingly** — typically only for admin-facing permissions
+  - **Use sparingly** - typically only for admin-facing permissions
 
 **Selecting Boundaries:**
 Review the endpoint routes in your API file or the GraphQL types and mutations you are protecting. If endpoints follow patterns like `/projects/:id/...`, include `project`. If endpoints follow `/groups/:id/...`, include `group`. For GraphQL, check the `boundary_type` declared in your directives. Only include boundaries that your endpoints actually support.
 
+### Conditionally Assignable Permissions
+
+Some endpoints are only available to certain users, for example instance-level
+audit event endpoints require administrator access, while the group-level and
+project-level endpoints of the same resource do not. Exposing such a permission
+to every user in the token creation UI adds noise without adding value.
+
+Use the optional `assignable_when` field to declare the conditions a user must
+meet for the permission to be offered in the token creation UI:
+
+```yaml
+---
+name: read_audit_event
+description: Grants the ability to read audit events
+boundaries:
+  - group
+  - project
+  - instance
+available_for:
+  - granular_access_token
+permissions:
+  - read_audit_event
+assignable_when:
+  - condition: admin
+    boundaries:
+      - instance
+```
+
+Each entry declares one `condition` and, optionally, the `boundaries` it applies
+to. When `boundaries` is omitted, the condition applies to every boundary of the
+permission. Multiple entries that apply to the same boundary must all be met.
+Every boundary listed in `assignable_when` must also appear in the permission's
+`boundaries` field.
+
+**Available conditions:**
+
+| Condition | The permission is offered when |
+|-----------|--------------------------------|
+| `admin` | The current user can access the Admin area, as an instance administrator or through a custom admin role. |
+| `gitlab_team_member` | The current user is a GitLab team member. |
+| `saas` | The instance is GitLab.com. |
+| `self_managed` | The instance is not GitLab.com. |
+
+**Effects of `assignable_when`:**
+
+- The token creation UI only offers the permission at boundaries where the
+  current user meets the conditions. In the example above, a regular user can
+  select `read_audit_event` for groups and projects, but the permission does not
+  appear in the instance-wide section. An administrator sees it everywhere.
+- Token creation, validation, documentation generation, and runtime
+  authorization are not affected. The API accepts granular scopes containing
+  the permission regardless of the conditions; calls to its endpoints fail
+  with `403 Forbidden` when the endpoint's own checks reject the user.
+  Existing tokens that already hold the permission continue to work even if
+  the owner no longer meets the conditions.
+- REST endpoints and GraphQL types, mutations, and fields declare the same
+  conditions with `assignable_when` on their
+  [authorization decorator](rest_api_implementation_guide.md#tagging-conditionally-available-endpoints)
+  or [directive](graphql_implementation_guide.md#tag-conditionally-available-types-and-mutations).
+
+The validation task checks that, for each boundary of an assignable
+permission available to granular access tokens, the YAML conditions equal
+the conditions shared by every REST endpoint and GraphQL type, mutation, or
+field using the permission at that boundary. A boundary that no endpoint or
+directive uses cannot declare conditions. Permissions listed in
+`GRANULAR_TOKEN_NON_API_CONSUMERS` in
+`lib/tasks/gitlab/permissions/assignable/validate_task.rb` are exempt
+because their consumers cannot be tagged. When you tag an endpoint or
+directive, declare the matching condition in the YAML file in the same
+merge request, and vice versa. Untagged code and permissions without
+conditions are always consistent, so untagged existing code passes
+validation unchanged.
+
+> [!warning]
+> `assignable_when` is not a security control. It only controls which
+> permissions the token creation UI offers. Endpoints must still enforce the
+> same conditions at request time (for example, with
+> `authenticated_as_admin!`).
+
 ### Important Constraints
 
-- Each raw permission included in the assignable permission **must already exist** (created as a [raw permission definition file](permission_definitions.md#permission-definition-file))
+- Each raw permission included in the assignable permission must already exist (created as a [raw permission definition file](permission_definitions.md#permission-definition-file))
 - Only raw permissions assigned to assignable permissions can be used for token authorization
 - Use consistent naming across related assignable permissions
 
@@ -138,6 +302,7 @@ The validation task enforces several constraints:
 - Assignable permissions must be at exactly: `config/authz/permission_groups/assignable_permissions/<category>/<resource>/<action>.yml`
 - No extra directories allowed between the base path and the final filename
 - Each REST API route's `boundary_type` and each GraphQL directive's `boundary_type` must match at least one boundary in the assignable permission's `boundaries` field (e.g., if a route or directive declares `boundary_type: :project`, the assignable permission must include `project` in its boundaries)
+- The YAML `assignable_when` conditions for each boundary must match the tags on the REST endpoints and GraphQL declarations that use the permission there (see Conditionally Assignable Permissions above)
 
 ### Maintaining Assignable Permissions
 
@@ -147,7 +312,7 @@ Assignable permissions might need changes over time. This section covers common 
 
 Understanding how tokens store and resolve permissions is essential before making changes.
 
-Tokens store **assignable permission names** (not raw permissions) in the database. At request time, the system dynamically resolves these names to raw permissions using the current YAML definitions. This means changes to YAML files take effect immediately for all existing tokens without requiring a migration.
+Tokens store assignable permission names (not raw permissions) in the database. At request time, the system dynamically resolves these names to raw permissions using the current YAML definitions. This means changes to YAML files take effect immediately for all existing tokens without requiring a migration.
 
 This is implemented in `app/models/authz/granular_scope.rb`:
 
@@ -169,13 +334,13 @@ Adding a new assignable permission is safe. New YAML files are automatically dis
 
 #### Removing assignable permissions
 
-Removing an assignable permission is a **breaking change**. Tokens created with that assignable permission lose all API access the included raw permissions granted, because `Assignable.get(p)` returns `nil` for the removed name.
+Removing an assignable permission is a breaking change. Tokens created with that assignable permission lose all API access the included raw permissions granted, because `Assignable.get(p)` returns `nil` for the removed name.
 
 Only remove assignable permissions when the underlying API functionality is also being removed.
 
 #### Renaming assignable permissions
 
-Renaming an assignable permission is a **breaking change**. Tokens created with the old name lose access because the stored name no longer matches any YAML definition.
+Renaming an assignable permission is a breaking change. Tokens created with the old name lose access because the stored name no longer matches any YAML definition.
 
 This requires a three-step process:
 
@@ -183,7 +348,7 @@ This requires a three-step process:
    - Adds the new assignable permission YAML file.
    - Adds a `rename_granular_scope_permission` post-deploy batched background migration
      to update stored names in the database.
-   - Marks the old assignable permission as deprecated.
+   - Marks the old assignable permission as deprecated, with `replaced_by` naming the new ones.
 1. In a later milestone, [finalize the batched background migration](../../database/batched_background_migrations.md#finalize-a-batched-background-migration)
    so that any remaining rows are migrated synchronously during upgrade.
 1. After the migration is finalized, create a follow-up merge request to remove the deprecated permission.
@@ -195,6 +360,10 @@ This requires a three-step process:
 
    The task deletes every deprecated permission file whose rename migration was finalized in a
    previous milestone. It prints each deleted path and exits silently if nothing is ready.
+
+While the deprecated file exists, a raw permission can belong to both the old and the new
+assignable permission. The token creation form lists only the new one. When a fine-grained token
+lacks the raw permission, the access denied error also names the new one, as the form does.
 
 <details><summary>Creating the rename migration</summary>
 
@@ -268,7 +437,7 @@ Only add raw permissions when adding support for new API endpoints. Add the raw 
 
 #### Removing raw permissions from an assignable permission
 
-Removing raw permissions from an assignable permission is a **breaking change**. Tokens with that assignable permission immediately lose access that the removed raw permissions granted.
+Removing raw permissions from an assignable permission is a breaking change. Tokens with that assignable permission immediately lose access that the removed raw permissions granted.
 
 This can be mitigated by using the `rename_granular_scope_permission` migration to replace the old assignable permission with a combination of the old permission (minus the removed raw permissions) and a new assignable permission that includes the moved raw permissions.
 
@@ -277,15 +446,15 @@ This can be mitigated by using the `rename_granular_scope_permission` migration 
 
 #### Changing the boundary type of an endpoint or directive
 
-Changing the `boundary_type` of a REST API `route_setting` or GraphQL `authorize_granular_token` directive can be a **breaking change** for existing tokens.
+Changing the `boundary_type` of a REST API `route_setting` or GraphQL `authorize_granular_token` directive can be a breaking change for existing tokens.
 
-The `boundaries` field on an assignable permission must cover the union of all `boundary_type` values declared by its raw permissions' endpoints and directives. You don't change assignable permission boundaries directly — they change as a consequence of endpoints adding or changing their `boundary_type`, or raw permissions being added to or removed from the assignable permission. The Lefthook pre-push validation catches any mismatches.
+The `boundaries` field on an assignable permission must cover the union of all `boundary_type` values declared by its raw permissions' endpoints and directives. You don't change assignable permission boundaries directly - they change as a consequence of endpoints adding or changing their `boundary_type`, or raw permissions being added to or removed from the assignable permission. The Lefthook pre-push validation catches any mismatches.
 
 Tokens store granular scopes as a combination of a boundary (namespace) and assignable permissions. When the `boundary_type` of an endpoint changes, the authorization check evaluates the token's scopes against the new boundary. If a token was created with a scope for the old boundary, it may no longer match.
 
 **Changing between `project` and `group`** is safe. Because projects belong to groups, a token with a group-bound granular scope also covers projects within that group, and a project-bound scope is unaffected by group endpoints.
 
-**Changing to or from `user` or `instance`** (e.g., from `project` to `instance`) is a **breaking change**. Tokens created with a project-bound granular scope for that permission no longer have access. The token holder would need to create a new scope at the new boundary.
+**Changing to or from `user` or `instance`** (e.g., from `project` to `instance`) is a breaking change. Tokens created with a project-bound granular scope for that permission no longer have access. The token holder would need to create a new scope at the new boundary.
 
 #### Renaming raw permissions used in API authorization
 

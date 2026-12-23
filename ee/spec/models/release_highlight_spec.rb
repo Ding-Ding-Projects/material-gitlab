@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :release_orchestration do
-  let(:fixture_dir_glob) { Dir.glob(File.join(Rails.root, 'spec', 'fixtures', 'whats_new', '*.yml')).grep(/\d*\_(\d*\_\d*)\.yml$/) }
+  let(:fixture_dir_glob) { Dir.glob(Rails.root.join("spec/fixtures/whats_new/*.yml").to_s).grep(/\d*_(\d*_\d*)\.yml$/) }
   let(:starter_plan) { create(:license, plan: License::STARTER_PLAN) }
   let(:premium_plan) { create(:license, plan: License::PREMIUM_PLAN) }
   let(:ultimate_plan) { create(:license, plan: License::ULTIMATE_PLAN) }
@@ -19,7 +19,7 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
   end
 
   describe '.load_items' do
-    context 'whats new for current tier only' do
+    context 'with whats new for all tiers' do
       before do
         Gitlab::CurrentSettings.update!(whats_new_variant: ApplicationSetting.whats_new_variants[:all_tiers])
       end
@@ -31,7 +31,7 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
       end
     end
 
-    context 'whats new for current tier only' do
+    context 'with whats new for current tier only' do
       before do
         Gitlab::CurrentSettings.update!(whats_new_variant: ApplicationSetting.whats_new_variants[:current_tier])
       end
@@ -87,30 +87,30 @@ RSpec.describe ReleaseHighlight, :clean_gitlab_redis_cache, feature_category: :r
   end
 
   describe '.current_package' do
-    subject { described_class.current_package }
+    subject(:current_package) { described_class.current_package }
 
     it 'returns package for no license' do
       allow(License).to receive(:current).and_return(nil)
 
-      expect(subject).to eq('Free')
+      expect(current_package).to eq('Free')
     end
 
     it 'returns package for Starter license' do
       allow(License).to receive(:current).and_return(starter_plan)
 
-      expect(subject).to eq('Free')
+      expect(current_package).to eq('Free')
     end
 
     it 'returns package for Premium license' do
       allow(License).to receive(:current).and_return(premium_plan)
 
-      expect(subject).to eq('Premium')
+      expect(current_package).to eq('Premium')
     end
 
     it 'returns package for Ultimate license' do
       allow(License).to receive(:current).and_return(ultimate_plan)
 
-      expect(subject).to eq('Ultimate')
+      expect(current_package).to eq('Ultimate')
     end
   end
 end

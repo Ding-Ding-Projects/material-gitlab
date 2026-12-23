@@ -72,5 +72,114 @@ RSpec.describe AutoMergeService, feature_category: :code_review_workflow do
         end
       end
     end
+
+    # A stale `unchecked` merge_status makes the conflict check report `checking`, which drops
+    # merge_train and leaves only a strategy that can never finish.
+    # See https://gitlab.com/gitlab-org/gitlab/-/issues/627635.
+    context 'when the head pipeline is a failed merge train pipeline and merge_status is stale' do
+      let(:pipeline_status) { :failed }
+
+      before do
+        merge_request.diff_head_pipeline.update!(
+          ref: merge_request.train_ref_path,
+          target_sha: merge_request.target_branch_sha,
+          merge_request: merge_request
+        )
+        MergeRequest.where(id: merge_request.id).update_all(merge_status: :unchecked)
+        merge_request.reload
+      end
+
+      it 'still prefers the merge train strategy', :aggregate_failures do
+        is_expected.to include('merge_train')
+        expect(service.preferred_strategy(merge_request)).to eq('merge_train')
+      end
+    end
+  end
+
+  context 'when the merge request is on a merge train' do
+    let(:merge_request) { create(:merge_request, :on_train, source_project: project, train_creator: user) }
+    let(:service) { described_class.new(project, user, { commit_message: 'Updated message' }) }
+
+    before do
+      stub_licensed_features(merge_trains: true, merge_pipelines: true)
+    end
+
+    describe '#execute' do
+      subject(:execute) do
+        service.execute(merge_request, AutoMergeService::STRATEGY_ADD_TO_MERGE_TRAIN_WHEN_CHECKS_PASS)
+      end
+
+      it 'updates the merge params and keeps the merge train strategy', :aggregate_failures do
+        expect(AutoMerge::AddToMergeTrainWhenChecksPassService).not_to receive(:new)
+
+        expect(execute).to eq(:merge_train)
+        expect(merge_request.reload.auto_merge_strategy).to eq(AutoMergeService::STRATEGY_MERGE_TRAIN)
+        expect(merge_request.merge_params['commit_message']).to eq('Updated message')
+      end
+
+      context 'when the stored strategy is not merge train' do
+        before do
+          merge_request.update!(auto_merge_strategy: AutoMergeService::STRATEGY_ADD_TO_MERGE_TRAIN_WHEN_CHECKS_PASS)
+        end
+
+        it 'restores the merge train strategy', :aggregate_failures do
+          expect(execute).to eq(:merge_train)
+          expect(merge_request.reload.auto_merge_strategy).to eq(AutoMergeService::STRATEGY_MERGE_TRAIN)
+        end
+      end
+
+      context 'when the current user cannot merge' do
+        let_it_be(:reporter) { create(:user, reporter_of: project) }
+
+        let(:service) { described_class.new(project, reporter) }
+
+        it 'returns failed' do
+          expect(execute).to eq(:failed)
+        end
+      end
+
+      context 'when auto-merge is no longer enabled' do
+        before do
+          merge_request.update!(auto_merge_enabled: false)
+        end
+
+        it 'refreshes the train to remove the stranded car' do
+          expect(MergeTrains::RefreshWorker).to receive(:perform_async)
+            .with(merge_request.target_project_id, merge_request.target_branch)
+
+          expect(execute).to eq(:failed)
+        end
+      end
+    end
+
+    context 'when the stored strategy is not merge train' do
+      before do
+        merge_request.update!(auto_merge_strategy: AutoMergeService::STRATEGY_ADD_TO_MERGE_TRAIN_WHEN_CHECKS_PASS)
+      end
+
+      describe '#process' do
+        it 'refreshes the train' do
+          expect(MergeTrains::RefreshWorker).to receive(:perform_async)
+            .with(merge_request.target_project_id, merge_request.target_branch)
+
+          service.process(merge_request)
+        end
+      end
+
+      describe '#cancel' do
+        it 'removes the car', :aggregate_failures do
+          expect { service.cancel(merge_request) }.to change { MergeTrains::Car.count }.by(-1)
+          expect(merge_request.reload.auto_merge_enabled?).to be(false)
+        end
+      end
+
+      describe '#abort' do
+        it 'removes the car', :aggregate_failures do
+          expect { service.abort(merge_request, 'source branch was updated') }
+            .to change { MergeTrains::Car.count }.by(-1)
+          expect(merge_request.reload.auto_merge_enabled?).to be(false)
+        end
+      end
+    end
   end
 end

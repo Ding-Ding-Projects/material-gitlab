@@ -74,14 +74,13 @@ describe('RoleForm', () => {
     expect(findSubmitButton().text()).toBe('My custom submit text');
   });
 
-  it.each([true, false])(
-    'shows/hides base role dropdown when showBaseRole is %s',
-    (showBaseRole) => {
-      createComponent({ showBaseRole });
+  describe.each([true, false])('when showBaseRole is %s', (showBaseRole) => {
+    beforeEach(() => createComponent({ showBaseRole }));
 
+    it('shows/hides base role dropdown', () => {
       expect(findBaseRoleFormGroup().exists()).toBe(showBaseRole);
-    },
-  );
+    });
+  });
 
   describe('common behavior', () => {
     beforeEach(() => createComponent());
@@ -92,6 +91,7 @@ describe('RoleForm', () => {
         'GUEST',
         'PLANNER',
         'REPORTER',
+        'SECURITY_MANAGER',
         'DEVELOPER',
         'MAINTAINER',
       ];
@@ -116,10 +116,14 @@ describe('RoleForm', () => {
       expect(findCancelButton().props('disabled')).toBe(false);
     });
 
-    it('emits cancel event when cancel button is clicked', () => {
-      findCancelButton().vm.$emit('click');
+    describe('when cancel button is clicked', () => {
+      beforeEach(() => {
+        findCancelButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      it('emits cancel event', () => {
+        expect(wrapper.emitted('cancel')).toHaveLength(1);
+      });
     });
   });
 

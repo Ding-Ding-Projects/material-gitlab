@@ -47,20 +47,13 @@ describe('SubscriptionActivationForm', () => {
   const findAddLicenseCard = () => wrapper.findComponent(GlCard);
 
   const createFakeEvent = () => ({ preventDefault, stopPropagation });
-  const createComponentWithApollo = ({
-    props = {},
-    mutationMock,
-    mountMethod = shallowMount,
-  } = {}) => {
+  const createComponentWithApollo = ({ mutationMock, mountMethod = shallowMount } = {}) => {
     wrapper = extendedWrapper(
       mountMethod(SubscriptionActivationForm, {
         apolloProvider: createMockApolloProvider(mutationMock),
         provide: {
           customersPortalUrl,
           settingsAddLicensePath,
-        },
-        propsData: {
-          ...props,
         },
         stubs: {
           GlFormInput,

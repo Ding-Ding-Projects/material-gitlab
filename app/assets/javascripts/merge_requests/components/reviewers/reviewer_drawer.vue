@@ -17,6 +17,9 @@ export default {
         };
       },
       update: (data) => data.namespace?.issuable?.reviewers?.nodes || [],
+      result({ data }) {
+        this.duoCodeReviewDefaultLevel = data?.namespace?.duoCodeReviewDefaultLevel ?? null;
+      },
       skip() {
         return !this.open;
       },
@@ -42,6 +45,7 @@ export default {
   data() {
     return {
       reviewers: [],
+      duoCodeReviewDefaultLevel: null,
     };
   },
   computed: {
@@ -62,13 +66,14 @@ export default {
     @close="$emit('close')"
   >
     <template #title>
-      <h4 class="gl-my-0">{{ __('Assign reviewers') }}</h4>
+      <h2 class="gl-heading-scale-500 gl-my-0">{{ __('Assign reviewers') }}</h2>
     </template>
     <template #header>
       <approval-summary class="gl-mt-3" />
     </template>
     <approval-rules-wrapper
       :reviewers="reviewers"
+      :duo-code-review-default-level="duoCodeReviewDefaultLevel"
       @request-review="(data) => $emit('request-review', data)"
       @remove-reviewer="(data) => $emit('remove-reviewer', data)"
     />

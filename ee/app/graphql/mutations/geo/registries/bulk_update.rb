@@ -10,7 +10,8 @@ module Mutations
         extend ::Gitlab::Utils::Override
 
         authorize :read_geo_registry
-        authorize_granular_token permissions: :update_geo_registry, boundary: :instance, boundary_type: :instance
+        authorize_granular_token permissions: :update_geo_registry, boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
 
         argument :registry_class,
           ::Types::Geo::RegistryClassEnum,
@@ -38,7 +39,11 @@ module Mutations
         field :registry_class, ::Types::Geo::RegistryClassEnum, null: true, description: 'Updated Geo registry class.'
 
         def resolve(**args)
-          raise_resource_not_available_error! unless current_user.can?(:read_all_geo, :global)
+          raise_resource_not_available_error! unless Ability.allowed?(current_user, :read_all_geo, :global)
+
+          if args[:registry_class] == ::Geo::UploadRegistry.name && !::Geo::UploadReplicator.replication_enabled?
+            return { registry_class: nil, errors: [upload_registry_error] }
+          end
 
           result = ::Geo::RegistryBulkUpdateService
             .new(args[:action], args[:registry_class], registry_update_params(args))
@@ -53,6 +58,11 @@ module Mutations
         end
 
         private
+
+        def upload_registry_error
+          s_("Geo|Uploads replicate by type, so UPLOAD_REGISTRY can't be updated. " \
+            "You must use the registry class for each upload type, such as PROJECT_UPLOAD_REGISTRY.")
+        end
 
         def registry_update_params(args)
           {

@@ -6,7 +6,7 @@ module Gitlab
       attr_reader :username, :name, :email, :gl_id, :timezone
 
       def self.from_gitlab(gitlab_user)
-        new(gitlab_user.username, gitlab_user.name, gitlab_user.commit_email_or_default, Gitlab::GlId.gl_id(gitlab_user), gitlab_user.timezone)
+        new(gitlab_user.username, gitlab_user.name, verified_commit_email_or_primary_email(gitlab_user), Gitlab::GlId.gl_id(gitlab_user), gitlab_user.timezone)
       end
 
       def self.from_gitaly(gitaly_user)
@@ -17,6 +17,19 @@ module Gitlab
           gitaly_user.gl_id,
           gitaly_user.timezone
         )
+      end
+
+      # Returns the commit email, or the primary email when the commit email is no longer verified.
+      # Signed web commits need an author email that resolves to the user.
+      #
+      # @param gitlab_user [::User]
+      # @return [String]
+      def self.verified_commit_email_or_primary_email(gitlab_user)
+        commit_email = gitlab_user.commit_email_or_default
+        # Comparing with the primary email first skips the emails query for most users.
+        return commit_email if commit_email == gitlab_user.email || gitlab_user.verified_email?(commit_email)
+
+        gitlab_user.email
       end
 
       def initialize(username, name, email, gl_id, timezone)
@@ -37,10 +50,11 @@ module Gitlab
       end
 
       def convert_timezone(timezone)
-        return system_timezone if timezone.nil?
+        tz = ActiveSupport::TimeZone[timezone] unless timezone.nil?
+        identifier = tz ? tz.tzinfo.identifier : system_timezone
 
-        tz = ActiveSupport::TimeZone[timezone]
-        tz ? tz.tzinfo.identifier : system_timezone
+        # Gitaly hosts without legacy tzdata (for example, Debian trixie) cannot load legacy links.
+        LegacyTimezones::MAPPING.fetch(identifier, identifier)
       end
 
       def system_timezone

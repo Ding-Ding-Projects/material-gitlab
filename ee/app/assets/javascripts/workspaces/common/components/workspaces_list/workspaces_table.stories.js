@@ -22,9 +22,6 @@ const MOCK_WORKSPACES = Object.values(WORKSPACE_STATES).flatMap((actualState, i)
 const Template = (_, { argTypes }) => {
   return {
     components: { WorkspacesTable },
-    provide: {
-      emptyStateSvgPath: '',
-    },
     props: Object.keys(argTypes),
     template: '<workspaces-table :workspaces="workspaces" />',
   };
@@ -32,7 +29,7 @@ const Template = (_, { argTypes }) => {
 
 export default {
   component: WorkspacesTable,
-  title: 'ee/workspaces/workspaces_table',
+  title: 'ee/workspaces/common/components/workspaces_list/workspaces_table',
 };
 
 export const Default = Template.bind({});

@@ -35,7 +35,6 @@ RSpec.describe "Remote Development VSCode Startup Script", feature_category: :wo
     }
   end
 
-  # Helper method to run the script with given environment variables
   # @param [Hash, nil] custom_env
   # @return [Hash]
   def run_script(custom_env = nil)
@@ -115,6 +114,7 @@ RSpec.describe "Remote Development VSCode Startup Script", feature_category: :wo
     it "sets default environment variables for unspecified values" do
       expect(log_content).to include("Setting default GL_VSCODE_LOG_LEVEL=#{editor_log_level}")
       expect(log_content).to include("Setting default GL_VSCODE_PORT=#{editor_port}")
+      expect(log_content).to include("Setting default GL_VSCODE_HOST=#{editor_host}")
     end
 
     it "logs the correct server startup information" do
@@ -146,10 +146,12 @@ RSpec.describe "Remote Development VSCode Startup Script", feature_category: :wo
   describe "script execution with custom settings" do
     let(:custom_editor_log_level) { "debug" }
     let(:custom_editor_port) { "8080" }
+    let(:custom_editor_host) { "::" }
     let(:env) do
       base_env.merge({
         GL_VSCODE_LOG_LEVEL: custom_editor_log_level,
-        GL_VSCODE_PORT: custom_editor_port
+        GL_VSCODE_PORT: custom_editor_port,
+        GL_VSCODE_HOST: custom_editor_host
       })
     end
 
@@ -163,10 +165,12 @@ RSpec.describe "Remote Development VSCode Startup Script", feature_category: :wo
       # Verify custom values were used (not default values)
       expect(log_content).not_to include("Setting default GL_VSCODE_LOG_LEVEL")
       expect(log_content).not_to include("Setting default GL_VSCODE_PORT")
+      expect(log_content).not_to include("Setting default GL_VSCODE_HOST")
 
       # Verify custom server configuration in logs
       expect(log_content).to include("- Port: #{custom_editor_port}")
       expect(log_content).to include("- Log level: #{custom_editor_log_level}")
+      expect(log_content).to include("- Host: #{custom_editor_host}")
     end
   end
 

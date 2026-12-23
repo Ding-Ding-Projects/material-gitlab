@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: グループでのプロジェクト作成をスピードアップするには、カスタムプロジェクトテンプレートをビルドし、グループで共有します。
 title: グループのカスタムプロジェクトテンプレート
 ---
@@ -21,7 +21,7 @@ title: グループのカスタムプロジェクトテンプレート
 
 ## グループのプロジェクトテンプレートをセットアップする {#set-up-project-templates-for-a-group}
 
-前提要件: 
+前提条件: 
 
 - グループのオーナーロールを持っている必要があります。
 
@@ -90,7 +90,7 @@ gitlab.com/myorganization/
 
 ## テンプレート内のユーザー割り当て {#user-assignments-in-templates}
 
-別のユーザーが作成したテンプレートを使用すると、テンプレート内のユーザーに割り当てられた項目はすべて、自分に再割り当てされます。保護ブランチやタグなどのセキュリティ機能を設定する場合は、この再アサインを理解することが重要です。たとえば、テンプレートに保護ブランチが含まれている場合は次の通りです:
+別のユーザーが作成したテンプレートを使用すると、テンプレート内のユーザーに割り当てられた項目はすべて、自分に再割り当てされます。保護ブランチやタグなどのセキュリティ機能を設定する場合は、この再割り当てを理解することが重要です。たとえば、テンプレートに保護ブランチが含まれている場合は次の通りです:
 
 - テンプレートでは、ブランチはテンプレートのオーナーがデフォルトブランチにマージすることを許可しています。
 - テンプレートから作成されたプロジェクトでは、ブランチはあなたがデフォルトブランチにマージすることを許可しています。

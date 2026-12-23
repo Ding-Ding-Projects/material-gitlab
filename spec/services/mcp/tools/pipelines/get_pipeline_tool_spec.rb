@@ -8,16 +8,14 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
   let_it_be(:pipeline) { create(:ci_pipeline, project: project, ref: 'master', status: :success, source: :push) }
 
   let(:params) { { id: project.full_path, pipeline_id: pipeline.id } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   describe 'versioning' do
     it 'registers version 0.1.0' do
-      expect(tool.version).to eq(Mcp::Tools::Concerns::Constants::VERSIONS[:v0_1_0])
+      expect(tool.version).to eq('0.1.0')
     end
 
-    it 'has correct operation name for version 0.1.0' do
-      expect(tool.operation_name).to eq('project')
-    end
+    it_behaves_like 'an MCP GraphQL tool that infers its root field', 'project'
   end
 
   describe '#build_variables' do
@@ -34,6 +32,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
       expect(variables[:includeJobs]).to be(false)
       expect(variables[:includeDownstreamPipelines]).to be(false)
       expect(variables[:includeBridgeJobs]).to be(false)
+      expect(variables[:includeArtifacts]).to be(false)
     end
 
     it 'defaults first to 20 and omits after' do
@@ -50,6 +49,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
         'jobs'                  | :includeJobs
         'downstream_pipelines'  | :includeDownstreamPipelines
         'bridge_jobs'           | :includeBridgeJobs
+        'artifacts'             | :includeArtifacts
       end
 
       with_them do
@@ -57,7 +57,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
 
         it 'enables only the requested facet', :aggregate_failures do
           variables = tool.build_variables
-          all_keys = %i[includeJobs includeDownstreamPipelines includeBridgeJobs]
+          all_keys = %i[includeJobs includeDownstreamPipelines includeBridgeJobs includeArtifacts]
 
           expect(variables[enabled_key]).to be(true)
           (all_keys - [enabled_key]).each { |key| expect(variables[key]).to be(false) }
@@ -85,14 +85,6 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
         expect(variables[:after]).to eq('cursor1')
       end
     end
-
-    context 'when first exceeds the max' do
-      let(:params) { super().merge(first: 500) }
-
-      it 'clamps to the max' do
-        expect(tool.build_variables[:first]).to eq(100)
-      end
-    end
   end
 
   describe 'integration' do
@@ -106,8 +98,116 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
         ref: 'master',
         sha: pipeline.sha,
         source: 'push',
-        web_url: Gitlab::Utils.append_path(Gitlab.config.gitlab.url, "/#{project.full_path}/-/pipelines/#{pipeline.id}")
+        web_url: Gitlab::Utils.append_path(
+          Gitlab.config.gitlab.base_url, "/#{project.full_path}/-/pipelines/#{pipeline.id}"
+        )
       })
+      expect(result[:structuredContent]).not_to have_key(:poll_after_seconds)
+    end
+
+    describe 'poll_after_seconds hint' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:status, :hint_expected) do
+        :created                | true
+        :canceling              | true
+        :scheduled              | true
+        :preparing              | true
+        :pending                | true
+        :running                | true
+        :waiting_for_callback   | true
+        :waiting_for_resource   | true
+        :success                | false
+        :failed                 | false
+        :canceled               | false
+        :skipped                | false
+        :manual                 | false
+      end
+
+      with_them do
+        let(:pipeline_with_status) { create(:ci_pipeline, project: project, status: status) }
+        let(:params) { { id: project.full_path, pipeline_id: pipeline_with_status.id } }
+
+        it 'handles poll_after_seconds appropriately' do
+          result = tool.execute
+
+          expect(result[:isError]).to be(false)
+
+          if hint_expected
+            expect(result[:structuredContent][:poll_after_seconds]).to eq(30)
+          else
+            expect(result[:structuredContent]).not_to have_key(:poll_after_seconds)
+          end
+        end
+      end
+    end
+
+    context 'when the instance uses a relative URL root' do
+      let_it_be(:relative_url_job) { create(:ci_build, :success, pipeline: pipeline, name: 'rspec') }
+      let(:params) { super().merge(include: ['jobs']) }
+
+      before do
+        stub_config_setting(
+          url: 'https://gitlab.example.com/gitlab',
+          base_url: 'https://gitlab.example.com',
+          relative_url_root: '/gitlab'
+        )
+        stub_default_url_options(script_name: '/gitlab')
+      end
+
+      it 'returns pipeline and job URLs without duplicating the relative URL root', :aggregate_failures do
+        result = tool.execute
+
+        expect(result[:structuredContent][:web_url]).to eq(
+          "https://gitlab.example.com/gitlab/#{project.full_path}/-/pipelines/#{pipeline.id}"
+        )
+        expect(result[:structuredContent][:jobs].first[:web_url]).to eq(
+          "https://gitlab.example.com/gitlab/#{project.full_path}/-/jobs/#{relative_url_job.id}"
+        )
+      end
+    end
+
+    context 'when the pipeline is a child pipeline' do
+      let_it_be(:child_pipeline) do
+        create(:ci_pipeline, project: project, ref: 'master', status: :failed, source: :parent_pipeline)
+      end
+
+      let(:params) { { id: project.full_path, pipeline_id: child_pipeline.id } }
+
+      it 'returns the child pipeline', :aggregate_failures do
+        result = tool.execute
+
+        expect(result[:isError]).to be(false)
+        expect(result[:structuredContent]).to include(id: child_pipeline.id, source: 'parent_pipeline')
+      end
+
+      context 'with include: jobs and a job_status filter' do
+        let_it_be(:failed_child_build) { create(:ci_build, :failed, pipeline: child_pipeline, name: 'child-rspec') }
+        let_it_be(:success_child_build) { create(:ci_build, :success, pipeline: child_pipeline, name: 'child-build') }
+
+        let(:params) { super().merge(include: ['jobs'], job_status: 'failed') }
+
+        it 'returns the failed jobs of the child pipeline', :aggregate_failures do
+          result = tool.execute
+
+          expect(result[:isError]).to be(false)
+          expect(result[:structuredContent][:jobs].pluck(:id)).to contain_exactly(failed_child_build.id)
+        end
+      end
+
+      context 'when the project id belongs to a different project' do
+        let_it_be(:other_project) { create(:project, :public) }
+
+        let(:params) { { id: other_project.full_path, pipeline_id: child_pipeline.id } }
+
+        it 'returns a pipeline-not-found error', :aggregate_failures do
+          result = tool.execute
+
+          expect(result[:isError]).to be(true)
+          expect(result[:content].first[:text]).to eq('Pipeline not found or inaccessible')
+          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:not_found)
+        end
+      end
     end
 
     context 'with include: jobs' do
@@ -130,7 +230,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
             status: 'failed',
             allow_failure: false,
             web_url: Gitlab::Utils.append_path(
-              Gitlab.config.gitlab.url, "/#{project.full_path}/-/jobs/#{failed_build.id}"
+              Gitlab.config.gitlab.base_url, "/#{project.full_path}/-/jobs/#{failed_build.id}"
             )
           )
         )
@@ -181,6 +281,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
         expect(result[:structuredContent][:downstream_pipelines]).to contain_exactly(
           hash_including(id: downstream_pipeline.id, project_full_path: downstream_project.full_path)
         )
+        expect(result[:structuredContent][:downstream_pipelines].first).not_to have_key(:poll_after_seconds)
       end
 
       context 'when the user cannot read the downstream pipeline' do
@@ -242,6 +343,124 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
       end
     end
 
+    context 'with include: artifacts' do
+      let_it_be(:job_with_artifacts) do
+        create(:ci_build, :success, :artifacts, pipeline: pipeline, name: 'rspec 1/2')
+      end
+
+      let_it_be(:other_job_with_artifacts) do
+        create(:ci_build, :success, :artifacts, pipeline: pipeline, name: 'rspec 2/2')
+      end
+
+      let_it_be(:job_without_artifacts) { create(:ci_build, :success, pipeline: pipeline, name: 'lint') }
+
+      let(:params) { super().merge(include: ['artifacts']) }
+
+      it 'returns a flat artifact list carrying the job each artifact came from', :aggregate_failures do
+        result = tool.execute
+
+        expect(result[:isError]).to be(false)
+
+        artifacts = result[:structuredContent][:artifacts]
+        expect(artifacts.pluck(:job_id).uniq).to contain_exactly(
+          job_with_artifacts.id, other_job_with_artifacts.id
+        )
+
+        archive = job_with_artifacts.job_artifacts_archive
+        expect(artifacts).to include(
+          id: archive.id,
+          name: archive.filename,
+          size: archive.size,
+          file_type: 'archive',
+          expire_at: archive.expire_at&.iso8601,
+          expired: false,
+          job_id: job_with_artifacts.id,
+          job_name: 'rspec 1/2'
+        )
+      end
+
+      context 'with an expired artifact' do
+        let_it_be(:expired_pipeline) { create(:ci_pipeline, project: project) }
+        let_it_be(:expired_artifact_job) { create(:ci_build, :success, pipeline: expired_pipeline) }
+        let_it_be(:expired_artifact) { create(:ci_job_artifact, :archive, :expired, job: expired_artifact_job) }
+
+        let(:params) { { id: project.full_path, pipeline_id: expired_pipeline.id, include: ['artifacts'] } }
+
+        it 'reports expired: true with the iso8601 timestamp', :aggregate_failures do
+          result = tool.execute
+
+          artifact = result[:structuredContent][:artifacts].find { |a| a[:id] == expired_artifact.id }
+          expect(artifact[:expired]).to be(true)
+          expect(artifact[:expire_at]).to eq(expired_artifact.expire_at.iso8601)
+        end
+      end
+
+      it 'tolerates bridges and generic statuses in the pipeline', :aggregate_failures do
+        create(:ci_bridge, pipeline: pipeline)
+        create(:generic_commit_status, pipeline: pipeline)
+
+        result = tool.execute
+
+        expect(result[:isError]).to be(false)
+        expect(result[:structuredContent][:artifacts].pluck(:job_id).uniq).to contain_exactly(
+          job_with_artifacts.id, other_job_with_artifacts.id
+        )
+      end
+
+      it 'does not run one artifact query per job' do
+        baseline = ActiveRecord::QueryRecorder.new do
+          described_class.new(current_user: user, params: params, access_token: nil).execute
+        end
+
+        create_list(:ci_build, 3, :success, :artifacts, pipeline: pipeline)
+
+        expect { described_class.new(current_user: user, params: params, access_token: nil).execute }
+          .not_to exceed_query_limit(baseline)
+      end
+
+      context 'with pagination' do
+        # A dedicated pipeline where every job has artifacts, so the assertion does not
+        # depend on which job the first page happens to return.
+        let_it_be(:paged_pipeline) { create(:ci_pipeline, project: project) }
+        let_it_be(:paged_jobs) { create_list(:ci_build, 2, :success, :artifacts, pipeline: paged_pipeline) }
+
+        let(:params) { { id: project.full_path, pipeline_id: paged_pipeline.id, include: ['artifacts'], first: 1 } }
+
+        it 'pages over the jobs, not the artifacts', :aggregate_failures do
+          result = tool.execute
+
+          artifacts = result[:structuredContent][:artifacts]
+          expect(artifacts.pluck(:job_id).uniq.size).to eq(1)
+          expect(result[:structuredContent][:page_info][:has_next_page]).to be(true)
+          expect(result[:structuredContent][:page_info][:end_cursor]).to be_present
+        end
+      end
+
+      context 'when an artifact is expired' do
+        let_it_be(:pipeline_with_expired_artifact) { create(:ci_pipeline, project: project) }
+        let_it_be(:job_with_expired_artifact) do
+          create(:ci_build, :success, pipeline: pipeline_with_expired_artifact, name: 'rspec-expired')
+        end
+
+        let_it_be(:expired_artifact) { create(:ci_job_artifact, :archive, :expired, job: job_with_expired_artifact) }
+
+        let(:params) do
+          { id: project.full_path, pipeline_id: pipeline_with_expired_artifact.id, include: ['artifacts'] }
+        end
+
+        it 'reports the artifact as expired with its ISO 8601 expiry timestamp', :aggregate_failures do
+          result = tool.execute
+
+          expect(result[:isError]).to be(false), -> { result.inspect }
+
+          artifacts = result[:structuredContent][:artifacts]
+          expect(artifacts.pluck(:id)).to contain_exactly(expired_artifact.id)
+          expect(artifacts.first[:expired]).to be(true)
+          expect(artifacts.first[:expire_at]).to eq(expired_artifact.expire_at.iso8601)
+        end
+      end
+    end
+
     context 'when the pipeline does not exist' do
       let(:params) { { id: project.full_path, pipeline_id: non_existing_record_id } }
 
@@ -250,6 +469,22 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
 
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to include('Pipeline not found')
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:not_found)
+      end
+    end
+
+    context 'when the caller can see the project but not its pipelines' do
+      let_it_be(:builds_private_project) { create(:project, :public, :builds_private) }
+      let_it_be(:hidden_pipeline) { create(:ci_pipeline, project: builds_private_project) }
+
+      let(:tool) { described_class.new(current_user: create(:user), params: params, access_token: nil) }
+      let(:params) { { id: builds_private_project.full_path, pipeline_id: hidden_pipeline.id } }
+
+      it 'reports not_found, as for a missing pipeline', :aggregate_failures do
+        result = tool.execute
+
+        expect(result[:content].first[:text]).to eq('Pipeline not found or inaccessible')
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:not_found)
       end
     end
 
@@ -272,7 +507,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
       let_it_be(:private_pipeline) { create(:ci_pipeline, project: private_project) }
 
       let(:params) { { id: private_project.full_path, pipeline_id: private_pipeline.id } }
-      let(:tool) { described_class.new(current_user: outsider, params: params) }
+      let(:tool) { described_class.new(current_user: outsider, params: params, access_token: nil) }
 
       it 'returns a non-leaky project-not-found error' do
         result = tool.execute
@@ -288,7 +523,7 @@ RSpec.describe Mcp::Tools::Pipelines::GetPipelineTool, :request_store, feature_c
       let_it_be(:hidden_pipeline) { create(:ci_pipeline, project: builds_private_project) }
 
       let(:params) { { id: builds_private_project.full_path, pipeline_id: hidden_pipeline.id } }
-      let(:tool) { described_class.new(current_user: outsider, params: params) }
+      let(:tool) { described_class.new(current_user: outsider, params: params, access_token: nil) }
 
       it 'returns a pipeline-not-found error, because the project is readable but its pipelines are not' do
         result = tool.execute

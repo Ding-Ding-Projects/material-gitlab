@@ -20,7 +20,7 @@ RSpec.describe Gitlab::LegacyGithubImport::BaseFormatter, feature_category: :imp
       state: 'open',
       title: 'Found a bug',
       body: "I'm having a problem with this.",
-      assignee: nil,
+      assignees: [],
       user: octocat,
       comments: 0,
       pull_request: nil,

@@ -54,6 +54,10 @@ RSpec.describe SecretsManagement::ProjectSecretsManagers::DeprovisionService, :g
     let(:payload_key) { :project_secrets_manager_maintenance_task }
     let(:find_sm_target) { SecretsManagement::ProjectSecretsManager }
     let(:parent_fk_column) { :project_id }
+    let(:parent) { project }
+    let_it_be(:other_parent) { create(:project, group: group) }
+    let(:rotation_info_factory) { :project_secret_rotation_info }
+    let(:rotation_info_class) { SecretsManagement::ProjectSecretRotationInfo }
 
     def expect_no_policies_at(full_path)
       expect_project_to_have_no_policies(full_path)

@@ -19,7 +19,7 @@ When ordering the columns it's advised to order by distinct columns only. Consid
 
 If we order by `created_at`, the result would likely depend on how the records are located on the disk.
 
-Using the tie-breaker column is advised when the data is exposed via a well defined interface and its consumed
+Using the tie-breaker column is advised when the data is exposed via a well-defined interface and it's consumed
 by an automated process, such as an API. Without the tie-breaker column, the order of the rows could change
 (data is re-imported) which could cause problems that are hard to debug, such as:
 
@@ -39,7 +39,7 @@ SELECT issues.* FROM issues ORDER BY created_at, id;
 This change makes the order distinct so we have "stable" sorting.
 
 > [!note]
-> To make the query efficient, we need an index covering both columns: `(created_at, id)`. The order of the columns **should match** the columns in the `ORDER BY` clause.
+> To make the query efficient, we need an index covering both columns: `(created_at, id)`. The order of the columns should match the columns in the `ORDER BY` clause.
 
 ### Incremental sorting
 
@@ -87,9 +87,9 @@ Execution plan:
                I/O Timings: read=0.983 write=0.000
 ```
 
-As you can see the query read 22 rows using the same index. The database compared the 20th, 21th, and 22th value of the `created_at` column and determined that the 22th value differ thus checking the next record is not needed. In this example the 20th and 21th column had the same `created_at` value.
+As you can see the query read 22 rows using the same index. The database compared the 20th, 21st, and 22nd values of the `created_at` column and determined that the 22nd value differs, so checking the next record is not needed. In this example the 20th and 21st column values had the same `created_at` value.
 
-Incremental sorting works well with timestamp columns where duplicated values are unlikely hence the incremental sorting will perform badly or won't be used at all when the column has very few distinct values (like an enum).
+Incremental sorting works well with timestamp columns where duplicated values are unlikely, hence the incremental sorting will perform badly or won't be used at all when the column has very few distinct values (like an enum).
 
 As an example, when incremental sorting is disabled, the database reads all merge requests records by the author and sorts data in memory.
 
@@ -127,11 +127,11 @@ LIMIT 20
 OFFSET 0
 ```
 
-With PostgreSQL version 11, the planner first looks up all issues matching the `project_id` filter and then join all `issue_metrics` rows. The ordering of rows happens in memory. In case the joined relation is always present (1:1 relationship), the database reads `N * 2` rows where N is the number of rows matching the `project_id` filter.
+With PostgreSQL version 11, the planner first looks up all issues matching the `project_id` filter and then joins all `issue_metrics` rows. The ordering of rows happens in memory. In case the joined relation is always present (1:1 relationship), the database reads `N * 2` rows where N is the number of rows matching the `project_id` filter.
 
 For performance reasons, we should avoid mixing columns from different tables when specifying the `ORDER BY` clause.
 
-In this particular case there is no simple way (like index creation) to improve the query. We might think that changing the `issues.id` column to `issue_metrics.issue_id` helps, however, this likely makes the query perform worse because it might force the database to process all rows in the `issue_metrics` table.
+In this particular case, there is no simple way (like index creation) to improve the query. We might think that changing the `issues.id` column to `issue_metrics.issue_id` helps. However, this likely makes the query perform worse because it might force the database to process all rows in the `issue_metrics` table.
 
 One idea to address this problem is denormalization. Adding the `project_id` column to the `issue_metrics` table makes the filtering and sorting efficient:
 
@@ -176,7 +176,7 @@ Unfortunately, there is no efficient way to sort and paginate on the group level
 
 Things get worse when group level actually means group and its subgroups. To load the first page, the database looks up the group hierarchy, finds all projects, and then looks up all issues.
 
-The main reason behind the inefficient queries on the group level is the way our database schema is designed; our core domain models are associated with a project, and projects are associated with groups. This doesn't mean that the database structure is bad, it's just in a well-normalized form that is not optimized for efficient group level queries. We might need to look into denormalization in the long term.
+The main reason behind the inefficient queries on the group level is the way our database schema is designed; our core domain models are associated with a project, and projects are associated with groups. This doesn't mean that the database structure is bad. It's just in a well-normalized form that is not optimized for efficient group level queries. We might need to look into denormalization in the long term.
 
 Example: List issues in a group
 
@@ -275,7 +275,7 @@ LIMIT 20
 OFFSET 0
 ```
 
-We might be tempted to add an index on `project_id`, `confidential`, and `iid` to improve the database query, however, in this case it's probably unnecessary. Based on the data distribution in the table, confidential issues are rare. Filtering them out does not make the database query significantly slower. The database might read a few extra rows, the performance difference might not even be visible to the end-user.
+We might be tempted to add an index on `project_id`, `confidential`, and `iid` to improve the database query. However, in this case it's probably unnecessary. Based on the data distribution in the table, confidential issues are rare. Filtering them out does not make the database query significantly slower. The database might read a few extra rows, the performance difference might not even be visible to the end-user.
 
 On the other hand, if we implemented a special filter where we only show confidential issues, we need the index. Finding 20 confidential issues might require the database to scan hundreds of rows or, in the worst case, all issues in the project.
 
@@ -346,7 +346,7 @@ In most cases, joined relations do not return too many rows, and we end up with 
 
 A similar problem could be a double join, where the filter exists in the 2nd `JOIN` query. Example: `Issue -> LabelLink -> Label(name=bug)`.
 
-There is no easy way to fix these problems. Denormalization of data could help significantly, however, it has also negative effects (data duplication and keeping the data up to date).
+There is no easy way to fix these problems. Denormalization of data could help significantly. However, it also has negative effects (data duplication and keeping the data up to date).
 
 Ideas for improving the `issue_assignees` filter:
 
@@ -377,7 +377,7 @@ Ideas for improving the `issue_assignees` filter:
   OFFSET 0
   ```
 
-The query now performs well for any number of `issue_assignees` records, however, we pay a very high price for it:
+The query now performs well for any number of `issue_assignees` records. However, we pay a very high price for it:
 
 - Two columns are duplicated which increases the database size.
 - We need to keep the two columns in sync.

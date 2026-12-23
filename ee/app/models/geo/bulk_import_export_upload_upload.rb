@@ -43,12 +43,8 @@ module Geo
       inverse_of: :bulk_import_export_upload_upload,
       class_name: 'Geo::BulkImportExportUploadUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:bulk_import_export_upload_upload_state)
-        .where(bulk_import_export_upload_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :project_id_in, ->(ids) { where(project_id: ids) }
+    scope :namespace_id_in, ->(ids) { where(namespace_id: ids) }
 
     def verification_state_object
       bulk_import_export_upload_upload_state
@@ -68,12 +64,17 @@ module Geo
 
         return replicables unless node.selective_sync?
 
+        # A Direct Transfer export upload is owned by either a project or a
+        # group, so both sharding keys have to be matched.
         if node.selective_sync_by_namespaces? || node.selective_sync_by_shards?
-          replicables.project_id_in(::Project.selective_sync_scope(node).select(:id))
+          project_ids = ::Project.selective_sync_scope(node).select(:id)
+          namespace_ids = node.namespaces_for_group_owned_replicables.select(:id)
+          replicables.project_id_in(project_ids).or(replicables.namespace_id_in(namespace_ids))
         elsif node.selective_sync_by_organizations?
           organization_ids = node.organizations.select(:id)
           project_ids = ::Project.where(organization_id: organization_ids).select(:id)
-          replicables.where(project_id: project_ids)
+          namespace_ids = ::Namespace.where(organization_id: organization_ids).select(:id)
+          replicables.project_id_in(project_ids).or(replicables.namespace_id_in(namespace_ids))
         else
           raise ::Geo::Errors::UnknownSelectiveSyncType.new(selective_sync_type: node.selective_sync_type)
         end

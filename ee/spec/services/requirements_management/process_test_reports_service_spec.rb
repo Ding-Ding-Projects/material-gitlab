@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe RequirementsManagement::ProcessTestReportsService do
+RSpec.describe RequirementsManagement::ProcessTestReportsService, feature_category: :requirements_management do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
 
   describe '#execute' do
-    subject { described_class.new(build).execute }
+    subject(:execute) { described_class.new(build).execute }
 
     context 'when requirements feature is available' do
       before do
@@ -18,7 +18,7 @@ RSpec.describe RequirementsManagement::ProcessTestReportsService do
         let_it_be(:build) { create(:ee_ci_build, :requirements_v2_report, project: project, user: user) }
 
         it 'does not create any test report' do
-          expect { subject }.not_to change { RequirementsManagement::TestReport }
+          expect { execute }.not_to change { RequirementsManagement::TestReport }
         end
       end
 
@@ -31,7 +31,7 @@ RSpec.describe RequirementsManagement::ProcessTestReportsService do
           let_it_be(:build) { create(:ee_ci_build, :requirements_v2_report, project: project, user: user) }
 
           it 'raises an exception' do
-            expect { subject }.to raise_exception(Gitlab::Access::AccessDeniedError)
+            expect { execute }.to raise_exception(Gitlab::Access::AccessDeniedError)
           end
         end
 
@@ -49,13 +49,13 @@ RSpec.describe RequirementsManagement::ProcessTestReportsService do
               expect(RequirementsManagement::TestReport).to receive(:persist_requirement_reports)
                 .with(build, an_instance_of(Gitlab::Ci::Reports::RequirementsManagement::Report)).and_call_original
 
-              expect { subject }.to change { RequirementsManagement::TestReport.count }.by(2)
+              expect { execute }.to change { RequirementsManagement::TestReport.count }.by(2)
             end
 
             it 'does not create test report for the same pipeline and user twice' do
-              expect { subject }.to change { RequirementsManagement::TestReport.count }.by(2)
+              expect { execute }.to change { RequirementsManagement::TestReport.count }.by(2)
 
-              expect { subject }.not_to change { RequirementsManagement::TestReport }
+              expect { described_class.new(build).execute }.not_to change { RequirementsManagement::TestReport.count }
             end
 
             context 'when there is also a report with legacy requirements iids' do
@@ -65,7 +65,7 @@ RSpec.describe RequirementsManagement::ProcessTestReportsService do
                 expect(RequirementsManagement::TestReport).not_to receive(:persist_requirement_reports)
                   .with(build, an_instance_of(Gitlab::Ci::Reports::RequirementsManagement::Report), legacy: true)
 
-                subject
+                execute
               end
             end
           end
@@ -78,13 +78,13 @@ RSpec.describe RequirementsManagement::ProcessTestReportsService do
                 .with(build, an_instance_of(Gitlab::Ci::Reports::RequirementsManagement::Report), legacy: true)
                 .and_call_original
 
-              expect { subject }.to change { RequirementsManagement::TestReport.count }.by(2)
+              expect { execute }.to change { RequirementsManagement::TestReport.count }.by(2)
             end
 
             it 'does not create test report for the same pipeline and user twice' do
-              expect { subject }.to change { RequirementsManagement::TestReport.count }.by(2)
+              expect { execute }.to change { RequirementsManagement::TestReport.count }.by(2)
 
-              expect { subject }.not_to change { RequirementsManagement::TestReport }
+              expect { described_class.new(build).execute }.not_to change { RequirementsManagement::TestReport.count }
             end
           end
 
@@ -92,7 +92,7 @@ RSpec.describe RequirementsManagement::ProcessTestReportsService do
             let(:build) { create(:ee_ci_build, project: project, user: user) }
 
             it 'does not create any test report' do
-              expect { subject }.not_to change { RequirementsManagement::TestReport }
+              expect { execute }.not_to change { RequirementsManagement::TestReport }
             end
           end
         end
@@ -103,7 +103,7 @@ RSpec.describe RequirementsManagement::ProcessTestReportsService do
       let_it_be(:build) { create(:ee_ci_build, :requirements_v2_report, project: project, user: user) }
 
       it 'does not create any test report' do
-        expect { subject }.not_to change { RequirementsManagement::TestReport }
+        expect { execute }.not_to change { RequirementsManagement::TestReport }
       end
     end
   end

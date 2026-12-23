@@ -39,7 +39,7 @@ const INVALID_DASHBOARD = {
   errors: mockInvalidDashboardErrors,
 };
 
-describe('DashboardsListItem', () => {
+describe('DashboardListItem', () => {
   /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
   let wrapper;
 
@@ -102,10 +102,14 @@ describe('DashboardsListItem', () => {
       expect(findErrorsBadge().exists()).toBe(false);
     });
 
-    it('routes to the dashboard when a list item is clicked', async () => {
-      await findListItem().trigger('click');
+    describe('when a list item is clicked', () => {
+      beforeEach(async () => {
+        await findListItem().trigger('click');
+      });
 
-      expect($router.push).toHaveBeenCalledWith(USER_DEFINED_DASHBOARD.slug);
+      it('routes to the dashboard', () => {
+        expect($router.push).toHaveBeenCalledWith(USER_DEFINED_DASHBOARD.slug);
+      });
     });
   });
 
@@ -128,10 +132,14 @@ describe('DashboardsListItem', () => {
       expect(findRedirectLink().text()).toContain(REDIRECTED_DASHBOARD.title);
     });
 
-    it('redirects to the dashboard when the list item is clicked', async () => {
-      await findListItem().trigger('click');
+    describe('when the list item is clicked', () => {
+      beforeEach(async () => {
+        await findListItem().trigger('click');
+      });
 
-      expect(visitUrl).toHaveBeenCalledWith(expect.stringContaining(REDIRECTED_DASHBOARD.slug));
+      it('redirects to the dashboard', () => {
+        expect(visitUrl).toHaveBeenCalledWith(expect.stringContaining(REDIRECTED_DASHBOARD.slug));
+      });
     });
   });
 

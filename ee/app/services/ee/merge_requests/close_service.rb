@@ -7,7 +7,9 @@ module EE
 
       override :execute
       def execute(merge_request, commit = nil, skip_reset: false)
-        super.tap do
+        super.tap do |result|
+          ::MergeRequests::CodeOwnerRuleSync.delete_for(result) if result.closed?
+
           if current_user.project_bot?
             log_audit_event(merge_request, 'merge_request_closed_by_project_bot',
               "Closed merge request #{merge_request.title}")

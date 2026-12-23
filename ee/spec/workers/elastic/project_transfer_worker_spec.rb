@@ -60,9 +60,9 @@ RSpec.describe Elastic::ProjectTransferWorker, :elastic, feature_category: :glob
               expect(::Gitlab::CurrentSettings).to receive(:invalidate_elasticsearch_indexes_cache_for_project!)
                 .with(project.id).and_call_original
               expect(::Search::Elastic::DeleteWorker).to receive(:perform_async).with({
-                task: :all,
-                project_id: project.id,
-                traversal_id: project.namespace.elastic_namespace_ancestry
+                'task' => 'all',
+                'project_id' => project.id,
+                'traversal_id' => project.namespace.elastic_namespace_ancestry
               })
 
               worker.perform(project.id, non_existing_record_id, indexed_namespace.id)
@@ -82,9 +82,9 @@ RSpec.describe Elastic::ProjectTransferWorker, :elastic, feature_category: :glob
                 .to receive(:invalidate_elasticsearch_indexes_cache_for_project!)
                       .with(project.id).and_call_original
               expect(::Search::Elastic::DeleteWorker).to receive(:perform_async).with({
-                task: :all,
-                project_id: project.id,
-                traversal_id: project.namespace.elastic_namespace_ancestry
+                'task' => 'all',
+                'project_id' => project.id,
+                'traversal_id' => project.namespace.elastic_namespace_ancestry
               })
 
               worker.perform(project.id, non_indexed_namespace.id, indexed_namespace.id)
@@ -109,9 +109,9 @@ RSpec.describe Elastic::ProjectTransferWorker, :elastic, feature_category: :glob
                 .to receive(:invalidate_elasticsearch_indexes_cache_for_project!)
                       .with(project.id).and_call_original
               expect(::Search::Elastic::DeleteWorker).to receive(:perform_async).with({
-                task: :all,
-                project_id: project.id,
-                traversal_id: project.namespace.elastic_namespace_ancestry
+                'task' => 'all',
+                'project_id' => project.id,
+                'traversal_id' => project.namespace.elastic_namespace_ancestry
               })
 
               worker.perform(project.id, indexed_namespace.id, non_indexed_namespace.id)
@@ -137,9 +137,9 @@ RSpec.describe Elastic::ProjectTransferWorker, :elastic, feature_category: :glob
                   "project_#{project.id}",
                   { project_only: true, namespace_routing_id: another_indexed_namespace.id })
               expect(::Search::Elastic::DeleteWorker).to receive(:perform_async).with({
-                task: :all,
-                project_id: project.id,
-                traversal_id: project.namespace.elastic_namespace_ancestry
+                'task' => 'all',
+                'project_id' => project.id,
+                'traversal_id' => project.namespace.elastic_namespace_ancestry
               })
 
               worker.perform(project.id, another_indexed_namespace.id, indexed_namespace.id)
@@ -163,9 +163,9 @@ RSpec.describe Elastic::ProjectTransferWorker, :elastic, feature_category: :glob
                 "project_#{project.id}",
                 { project_only: true, namespace_routing_id: non_indexed_namespace.id })
             expect(::Search::Elastic::DeleteWorker).to receive(:perform_async).with({
-              task: :all,
-              project_id: project.id,
-              traversal_id: project.namespace.elastic_namespace_ancestry
+              'task' => 'all',
+              'project_id' => project.id,
+              'traversal_id' => project.namespace.elastic_namespace_ancestry
             })
 
             worker.perform(project.id, non_indexed_namespace.id, indexed_namespace.id)

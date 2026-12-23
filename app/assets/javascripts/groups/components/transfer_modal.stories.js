@@ -70,7 +70,7 @@ const Template = (args, { argTypes }) => ({
 
 export default {
   component: TransferGroupModal,
-  title: 'groups/transfer_modal',
+  title: 'groups/components/transfer_modal',
 };
 
 export const NestedGroup = Template.bind({});

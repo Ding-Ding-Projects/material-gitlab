@@ -13,7 +13,9 @@ module GitlabSubscriptions
     end
 
     def execute
-      return User.none unless GitlabSubscriptions::AddOn::DUO_ADD_ONS.include?(add_on_type) && group.root?
+      unless GitlabSubscriptions::SystemDefined::AddOn::DUO_ADD_ONS.include?(add_on_type) && group.root?
+        return User.none
+      end
 
       members = Member
                   .with(group_namespaces_cte.to_arel) # rubocop:disable CodeReuse/ActiveRecord

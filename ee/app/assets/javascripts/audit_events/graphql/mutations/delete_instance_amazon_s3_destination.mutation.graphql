@@ -1,5 +1,0 @@
-mutation deleteInstanceAmazonS3Destination($id: AuditEventsInstanceAmazonS3ConfigurationID!) {
-  auditEventsInstanceAmazonS3ConfigurationDelete(input: { id: $id }) {
-    errors
-  }
-}

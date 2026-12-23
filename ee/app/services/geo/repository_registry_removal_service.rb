@@ -25,17 +25,49 @@ module Geo
     private
 
     def destroy_repository
-      # We don't have repository location information after main DB record deletion.
-      # The issue https://gitlab.com/gitlab-org/gitlab/-/issues/281430
-      return unless full_path
+      return destroy_derived_repositories unless full_path
 
-      repository = Repository.new(params[:disk_path], self, shard: params[:repository_storage])
+      destroy_repository_at(params[:disk_path], params[:repository_storage], params)
+    end
+
+    # The delete event data is missing, and the shard is unknown, so try the derived
+    # paths on every shard. IDs are never reused, so a match belongs to the deleted container.
+    def destroy_derived_repositories
+      return unless remove_derived_repositories?
+
+      replicator.derived_disk_paths.each do |disk_path|
+        Gitlab.config.repositories.storages.each_key do |shard|
+          destroy_derived_repository(disk_path, shard)
+        end
+      end
+    end
+
+    # One unreachable shard must not block the registry removal; the log keeps the location of anything left behind.
+    def destroy_derived_repository(disk_path, shard)
+      return unless Gitlab::Git::Repository.new(shard, "#{disk_path}.git", nil, nil).exists?
+
+      destroy_repository_at(disk_path, shard, { disk_path: disk_path, repository_storage: shard })
+    rescue GRPC::BadStatus, Gitlab::Git::BaseError => e
+      log_error("#{replicator.replicable_name} couldn't be destroyed", e,
+        { disk_path: disk_path, repository_storage: shard })
+    end
+
+    def remove_derived_repositories?
+      return false unless ::Gitlab::Geo.secondary?
+      return false unless ::Feature.enabled?(:geo_repository_removal_uses_derived_location, :instance)
+
+      # A model that still exists (e.g. left selective sync) is out of scope here.
+      !replicator.class.model.primary_key_in(id).exists?
+    end
+
+    def destroy_repository_at(disk_path, shard, log_params)
+      repository = Repository.new(disk_path, self, shard: shard)
       result = ::Repositories::DestroyService.new(repository).execute
 
       if result[:status] == :success
-        log_info('Repository removed', params)
+        log_info('Repository removed', log_params)
       else
-        log_error("#{replicable_name} couldn't be destroyed", nil, params)
+        log_error("#{replicator.replicable_name} couldn't be destroyed", nil, log_params)
       end
     end
 

@@ -9,8 +9,7 @@ class InstanceSecurityDashboard
 
   attr_reader :user
 
-  def initialize(user, project_ids: [])
-    @project_ids = project_ids
+  def initialize(user)
     @user = user
   end
 
@@ -71,8 +70,6 @@ class InstanceSecurityDashboard
 
   private
 
-  attr_reader :project_ids
-
   # rubocop: disable CodeReuse/ActiveRecord -- Tech debt to be addressed in separate issue.
   def duo_enabled_project
     projects
@@ -84,7 +81,7 @@ class InstanceSecurityDashboard
   strong_memoize_attr :duo_enabled_project
 
   def visible_users_security_dashboard_projects
-    return users_security_dashboard_projects if user.can?(:read_all_resources)
+    return users_security_dashboard_projects if Ability.allowed?(user, :read_all_resources)
 
     users_security_dashboard_projects.where('EXISTS(?)', project_authorizations)
   end

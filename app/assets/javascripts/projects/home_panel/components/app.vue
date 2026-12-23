@@ -1,6 +1,6 @@
 <script>
 import { GlButton, GlTooltipDirective } from '@gitlab/ui';
-import { __, s__, sprintf } from '~/locale';
+import { __, s__ } from '~/locale';
 import { isLoggedIn } from '~/lib/utils/common_utils';
 import ForksButton from '~/forks/components/forks_button.vue';
 import NotificationsDropdown from '~/notifications/components/notifications_dropdown.vue';
@@ -98,9 +98,6 @@ export default {
     canForkProject() {
       return !this.isProjectEmpty && isLoggedIn() && this.canReadProject;
     },
-    copyProjectId() {
-      return sprintf(s__('ProjectPage|Project ID: %{id}'), { id: this.projectId });
-    },
     showActions() {
       return this.project && !this.$apollo.queries.project.loading;
     },
@@ -112,32 +109,26 @@ export default {
 </script>
 
 <template>
-  <div
-    class="gl-justify-content-md-end project-repo-buttons gl-flex gl-flex-wrap gl-items-center gl-gap-3"
-  >
-    <gl-button
-      v-if="adminPath"
-      v-gl-tooltip
-      :aria-label="$options.i18n.adminButtonTooltip"
-      :href="adminPath"
-      :title="$options.i18n.adminButtonTooltip"
-      data-testid="admin-button"
-      icon="admin"
-    />
+  <div class="project-repo-buttons gl-flex gl-items-center gl-gap-3">
+    <star-count />
+
+    <forks-button v-if="canForkProject" />
 
     <template v-if="isLoggedIn && canReadProject">
       <notifications-dropdown />
     </template>
 
-    <star-count />
-
-    <forks-button v-if="canForkProject" />
-
-    <template v-if="canReadProject">
-      <span class="gl-sr-only" itemprop="identifier" data-testid="project-id-content">
-        {{ copyProjectId }}
-      </span>
-    </template>
+    <gl-button
+      v-if="adminPath"
+      v-gl-tooltip.bottom
+      :aria-label="$options.i18n.adminButtonTooltip"
+      :href="adminPath"
+      :title="$options.i18n.adminButtonTooltip"
+      data-testid="admin-button"
+      icon="admin"
+      category="tertiary"
+      size="small"
+    />
 
     <project-header-actions v-if="showActions" :project="project" :dashboard-path="dashboardPath" />
   </div>

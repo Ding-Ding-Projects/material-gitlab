@@ -36,7 +36,7 @@ module Gitlab
       override :repository_resolver
       def repository_resolver(snippet)
         ::Repository.new(
-          snippet.full_path,
+          snippet.repository_full_path,
           snippet,
           shard: snippet.repository_storage,
           disk_path: snippet.disk_path,

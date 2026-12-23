@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to clone Git repositories from a GitLab server using different protocols (SSH or HTTPS) and various IDEs.
 title: Clone a Git repository to your local computer
 ---
@@ -323,7 +323,7 @@ For more details, see the Git documentation for
    ```
 
    > [!warning]
-   > Git integrations with `bash`, Zsh, etc and editors that automatically
+   > Git integrations with shells like `bash` and Zsh, and with editors that automatically
    > show Git status information often run `git fetch` which fetches the
    > entire repository. Disabling or reconfiguring these integrations might be required.
 

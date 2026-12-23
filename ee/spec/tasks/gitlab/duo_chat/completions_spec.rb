@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'gitlab:duo_chat:completions', feature_category: :duo_chat do
+RSpec.describe 'gitlab:duo_chat:completions', feature_category: :chat_engine do
   before do
     Rake.application.rake_require('tasks/gitlab/duo_chat/completions')
   end

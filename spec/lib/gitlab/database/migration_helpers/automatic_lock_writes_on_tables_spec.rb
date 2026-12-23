@@ -198,8 +198,23 @@ RSpec.describe Gitlab::Database::MigrationHelpers::AutomaticLockWritesOnTables,
       context 'for creating a gitlab_pm table' do
         let(:table_name) { gitlab_pm_table_name }
 
-        it_behaves_like 'does not lock writes on table', Gitlab::Database.database_base_models[:main]
-        it_behaves_like 'locks writes on table', Gitlab::Database.database_base_models[:ci]
+        context 'when pm falls back to main' do
+          before do
+            stub_pm_falling_back_to_main
+          end
+
+          it_behaves_like 'does not lock writes on table', Gitlab::Database.database_base_models[:main]
+          it_behaves_like 'locks writes on table', Gitlab::Database.database_base_models[:ci]
+        end
+
+        context 'when pm is a separate database' do
+          before do
+            skip_if_shared_database(:pm)
+          end
+
+          it_behaves_like 'does not lock writes on table', Gitlab::Database.database_base_models[:pm]
+          it_behaves_like 'locks writes on table', Gitlab::Database.database_base_models[:main]
+        end
       end
 
       context 'for creating a gitlab_sec table' do
@@ -419,7 +434,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::AutomaticLockWritesOnTables,
     migration_class = Class.new(schema_class) do
       class << self; attr_accessor :table_name; end
       def change
-        drop_table(self.class.table_name) {}
+        drop_table(self.class.table_name) { nil }
       end
     end
     migration_class.tap { |klass| klass.table_name = table_name }

@@ -7,16 +7,15 @@ RSpec.describe 'merge requests discussions', feature_category: :source_code_mana
   describe 'GET /:namespace/:project/-/merge_requests/:iid/discussions' do
     let(:project) { create(:project, :repository, :public) }
     let(:owner) { project.first_owner }
-    let(:user) { create(:user) }
+    let(:user) { create(:user, developer_of: project) }
     let(:merge_request) { create(:merge_request_with_diffs, target_project: project, source_project: project) }
 
     before do
       project.add_maintainer(owner)
-      project.add_developer(user)
       login_as(user)
     end
 
-    # rubocop:disable RSpec/InstanceVariable
+    # rubocop:disable RSpec/InstanceVariable -- @etag carries the ETag between successive requests
     def send_request
       get(
         discussions_namespace_project_merge_request_path(namespace_id: project.namespace, project_id: project, id: merge_request.iid),
@@ -44,6 +43,27 @@ RSpec.describe 'merge requests discussions', feature_category: :source_code_mana
       expect(response).to have_gitlab_http_status(:ok)
     end
 
+    context 'when a diff note has a base_sha that does not resolve to a commit' do
+      let!(:note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+      let!(:broken_diff_note) do
+        create(:diff_note_on_merge_request, noteable: merge_request, project: project).tap do |diff_note|
+          diff_note.note_diff_file&.destroy!
+          diff_note.update_column(
+            :original_position,
+            Gitlab::Diff::Position.new(diff_note.original_position.to_h.merge(base_sha: 'origin/main'))
+          )
+        end
+      end
+
+      it 'still renders the other discussions', :aggregate_failures do
+        send_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.flat_map { |discussion| discussion['notes'].pluck('id') })
+          .to include(note.id.to_s, broken_diff_note.id.to_s)
+      end
+    end
+
     it 'limits Gitaly queries', :request_store do
       Gitlab::GitalyClient.allow_n_plus_1_calls do
         create_list(:diff_note_on_merge_request, 7, noteable: merge_request, project: merge_request.project)
@@ -68,7 +88,7 @@ RSpec.describe 'merge requests discussions', feature_category: :source_code_mana
         it 'does not hit a warm cache' do
           expect_next_instance_of(DiscussionSerializer) do |serializer|
             expect(serializer).to receive(:represent).and_wrap_original do |method, arg|
-              expect(arg.first.notes).to contain_exactly(*changed_notes)
+              expect(arg.first.notes).to match_array(changed_notes)
               method.call(arg)
             end
           end
@@ -254,6 +274,42 @@ RSpec.describe 'merge requests discussions', feature_category: :source_code_mana
           let(:changed_notes) { [first_note, second_note] }
         end
       end
+    end
+  end
+
+  describe 'POST /:namespace/:project/-/merge_requests/:iid/discussions/:id/resolve' do
+    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:user) { create(:user, developer_of: project) }
+    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:warmup_note) { create(:diff_note_on_merge_request, noteable: merge_request, project: project) }
+    let_it_be(:control_note) { create(:diff_note_on_merge_request, noteable: merge_request, project: project) }
+    let_it_be(:note) { create(:diff_note_on_merge_request, noteable: merge_request, project: project) }
+
+    before_all do
+      create(:diff_note_on_merge_request, noteable: merge_request, project: project)
+      create_list(:diff_note_on_merge_request, 2, noteable: merge_request, project: project, in_reply_to: note)
+    end
+
+    before do
+      login_as(user)
+    end
+
+    def resolve(discussion_id)
+      post resolve_namespace_project_discussion_path(
+        namespace_id: project.namespace, project_id: project,
+        noteable_type: 'merge_requests', noteable_id: merge_request, id: discussion_id
+      )
+    end
+
+    it 'avoids N+1 DB queries for the notes of the discussion', :request_store do
+      resolve(warmup_note.discussion_id)
+      RequestStore.clear!
+
+      control = ActiveRecord::QueryRecorder.new { resolve(control_note.discussion_id) }
+      RequestStore.clear!
+
+      expect { resolve(note.discussion_id) }.not_to exceed_query_limit(control)
+      expect(response).to have_gitlab_http_status(:ok)
     end
   end
 end

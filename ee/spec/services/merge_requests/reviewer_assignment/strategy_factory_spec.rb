@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe MergeRequests::ReviewerAssignment::StrategyFactory, feature_category: :code_review_workflow do
   describe '.build' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
     context 'when strategy is code_owners' do
       before do

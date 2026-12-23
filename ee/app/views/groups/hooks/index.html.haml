@@ -1,5 +1,6 @@
 - page_title @hook.pluralized_name
 - if @feature_available
+  = render 'shared/web_hooks/delivery_logging_callout', hook: @hook
   = render ::Layouts::SettingsSectionComponent.new(page_title) do |c|
     - c.with_description do
       = render 'shared/web_hooks/description', hook: @hook

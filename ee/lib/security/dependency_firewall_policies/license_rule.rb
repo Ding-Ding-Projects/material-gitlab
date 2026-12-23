@@ -3,10 +3,20 @@
 module Security
   module DependencyFirewallPolicies
     class LicenseRule < Rule
-      def apply(metadata: {})
+      def apply(_package, metadata: {})
         return unless license_rule?
 
-        licenses = Array(metadata[:licenses])
+        fallback_result(known_licenses_result(Array(metadata[:licenses])), metadata,
+          [REASON_PACKAGE_UNKNOWN, REASON_LICENSE_UNKNOWN])
+      end
+
+      def denied_names
+        denied.filter_map { |license| license[:name] }
+      end
+
+      private
+
+      def known_licenses_result(licenses)
         return result(ACTION_ALLOWED) if licenses.empty?
 
         return result(ACTION_DENIED)  if licenses_denied?(licenses)
@@ -16,12 +26,6 @@ module Security
         # if this is an allowed rule and licenses did not match, block
         result(denied.present? ? ACTION_ALLOWED : ACTION_DENIED)
       end
-
-      def denied_names
-        denied.filter_map { |license| license[:name] }
-      end
-
-      private
 
       def licenses_denied?(licenses)
         denied_names = denied.map { |license| license[:name] } # rubocop:disable Rails/Pluck -- Not a ActiveRecord object

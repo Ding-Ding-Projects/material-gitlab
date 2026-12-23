@@ -25,15 +25,19 @@ describe('Blame header component', () => {
     expect(findBlameLegend().exists()).toBe(false);
   });
 
-  it('shows the legend when preferences emits toggle-age-indicator with true', async () => {
-    createComponent();
+  describe('when preferences emits toggle-age-indicator with true', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    await findBlamePreferences().vm.$emit('toggle-age-indicator', true);
+      await findBlamePreferences().vm.$emit('toggle-age-indicator', true);
+    });
 
-    expect(findBlameLegend().exists()).toBe(true);
+    it('shows the legend', () => {
+      expect(findBlameLegend().exists()).toBe(true);
+    });
   });
 
-  it('hides the legend when preferences emits toggle-age-indicator with false', async () => {
+  it('hides the legend after the age indicator is toggled on and then off', async () => {
     createComponent();
 
     await findBlamePreferences().vm.$emit('toggle-age-indicator', true);

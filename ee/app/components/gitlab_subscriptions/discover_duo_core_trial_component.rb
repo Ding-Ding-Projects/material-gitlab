@@ -31,7 +31,7 @@ module GitlabSubscriptions
           header: s_('DuoCoreTrialDiscover|Advanced CI/CD'),
           body: s_(
             "DuoCoreTrialDiscover|Prevent pipeline conflicts with merge trains and push rules, " \
-              "store build outputs with Artifact Registry, and reuse working templates across teams."
+              "store build outputs with Artifact Central, and reuse working templates across teams."
           )
         },
         {
@@ -87,21 +87,7 @@ module GitlabSubscriptions
 
     override :hand_raise_lead_data
     def hand_raise_lead_data
-      {
-        namespace_id: namespace.id,
-        product_interaction: 'SMB Promo',
-        glm_content: glm_content,
-        cta_tracking: {
-          action: 'click_contact_sales',
-          label: trial_status_cta_label
-        }.to_json,
-        button_attributes: {
-          category: buy_now_link ? 'secondary' : 'primary',
-          variant: 'confirm',
-          class: 'gl-w-full @sm/panel:gl-w-auto',
-          'data-testid': 'trial-discover-hand-raise-lead-button'
-        }.to_json
-      }
+      super.merge(product_interaction: 'SMB Promo')
     end
 
     override :glm_content

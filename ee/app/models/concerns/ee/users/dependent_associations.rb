@@ -41,10 +41,6 @@ module EE
           class_name: 'Security::PolicyDismissal',
           dependent: :nullify
 
-        has_many :targeted_message_dismissals,
-          class_name: 'Notifications::TargetedMessageDismissal',
-          dependent: :destroy
-
         has_many :boards_epic_list_user_preferences,
           class_name: 'Boards::EpicListUserPreference',
           dependent: :destroy

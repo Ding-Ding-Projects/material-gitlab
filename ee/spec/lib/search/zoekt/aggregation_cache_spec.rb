@@ -26,6 +26,12 @@ RSpec.describe Search::Zoekt::AggregationCache, :clean_gitlab_redis_cache, featu
     )
   end
 
+  def ttl_for(cache_instance)
+    Gitlab::Redis::Cache.with do |redis|
+      redis.ttl(cache_instance.send(:cache_key))
+    end
+  end
+
   describe '#read' do
     context 'when the cache is empty' do
       it 'returns nil' do
@@ -57,16 +63,80 @@ RSpec.describe Search::Zoekt::AggregationCache, :clean_gitlab_redis_cache, featu
       expect(cache.read).to be_nil
     end
 
-    it 'no-ops when the tally is empty' do
+    it 'caches an empty tally rather than leaving the entry absent' do
       cache.write({})
 
-      expect(cache.read).to be_nil
+      expect(cache.read).to eq({})
     end
 
-    it 'does not overwrite an existing entry' do
+    it 'gives a reported-but-empty tally the full TTL' do
+      cache.write({})
+
+      expect(ttl_for(cache)).to be > described_class::UNREPORTED_EXPIRES_IN.to_i
+    end
+
+    it 'gives a tally with no reported counts a short TTL' do
+      cache.write({}, counts_reported: false)
+      ttl = ttl_for(cache)
+
+      expect(ttl).to be_positive
+      expect(ttl).to be <= described_class::UNREPORTED_EXPIRES_IN.to_i
+    end
+
+    it 'gives a populated tally the full TTL' do
+      cache.write(tally)
+
+      expect(ttl_for(cache)).to be > described_class::UNREPORTED_EXPIRES_IN.to_i
+    end
+
+    it 'overwrites an existing entry' do
       cache.write(tally)
       cache.write({ 'Ruby' => 999 })
 
+      expect(cache.read).to eq({ 'Ruby' => 999 })
+    end
+
+    it 'lets a real tally replace a cached empty one' do
+      cache.write({})
+      cache.write(tally)
+
+      expect(cache.read).to eq(tally)
+    end
+
+    it 'is visible to a read on the same instance that missed beforehand' do
+      expect(cache.read).to be_nil
+
+      cache.write(tally, truncated: true)
+
+      expect(cache.read).to eq(tally)
+      expect(cache.truncated?).to be true
+    end
+
+    it 'reads the entry once for both readers' do
+      cache.write(tally)
+
+      expect(Gitlab::Redis::Cache).to receive(:with).once.and_call_original
+
+      cache.read
+      cache.truncated?
+    end
+  end
+
+  describe '#truncated?' do
+    it 'is false when nothing is cached' do
+      expect(cache.truncated?).to be false
+    end
+
+    it 'is false for a tally the indexer counted in full' do
+      cache.write(tally)
+
+      expect(cache.truncated?).to be false
+    end
+
+    it 'is true for a truncated tally, without disturbing the tally itself' do
+      cache.write(tally, truncated: true)
+
+      expect(cache.truncated?).to be true
       expect(cache.read).to eq(tally)
     end
   end

@@ -64,20 +64,42 @@ export const retrieveBaseUrl = () => {
   return retrieveFromStorage(BASE_URL_LOCALSTORAGE_KEY);
 };
 
+let contextJwt;
+
+// Outside the Jira iframe the page uses the token that GitLab rendered into it.
+// The app reads it once at startup, because the mount replaces the element.
+export const setContextJwt = (jwt) => {
+  contextJwt = jwt;
+};
+
 export const getJwt = () => {
   return new Promise((resolve) => {
-    if (isFunction(AP?.context?.getToken)) {
+    if (isFunction(window.AP?.context?.getToken)) {
       AP.context.getToken((token) => {
         resolve(token);
       });
     } else {
-      resolve();
+      resolve(contextJwt);
     }
   });
 };
 
+// GitLab mints the context token when it renders the page, so `exp - iat` counted
+// from page load avoids comparing the server `exp` with the browser clock.
+export const getContextJwtLifetime = () => {
+  if (!contextJwt) return null;
+
+  try {
+    const payload = contextJwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const { iat, exp } = JSON.parse(atob(payload));
+    return iat && exp ? (exp - iat) * 1000 : null;
+  } catch {
+    return null;
+  }
+};
+
 export const reloadPage = () => {
-  if (isFunction(AP?.navigator?.reload)) {
+  if (isFunction(window.AP?.navigator?.reload)) {
     AP.navigator.reload();
   } else {
     window.location.reload();
@@ -85,7 +107,7 @@ export const reloadPage = () => {
 };
 
 export const sizeToParent = () => {
-  if (isFunction(AP?.sizeToParent)) {
+  if (isFunction(window.AP?.sizeToParent)) {
     AP.sizeToParent();
   }
 };

@@ -26,17 +26,18 @@ RSpec.describe 'aiMetrics', :click_house, :aggregate_failures, :freeze_time, fea
     allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
   end
 
-  shared_examples 'common ai metrics' do
+  shared_examples 'common ai metrics' do |siphon_enabled, parent_permission|
+    before do
+      allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(siphon_enabled)
+    end
+
     let(:from) { 14.days.ago.to_date }
     let(:to) { 1.day.ago.to_date }
     let(:filter_params) { { startDate: from, endDate: to } }
 
     let(:fields) do
       <<~FIELDS
-        codeSuggestionsContributorsCount
         codeContributorsCount
-        codeSuggestionsShownCount
-        codeSuggestionsAcceptedCount
         duoChatContributorsCount
         duoUsedCount
         rootCauseAnalysisUsersCount
@@ -122,6 +123,7 @@ RSpec.describe 'aiMetrics', :click_house, :aggregate_failures, :freeze_time, fea
     context 'with data' do
       def ai_event_for(user, event:, timestamp:, extras: {})
         { user_id: user.id, namespace_path: namespace.traversal_path(with_organization: false),
+          traversal_path: namespace.traversal_path(with_organization: true),
           event: Ai::UsageEvent.events[event], extras: extras, timestamp: timestamp }
       end
 
@@ -227,6 +229,42 @@ RSpec.describe 'aiMetrics', :click_house, :aggregate_failures, :freeze_time, fea
         expect(ai_metrics['codeSuggestions']['languages']).to contain_exactly('ruby')
         expect(ai_metrics['codeSuggestions']['ideNames']).to contain_exactly('ide1')
       end
+
+      describe 'granular token authorization' do
+        let(:user) { current_user }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL',
+          [:read_pro_ai_analytics, parent_permission]
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', parent_permission do
+          let(:parent_data_path) { [query_type] }
+          let(:field_data_path) { [query_type, :ai_metrics] }
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_pro_ai_analytics, parent_permission] do
+          let(:skipped_data_path) { [query_type, :ai_metrics, :code_contributors_count] }
+        end
+
+        if parent_permission == :read_group
+          [
+            %i[code_suggestions shown_count],
+            %i[code_review encounter_duo_code_review_error_during_review_event_count],
+            %i[chat request_duo_chat_response_event_count],
+            %i[troubleshoot troubleshoot_job_event_count],
+            %i[mcp start_mcp_tool_call_event_count],
+            %i[agent_platform created_session_event_count],
+            %i[agent_platform flow_metrics flow_type],
+            %i[agent_platform user_flow_counts nodes flow_type]
+          ].each do |path|
+            it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+              [:read_pro_ai_analytics, parent_permission] do
+              let(:skipped_data_path) { [query_type, :ai_metrics, *path] }
+            end
+          end
+        end
+      end
     end
 
     where(:filter_params, :error_message) do
@@ -261,17 +299,29 @@ RSpec.describe 'aiMetrics', :click_house, :aggregate_failures, :freeze_time, fea
 
   context 'for group' do
     let_it_be(:namespace) { group }
+    let(:query_type) { :group }
+    let(:boundary_object) { group }
     let(:query) { graphql_query_for(:group, { fullPath: group.full_path }, ai_metrics_fields) }
     let(:ai_metrics) { graphql_data['group']['aiMetrics'] }
 
-    it_behaves_like 'common ai metrics'
+    it_behaves_like 'common ai metrics', true, :read_group
+
+    context 'when Siphon does not replicate events' do
+      it_behaves_like 'common ai metrics', false, :read_group
+    end
   end
 
   context 'for project' do
     let_it_be(:namespace) { project_namespace }
+    let(:query_type) { :project }
+    let(:boundary_object) { project }
     let(:query) { graphql_query_for(:project, { fullPath: project.full_path }, ai_metrics_fields) }
     let(:ai_metrics) { graphql_data['project']['aiMetrics'] }
 
-    it_behaves_like 'common ai metrics'
+    it_behaves_like 'common ai metrics', true, :read_project
+
+    context 'when Siphon does not replicate events' do
+      it_behaves_like 'common ai metrics', false, :read_project
+    end
   end
 end

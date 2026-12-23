@@ -42,9 +42,9 @@ RSpec.describe 'Login', :with_current_organization, :clean_gitlab_redis_sessions
 
         gitlab_sign_in(user)
 
-        expect(page).not_to have_content(alert_title)
-        expect(page).not_to have_content(alert_message)
-        expect(page).not_to have_link('Resend confirmation email', href: new_user_confirmation_path)
+        expect(page).to have_no_content(alert_title)
+        expect(page).to have_no_content(alert_message)
+        expect(page).to have_no_link('Resend confirmation email', href: new_user_confirmation_path)
       end
     end
 

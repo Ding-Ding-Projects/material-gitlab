@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ContainerRegistry::Event do
+RSpec.describe ContainerRegistry::Event, feature_category: :container_registry do
   using RSpec::Parameterized::TableSyntax
   include ::EE::GeoHelpers
 
@@ -29,7 +29,7 @@ RSpec.describe ContainerRegistry::Event do
     end
 
     describe '#handle!' do
-      context 'geo event' do
+      context 'for geo event' do
         let_it_be(:container_repository) { create(:container_repository, name: 'container', project: project) }
         let_it_be(:primary_node) { create(:geo_node, :primary) }
         let_it_be(:secondary_node) { create(:geo_node) }
@@ -92,7 +92,7 @@ RSpec.describe ContainerRegistry::Event do
         end
       end
 
-      context 'publish internal event' do
+      context 'when publishing internal event' do
         let(:repository) { project.full_path }
         let(:target) do
           {
@@ -117,11 +117,12 @@ RSpec.describe ContainerRegistry::Event do
 
             before do
               allow(Gitlab.config.registry).to receive_messages(enabled: true, issuer: 'rspec', key: key_file.path)
-              allow(OpenSSL::PKey::RSA).to receive(:new).and_return(rsa_key)
+              File.write(key_file.path, rsa_key.to_pem)
+            end
 
-              allow_next_instance_of(JSONWebToken::RSAToken) do |instance|
-                allow(instance).to receive(:key).and_return(rsa_key)
-              end
+            after do
+              ContainerRegistry::SigningToken::KEYS.delete(key_file.path)
+              key_file.close!
             end
           end
 
@@ -172,7 +173,7 @@ RSpec.describe ContainerRegistry::Event do
     end
 
     describe '#handle!' do
-      context 'geo event' do
+      context 'for geo event' do
         let_it_be(:container_repository) { create(:container_repository, name: 'container', project: project) }
         let_it_be(:primary_node) { create(:geo_node, :primary) }
 

@@ -6,12 +6,29 @@ query getMavenVirtualRegistryUpstreams($id: VirtualRegistriesPackagesMavenRegist
     registryUpstreams {
       id
       position
-      upstream {
-        id
-        cacheValidityHours
-        metadataCacheValidityHours
-        name
-        url
+      targetUpstream {
+        __typename
+        ... on MavenUpstream {
+          id
+          cacheValidityHours
+          metadataCacheValidityHours
+          name
+          url
+        }
+        ... on MavenLocalUpstream {
+          id
+          name
+          cacheValidityHours
+          metadataCacheValidityHours
+          localGroup {
+            id
+            fullPath
+          }
+          localProject {
+            id
+            fullPath
+          }
+        }
       }
     }
   }

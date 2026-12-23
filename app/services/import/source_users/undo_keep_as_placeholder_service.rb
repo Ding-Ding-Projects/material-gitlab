@@ -12,7 +12,9 @@ module Import
       end
 
       def execute
-        return error_invalid_permissions unless current_user.can?(:admin_import_source_user, import_source_user)
+        unless Ability.allowed?(current_user, :admin_import_source_user, import_source_user)
+          return error_invalid_permissions
+        end
 
         invalid_status = false
         undo_successful = false

@@ -53,10 +53,10 @@ describe('NamespaceSelect', () => {
           { text: 'user: Administrator', value: '10' },
           { text: 'group: GitLab Org', value: '20' },
         ],
-        headerText: NamespaceSelect.i18n.headerText,
-        resetButtonLabel: NamespaceSelect.i18n.reset,
+        headerText: 'Namespaces',
+        resetButtonLabel: 'Clear',
         toggleText: 'Namespace',
-        searchPlaceholder: NamespaceSelect.i18n.searchPlaceholder,
+        searchPlaceholder: 'Search for Namespace',
         searching: false,
         searchable: true,
       });
@@ -109,17 +109,21 @@ describe('NamespaceSelect', () => {
       expect(Api.namespaces).toHaveBeenCalledWith('test', {}, expect.anything());
     });
 
-    it('when not found, does not change the placeholder text', async () => {
-      createComponent({
-        origSelectedId: String(TEST_USER_NAMESPACE.id),
-        origSelectedText: `user: ${TEST_USER_NAMESPACE.full_path}`,
+    describe('when not found', () => {
+      beforeEach(async () => {
+        createComponent({
+          origSelectedId: String(TEST_USER_NAMESPACE.id),
+          origSelectedText: `user: ${TEST_USER_NAMESPACE.full_path}`,
+        });
+
+        await search('not exist');
       });
 
-      await search('not exist');
-
-      expect(findListbox().props()).toMatchObject({
-        selected: String(TEST_USER_NAMESPACE.id),
-        toggleText: `user: ${TEST_USER_NAMESPACE.full_path}`,
+      it('does not change the placeholder text', () => {
+        expect(findListbox().props()).toMatchObject({
+          selected: String(TEST_USER_NAMESPACE.id),
+          toggleText: `user: ${TEST_USER_NAMESPACE.full_path}`,
+        });
       });
     });
   });

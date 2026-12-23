@@ -1,12 +1,13 @@
 import MockAdapter from 'axios-mock-adapter';
 import { createTestingPinia } from '@pinia/testing';
-import axios from '~/lib/utils/axios_utils';
-import Cookies from '~/lib/utils/cookies';
 import {
   HTTP_STATUS_BAD_REQUEST,
   HTTP_STATUS_OK,
   HTTP_STATUS_UNPROCESSABLE_ENTITY,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+// eslint-disable-next-line no-restricted-imports -- the package's cookie helpers call js-cookie directly
+import Cookies from 'js-cookie';
+import axios from '~/lib/utils/axios_utils';
 import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
 import { createAlert } from '~/alert';
 import {
@@ -20,7 +21,7 @@ import { decorateFiles, markLine, restoreFileLinesState } from '~/merge_conflict
 
 jest.mock('~/alert');
 jest.mock('~/merge_conflicts/utils');
-jest.mock('~/lib/utils/cookies');
+jest.mock('js-cookie');
 
 describe('~/merge_conflicts/store', () => {
   let store;
@@ -67,25 +68,33 @@ describe('~/merge_conflicts/store', () => {
       expect(store.isLoading).toBe(false);
     });
 
-    it('when data has type equal to error', async () => {
-      axiosMock
-        .onGet(conflictsPath)
-        .reply(HTTP_STATUS_OK, { type: 'error', message: 'error message' });
+    describe('when data has type equal to error', () => {
+      beforeEach(async () => {
+        axiosMock
+          .onGet(conflictsPath)
+          .reply(HTTP_STATUS_OK, { type: 'error', message: 'error message' });
 
-      await store.fetchConflictsData(conflictsPath);
+        await store.fetchConflictsData(conflictsPath);
+      });
 
-      expect(store.hasError).toBe(true);
-      expect(store.conflictsData.errorMessage).toBe('error message');
-      expect(store.isLoading).toBe(false);
+      it('sets the error state', () => {
+        expect(store.hasError).toBe(true);
+        expect(store.conflictsData.errorMessage).toBe('error message');
+        expect(store.isLoading).toBe(false);
+      });
     });
 
-    it('when request fails', async () => {
-      axiosMock.onGet(conflictsPath).reply(HTTP_STATUS_BAD_REQUEST);
+    describe('when request fails', () => {
+      beforeEach(async () => {
+        axiosMock.onGet(conflictsPath).reply(HTTP_STATUS_BAD_REQUEST);
 
-      await store.fetchConflictsData(conflictsPath);
+        await store.fetchConflictsData(conflictsPath);
+      });
 
-      expect(store.hasError).toBe(true);
-      expect(store.isLoading).toBe(false);
+      it('sets the error state', () => {
+        expect(store.hasError).toBe(true);
+        expect(store.isLoading).toBe(false);
+      });
     });
   });
 
@@ -149,16 +158,21 @@ describe('~/merge_conflicts/store', () => {
       expect(store.isSubmitting).toBe(false);
     });
 
-    it('on errors shows the server error message when provided and resets isSubmitting', async () => {
-      axiosMock.onPost(resolveConflictsPath).reply(HTTP_STATUS_UNPROCESSABLE_ENTITY, {
-        message: 'Push rejected: commit abc123 contains the forbidden phrase "reject-commit"',
-      });
-      await store.submitResolvedConflicts(resolveConflictsPath);
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Push rejected: commit abc123 contains the forbidden phrase "reject-commit"',
+    describe('when the server provides an error message', () => {
+      beforeEach(async () => {
+        axiosMock.onPost(resolveConflictsPath).reply(HTTP_STATUS_UNPROCESSABLE_ENTITY, {
+          message: 'Push rejected: commit abc123 contains the forbidden phrase "reject-commit"',
+        });
+        await store.submitResolvedConflicts(resolveConflictsPath);
       });
 
-      expect(store.isSubmitting).toBe(false);
+      it('shows the server error message and resets isSubmitting', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Push rejected: commit abc123 contains the forbidden phrase "reject-commit"',
+        });
+
+        expect(store.isSubmitting).toBe(false);
+      });
     });
   });
 
@@ -194,6 +208,7 @@ describe('~/merge_conflicts/store', () => {
       expect(store.diffView).toBe(VIEW_TYPES.PARALLEL);
       expect(store.isParallel).toBe(true);
       expect(Cookies.set).toHaveBeenCalledWith('diff_view', VIEW_TYPES.PARALLEL, {
+        path: '/',
         expires: 365,
         secure: false,
       });
@@ -300,10 +315,14 @@ describe('~/merge_conflicts/store', () => {
   });
 
   describe('getConflictsCount', () => {
-    it('returns zero when there are no files', () => {
-      store.conflictsData.files = [];
+    describe('when there are no files', () => {
+      beforeEach(() => {
+        store.conflictsData.files = [];
+      });
 
-      expect(store.getConflictsCount).toBe(0);
+      it('returns zero', () => {
+        expect(store.getConflictsCount).toBe(0);
+      });
     });
 
     it(`counts the number of sections in files of type ${CONFLICT_TYPES.TEXT}`, () => {
@@ -345,35 +364,47 @@ describe('~/merge_conflicts/store', () => {
   });
 
   describe('isReadyToCommit', () => {
-    it('returns false when isSubmitting is true', () => {
-      store.conflictsData = { files: [], commitMessage: 'foo' };
-      store.isSubmitting = true;
+    describe('when isSubmitting is true', () => {
+      beforeEach(() => {
+        store.conflictsData = { files: [], commitMessage: 'foo' };
+        store.isSubmitting = true;
+      });
 
-      expect(store.isReadyToCommit).toBe(false);
+      it('returns false', () => {
+        expect(store.isReadyToCommit).toBe(false);
+      });
     });
 
-    it('returns false when there is no commit message', () => {
-      store.conflictsData = { files: [], commitMessage: '' };
-      store.isSubmitting = false;
+    describe('when there is no commit message', () => {
+      beforeEach(() => {
+        store.conflictsData = { files: [], commitMessage: '' };
+        store.isSubmitting = false;
+      });
 
-      expect(store.isReadyToCommit).toBe(false);
+      it('returns false', () => {
+        expect(store.isReadyToCommit).toBe(false);
+      });
     });
 
-    it('returns true when all conflicts are resolved, is not submitting, and has a commit message', () => {
-      store.conflictsData = {
-        commitMessage: 'foo',
-        files: [
-          {
-            resolveMode: INTERACTIVE_RESOLVE_MODE,
-            type: CONFLICT_TYPES.TEXT,
-            sections: [{ conflict: true }],
-            resolutionData: { foo: 'bar' },
-          },
-        ],
-      };
-      store.isSubmitting = false;
+    describe('when all conflicts are resolved, it is not submitting, and has a commit message', () => {
+      beforeEach(() => {
+        store.conflictsData = {
+          commitMessage: 'foo',
+          files: [
+            {
+              resolveMode: INTERACTIVE_RESOLVE_MODE,
+              type: CONFLICT_TYPES.TEXT,
+              sections: [{ conflict: true }],
+              resolutionData: { foo: 'bar' },
+            },
+          ],
+        };
+        store.isSubmitting = false;
+      });
 
-      expect(store.isReadyToCommit).toBe(true);
+      it('returns true', () => {
+        expect(store.isReadyToCommit).toBe(true);
+      });
     });
 
     describe('unresolved', () => {
@@ -407,13 +438,17 @@ describe('~/merge_conflicts/store', () => {
   });
 
   describe('getCommitButtonText', () => {
-    it('returns the in-progress text when submitting', () => {
-      store.isSubmitting = true;
+    describe('when submitting', () => {
+      beforeEach(() => {
+        store.isSubmitting = true;
+      });
 
-      expect(store.getCommitButtonText).toBe('Committing…');
+      it('returns the in-progress text', () => {
+        expect(store.getCommitButtonText).toBe('Committing…');
+      });
     });
 
-    it('returns the initial text when not submitting', () => {
+    it('returns the initial text if not submitting', () => {
       expect(store.getCommitButtonText).toBe('Commit to source branch');
     });
   });

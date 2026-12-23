@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::CycleAnalytics::EventEntity do
+RSpec.describe Analytics::CycleAnalytics::EventEntity, feature_category: :value_stream_management do
   describe '#type' do
     it 'returns `simple` for non-label based events' do
       event = Gitlab::Analytics::CycleAnalytics::StageEvents::IssueCreated

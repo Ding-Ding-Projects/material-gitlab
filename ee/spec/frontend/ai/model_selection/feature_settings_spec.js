@@ -1,6 +1,6 @@
-import { GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import FeatureSettingsBlock from 'ee/ai/shared/feature_settings/feature_settings_block.vue';
+import FeatureSettingsTableHeader from 'ee/ai/shared/feature_settings/feature_settings_table_header.vue';
+import ModelSelectionBatchSettingsUpdater from 'ee/ai/model_selection/batch_settings_updater.vue';
 import FeatureSettings from 'ee/ai/model_selection/feature_settings.vue';
 
 import {
@@ -33,9 +33,9 @@ describe('FeatureSettings', () => {
   };
 
   const findFeatureSettings = () => wrapper.findComponent(FeatureSettings);
-  const findAllSettingsBlock = () => wrapper.findAllComponents(FeatureSettingsBlock);
-  const findSettingsBlockByTitle = (title) =>
-    findAllSettingsBlock().wrappers.find((block) => block.props('title') === title);
+  const findAllHeaders = () => wrapper.findAllComponents(FeatureSettingsTableHeader);
+  const findHeaderByTitle = (title) =>
+    findAllHeaders().wrappers.find((header) => header.props('title') === title);
   const findDuoChatTable = () => wrapper.findComponentByTestId('duo-chat-table');
   const findCodeSuggestionsTable = () => wrapper.findComponentByTestId('code-suggestions-table');
   const findOtherDuoFeaturesTable = () => wrapper.findComponentByTestId('other-duo-features-table');
@@ -53,7 +53,7 @@ describe('FeatureSettings', () => {
   it('renders the sections in the expected order', () => {
     createComponent();
 
-    expect(findAllSettingsBlock().wrappers.map((block) => block.props('title'))).toEqual([
+    expect(findAllHeaders().wrappers.map((header) => header.props('title'))).toEqual([
       'GitLab Duo Agent Platform',
       'GitLab Duo Chat',
       'Code Suggestions',
@@ -92,12 +92,10 @@ describe('FeatureSettings', () => {
       });
 
       it('renders section and table', () => {
-        const settingsBlock = findSettingsBlockByTitle(expectedTitle);
+        const header = findHeaderByTitle(expectedTitle);
 
-        expect(settingsBlock).toBeDefined();
-
-        const msg = settingsBlock.findComponent(GlSprintf).attributes('message');
-        expect(msg).toContain(expectedDescription);
+        expect(header).toBeDefined();
+        expect(header.props('description')).toContain(expectedDescription);
         expect(findSectionTableFn().exists()).toBe(true);
       });
 
@@ -106,6 +104,25 @@ describe('FeatureSettings', () => {
       });
     },
   );
+
+  describe('feature setting order', () => {
+    const buildSetting = (title) => ({ feature: title, title, mainFeature: 'Code Suggestions' });
+
+    const findCodeSuggestionsTitles = () =>
+      findCodeSuggestionsTable()
+        .props('featureSettings')
+        .map((fs) => fs.title);
+
+    it('orders the feature settings within a section alphabetically by title', () => {
+      createComponent({
+        props: {
+          featureSettings: [buildSetting('Code Generation'), buildSetting('Code Completion')],
+        },
+      });
+
+      expect(findCodeSuggestionsTitles()).toEqual(['Code Completion', 'Code Generation']);
+    });
+  });
 
   describe('Agentic Chat section', () => {
     describe('when the model selection allowlist is available', () => {
@@ -125,7 +142,7 @@ describe('FeatureSettings', () => {
       });
 
       it('renders the sections in the expected order', () => {
-        expect(findAllSettingsBlock().wrappers.map((block) => block.props('title'))).toEqual([
+        expect(findAllHeaders().wrappers.map((header) => header.props('title'))).toEqual([
           'GitLab Duo Agent Platform',
           'GitLab Duo Agentic Chat',
           'GitLab Duo Chat',
@@ -161,6 +178,37 @@ describe('FeatureSettings', () => {
           mockAgenticChatFeatureSetting,
         ]);
       });
+    });
+  });
+
+  describe('bulk update action', () => {
+    it('renders a batch updater in the header for multi-feature sections', () => {
+      createComponent();
+
+      const codeSuggestionsHeader = findHeaderByTitle('Code Suggestions');
+
+      expect(codeSuggestionsHeader.findComponent(ModelSelectionBatchSettingsUpdater).exists()).toBe(
+        true,
+      );
+    });
+
+    it('does not render a batch updater for single-feature sections', () => {
+      createComponent();
+
+      const duoChatHeader = findHeaderByTitle('GitLab Duo Chat');
+
+      expect(duoChatHeader.findComponent(ModelSelectionBatchSettingsUpdater).exists()).toBe(false);
+    });
+
+    it('passes the section title as mainFeature and its features to the updater', () => {
+      createComponent();
+
+      const updater = findHeaderByTitle('Code Suggestions').findComponent(
+        ModelSelectionBatchSettingsUpdater,
+      );
+
+      expect(updater.props('mainFeature')).toBe('Code Suggestions');
+      expect(updater.props('aiFeatureSettings')).toEqual(mockCodeSuggestionsFeatureSettings);
     });
   });
 });

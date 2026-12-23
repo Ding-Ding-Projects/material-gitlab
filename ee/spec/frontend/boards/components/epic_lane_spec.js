@@ -1,4 +1,4 @@
-import { GlButton, GlIcon, GlIntersectionObserver, GlLoadingIcon } from '@gitlab/ui';
+import { GlButton, GlIcon, GlIntersectionObserver, GlLink, GlLoadingIcon } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -28,10 +28,7 @@ describe('EpicLane', () => {
   const listIssuesQueryHandlerFailure = jest.fn().mockRejectedValue(new Error(errorMessage));
   const updateEpicPreferencesMutationHandler = jest.fn();
 
-  const createComponent = ({
-    props = {},
-    listIssuesQueryHandler = listIssuesQueryHandlerSuccess,
-  } = {}) => {
+  const createComponent = ({ listIssuesQueryHandler = listIssuesQueryHandlerSuccess } = {}) => {
     mockApollo = createMockApollo([
       [listsIssuesQuery, listIssuesQueryHandler],
       [updateBoardEpicUserPreferencesMutation, updateEpicPreferencesMutationHandler],
@@ -43,12 +40,12 @@ describe('EpicLane', () => {
       boardId: 'gid://gitlab/Board/1',
       filterParams: {},
       totalIssuesCountByListId: {},
+      rowIndex: 0,
     };
 
     wrapper = shallowMountExtended(EpicLane, {
       propsData: {
         ...defaultProps,
-        ...props,
       },
       apolloProvider: mockApollo,
       provide: {
@@ -72,12 +69,19 @@ describe('EpicLane', () => {
       expect(findEpicLane().classes()).toContain('board-epic-lane-shadow');
     });
 
-    it('adds a shadow to the epic lane header when the intersection observer is hidden', async () => {
+    it('does not add a shadow to the epic lane header by default', () => {
       expect(findEpicLane().classes()).not.toContain('show');
-      findIntersectionObserver().vm.$emit('disappear');
+    });
 
-      await nextTick();
-      expect(findEpicLane().classes()).toContain('show');
+    describe('when the intersection observer is hidden', () => {
+      beforeEach(async () => {
+        findIntersectionObserver().vm.$emit('disappear');
+        await nextTick();
+      });
+
+      it('adds a shadow to the epic lane header', () => {
+        expect(findEpicLane().classes()).toContain('show');
+      });
     });
 
     it('displays count of issues in epic which belong to board', () => {
@@ -92,30 +96,47 @@ describe('EpicLane', () => {
       expect(wrapper.text()).toContain(mockEpic.title);
     });
 
+    it('links `Go to epic` to the epic webPath', () => {
+      expect(wrapper.findComponent(GlLink).attributes('href')).toBe(mockEpic.webPath);
+    });
+
     it('renders one IssuesLaneList component per list passed in props passing lists as props', () => {
       expect(findIssuesLaneLists()).toHaveLength(wrapper.props('lists').length);
       expect(wrapper.findComponent(IssuesLaneList).props('lists')).toEqual(wrapper.props('lists'));
     });
 
-    it('hides issues when collapsing', async () => {
+    it('displays issues by default', () => {
       expect(findIssuesLaneLists()).toHaveLength(wrapper.props('lists').length);
       expect(wrapper.vm.isCollapsed).toBe(false);
-
-      findChevronButton().vm.$emit('click');
-
-      await nextTick();
-      expect(findIssuesLaneLists()).toHaveLength(0);
-      expect(wrapper.vm.isCollapsed).toBe(true);
     });
 
-    it('does not display loading icon when issues are not loading', () => {
-      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+    describe('when collapsing', () => {
+      beforeEach(async () => {
+        findChevronButton().vm.$emit('click');
+        await nextTick();
+      });
+
+      it('hides issues', () => {
+        expect(findIssuesLaneLists()).toHaveLength(0);
+        expect(wrapper.vm.isCollapsed).toBe(true);
+      });
     });
 
-    it('displays loading icon and hides issues count when issues are loading', () => {
-      createComponent({ isLoading: true });
-      expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
-      expect(findEpicLaneIssueCount().exists()).toBe(false);
+    describe('when issues are not loading', () => {
+      it('does not display loading icon', () => {
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+      });
+    });
+
+    describe('when issues are loading', () => {
+      beforeEach(() => {
+        createComponent({ isLoading: true });
+      });
+
+      it('displays loading icon and hides issues count', () => {
+        expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+        expect(findEpicLaneIssueCount().exists()).toBe(false);
+      });
     });
 
     it('updates epic user preferences on collapse', async () => {
@@ -141,14 +162,19 @@ describe('EpicLane', () => {
       expect(findIssuesLaneLists()).toHaveLength(0);
     });
 
-    it('does not render when issuesCount is 0', async () => {
-      createComponent({
-        listIssuesQueryHandler: jest
-          .fn()
-          .mockResolvedValue(mockGroupIssuesResponse('gid://gitlab/List/1', [])),
+    describe('when issuesCount is 0', () => {
+      beforeEach(async () => {
+        createComponent({
+          listIssuesQueryHandler: jest
+            .fn()
+            .mockResolvedValue(mockGroupIssuesResponse('gid://gitlab/List/1', [])),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
-      expect(findEpicLane().exists()).toBe(false);
+
+      it('does not render', () => {
+        expect(findEpicLane().exists()).toBe(false);
+      });
     });
   });
 
@@ -174,13 +200,17 @@ describe('EpicLane', () => {
       );
     });
 
-    it('sets error when list issues query fails', async () => {
-      createComponent({
-        listIssuesQueryHandler: listIssuesQueryHandlerFailure,
+    describe('when list issues query fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          listIssuesQueryHandler: listIssuesQueryHandlerFailure,
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-      expect(cacheUpdates.setError).toHaveBeenCalled();
+      it('sets error', () => {
+        expect(cacheUpdates.setError).toHaveBeenCalled();
+      });
     });
   });
 });

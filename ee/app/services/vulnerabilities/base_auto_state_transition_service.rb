@@ -4,6 +4,7 @@ module Vulnerabilities
   class BaseAutoStateTransitionService
     include Gitlab::Utils::StrongMemoize
     include Gitlab::InternalEventsTracking
+    include SkippedPolicyEvaluationLogging
 
     delegate :project, to: :pipeline
 
@@ -22,7 +23,8 @@ module Vulnerabilities
       end
 
       count = yield
-      refresh_statistics
+      # Nothing transitioned, so the statistics cannot have moved.
+      refresh_statistics if count > 0
 
       success(count)
     rescue ActiveRecord::ActiveRecordError => e
@@ -164,7 +166,7 @@ module Vulnerabilities
     end
 
     # rubocop:disable Gitlab/NoCodeCoverageComment -- the class using this base service is expected to test this method.
-    # :nocov:
+    # simplecov:disable
     def comment(vulnerability, rules_by_vulnerability)
       raise NotImplementedError, "#{self.class} must implement #comment_for_batch"
     end
@@ -188,7 +190,7 @@ module Vulnerabilities
     def internal_event_name
       raise NotImplementedError, "#{self.class} must implement #internal_event_name"
     end
-    # :nocov:
+    # simplecov:enable
     # rubocop:enable Gitlab/NoCodeCoverageComment
 
     def state_transition_base_attrs(_vulnerability, _rules_by_vulnerability = nil)

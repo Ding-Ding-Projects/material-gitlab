@@ -43,9 +43,9 @@ module Elastic
 
       # delete all project associated documents with old namespace ancestry asynchronously
       ::Search::Elastic::DeleteWorker.perform_async(
-        task: :all,
-        traversal_id: project.namespace.elastic_namespace_ancestry,
-        project_id: project.id
+        'task' => 'all',
+        'traversal_id' => project.namespace.elastic_namespace_ancestry,
+        'project_id' => project.id
       )
     end
 

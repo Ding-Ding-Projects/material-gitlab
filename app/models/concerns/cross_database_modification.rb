@@ -5,7 +5,7 @@ module CrossDatabaseModification
 
   class TransactionStackTrackRecord
     DEBUG_STACK = Rails.env.test? && ENV['DEBUG_GITLAB_TRANSACTION_STACK']
-    LOG_FILENAME = Rails.root.join("log", "gitlab_transaction_stack.log")
+    LOG_FILENAME = Rails.root.join("log/gitlab_transaction_stack.log")
 
     EXCLUDE_DEBUG_TRACE = %w[
       lib/gitlab/database/query_analyzer
@@ -36,9 +36,10 @@ module CrossDatabaseModification
     end
 
     def initialize(subject, gitlab_schema)
-      @subject = subject
       @gitlab_schema = gitlab_schema
-      @subject.gitlab_transactions_stack.push(gitlab_schema)
+      # Keep the pushing thread's stack: specs that share a connection can finish this record on another thread.
+      @gitlab_transactions_stack = subject.gitlab_transactions_stack
+      @gitlab_transactions_stack.push(gitlab_schema)
 
       self.class.log_gitlab_transactions_stack(action: :after_push)
     end
@@ -48,7 +49,7 @@ module CrossDatabaseModification
         @done = true
 
         self.class.log_gitlab_transactions_stack(action: :before_pop)
-        @subject.gitlab_transactions_stack.pop
+        @gitlab_transactions_stack.pop
       end
 
       true
@@ -79,7 +80,7 @@ module CrossDatabaseModification
     end
 
     def transaction(**options, &block)
-      super(**options) do
+      super do
         # Hook into current transaction to ensure that once
         # the `COMMIT` is executed the `gitlab_transactions_stack`
         # will be allowing to execute `after_commit_queue`
@@ -96,15 +97,15 @@ module CrossDatabaseModification
     end
 
     def gitlab_schema
-      dbname, conn = Gitlab::Database.all_database_connections.find { |(_, conn)| conn.klass.name == self.name }
+      dbname, conn = Gitlab::Database.all_database_connections.find { |(_, conn)| conn.klass.name == name }
 
       if conn
         :"gitlab_#{dbname}"
       # DB connections do not reference ApplicationRecord directly as they are used to apply load balancing,
       # so instead we use the module to determine if we are in the main database
-      elsif self.name == 'ApplicationRecord'
+      elsif name == 'ApplicationRecord'
         :gitlab_main
-      elsif self.name == 'PackageMetadata::ApplicationRecord'
+      elsif name == 'PackageMetadata::ApplicationRecord' # rubocop:disable Gitlab/PackageMetadataBoundary -- the abstract PMDB record has no table to look its schema up from
         :gitlab_pm
       elsif table_name
         Gitlab::Database::GitlabSchema.table_schema(table_name)

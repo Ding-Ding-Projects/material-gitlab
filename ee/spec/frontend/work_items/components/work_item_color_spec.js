@@ -4,12 +4,13 @@ import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { epicType, mockWorkItemFeaturesData } from 'jest/work_items/mock_data';
+import { epicType } from 'jest/work_items/mock_data';
 import WorkItemColor from 'ee/work_items/components/work_item_color.vue';
 import SidebarColorView from '~/sidebar/components/sidebar_color_view.vue';
 import SidebarColorPicker from '~/sidebar/components/sidebar_color_picker.vue';
 import WorkItemSidebarWidget from '~/work_items/components/shared/work_item_sidebar_widget.vue';
 import updateWorkItemMutation from '~/work_items/graphql/update_work_item.mutation.graphql';
+import { DEFAULT_EPIC_COLORS } from '~/work_items/constants';
 import {
   workItemColorWidget,
   updateWorkItemMutationErrorResponse,
@@ -44,21 +45,15 @@ describe('WorkItemColor component', () => {
     mutationHandler = successUpdateWorkItemMutationHandler,
     workItem = mockWorkItem,
     mountFn = shallowMountExtended,
-    stubs = {},
-    glFeatures = {},
   } = {}) => {
     wrapper = mountFn(WorkItemColor, {
       apolloProvider: createMockApollo([[updateWorkItemMutation, mutationHandler]]),
-      provide: {
-        glFeatures,
-      },
       propsData: {
         canUpdate,
         workItem,
       },
       stubs: {
         WorkItemSidebarWidget,
-        ...stubs,
       },
     });
   };
@@ -140,7 +135,6 @@ describe('WorkItemColor component', () => {
               color: selectedColor,
             },
           },
-          useWorkItemFeatures: false,
         });
       });
 
@@ -155,48 +149,44 @@ describe('WorkItemColor component', () => {
               color: selectedColor,
             },
           },
-          useWorkItemFeatures: false,
         });
       });
 
-      describe('when the workItemFeaturesField feature flag is enabled', () => {
-        beforeEach(() => {
-          createComponent({
-            mutationHandler: successUpdateWorkItemMutationHandler,
-            workItem: { ...mockWorkItem, features: mockWorkItemFeaturesData() },
-            glFeatures: { workItemFeaturesField: true },
-          });
-        });
-
-        it('passes useWorkItemFeatures as true to the mutation', async () => {
-          await selectColor(selectedColor);
-
-          expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
-            input: {
-              id: workItemColorWidget.id,
-              colorWidget: {
-                color: selectedColor,
-              },
-            },
-            useWorkItemFeatures: true,
-          });
-        });
-      });
-
-      it.each`
+      describe.each`
         errorType          | expectedErrorMessage                                                 | failureHandler
         ${'graphql error'} | ${'Something went wrong while updating the Epic. Please try again.'} | ${jest.fn().mockResolvedValue(updateWorkItemMutationErrorResponse)}
         ${'network error'} | ${'Something went wrong while updating the Epic. Please try again.'} | ${jest.fn().mockRejectedValue(new Error())}
-      `(
-        'emits an error when there is a $errorType',
-        async ({ expectedErrorMessage, failureHandler }) => {
+      `('when there is a $errorType', ({ expectedErrorMessage, failureHandler }) => {
+        beforeEach(async () => {
           createComponent({ mutationHandler: failureHandler });
           await selectColor(selectedColor);
           await waitForPromises();
+        });
 
+        it('emits an error', () => {
           expect(wrapper.emitted('error')).toEqual([[expectedErrorMessage]]);
+        });
+      });
+    });
+  });
+
+  describe('when the color is reset', () => {
+    beforeEach(async () => {
+      createComponent({ workItem: mockSelectedColorWorkItem, mountFn: mountExtended });
+      findEditButton().vm.$emit('click');
+      await nextTick();
+      wrapper.findByTestId('reset-color').trigger('click');
+    });
+
+    it('sends the default color', () => {
+      expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
+        input: {
+          id: mockSelectedColorWorkItem.id,
+          colorWidget: {
+            color: DEFAULT_EPIC_COLORS,
+          },
         },
-      );
+      });
     });
   });
 
@@ -208,10 +198,14 @@ describe('WorkItemColor component', () => {
     expect(findColorHeaderTitle().text()).toBe('Select a color');
   });
 
-  it('renders the color name when preset color is applied', () => {
-    createComponent();
+  describe('when preset color is applied', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findSidebarColorView().props('colorName')).toBe('Blue');
+    it('renders the color name', () => {
+      expect(findSidebarColorView().props('colorName')).toBe('Blue');
+    });
   });
 
   it('renders info icon and popover with text', () => {

@@ -27,29 +27,29 @@ RSpec.describe 'Explore Groups', :js, feature_category: :groups_and_projects do
   end
 
   shared_examples 'renders public and internal projects' do
-    it do
+    it 'shows the public and internal projects but not the private one' do
       visit_page
       wait_for_requests
 
       expect(page).to have_content(public_project.name).or(have_content(public_project.path))
       expect(page).to have_content(internal_project.name).or(have_content(internal_project.path))
-      expect(page).not_to have_content(private_project.name)
+      expect(page).to have_no_content(private_project.name)
     end
   end
 
   shared_examples 'renders only public project' do
-    it do
+    it 'shows the public project but not the internal or private ones' do
       visit_page
       wait_for_requests
 
       expect(page).to have_content(public_project.name).or(have_content(public_project.path))
-      expect(page).not_to have_content(internal_project.name)
-      expect(page).not_to have_content(private_project.name)
+      expect(page).to have_no_content(internal_project.name)
+      expect(page).to have_no_content(private_project.name)
     end
   end
 
   shared_examples 'renders group in public groups area' do
-    it do
+    it 'shows the group path on the explore groups page' do
       visit explore_groups_path
       expect(page).to have_content(group.path)
     end

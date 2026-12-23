@@ -3,6 +3,21 @@
 module Vulnerabilities
   module BulkDuoWorkflow
     class StartService < BaseService
+      include Gitlab::InternalEvents::ServiceTracking
+
+      track_internal_event(
+        'start_vulnerability_bulk_duo_workflow',
+        on: :success,
+        additional_properties: ->(result) {
+          execution = result.payload[:execution]
+
+          {
+            label: execution.workflow.to_s,
+            value: execution.progress[:total]
+          }
+        }
+      )
+
       def initialize(project:, workflow:, current_user:)
         super(project: project, current_user: current_user)
 
@@ -32,7 +47,7 @@ module Vulnerabilities
             payload: { execution: execution, item_ids: item_ids }
           )
         when ExecutionState::STATUS_ALREADY_RUNNING
-          ServiceResponse.error(message: _('Execution already started'), reason: ERROR_REASONS[:already_started])
+          already_started_error
         when *ExecutionState::TERMINAL_STATES, ExecutionState::RESULT_INVALID
           ServiceResponse.error(message: _('Execution cannot be started'), reason: ERROR_REASONS[:invalid_state])
         when ExecutionState::RESULT_NOT_FOUND
@@ -40,6 +55,10 @@ module Vulnerabilities
         else
           ServiceResponse.error(message: _('Unable to start execution'), reason: ERROR_REASONS[:start_failed])
         end
+      end
+
+      def tracking_project_source(_result)
+        project
       end
     end
   end

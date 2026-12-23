@@ -16,18 +16,18 @@ RSpec.describe Topics::MergeService, :with_current_organization, feature_categor
     create(:project, :public, topic_list: [source_topic.name, target_topic.name], namespace: namespace)
   end
 
-  subject { described_class.new(source_topic, target_topic).execute }
+  subject(:execute) { described_class.new(source_topic, target_topic).execute }
 
   describe '#execute' do
     it 'merges source topic into target topic' do
-      subject
+      execute
 
       expect(target_topic.projects).to contain_exactly(project_1, project_2, project_3, project_4)
       expect { source_topic.reload }.to raise_error(ActiveRecord::RecordNotFound)
     end
 
     it 'refreshes counters of target topic' do
-      expect { subject }
+      expect { execute }
         .to change { target_topic.reload.total_projects_count }.by(2)
         .and change { target_topic.reload.non_private_projects_count }.by(1)
     end
@@ -36,7 +36,7 @@ RSpec.describe Topics::MergeService, :with_current_organization, feature_categor
       it 'reverts previous changes' do
         allow(source_topic.reload).to receive(:destroy!).and_raise(ActiveRecord::RecordNotDestroyed)
 
-        response = subject
+        response = execute
         expect(response).to be_error
         expect(response.message).to eq('Topics could not be merged!')
 
@@ -52,7 +52,7 @@ RSpec.describe Topics::MergeService, :with_current_organization, feature_categor
         create(:topic, name: 'target_topic_from_other_organization', organization: create(:organization))
       end
 
-      subject { described_class.new(source_topic_parameter, target_topic_parameter).execute }
+      subject(:execute) { described_class.new(source_topic_parameter, target_topic_parameter).execute }
 
       # rubocop:disable Layout/LineLength -- to preserve the block format
       where(:source_topic_parameter, :target_topic_parameter, :expected_message) do
@@ -65,7 +65,7 @@ RSpec.describe Topics::MergeService, :with_current_organization, feature_categor
 
       with_them do
         it 'raises correct error' do
-          response = subject
+          response = execute
           expect(response).to be_error
           expect(response.message).to eq(expected_message)
         end

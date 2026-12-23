@@ -3,11 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe 'projects/settings/ci_cd/_autodevops_form' do
-  let(:project) { create(:project, :repository) }
+  let(:project) { build_stubbed(:project) }
 
   before do
     assign :project, project
-    allow(view).to receive(:auto_devops_enabled) { true }
+    allow(view).to receive(:auto_devops_enabled).and_return(true)
   end
 
   it 'renders the autodevops form' do

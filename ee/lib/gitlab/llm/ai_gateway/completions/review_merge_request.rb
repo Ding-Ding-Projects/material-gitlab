@@ -37,7 +37,9 @@ module Gitlab
             # This would most likely happen when the parent group has SAML SSO enabled and the Duo Code Review is
             #   triggered via an API call. It's a known limitation of SAML SSO currently.
             unless resource.present?
-              return update_progress_note(::Gitlab::Duo::CodeReview::Messages.merge_request_not_found_error)
+              update_progress_note(::Gitlab::Duo::CodeReview::Messages.merge_request_not_found_error)
+              @review_failed = true
+              return
             end
 
             update_review_state('review_started')
@@ -47,11 +49,15 @@ module Gitlab
               update_progress_note(
                 exclusion_message_for_excluded_files + ::Gitlab::Duo::CodeReview::Messages.nothing_to_review
               )
+              @completion_result = self.class::RESPONSE_MODIFIER.new('')
             else
               perform_review
             end
 
+            @completion_result
+
           rescue StandardError => error
+            @review_failed = true
             Gitlab::ErrorTracking.track_exception(error, unit_primitive: UNIT_PRIMITIVE)
 
             log_duo_code_review_internal_event('encounter_duo_code_review_error_during_review')
@@ -59,8 +65,10 @@ module Gitlab
             if progress_note.present?
               update_progress_note(::Gitlab::Duo::CodeReview::Messages.generic_error, with_todo: true)
             end
+
+            nil
           ensure
-            update_review_state('reviewed') if merge_request.present?
+            update_review_state(@review_failed ? 'review_failed' : 'reviewed') if merge_request.present?
 
             @progress_note&.destroy
           end
@@ -83,11 +91,6 @@ module Gitlab
           override :prompt_version
           def prompt_version
             PromptResolvers::ReviewMergeRequest.execute
-          end
-
-          override :ai_gateway_timeout
-          def ai_gateway_timeout
-            120.seconds
           end
 
           def user
@@ -145,8 +148,16 @@ module Gitlab
                 )
               end
 
-              update_progress_note(::Gitlab::Duo::CodeReview::Messages.generic_error, with_todo: true)
+              error_message = if response.rate_limited?
+                                ::Gitlab::Duo::CodeReview::Messages.rate_limited_error
+                              else
+                                ::Gitlab::Duo::CodeReview::Messages.generic_error
+                              end
+
+              update_progress_note(error_message, with_todo: true)
               log_duo_code_review_internal_event('encounter_duo_code_review_error_during_review')
+              @completion_result = nil
+              @review_failed = true
               return false
             end
 
@@ -180,6 +191,7 @@ module Gitlab
 
               response = review_response_for_prompt_inputs
               return response unless response.errors.any?
+              return response if response.rate_limited?
 
               if duo_code_review_logging_enabled?
                 Gitlab::AppLogger.info(
@@ -327,7 +339,7 @@ module Gitlab
             response = request!
             response_modifier = self.class::RESPONSE_MODIFIER.new(post_process(response))
 
-            ::Gitlab::Llm::GraphqlSubscriptionResponseService.new(
+            @completion_result = ::Gitlab::Llm::GraphqlSubscriptionResponseService.new(
               user, resource, response_modifier, options: response_options
             ).execute
 
@@ -467,7 +479,7 @@ module Gitlab
 
             @comment_metrics[:created_draft_notes] = draft_notes.count
 
-            update_progress_note(summary_note(draft_notes))
+            publish_params = { summary_note: { noteable: merge_request, note: summary_note(draft_notes) } }
 
             log_duo_code_review_internal_event(
               'post_comment_duo_code_review_on_diff',
@@ -480,7 +492,8 @@ module Gitlab
             DraftNotes::PublishService
               .new(
                 merge_request,
-                review_bot
+                review_bot,
+                publish_params
               ).execute(executing_user: user)
           end
 
@@ -509,7 +522,7 @@ module Gitlab
           strong_memoize_attr :todo_service
 
           def collect_excluded_files
-            file_paths = merge_request.diffs.diff_files.map(&:file_path)
+            file_paths = merge_request.diffs(expanded: true).diff_file_paths
             return [] if file_paths.empty?
 
             result = ::Ai::FileExclusionService.new(project).execute(file_paths)
@@ -520,9 +533,9 @@ module Gitlab
           strong_memoize_attr :collect_excluded_files
 
           def ai_reviewable_diff_files
-            excluded_files = collect_excluded_files
-            merge_request.ai_reviewable_diff_files.filter_map do |diff_file|
-              diff_file unless excluded_files.include?(diff_file.file_path)
+            excluded_files = collect_excluded_files.to_set
+            merge_request.ai_reviewable_diff_files.reject do |diff_file|
+              excluded_files.include?(diff_file.file_path)
             end
           end
           strong_memoize_attr :ai_reviewable_diff_files
@@ -545,7 +558,7 @@ module Gitlab
           def _context_exclusion_help_path
             ::Gitlab::Utils.append_path(Gitlab::Routing.url_helpers.root_url,
               Gitlab::Routing.url_helpers.help_page_path('user/gitlab_duo/context.md',
-                anchor: 'exclude-context-from-gitlab-duo'))
+                anchor: 'exclude-context-from-code-review'))
           end
         end
       end

@@ -3,11 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe WorkItems::DeleteService, feature_category: :team_planning do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be_with_reload(:project) { create(:project, group: group) }
   let_it_be_with_reload(:author) { create(:user, guest_of: group) }
@@ -30,6 +25,12 @@ RSpec.describe WorkItems::DeleteService, feature_category: :team_planning do
 
     shared_examples 'deletes work item' do
       it { is_expected.to be_success }
+
+      it 'triggers namespaceWorkItemChanges subscription' do
+        expect(GraphqlTriggers).to receive(:work_item_deleted).with(work_item)
+
+        service.execute(work_item)
+      end
 
       it 'publish WorkItems::WorkItemDeletedEvent' do
         expect { service.execute(work_item) }
@@ -103,11 +104,6 @@ RSpec.describe WorkItems::DeleteService, feature_category: :team_planning do
     end
 
     context 'when work item has assignees' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
       let_it_be_with_reload(:assignee) { create(:user, guest_of: group) }
       let_it_be(:work_item_with_assignee, freeze: false) do
         create(:work_item, project: project, author: owner, assignees: [assignee])
@@ -119,6 +115,27 @@ RSpec.describe WorkItems::DeleteService, feature_category: :team_planning do
         expect(assignee).to receive(:invalidate_cache_counts).once
 
         service.execute(work_item_with_assignee)
+      end
+    end
+
+    context 'with the work item delete rate limit' do
+      let(:user) { owner }
+
+      context 'when the user is throttled' do
+        before do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:work_item_delete, scope: { user: user }).and_return(true)
+        end
+
+        it 'raises a rate limited error and keeps the work item' do
+          expect { result }.to raise_error(
+            ::RateLimitedService::RateLimitedError,
+            'This endpoint has been requested too many times. Try again later.'
+          )
+
+          expect(WorkItem.find_by_id(work_item.id)).to be_present
+        end
       end
     end
 

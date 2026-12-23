@@ -32,7 +32,6 @@ export default {
       save: s__('Iterations|Save changes'),
       create: s__('Iterations|Create iteration'),
     },
-    cancelButton: s__('Iterations|Cancel'),
   },
   cadencesList: {
     name: 'index',
@@ -346,7 +345,7 @@ export default {
         {{ isEditing ? $options.i18n.submitButton.save : $options.i18n.submitButton.create }}
       </gl-button>
       <gl-button class="gl-ml-3" data-testid="cancel-iteration" :to="$options.cadencesList">
-        {{ $options.i18n.cancelButton }}
+        {{ s__('Iterations|Cancel') }}
       </gl-button>
     </div>
   </div>

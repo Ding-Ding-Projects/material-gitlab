@@ -66,34 +66,46 @@ describe('ViolationSection', () => {
   });
 
   describe('control title', () => {
-    it('renders control title from statusesInfo when available', () => {
-      const control = findControl();
-      expect(control.exists()).toBe(true);
-      expect(control.text()).toContain(statusesInfo[mockControl.name].title);
+    describe('when statusesInfo has a title for the control', () => {
+      it('renders control title from statusesInfo', () => {
+        const control = findControl();
+        expect(control.exists()).toBe(true);
+        expect(control.text()).toContain(statusesInfo[mockControl.name].title);
+      });
     });
 
-    it('renders control name when title is not found in statusesInfo', () => {
-      const controlName = 'unknown_control';
-      createComponent({
-        control: {
-          ...mockControl,
-          name: controlName,
-        },
+    describe('when title is not found in statusesInfo', () => {
+      let controlName;
+
+      beforeEach(() => {
+        controlName = 'unknown_control';
+        createComponent({
+          control: {
+            ...mockControl,
+            name: controlName,
+          },
+        });
       });
 
-      const control = findControl();
-      expect(control.text()).toContain(controlName);
+      it('renders control name', () => {
+        const control = findControl();
+        expect(control.text()).toContain(controlName);
+      });
     });
 
-    it('renders empty string when control has no name', () => {
-      createComponent({
-        control: {
-          complianceRequirement: mockControl.complianceRequirement,
-        },
+    describe('when control has no name', () => {
+      beforeEach(() => {
+        createComponent({
+          control: {
+            complianceRequirement: mockControl.complianceRequirement,
+          },
+        });
       });
 
-      const control = findControl();
-      expect(control.text()).toBe('Control:');
+      it('renders empty string', () => {
+        const control = findControl();
+        expect(control.text()).toBe('Control:');
+      });
     });
   });
 });

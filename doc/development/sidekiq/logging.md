@@ -24,11 +24,14 @@ present when the job is scheduled, or the context that is present is
 likely to be incorrect. For these instances, we've added RuboCop rules
 to draw attention and avoid incorrect metadata in our logs.
 
-As with most our cops, there are perfectly valid reasons for disabling
-them. In this case it could be that the context from the request is
-correct. Or maybe you've specified a context already in a way that
-isn't picked up by the cops. In any case, leave a code comment
-pointing to which context to use when disabling the cops.
+When disabling a context cop, add a code comment that identifies the existing context
+or explains why no contextual metadata applies:
+
+- For `Scalability/BulkPerformWithContext`, identify the parent `ApplicationContext`
+  that the scheduled jobs inherit and where that context is established, such as the
+  enclosing `with_context` call or the request that schedules the jobs.
+- For `Scalability/CronWorkerContext`, identify where the worker provides context
+  if the cop cannot detect it, or explain why the worker needs no contextual metadata.
 
 When you do provide objects to the context, make sure that the
 route for namespaces and projects is pre-loaded. This can be done by using
@@ -70,7 +73,7 @@ somewhere within the worker:
      end
    ```
 
-1. Use the a batch scheduling method that provides context:
+1. Use a batch scheduling method that provides context:
 
    ```ruby
      def schedule_projects_in_batch(projects)

@@ -31,8 +31,8 @@ Example:
       --milestone=18.10 --model-class=Ci::SecureFile
 
     Multiple sharding keys:
-    rails generate geo:blob_replicator ai_vectorizable_file_upload \
-      --table-name=ai_vectorizable_file_uploads \
+    rails generate geo:blob_replicator import_export_upload_upload \
+      --table-name=import_export_upload_uploads \
       --sharding-key=namespace_id project_id \
       --milestone=18.11 --upload-partition
 

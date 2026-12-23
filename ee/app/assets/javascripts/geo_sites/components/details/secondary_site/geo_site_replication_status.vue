@@ -1,15 +1,10 @@
 <script>
 import { GlPopover, GlLink } from '@gitlab/ui';
 import { REPLICATION_STATUS_UI, REPLICATION_PAUSE_URL } from 'ee/geo_sites/constants';
-import { __, s__ } from '~/locale';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 
 export default {
   name: 'GeoSiteReplicationStatus',
-  i18n: {
-    pauseHelpText: s__('Geo|Geo sites are paused using a command run on the site'),
-    learnMore: __('Learn more'),
-  },
   components: {
     GlPopover,
     GlLink,
@@ -23,10 +18,31 @@ export default {
   },
   computed: {
     replicationStatusUi() {
+      if (this.site.logicalReplicationEnabled) {
+        return this.logicalReplicationStatusUi;
+      }
+
       if (this.site.dbReplicationLagSeconds !== null) {
         return this.site.enabled ? REPLICATION_STATUS_UI.enabled : REPLICATION_STATUS_UI.paused;
       }
       return REPLICATION_STATUS_UI.disabled;
+    },
+    // Under logical replication a nil lag means the subscription is down, so the subscriber counts decide.
+    // A disabled subscription is an operator pause; it also counts as down, so only the rest are broken.
+    logicalReplicationStatusUi() {
+      if (this.site.logicalReplicationSubscriptionsCount == null) {
+        return REPLICATION_STATUS_UI.unknown;
+      }
+
+      const disabledCount = this.site.logicalReplicationSubscriptionsDisabledCount ?? 0;
+
+      if (this.site.logicalReplicationSubscriptionsDownCount > disabledCount) {
+        return REPLICATION_STATUS_UI.disabled;
+      }
+      if (disabledCount > 0 || !this.site.enabled) {
+        return REPLICATION_STATUS_UI.paused;
+      }
+      return REPLICATION_STATUS_UI.enabled;
     },
   },
   REPLICATION_PAUSE_URL,
@@ -48,10 +64,10 @@ export default {
       triggers="hover focus"
     >
       <p class="gl-text-base">
-        {{ $options.i18n.pauseHelpText }}
+        {{ s__('Geo|Geo sites are paused using a command run on the site') }}
       </p>
       <gl-link :href="$options.REPLICATION_PAUSE_URL" target="_blank">{{
-        $options.i18n.learnMore
+        __('Learn more')
       }}</gl-link>
     </gl-popover>
   </div>

@@ -27,7 +27,12 @@ module Types
         description: 'ID of the group.'
       field :name, GraphQL::Types::String, null: false,
         description: 'Name of the group.'
-      field :web_url,
+      field :web_path,
+        type: GraphQL::Types::String,
+        null: true,
+        description: 'Web path of the group.',
+        feature_category: :groups_and_projects
+      field :web_url, # rubocop:disable GraphQL/ExtractType -- web_url and web_path are distinct (absolute URL vs. relative path)
         type: GraphQL::Types::String,
         null: true,
         description: 'Web URL of the group.'

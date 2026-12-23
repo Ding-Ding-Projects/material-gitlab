@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Concept topic type
 ---
 
@@ -9,12 +9,12 @@ A concept introduces a single feature or concept.
 
 A concept should answer the questions:
 
-- **What** is this?
-- **Why** would you use it?
+- What is this?
+- Why would you use it?
 
 Think of everything someone might want to know if they've never heard of this concept before.
 
-Don't tell them **how** to do this thing. Tell them **what it is**.
+Don't tell them how to do this thing. Tell them what it is.
 
 If you start describing another concept, start a new concept and link to it.
 
@@ -29,9 +29,9 @@ title: Title (a noun, like "Widgets")
 A paragraph or two that explains what this thing is and why you would use it.
 
 If you start to describe another concept, stop yourself.
-Each concept should be about **one concept only**.
+Each concept should be about one concept only.
 
-If you start to describe **how to use the thing**, stop yourself.
+If you start to describe how to use the thing, stop yourself.
 Task topics explain how to use something, not concept topics.
 
 Do not include links to related tasks. The navigation provides links to tasks.
@@ -49,7 +49,6 @@ If you need more descriptive words, use the `ion` version of the word, rather th
 - `Object migration` instead of `Migrating objects` or `Migrate objects`
 
 Words that end in `ing` are hard to translate and take up more space, and active verbs are used for task topics.
-For details, see [the Google style guide](https://developers.google.com/style/headings#heading-and-title-text).
 
 ### Titles to avoid
 

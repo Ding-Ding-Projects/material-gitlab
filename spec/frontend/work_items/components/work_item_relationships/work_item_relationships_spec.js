@@ -24,11 +24,39 @@ import {
 import {
   removeLinkedWorkItemResponse,
   workItemLinkedItemsResponse,
-  workItemLinkedItemsFeaturesResponse,
   workItemEmptyLinkedItemsResponse,
   workItemSingleLinkedItemResponse,
   mockLinkedItems,
+  mockLinkedItemChildFeatures,
 } from '../../mock_data';
+
+// Each linked work item needs the `features` the query selects.
+const withLinkedItemsFeatures = (response) => {
+  const workItem = response?.data?.namespace?.workItem;
+  const widget = workItem?.features?.linkedItems;
+  if (!widget) return response;
+
+  const linkedItems = {
+    ...widget,
+    linkedItems: {
+      ...widget.linkedItems,
+      nodes: widget.linkedItems.nodes.map((node) => ({
+        ...node,
+        workItem: { features: mockLinkedItemChildFeatures, ...node.workItem },
+      })),
+    },
+  };
+
+  return {
+    data: {
+      ...response.data,
+      namespace: {
+        ...response.data.namespace,
+        workItem: { ...workItem, features: { ...workItem.features, linkedItems } },
+      },
+    },
+  };
+};
 
 describe('WorkItemRelationships', () => {
   Vue.use(VueApollo);
@@ -54,18 +82,16 @@ describe('WorkItemRelationships', () => {
     removeLinkedWorkItemMutationHandler = removeLinkedWorkItemSuccessMutationHandler,
     canAdminWorkItemLink = true,
     hasBlockedWorkItemsFeature = true,
-    glFeatures = {},
   } = {}) => {
+    const linkedItemsQueryHandler = async (variables) =>
+      withLinkedItemsFeatures(await workItemLinkedItemsHandler(variables));
     const mockApollo = createMockApollo([
-      [workItemLinkedItemsQuery, workItemLinkedItemsHandler],
+      [workItemLinkedItemsQuery, linkedItemsQueryHandler],
       [removeLinkedItemsMutation, removeLinkedWorkItemMutationHandler],
     ]);
 
     wrapper = shallowMountExtended(WorkItemRelationships, {
       apolloProvider: mockApollo,
-      provide: {
-        glFeatures,
-      },
       propsData: {
         workItemId: 'gid://gitlab/WorkItem/1',
         workItemIid: '1',
@@ -109,43 +135,23 @@ describe('WorkItemRelationships', () => {
     expect(workItemLinkedItemsSuccessHandler).toHaveBeenCalled();
   });
 
-  it.each`
-    workItemFeaturesField | useWorkItemFeatures
-    ${true}               | ${true}
-    ${false}              | ${false}
-  `(
-    'requests query with useWorkItemFeatures=$useWorkItemFeatures when workItemFeaturesField flag is $workItemFeaturesField',
-    async ({ workItemFeaturesField, useWorkItemFeatures }) => {
-      await createComponent({ glFeatures: { workItemFeaturesField } });
+  it('requests the query with the work item path and iid', async () => {
+    await createComponent();
 
-      expect(workItemLinkedItemsSuccessHandler).toHaveBeenCalledWith({
-        fullPath: 'gitlab-org/gitlab-test',
-        iid: '1',
-        useWorkItemFeatures,
-      });
-    },
-  );
-
-  describe('when workItemFeaturesField flag is enabled', () => {
-    beforeEach(async () => {
-      await createComponent({
-        workItemLinkedItemsHandler: jest
-          .fn()
-          .mockResolvedValue(workItemLinkedItemsFeaturesResponse),
-        glFeatures: { workItemFeaturesField: true },
-      });
-    });
-
-    it('renders linked items list from features.linkedItems data', () => {
-      expect(findAllWorkItemRelationshipListComponents()).toHaveLength(3);
-      expect(findLinkedItemsCountBadge().text()).toBe('3');
+    expect(workItemLinkedItemsSuccessHandler).toHaveBeenCalledWith({
+      fullPath: 'gitlab-org/gitlab-test',
+      iid: '1',
     });
   });
 
-  it('shows loader when query is not processed', () => {
-    createComponent();
+  describe('when query is not processed', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findCrudComponent().props('isLoading')).toBe(true);
+    it('shows loader', () => {
+      expect(findCrudComponent().props('isLoading')).toBe(true);
+    });
   });
 
   it('renders the component with defaults if no linked items exist', async () => {
@@ -168,20 +174,24 @@ describe('WorkItemRelationships', () => {
     expect(wrapper.findByTestId('work-item-relationships').exists()).toBe(false);
   });
 
-  it.each`
+  describe.each`
     hasBlockedWorkItemsFeature | emptyStateMessage
     ${true}                    | ${"Link items together to show that they're related or that one is blocking others."}
     ${false}                   | ${"Link items together to show that they're related."}
   `(
-    'renders the component with correct empty state message when hasBlockedWorkItemsFeature is $hasBlockedWorkItemsFeature',
-    async ({ hasBlockedWorkItemsFeature, emptyStateMessage }) => {
-      await createComponent({
-        workItemLinkedItemsHandler: jest.fn().mockResolvedValue(workItemEmptyLinkedItemsResponse),
-        hasBlockedWorkItemsFeature,
+    'when hasBlockedWorkItemsFeature is $hasBlockedWorkItemsFeature',
+    ({ hasBlockedWorkItemsFeature, emptyStateMessage }) => {
+      beforeEach(async () => {
+        await createComponent({
+          workItemLinkedItemsHandler: jest.fn().mockResolvedValue(workItemEmptyLinkedItemsResponse),
+          hasBlockedWorkItemsFeature,
+        });
       });
 
-      expect(findEmptyRelatedMessageContainer().exists()).toBe(true);
-      expect(findEmptyRelatedMessageContainer().text()).toBe(emptyStateMessage);
+      it('renders the component with correct empty state message', () => {
+        expect(findEmptyRelatedMessageContainer().exists()).toBe(true);
+        expect(findEmptyRelatedMessageContainer().text()).toBe(emptyStateMessage);
+      });
     },
   );
 
@@ -195,22 +205,32 @@ describe('WorkItemRelationships', () => {
     expect(findLinkedItemsCountBadge().text()).toBe('3');
   });
 
-  it('shows an alert when list loading fails', async () => {
-    const errorMessage = 'Some error';
-    await createComponent({
-      workItemLinkedItemsHandler: jest.fn().mockRejectedValue(new Error(errorMessage)),
+  describe('when list loading fails', () => {
+    let errorMessage;
+
+    beforeEach(async () => {
+      errorMessage = 'Some error';
+      await createComponent({
+        workItemLinkedItemsHandler: jest.fn().mockRejectedValue(new Error(errorMessage)),
+      });
     });
 
-    expect(findErrorMessage().text()).toBe(errorMessage);
+    it('shows an alert', () => {
+      expect(findErrorMessage().text()).toBe(errorMessage);
+    });
   });
 
-  it('does not render add button when there is no permission', async () => {
-    await createComponent({ canAdminWorkItemLink: false });
+  describe('when there is no permission', () => {
+    beforeEach(async () => {
+      await createComponent({ canAdminWorkItemLink: false });
+    });
 
-    expect(findAddButton().exists()).toBe(false);
+    it('does not render add button', () => {
+      expect(findAddButton().exists()).toBe(false);
+    });
   });
 
-  it('shows form on add button and hides when cancel button is clicked', async () => {
+  it('shows the form on add button click, and hides it on cancel', async () => {
     await createComponent();
 
     await findAddButton().vm.$emit('click');
@@ -221,20 +241,25 @@ describe('WorkItemRelationships', () => {
     expect(findWorkItemRelationshipForm().exists()).toBe(false);
   });
 
-  it('re-emits show-modal with the widget name when a list asks to open the drawer', async () => {
-    await createComponent();
+  describe('when a list asks to open the drawer', () => {
+    let child;
 
-    const child = { id: 'gid://gitlab/WorkItem/2' };
-    await findAllWorkItemRelationshipListComponents()
-      .at(0)
-      .vm.$emit('show-modal', { event: null, child });
+    beforeEach(async () => {
+      await createComponent();
+      child = { id: 'gid://gitlab/WorkItem/2' };
+      await findAllWorkItemRelationshipListComponents()
+        .at(0)
+        .vm.$emit('show-modal', { event: null, child });
+    });
 
-    expect(wrapper.emitted('show-modal')).toEqual([
-      [{ event: null, child, context: 'linkeditems' }],
-    ]);
+    it('re-emits show-modal with the widget name', () => {
+      expect(wrapper.emitted('show-modal')).toEqual([
+        [{ event: null, child, context: 'linkeditems' }],
+      ]);
+    });
   });
 
-  it('removes linked item and shows toast message when remove-linked-item event is emitted', async () => {
+  it('removes linked item and shows toast message on `remove-linked-item`', async () => {
     await createComponent();
 
     expect(findLinkedItemsCountBadge().text()).toBe('3');
@@ -257,13 +282,12 @@ describe('WorkItemRelationships', () => {
     expect(findLinkedItemsCountBadge().text()).toBe('2');
   });
 
-  it.each`
+  describe.each`
     errorType                              | mutationMock                                               | errorMessage
     ${'an error in the mutation response'} | ${removeLinkedWorkItemErrorMutationHandler}                | ${'Linked item removal failed'}
     ${'a network error'}                   | ${jest.fn().mockRejectedValue(new Error('Network Error'))} | ${'Something went wrong when removing item. Please refresh this page.'}
-  `(
-    'shows an error message when there is $errorType while removing items',
-    async ({ mutationMock, errorMessage }) => {
+  `('with $errorType while removing items', ({ mutationMock, errorMessage }) => {
+    beforeEach(async () => {
       await createComponent({
         removeLinkedWorkItemMutationHandler: mutationMock,
       });
@@ -273,10 +297,12 @@ describe('WorkItemRelationships', () => {
         .vm.$emit('remove-linked-item', { id: 'gid://gitlab/WorkItem/2' });
 
       await waitForPromises();
+    });
 
+    it('shows an error message', () => {
       expect(findErrorMessage().text()).toBe(errorMessage);
-    },
-  );
+    });
+  });
 
   describe('more actions', () => {
     useLocalStorageSpy();
@@ -305,7 +331,7 @@ describe('WorkItemRelationships', () => {
       expect(findMoreActions().props('showViewRoadmapAction')).toBe(false);
     });
 
-    it('updates hiddenMetadataKeys when a field is toggled', async () => {
+    it('updates hiddenMetadataKeys on field toggle', async () => {
       await createComponent();
 
       expect(findAllWorkItemRelationshipListComponents().at(0).props('hiddenMetadataKeys')).toEqual(
@@ -358,7 +384,7 @@ describe('WorkItemRelationships', () => {
       },
     );
 
-    it('toggles `showClosed` when `toggle-show-closed` is emitted', async () => {
+    it('toggles `showClosed` on `toggle-show-closed`', async () => {
       await createComponent();
       expect(findMoreActions().props('showClosed')).toBe(true);
 
@@ -425,11 +451,15 @@ describe('WorkItemRelationships', () => {
       expect(wrapper.findByTestId('crud-body').isVisible()).toBe(false);
     });
 
-    it('is not collapsed when linked items exist', async () => {
-      await createComponent();
+    describe('when linked items exist', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findCrudComponent().props('collapsed')).toBe(false);
-      expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
+      it('is not collapsed', () => {
+        expect(findCrudComponent().props('collapsed')).toBe(false);
+        expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
+      });
     });
   });
 
@@ -454,12 +484,16 @@ describe('WorkItemRelationships', () => {
       );
     });
 
-    it('initializes hiddenMetadataKeys with empty array when localStorage is empty', async () => {
-      await createComponent();
+    describe('when localStorage is empty', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findAllWorkItemRelationshipListComponents().at(0).props('hiddenMetadataKeys')).toEqual(
-        [],
-      );
+      it('initializes hiddenMetadataKeys with empty array', () => {
+        expect(
+          findAllWorkItemRelationshipListComponents().at(0).props('hiddenMetadataKeys'),
+        ).toEqual([]);
+      });
     });
 
     describe('localStorage persistence', () => {
@@ -467,14 +501,17 @@ describe('WorkItemRelationships', () => {
         jest.spyOn(utils, 'saveHiddenMetadataKeysToLocalStorage');
       });
 
-      it('updates hiddenMetadataKeys state when field visibility is toggled', async () => {
-        await createComponent();
+      describe('when field visibility is toggled', () => {
+        beforeEach(async () => {
+          await createComponent();
+          await findMoreActions().vm.$emit('update-hidden-metadata-keys', ['labels']);
+        });
 
-        await findMoreActions().vm.$emit('update-hidden-metadata-keys', ['labels']);
-
-        expect(
-          findAllWorkItemRelationshipListComponents().at(0).props('hiddenMetadataKeys'),
-        ).toEqual(['labels']);
+        it('updates hiddenMetadataKeys state', () => {
+          expect(
+            findAllWorkItemRelationshipListComponents().at(0).props('hiddenMetadataKeys'),
+          ).toEqual(['labels']);
+        });
       });
 
       it('persists hiddenMetadataKeys on remount', async () => {

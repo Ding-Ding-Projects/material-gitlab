@@ -55,10 +55,8 @@ RSpec.describe RemoteDevelopment::DevfileOperations::YamlParser, feature_categor
       message = result.unwrap_err
       expect(message).to be_a(RemoteDevelopment::Messages::DevfileYamlParseFailed)
       message.content => { details: String => error_details, context: Hash => actual_context }
-      # TODO: Performing an exact search of the error "Devfile YAML could not be parsed: Invalid Unicode \[91 ec\] at 0"
-      #       fails when we run "scripts/remote_development/run-smoke-test-suite.sh" . Hence, to keep the script
-      #       functional until we fix the issue in https://gitlab.com/gitlab-org/gitlab/-/issues/546355 ,
-      #       the regex match has been shortened.
+      # NOTE: The underlying error text differs between spec_helper and fast_spec_helper, so only the stable
+      #       prefix is matched. See https://gitlab.com/gitlab-org/gitlab/-/issues/546355.
       expect(error_details).to match(/Devfile YAML could not be converted to JSON/i)
       expect(actual_context).to eq(context)
     end

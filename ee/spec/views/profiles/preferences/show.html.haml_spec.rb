@@ -6,6 +6,7 @@ RSpec.describe 'profiles/preferences/show' do
   before do
     assign(:user, user)
     allow(controller).to receive(:current_user).and_return(user)
+    allow(view).to receive(:can?).and_call_original
     stub_feature_flags(enable_hamilton_in_user_preferences: false)
   end
 
@@ -27,7 +28,75 @@ RSpec.describe 'profiles/preferences/show' do
     it 'does not render the group view choice preference' do
       render
 
-      expect(rendered).not_to have_select('Group overview content')
+      expect(rendered).to have_no_select('Group overview content')
+    end
+  end
+
+  context 'GitLab Duo tab', feature_category: :duo_agent_platform do
+    before do
+      allow(view).to receive(:can?).with(user, :assign_default_duo_group).and_return(can_assign_duo_group)
+      allow(::Ai::Orbit::Settings).to receive(:orbit_in_duo_on?).with(user).and_return(orbit_visible)
+    end
+
+    let(:can_assign_duo_group) { false }
+    let(:orbit_visible) { false }
+
+    context 'when no GitLab Duo preference is available' do
+      it 'does not render the tab' do
+        render
+
+        expect(rendered).to have_no_css('a[role="tab"][href="#ai-assistance"]')
+        expect(rendered).to have_no_css('.tab-pane#ai-assistance-pane')
+      end
+    end
+
+    context 'when the default Duo group preference is available' do
+      let(:can_assign_duo_group) { true }
+
+      it 'renders the tab with the default group section only' do
+        render
+
+        expect(rendered).to have_css('a[role="tab"][href="#ai-assistance"]', text: 'AI assistance')
+        expect(rendered).to have_css('.tab-pane#ai-assistance-pane #duo')
+        expect(rendered).to have_no_css('#orbit')
+      end
+    end
+
+    context 'when the Orbit preference is available' do
+      let(:orbit_visible) { true }
+
+      it 'renders the tab with the Orbit section only' do
+        render
+
+        expect(rendered).to have_css('a[role="tab"][href="#ai-assistance"]', text: 'AI assistance')
+        expect(rendered).to have_css('.tab-pane#ai-assistance-pane #orbit[data-testid="orbit-settings-section"]')
+        expect(rendered).to have_css('#orbit h2', text: 'GitLab Orbit')
+        expect(rendered).to have_no_css('#orbit .gl-badge')
+        expect(rendered).to have_no_css('#duo')
+      end
+    end
+
+    context 'when only the billable Orbit namespace preference is available' do
+      let_it_be(:groups) { build_stubbed_list(:group, 2) }
+
+      before do
+        allow(view).to receive(:orbit_billable_namespace_candidates).and_return(groups)
+      end
+
+      it 'renders the Orbit section with the namespace select only' do
+        render
+
+        expect(rendered).to have_css('.tab-pane#ai-assistance-pane #orbit')
+        expect(rendered).to have_no_css('[data-testid="orbit-subsettings"]')
+
+        mount_point = Capybara.string(rendered)
+          .find('#orbit-default-group .js-listbox-input[data-name="user[knowledge_graph_governing_namespace_id]"]',
+            visible: :all)
+        expect(mount_point['data-label']).to eq(_('Default group'))
+        expect(Gitlab::Json::SafeParser.parse(mount_point['data-items'])).to match_array(
+          groups.map { |group| { 'value' => group.id.to_s, 'text' => group.name } }
+        )
+      end
     end
   end
 
@@ -40,16 +109,13 @@ RSpec.describe 'profiles/preferences/show' do
       it 'does not have a default Duo group input' do
         render
 
-        expect(rendered).not_to have_select _('Default GitLab Duo namespace')
+        expect(rendered).to have_no_css(
+          %(.js-listbox-input[data-label="#{_('Default group')}"])
+        )
       end
     end
 
     context 'when user is allowed to assign default Duo namespace' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
       let_it_be(:namespaces, freeze: false) do
         list = create_list(:namespace, 2) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- DB query required
         Namespace.where(id: list)
@@ -59,30 +125,54 @@ RSpec.describe 'profiles/preferences/show' do
         user.user_preference.tap { |p| allow(user).to receive(:user_preference).and_return(p) }
       end
 
+      let(:mount_point) do
+        Capybara.string(rendered).find(%(.js-listbox-input[data-name="user[duo_default_namespace_id]"]),
+          visible: :all)
+      end
+
       before do
         allow(view).to receive(:can?).with(user, :assign_default_duo_group).and_return(true)
         allow(user_preference).to receive(:duo_default_namespace_candidates).and_return(namespaces)
       end
 
       context 'with no namespace selected' do
-        it 'renders select input with placeholder text' do
+        it 'renders the listbox mount point with placeholder text and candidate items' do
           render
 
-          expect(rendered).to have_select _('Default GitLab Duo namespace'),
-            options: ['Select a default Duo namespace...'].concat(namespaces.map(&:name))
+          expect(mount_point['data-label']).to eq(_('Default group'))
+          expect(mount_point['data-default-toggle-text']).to eq(_('Select a group'))
+          expect(Gitlab::Json::SafeParser.parse(mount_point['data-items'])).to match_array(
+            namespaces.map { |namespace| { 'value' => namespace.id.to_s, 'text' => namespace.name } }
+          )
+        end
+      end
+
+      context 'with no candidate groups available' do
+        before do
+          allow(user_preference).to receive(:duo_default_namespace_candidates).and_return(Namespace.none)
+        end
+
+        it 'renders an empty state instead of the listbox' do
+          render
+
+          expect(rendered).to have_no_css(
+            %(.js-listbox-input[data-name="user[duo_default_namespace_id]"]), visible: :all
+          )
+          expect(rendered).to have_no_field('user[duo_default_namespace_id]')
+          expect(rendered).to have_css('[data-testid="duo-default-group-empty"]',
+            text: s_("Profiles|You don't have access to any groups eligible for GitLab Duo."))
         end
       end
 
       context 'with default already selected' do
         before do
-          allow(user_preference).to receive(:duo_default_namespace_id).and_return(1)
+          allow(user_preference).to receive(:duo_default_namespace_with_fallback).and_return(namespaces.first)
         end
 
-        it 'renders select input with namespace options' do
+        it 'renders the listbox mount point with the selected value' do
           render
 
-          expect(rendered).to have_select _('Default GitLab Duo namespace'),
-            options: ['Select a default Duo namespace...'].concat(namespaces.map(&:name))
+          expect(mount_point['data-value']).to eq(namespaces.first.id.to_s)
         end
       end
     end
@@ -91,65 +181,51 @@ RSpec.describe 'profiles/preferences/show' do
   context 'Orbit settings', feature_category: :duo_agent_platform do
     context 'when the orbit preferences section is not visible' do
       before do
-        allow(::Ai::Orbit::Settings).to receive(:user_preference_section_visible?).with(user).and_return(false)
+        allow(::Ai::Orbit::Settings).to receive(:orbit_in_duo_on?).with(user).and_return(false)
       end
 
       it 'does not render the orbit settings section' do
         render
 
-        expect(rendered).not_to have_selector('[data-testid="orbit-settings-section"]')
+        expect(rendered).to have_no_css('[data-testid="orbit-settings-section"]')
       end
     end
 
     context 'when the orbit preferences section is visible' do
       before do
-        allow(::Ai::Orbit::Settings).to receive(:user_preference_section_visible?).with(user).and_return(true)
+        allow(::Ai::Orbit::Settings).to receive(:orbit_in_duo_on?).with(user).and_return(true)
       end
 
-      it 'renders the main orbit toggle and the four subsettings' do
+      it 'renders the four subsettings without a whole-feature toggle' do
         render
 
-        expect(rendered).to have_selector('[data-testid="orbit-settings-section"]')
-        # Subsettings container may be hidden (killswitch defaults to off)
-        expect(rendered).to have_selector('[data-testid="orbit-subsettings"]', visible: :all)
-        expect(rendered).to have_field('user[orbit_enabled]', type: 'checkbox')
-        expect(rendered).to have_field('user[orbit_agent_enabled]', type: 'checkbox', visible: :all)
-        expect(rendered).to have_field('user[orbit_agentic_chat_enabled]', type: 'checkbox', visible: :all)
-        expect(rendered).to have_field('user[orbit_other_foundational_agents_enabled]', type: 'checkbox', visible: :all)
-        expect(rendered).to have_field('user[orbit_custom_agents_enabled]', type: 'checkbox', visible: :all)
+        expect(rendered).to have_css('[data-testid="orbit-settings-section"]')
+        expect(rendered).to have_css('[data-testid="orbit-subsettings"]')
+        expect(rendered).to have_no_field('user[orbit_enabled]', type: 'checkbox')
+        expect(rendered).to have_field('user[orbit_agent_enabled]', type: 'checkbox')
+        expect(rendered).to have_field('user[orbit_agentic_chat_enabled]', type: 'checkbox')
+        expect(rendered).to have_field('user[orbit_other_foundational_agents_enabled]', type: 'checkbox')
+        expect(rendered).to have_field('user[orbit_custom_agents_enabled]', type: 'checkbox')
       end
 
-      context 'when the killswitch is off' do
-        before do
-          user.user_preference.update!(orbit_settings: { 'enabled' => false })
-        end
+      it 'checks every subsetting by default' do
+        user.user_preference.update!(orbit_settings: {})
 
-        it 'renders the subsettings container hidden' do
-          render
+        render
 
-          expect(rendered).to have_selector('[data-testid="orbit-subsettings"].gl-hidden', visible: :all)
-          expect(rendered).to have_field('user[orbit_agent_enabled]', disabled: false, visible: :all)
-          expect(rendered).to have_field('user[orbit_agentic_chat_enabled]', disabled: false, visible: :all)
-          expect(rendered)
-            .to have_field('user[orbit_other_foundational_agents_enabled]', disabled: false, visible: :all)
-          expect(rendered).to have_field('user[orbit_custom_agents_enabled]', disabled: false, visible: :all)
-        end
+        expect(rendered).to have_checked_field('user[orbit_agent_enabled]')
+        expect(rendered).to have_checked_field('user[orbit_agentic_chat_enabled]')
+        expect(rendered).to have_checked_field('user[orbit_other_foundational_agents_enabled]')
+        expect(rendered).to have_checked_field('user[orbit_custom_agents_enabled]')
       end
 
-      context 'when the killswitch is on' do
-        before do
-          user.user_preference.update!(orbit_settings: { 'enabled' => true })
-        end
+      it 'reflects a stored subsetting opt-out' do
+        user.user_preference.update!(orbit_settings: { 'orbit_agent_enabled' => false })
 
-        it 'renders the subsettings container visible and enabled' do
-          render
+        render
 
-          expect(rendered).not_to have_selector('[data-testid="orbit-subsettings"].gl-hidden', visible: :all)
-          expect(rendered).to have_field('user[orbit_agent_enabled]', disabled: false)
-          expect(rendered).to have_field('user[orbit_agentic_chat_enabled]', disabled: false)
-          expect(rendered).to have_field('user[orbit_other_foundational_agents_enabled]', disabled: false)
-          expect(rendered).to have_field('user[orbit_custom_agents_enabled]', disabled: false)
-        end
+        expect(rendered).to have_unchecked_field('user[orbit_agent_enabled]')
+        expect(rendered).to have_checked_field('user[orbit_agentic_chat_enabled]')
       end
     end
   end
@@ -173,9 +249,9 @@ RSpec.describe 'profiles/preferences/show' do
       it 'does not render the code suggestions preference' do
         render
 
-        expect(rendered).to render_template('profiles/preferences/_code_suggestions_settings_self_assignment')
+        expect(rendered).not_to render_template('profiles/preferences/_code_suggestions_settings_self_assignment')
         field_text = s_('Preferences|Code Suggestions')
-        expect(rendered).not_to have_content(field_text)
+        expect(rendered).to have_no_content(field_text)
       end
     end
   end

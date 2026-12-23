@@ -7,6 +7,8 @@ module Types
         graphql_name 'GroupNamespaceMarkdownPaths'
         implements ::Types::Namespaces::MarkdownPaths
 
+        authorize_granular_token parent_authorizes: :read_namespace
+
         alias_method :group, :object
 
         def uploads_path

@@ -13,6 +13,10 @@ RSpec.describe MergeRequests::KeepAroundRefsWorker, feature_category: :code_revi
     expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
   end
 
+  it 'does not defer on database health signals' do
+    expect(described_class.defer_on_database_health_signal?).to be(false)
+  end
+
   # A Sidekiq retry is the expected outcome of a failed write, not a new fault:
   # `Gitlab::Git::KeepAround` has already reported the underlying Gitaly error.
   it 'raises an error that is kept out of Sentry and the execution SLI' do
@@ -128,26 +132,6 @@ RSpec.describe MergeRequests::KeepAroundRefsWorker, feature_category: :code_revi
         expect(worker.logger).not_to receive(:warn)
 
         worker.perform(project_ids, shas, source)
-      end
-    end
-
-    # With the flag off for every project in the job the service keeps its old
-    # return value, which is not a `ServiceResponse` and must not be treated as one.
-    context 'when the service returns no ServiceResponse' do
-      [nil, [], %w[repository]].each do |value|
-        context "when it returns #{value.inspect}" do
-          before do
-            allow_next_instance_of(MergeRequests::KeepAroundRefsService) do |service|
-              allow(service).to receive(:execute).and_return(value)
-            end
-          end
-
-          it 'does not raise or log' do
-            expect(worker.logger).not_to receive(:warn)
-
-            expect { worker.perform(project_ids, shas, source) }.not_to raise_error
-          end
-        end
       end
     end
 

@@ -1,16 +1,17 @@
 import { GlButton, GlModal } from '@gitlab/ui';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import StatusCheckForm from 'ee/status_checks/components/status_check_form.vue';
 import SharedModal from 'ee/status_checks/components/shared_modal.vue';
 import { EMPTY_STATUS_CHECK } from 'ee/status_checks/constants';
+import { useStatusChecks } from 'ee/status_checks/store';
 import { stubComponent } from 'helpers/stub_component';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { TEST_PROTECTED_BRANCHES } from 'ee_jest/vue_shared/components/branches_selector/mock_data';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 const projectId = '1';
 const statusChecksPath = '/api/v4/projects/1/external_approval_rules';
@@ -33,6 +34,7 @@ const formData = {
 
 describe('Shared modal', () => {
   let wrapper;
+  let pinia;
   let store;
   const glModalDirective = jest.fn();
   const action = jest.fn();
@@ -40,13 +42,9 @@ describe('Shared modal', () => {
   const submitMock = jest.fn();
 
   const createWrapper = (props = {}) => {
-    store = new Vuex.Store({
-      state: {
-        isLoading: false,
-        settings: { projectId, statusChecksPath },
-        statusChecks: [],
-      },
-    });
+    pinia = createTestingPinia();
+    store = useStatusChecks();
+    store.$patch({ settings: { projectId, statusChecksPath } });
 
     wrapper = shallowMountExtended(SharedModal, {
       directives: {
@@ -62,7 +60,7 @@ describe('Shared modal', () => {
         title,
         ...props,
       },
-      store,
+      global: { plugins: [pinia] },
       stubs: {
         GlButton: stubComponent(GlButton, {
           props: ['v-gl-modal', 'loading'],

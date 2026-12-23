@@ -197,6 +197,7 @@ RSpec.describe WorkItems::RelatedWorkItemLinks::CreateService, feature_category:
 
         it 'does not create any links or system notes' do
           expect(Issuable::RelatedLinksCreateWorker).not_to receive(:perform_async)
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
           expect { link_items }.to not_change { Epic::RelatedEpicLink.count }
             .and not_change { link_class.count }
             .and not_change { Note.count }
@@ -284,6 +285,21 @@ RSpec.describe WorkItems::RelatedWorkItemLinks::CreateService, feature_category:
             .and not_change { link_class.count }
 
           expect(link_items).to eq(message: error_message, status: :error, http_status: 422)
+        end
+      end
+
+      context 'when the items are already linked' do
+        before do
+          described_class.new(work_item, user, params).execute
+        end
+
+        it 'returns a conflict error without tracking an exception', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+          expect { link_items }.to not_change { Epic::RelatedEpicLink.count }
+            .and not_change { link_class.count }
+
+          expect(link_items).to eq(message: _('Items are already linked'), status: :error, http_status: 409)
         end
       end
 

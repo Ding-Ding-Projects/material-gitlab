@@ -3,14 +3,6 @@
 module Dora
   module Watchers
     class DeploymentWatcher
-      def self.mount(klass)
-        klass.state_machine :status do
-          after_transition any => :success do |deployment|
-            Dora::Watchers.process_event(deployment, :successful)
-          end
-        end
-      end
-
       attr_reader :deployment, :event
 
       def initialize(deployment, event)
@@ -21,12 +13,13 @@ module Dora
       def process
         env_id = deployment.environment_id
         refresh_date = deployment.finished_at.to_date.iso8601
+        project = deployment.project
 
         deployment.run_after_commit_or_now do
-          # Schedule to refresh the DORA daily metrics.
-          # It has 5 minutes delay due to waiting for the other async processes
-          # (e.g. `LinkMergeRequestWorker`) to be finished before collecting metrics.
-          ::Dora::DailyMetrics::RefreshWorker.perform_in(5.minutes, env_id, refresh_date)
+          Gitlab::ApplicationContext.with_context(project: project, organization: project.organization) do
+            # LinkMergeRequestWorker calls this after linking, so no delay is needed.
+            ::Dora::DailyMetrics::RefreshWorker.perform_async(env_id, refresh_date)
+          end
         end
       end
     end

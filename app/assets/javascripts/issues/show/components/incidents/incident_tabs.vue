@@ -33,15 +33,11 @@ export default {
     GlTab,
     GlTabs,
     HighlightBar,
-    ...(gon.features?.hideIncidentManagementFeatures
-      ? {}
-      : {
-          AlertDetailsTable,
-          TimelineTab,
-          IncidentMetricTab: defineAsyncComponent(
-            () => import('ee_component/issues/show/components/incidents/incident_metric_tab.vue'),
-          ),
-        }),
+    AlertDetailsTable,
+    TimelineTab,
+    IncidentMetricTab: defineAsyncComponent(
+      () => import('ee_component/issues/show/components/incidents/incident_metric_tab.vue'),
+    ),
   },
   mixins: [glListenersMixin],
   inject: ['fullPath', 'iid', 'hasLinkedAlerts', 'uploadMetricsFeatureAvailable'],
@@ -114,9 +110,13 @@ export default {
         // Only push if the new path differs from the old path.
         if (newPath !== this.$route.path) {
           this.$router.push(newPath);
-          this.updateJsIssueWidgets(index);
         }
       },
+    },
+  },
+  watch: {
+    activeTabIndex(index) {
+      this.updateJsIssueWidgets(index);
     },
   },
   mounted() {
@@ -138,16 +138,16 @@ export default {
       if (parent !== null) {
         const itemsToHide = parent.querySelectorAll('.js-issue-widgets');
         const lineSeparator = parent.querySelector('.js-detail-page-description');
-        const editButton = document.querySelector('.js-issuable-edit');
         const isSummaryTab = tabIndex === 0;
 
         lineSeparator.classList.toggle('gl-border-b-0', !isSummaryTab);
 
         itemsToHide.forEach((item) => {
           item.classList.toggle('gl-hidden', !isSummaryTab);
+          item
+            .closest('.gl-detail-layout-widgets, .gl-detail-layout-activity')
+            ?.classList.toggle('gl-hidden', !isSummaryTab);
         });
-
-        editButton?.classList.toggle('@md/panel:!gl-block', isSummaryTab);
       }
     },
   },
@@ -171,7 +171,6 @@ export default {
         :title="$options.i18n.metricsTitle"
         data-testid="metrics-tab"
       >
-        <!-- eslint-disable-next-line vue/no-undef-components -->
         <incident-metric-tab />
       </gl-tab>
       <gl-tab
@@ -180,7 +179,6 @@ export default {
         :title="$options.i18n.alertsTitle"
         data-testid="alert-details-tab"
       >
-        <!-- eslint-disable-next-line vue/no-undef-components -->
         <alert-details-table :alert="alert" :loading="loading" />
       </gl-tab>
       <gl-tab
@@ -188,7 +186,6 @@ export default {
         :title="$options.i18n.timelineTitle"
         data-testid="timeline-tab"
       >
-        <!-- eslint-disable-next-line vue/no-undef-components -->
         <timeline-tab />
       </gl-tab>
     </gl-tabs>

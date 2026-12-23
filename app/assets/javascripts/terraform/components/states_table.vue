@@ -5,7 +5,7 @@ import {
   GlLink,
   GlLoadingIcon,
   GlSprintf,
-  GlTable,
+  GlTableLite,
   GlTooltip,
   GlTooltipDirective,
 } from '@gitlab/ui';
@@ -13,6 +13,7 @@ import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { s__, sprintf } from '~/locale';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import timeagoMixin from '~/vue_shared/mixins/timeago';
 import StateActions from './states_table_actions.vue';
 
@@ -25,7 +26,7 @@ export default {
     GlLink,
     GlLoadingIcon,
     GlSprintf,
-    GlTable,
+    GlTableLite,
     GlTooltip,
     StateActions,
     TimeAgoTooltip,
@@ -33,16 +34,11 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [timeagoMixin],
+  mixins: [timeagoMixin, glFeatureFlagsMixin()],
   props: {
     states: {
       required: true,
       type: Array,
-    },
-    terraformAdmin: {
-      required: false,
-      type: Boolean,
-      default: false,
     },
   },
   computed: {
@@ -50,53 +46,45 @@ export default {
       return [
         {
           key: 'name',
-          label: this.$options.i18n.name,
+          label: s__('Terraform|Name'),
         },
         {
           key: 'pipeline',
-          label: this.$options.i18n.pipeline,
+          label: s__('Terraform|Pipeline'),
         },
         {
           key: 'updated',
-          label: this.$options.i18n.details,
+          label: s__('Terraform|Details'),
         },
         {
           key: 'actions',
-          label: this.$options.i18n.actions,
+          label: s__('Terraform|Actions'),
           thClass: 'gl-w-12',
           tdClass: 'gl-text-right',
         },
       ];
     },
   },
-  i18n: {
-    actions: s__('Terraform|Actions'),
-    details: s__('Terraform|Details'),
-    jobStatus: s__('Terraform|Job status'),
-    locked: s__('Terraform|Locked'),
-    lockedByUser: s__('Terraform|Locked by %{user} %{timeAgo}'),
-    lockingState: s__('Terraform|Locking state'),
-    deleting: s__('Terraform|Removed'),
-    deletionInProgress: s__('Terraform|Deletion in progress'),
-    name: s__('Terraform|Name'),
-    pipeline: s__('Terraform|Pipeline'),
-    removing: s__('Terraform|Removing'),
-    unknownUser: s__('Terraform|Unknown User'),
-    unlockingState: s__('Terraform|Unlocking state'),
-    updatedUser: s__('Terraform|%{user} updated %{timeAgo}'),
-  },
   methods: {
     createdByUserName(item) {
       return item.latestVersion?.createdByUser?.name;
     },
+    isPendingDeletion(item) {
+      // Once the grace period ends, the state is being deleted and can no longer be restored.
+      return Boolean(
+        this.glFeatures.terraformStateDelayedDeletion &&
+        item.permanentDeletionAt &&
+        new Date(item.permanentDeletionAt).getTime() > Date.now(),
+      );
+    },
     loadingLockText(item) {
-      return item.lockedAt ? this.$options.i18n.unlockingState : this.$options.i18n.lockingState;
+      return item.lockedAt ? s__('Terraform|Unlocking state') : s__('Terraform|Locking state');
     },
     lockedByUserName(item) {
-      return item.lockedByUser?.name || this.$options.i18n.unknownUser;
+      return item.lockedByUser?.name || s__('Terraform|Unknown User');
     },
     lockedByUserText(item) {
-      return sprintf(this.$options.i18n.lockedByUser, {
+      return sprintf(s__('Terraform|Locked by %{user} %{timeAgo}'), {
         user: this.lockedByUserName(item),
         timeAgo: this.timeFormatted(item.lockedAt),
       });
@@ -124,7 +112,7 @@ export default {
 </script>
 
 <template>
-  <gl-table
+  <gl-table-lite
     :items="states"
     :fields="fields"
     data-testid="terraform-states-table"
@@ -148,17 +136,28 @@ export default {
 
         <div v-else-if="item.loadingRemove">
           <gl-loading-icon size="sm" class="gl-inline gl-pr-1" />
-          {{ $options.i18n.removing }}
+          {{ s__('Terraform|Removing') }}
+        </div>
+
+        <div v-else-if="item.loadingRestore">
+          <gl-loading-icon size="sm" class="gl-inline gl-pr-1" />
+          {{ s__('Terraform|Restoring') }}
+        </div>
+
+        <div v-else-if="isPendingDeletion(item)" :data-testid="`state-badge-${item.name}`">
+          <gl-badge icon="remove">
+            {{ s__('Terraform|Pending deletion') }}
+          </gl-badge>
         </div>
 
         <div
           v-else-if="item.deletedAt"
           v-gl-tooltip.right
-          :title="$options.i18n.deletionInProgress"
+          :title="s__('Terraform|Deletion in progress')"
           :data-testid="`state-badge-${item.name}`"
         >
           <gl-badge icon="remove">
-            {{ $options.i18n.deleting }}
+            {{ s__('Terraform|Removed') }}
           </gl-badge>
         </div>
 
@@ -169,7 +168,7 @@ export default {
           :data-testid="`state-badge-${item.name}`"
         >
           <gl-badge icon="lock">
-            {{ $options.i18n.locked }}
+            {{ s__('Terraform|Locked') }}
           </gl-badge>
         </div>
       </div>
@@ -184,19 +183,15 @@ export default {
           #{{ pipelineID(item) }}
         </gl-link>
 
-        <div v-if="pipelineDetailedStatus(item)" :id="`terraformJobStatusContainer${item.name}`">
+        <div v-if="pipelineDetailedStatus(item)">
           <ci-icon
             :id="`terraformJobStatus${item.name}`"
             :status="pipelineDetailedStatus(item)"
             show-status-text
           />
 
-          <gl-tooltip
-            :container="`terraformJobStatusContainer${item.name}`"
-            :target="`terraformJobStatus${item.name}`"
-            placement="right"
-          >
-            {{ $options.i18n.jobStatus }}
+          <gl-tooltip :target="`terraformJobStatus${item.name}`" placement="right">
+            {{ s__('Terraform|Job status') }}
           </gl-tooltip>
         </div>
       </div>
@@ -204,7 +199,7 @@ export default {
 
     <template #cell(updated)="{ item }">
       <p class="gl-m-0" data-testid="terraform-states-table-updated">
-        <gl-sprintf :message="$options.i18n.updatedUser">
+        <gl-sprintf :message="s__('Terraform|%{user} updated %{timeAgo}')">
           <template #user>
             <span v-if="item.latestVersion">
               {{ createdByUserName(item) }}
@@ -216,10 +211,22 @@ export default {
           </template>
         </gl-sprintf>
       </p>
+
+      <p
+        v-if="isPendingDeletion(item)"
+        class="gl-m-0"
+        data-testid="terraform-states-table-deletion-scheduled"
+      >
+        <gl-sprintf :message="s__('Terraform|Scheduled for deletion %{timeAgo}')">
+          <template #timeAgo>
+            <time-ago-tooltip :time="item.permanentDeletionAt" />
+          </template>
+        </gl-sprintf>
+      </p>
     </template>
 
     <template #cell(actions)="{ item }">
-      <state-actions :state="item" :terraform-admin="terraformAdmin" />
+      <state-actions :state="item" />
     </template>
 
     <template #row-details="row">
@@ -233,5 +240,5 @@ export default {
         </span>
       </gl-alert>
     </template>
-  </gl-table>
+  </gl-table-lite>
 </template>

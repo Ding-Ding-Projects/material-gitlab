@@ -4,6 +4,7 @@ module Mutations
   module Environments
     class Create < ::Mutations::BaseMutation
       graphql_name 'EnvironmentCreate'
+      feature_category :environment_management
       description 'Create an environment.'
 
       include FindsProject

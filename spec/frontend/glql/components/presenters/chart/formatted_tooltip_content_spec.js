@@ -13,10 +13,10 @@ describe('FormattedTooltipContent', () => {
 
   it('renders one row per series with the provided formatter applied', () => {
     createComponent({
-      content: {
-        'Success rate': { value: 0.819, color: '#aaa' },
-        p95: { value: 5252, color: '#bbb' },
-      },
+      content: new Map([
+        ['Success rate', { value: 0.819, color: '#aaa' }],
+        ['p95', { value: 5252, color: '#bbb' }],
+      ]),
       formatValue: (label, value) => `${label}=${value}`,
     });
 
@@ -28,16 +28,20 @@ describe('FormattedTooltipContent', () => {
 
   it('passes each series color to GlChartSeriesLabel', () => {
     createComponent({
-      content: { foo: { value: 1, color: '#abc' } },
+      content: new Map([['foo', { value: 1, color: '#abc' }]]),
       formatValue: (_label, value) => String(value),
     });
 
     expect(wrapper.findComponent(GlChartSeriesLabel).props('color')).toBe('#abc');
   });
 
-  it('renders nothing when content is empty', () => {
-    createComponent({ content: {}, formatValue: () => '' });
+  describe('when content is empty', () => {
+    beforeEach(() => {
+      createComponent({ content: new Map(), formatValue: () => '' });
+    });
 
-    expect(wrapper.findAll('.gl-charts-tooltip-default-format-series')).toHaveLength(0);
+    it('renders nothing', () => {
+      expect(wrapper.findAll('.gl-charts-tooltip-default-format-series')).toHaveLength(0);
+    });
   });
 });

@@ -234,7 +234,7 @@ glab_ask_git_command:
   unit_primitives:
     - glab_ask_git_command
 review_merge_request:
-  title: Code Review
+  title: Non-Agentic Code Review
   release_state: GA
   main_feature: GitLab Duo for merge requests
   compatible_llms:
@@ -259,6 +259,23 @@ review_merge_request_dap:
     - llama3
     - general
     - qwen
+    - gemini
+    - codestral
+  unit_primitives: []
+review_merge_request_dap_standard:
+  title: Standard Code Review
+  release_state: BETA
+  main_feature: GitLab Duo Agent Platform
+  compatible_llms:
+    - claude_3
+    - mistral
+    - mixtral
+    - gpt
+    - llama3
+    - general
+    - qwen
+    - gemini
+    - codestral
   unit_primitives: []
 duo_agent_platform:
   title: "Agents & flows"
@@ -287,6 +304,18 @@ duo_agent_platform_agentic_chat:
     - qwen
   unit_primitives:
     - duo_chat
+duo_developer:
+  title: Duo Developer
+  release_state: GA
+  main_feature: GitLab Duo Agent Platform
+  compatible_llms:
+    - claude_3
+    - gpt
+    - general
+    - mistral
+    - gemini
+    - qwen
+  unit_primitives: []
 sast_vulnerability_fp_detection:
   title: SAST Vulnerability False Positive Detection
   release_state: BETA
@@ -323,6 +352,15 @@ security_review:
     - gpt
     - general
   unit_primitives: []
+bl_security:
+  title: Business Logic Security Scan
+  release_state: BETA
+  main_feature: GitLab Duo Agent Platform
+  compatible_llms:
+    - claude_3
+    - gpt
+    - general
+  unit_primitives: []
 resolve_dependency_bump:
   title: Resolve Dependency Bump Breaking Changes
   release_state: BETA
@@ -332,6 +370,42 @@ resolve_dependency_bump:
     - gpt
     - general
   unit_primitives: []
+recommend_reviewers_assign:
+  title: Recommend Reviewers
+  release_state: GA
+  main_feature: GitLab Duo Agent Platform
+  compatible_llms:
+    - claude_3
+    - gpt
+    - general
+    - mistral
+    - gemini
+    - qwen
+  unit_primitives: []
+vulnerability_context_flow:
+  title: Vulnerability Context Flow
+  release_state: EXPERIMENT
+  main_feature: GitLab Duo Agent Platform
+  compatible_llms:
+    - claude_3
+    - gpt
+    - general
+    - mistral
+    - gemini
+    - qwen
+  unit_primitives: []
+risk_assessment:
+  title: Risk Assessment
+  release_state: EXPERIMENT
+  main_feature: GitLab Duo Agent Platform
+  compatible_llms:
+    - claude_3
+    - gpt
+    - general
+    - mistral
+    - gemini
+    - qwen
+  unit_primitives: []
 embeddings_code:
   title: Code Embeddings
   release_state: BETA
@@ -340,11 +414,3 @@ embeddings_code:
     - embedding
   unit_primitives:
     - generate_embeddings_codebase
-feature_discovery_search:
-  title: Feature Discovery Search
-  release_state: EXPERIMENT
-  main_feature: Feature Discovery
-  compatible_llms:
-    - gemini
-  unit_primitives:
-    - feature_discovery_search

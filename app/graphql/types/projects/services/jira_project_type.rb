@@ -8,6 +8,8 @@ module Types
       class JiraProjectType < BaseObject
         graphql_name 'JiraProject'
 
+        authorize_granular_token parent_authorizes: :read_integration
+
         field :key, GraphQL::Types::String, null: false,
           description: 'Key of the Jira project.'
         field :name, GraphQL::Types::String, null: true,

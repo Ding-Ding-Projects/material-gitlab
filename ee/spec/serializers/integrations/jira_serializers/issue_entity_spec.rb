@@ -45,10 +45,10 @@ RSpec.describe Integrations::JiraSerializers::IssueEntity, feature_category: :te
 
   let(:jira_issue) { double(jira_issue_attributes) }
 
-  subject { described_class.new(jira_issue, project: project).as_json }
+  subject(:serialized_issue) { described_class.new(jira_issue, project: project).as_json }
 
   it 'returns the Jira issues attributes' do
-    expect(subject).to include(
+    expect(serialized_issue).to include(
       project_id: project.id,
       title: 'Title with <h1>HTML</h1>',
       title_html: 'Title with &lt;h1&gt;HTML&lt;/h1&gt;',
@@ -90,28 +90,28 @@ RSpec.describe Integrations::JiraSerializers::IssueEntity, feature_category: :te
     end
 
     it 'returns an empty array' do
-      expect(subject).to include(labels: [])
+      expect(serialized_issue).to include(labels: [])
     end
   end
 
   context 'with Jira Server configuration' do
     it 'returns the Jira Server profile URL' do
-      expect(subject[:author]).to include(web_url: 'http://jira.com/secure/ViewProfile.jspa?name=reporter%40reporter.com')
-      expect(subject[:assignees].first).to include(web_url: 'http://jira.com/secure/ViewProfile.jspa?name=assignee%40assignee.com')
+      expect(serialized_issue[:author]).to include(web_url: 'http://jira.com/secure/ViewProfile.jspa?name=reporter%40reporter.com')
+      expect(serialized_issue[:assignees].first).to include(web_url: 'http://jira.com/secure/ViewProfile.jspa?name=assignee%40assignee.com')
     end
 
     it 'includes the Atlassian referrer on gitlab.com' do
       allow(Gitlab).to receive(:com?).and_return(true)
       referrer = Integrations::Jira::ATLASSIAN_REFERRER_GITLAB_COM.to_query
 
-      expect(subject[:web_url]).to eq("http://jira.com/browse/GL-5?#{referrer}")
-      expect(subject[:author]).to include(web_url: "http://jira.com/secure/ViewProfile.jspa?#{referrer}&name=reporter%40reporter.com")
-      expect(subject[:assignees].first).to include(web_url: "http://jira.com/secure/ViewProfile.jspa?#{referrer}&name=assignee%40assignee.com")
+      expect(serialized_issue[:web_url]).to eq("http://jira.com/browse/GL-5?#{referrer}")
+      expect(serialized_issue[:author]).to include(web_url: "http://jira.com/secure/ViewProfile.jspa?#{referrer}&name=reporter%40reporter.com")
+      expect(serialized_issue[:assignees].first).to include(web_url: "http://jira.com/secure/ViewProfile.jspa?#{referrer}&name=assignee%40assignee.com")
     end
 
     it 'sets user id field to `name`' do
-      expect(subject[:author][:id]).to eq(reporter['name'])
-      expect(subject[:assignees].first[:id]).to eq(assignee['name'])
+      expect(serialized_issue[:author][:id]).to eq(reporter['name'])
+      expect(serialized_issue[:assignees].first[:id]).to eq(assignee['name'])
     end
 
     context 'with only url' do
@@ -121,8 +121,8 @@ RSpec.describe Integrations::JiraSerializers::IssueEntity, feature_category: :te
       end
 
       it 'returns URLs with the web url' do
-        expect(subject[:author]).to include(web_url: 'http://jira.com/secure/ViewProfile.jspa?name=reporter%40reporter.com')
-        expect(subject[:web_url]).to eq('http://jira.com/browse/GL-5')
+        expect(serialized_issue[:author]).to include(web_url: 'http://jira.com/secure/ViewProfile.jspa?name=reporter%40reporter.com')
+        expect(serialized_issue[:web_url]).to eq('http://jira.com/browse/GL-5')
       end
     end
   end
@@ -134,22 +134,22 @@ RSpec.describe Integrations::JiraSerializers::IssueEntity, feature_category: :te
     end
 
     it 'returns the Jira Cloud profile URL' do
-      expect(subject[:author]).to include(web_url: 'http://jira.com/people/12345')
-      expect(subject[:assignees].first).to include(web_url: 'http://jira.com/people/67890')
+      expect(serialized_issue[:author]).to include(web_url: 'http://jira.com/people/12345')
+      expect(serialized_issue[:assignees].first).to include(web_url: 'http://jira.com/people/67890')
     end
 
     it 'includes the Atlassian referrer on gitlab.com' do
       allow(Gitlab).to receive(:com?).and_return(true)
       referrer = Integrations::Jira::ATLASSIAN_REFERRER_GITLAB_COM.to_query
 
-      expect(subject[:web_url]).to eq("http://jira.com/browse/GL-5?#{referrer}")
-      expect(subject[:author]).to include(web_url: "http://jira.com/people/12345?#{referrer}")
-      expect(subject[:assignees].first).to include(web_url: "http://jira.com/people/67890?#{referrer}")
+      expect(serialized_issue[:web_url]).to eq("http://jira.com/browse/GL-5?#{referrer}")
+      expect(serialized_issue[:author]).to include(web_url: "http://jira.com/people/12345?#{referrer}")
+      expect(serialized_issue[:assignees].first).to include(web_url: "http://jira.com/people/67890?#{referrer}")
     end
 
     it 'sets user id field to `accountId`' do
-      expect(subject[:author][:id]).to eq(reporter['accountId'])
-      expect(subject[:assignees].first[:id]).to eq(assignee['accountId'])
+      expect(serialized_issue[:author][:id]).to eq(reporter['accountId'])
+      expect(serialized_issue[:assignees].first[:id]).to eq(assignee['accountId'])
     end
   end
 
@@ -157,7 +157,7 @@ RSpec.describe Integrations::JiraSerializers::IssueEntity, feature_category: :te
     let(:assignee) { nil }
 
     it 'returns an empty array' do
-      expect(subject).to include(assignees: [])
+      expect(serialized_issue).to include(assignees: [])
     end
   end
 
@@ -167,7 +167,7 @@ RSpec.describe Integrations::JiraSerializers::IssueEntity, feature_category: :te
     end
 
     it 'returns an empty array' do
-      expect(subject).to include(labels: [])
+      expect(serialized_issue).to include(labels: [])
     end
   end
 
@@ -175,7 +175,7 @@ RSpec.describe Integrations::JiraSerializers::IssueEntity, feature_category: :te
     let(:reporter) { nil }
 
     it 'includes an anonymous user' do
-      expect(subject[:author]).to match(
+      expect(serialized_issue[:author]).to match(
         a_hash_including(id: nil, name: _('Anonymous user'), web_url: 'http://jira.com', avatar_url: nil)
       )
     end

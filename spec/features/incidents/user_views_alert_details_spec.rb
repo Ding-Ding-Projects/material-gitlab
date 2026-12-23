@@ -32,7 +32,7 @@ RSpec.describe 'User uploads alerts to incident', :js, feature_category: :incide
       sign_in(user)
       visit project_issue_path(project, incident)
 
-      expect(page).not_to have_link(s_('Incident|Alert details'))
+      expect(page).to have_no_link(s_('Incident|Alert details'))
     end
   end
 end

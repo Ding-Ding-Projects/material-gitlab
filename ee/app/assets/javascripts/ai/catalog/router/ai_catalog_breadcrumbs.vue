@@ -1,7 +1,12 @@
 <script>
 import { GlBreadcrumb } from '@gitlab/ui';
 import { s__ } from '~/locale';
+import { truncate } from '~/lib/utils/text_utility';
+import { breadcrumbState, itemKeyFromRoute } from './breadcrumb_state';
 import { AI_CATALOG_INDEX_ROUTE } from './constants';
+
+// Item names allow up to 255 characters, which the breadcrumb bar cannot fit.
+const MAX_ITEM_NAME_LENGTH = 25;
 
 export default {
   name: 'AiCatalogBreadcrumbs',
@@ -12,8 +17,8 @@ export default {
     includeNamespaceBreadcrumbs: {
       default: false,
     },
-    rootRouteName: {
-      default: AI_CATALOG_INDEX_ROUTE,
+    showCatalogRootCrumb: {
+      default: true,
     },
   },
   props: {
@@ -31,11 +36,14 @@ export default {
     crumbs() {
       // Get the first matched items. Iterate over each of them and make them a breadcrumb item
       // only if they have a meta field with text
-      const { id, reference } = this.$route.params;
+      const itemKey = itemKeyFromRoute(this.$route);
+      const fetchedName =
+        itemKey && breadcrumbState.itemKey === itemKey ? breadcrumbState.name : '';
+      const itemParam = fetchedName && truncate(fetchedName, MAX_ITEM_NAME_LENGTH);
       const matchedRoutes = (this.$route?.matched || [])
         .map((route) => {
           const useRouteId = Boolean(route.meta?.useId);
-          const text = useRouteId && (id || reference) ? String(id || reference) : route.meta?.text;
+          const text = useRouteId && itemParam ? String(itemParam) : route.meta?.text;
 
           // Skip routes without text
           if (!text) return null;
@@ -62,11 +70,15 @@ export default {
       return this.includeNamespaceBreadcrumbs ? this.allStaticBreadcrumbs : this.staticBreadcrumbs;
     },
     staticCrumbs() {
+      if (!this.showCatalogRootCrumb) {
+        return this.namespaceCrumbs;
+      }
+
       return [
         ...this.namespaceCrumbs,
         {
           text: s__('AICatalog|AI Catalog'),
-          to: { name: this.rootRouteName },
+          to: { name: AI_CATALOG_INDEX_ROUTE },
         },
       ];
     },

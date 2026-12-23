@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Rpm::RepositoryFile, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Rpm::RepositoryFile, feature_category: :package_registry do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:repository_file) { create(:rpm_repository_file) }
@@ -33,10 +33,10 @@ RSpec.describe Packages::Rpm::RepositoryFile, type: :model, feature_category: :p
   describe '.has_oversized_filelists?' do
     let!(:filelists) { create(:rpm_repository_file, :filelists, size: 21.megabytes) }
 
-    subject { described_class.has_oversized_filelists?(project_id: filelists.project_id) }
+    subject(:oversized_filelists) { described_class.has_oversized_filelists?(project_id: filelists.project_id) }
 
     context 'when has oversized filelists' do
-      it { expect(subject).to be true }
+      it { expect(oversized_filelists).to be true }
     end
 
     context 'when filelists.xml is not oversized' do
@@ -44,7 +44,7 @@ RSpec.describe Packages::Rpm::RepositoryFile, type: :model, feature_category: :p
         filelists.update!(size: 19.megabytes)
       end
 
-      it { expect(subject).to be_falsey }
+      it { expect(oversized_filelists).to be_falsey }
     end
 
     context 'when there is no filelists.xml' do
@@ -52,7 +52,7 @@ RSpec.describe Packages::Rpm::RepositoryFile, type: :model, feature_category: :p
         filelists.destroy!
       end
 
-      it { expect(subject).to be_falsey }
+      it { expect(oversized_filelists).to be_falsey }
     end
   end
 

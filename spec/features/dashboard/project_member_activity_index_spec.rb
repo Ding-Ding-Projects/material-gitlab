@@ -21,8 +21,8 @@ RSpec.describe 'Project member activity', :js, feature_category: :user_profile d
     end
 
     it "presents the correct message" do
-      expect(page).to have_selector('.event-user-info', exact_text: "#{user.name} #{user.to_reference}")
-      expect(page).to have_selector('.event-title', exact_text: "joined project #{project.full_name}")
+      expect(page).to have_css('.event-user-info', exact_text: "#{user.name} #{user.to_reference}")
+      expect(page).to have_css('.event-title', exact_text: "joined project #{project.full_name}")
     end
   end
 
@@ -32,8 +32,8 @@ RSpec.describe 'Project member activity', :js, feature_category: :user_profile d
     end
 
     it "presents the correct message" do
-      expect(page).to have_selector('.event-user-info', exact_text: "#{user.name} #{user.to_reference}")
-      expect(page).to have_selector('.event-title', exact_text: "left project #{project.full_name}")
+      expect(page).to have_css('.event-user-info', exact_text: "#{user.name} #{user.to_reference}")
+      expect(page).to have_css('.event-title', exact_text: "left project #{project.full_name}")
     end
   end
 
@@ -43,8 +43,8 @@ RSpec.describe 'Project member activity', :js, feature_category: :user_profile d
     end
 
     it "presents the correct message" do
-      expect(page).to have_selector('.event-user-info', exact_text: "#{user.name} #{user.to_reference}")
-      expect(page).to have_selector('.event-title',
+      expect(page).to have_css('.event-user-info', exact_text: "#{user.name} #{user.to_reference}")
+      expect(page).to have_css('.event-title',
         exact_text: "removed due to membership expiration from project #{project.full_name}")
     end
   end

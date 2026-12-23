@@ -28,7 +28,7 @@ namespace :gitlab do
       end
 
       desc "GitLab | 2FA | Rotate Key | Encrypt user OTP secrets with a new encryption key"
-      task apply: :environment do |t, args|
+      task apply: :environment do |_t, _args|
         rotator.rotate!(old_key: ENV['old_key'], new_key: ENV['new_key'])
       end
 

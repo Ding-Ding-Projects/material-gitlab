@@ -49,7 +49,7 @@ module GoogleCloud
       end
 
       def allowed?
-        can?(current_user, :read_runner_cloud_provisioning_info, container)
+        Ability.allowed?(current_user, :read_runner_cloud_provisioning_info, container)
       end
 
       def valid_order_by?(value)

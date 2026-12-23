@@ -1,19 +1,23 @@
-import { safeLoad } from 'js-yaml';
+import { parse } from 'yaml';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import {
   AI_CATALOG_TYPE_AGENT,
   AI_CATALOG_TYPE_FLOW,
+  AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+  AI_CATALOG_TYPE_SKILL,
   EVENT_ITEM_TYPE_CUSTOM_AGENT,
   EVENT_ITEM_TYPE_CUSTOM_FLOW,
   EVENT_ITEM_TYPE_CUSTOM_EXTERNAL_AGENT,
+  EVENT_ITEM_TYPE_CUSTOM_SKILL,
   EVENT_ITEM_TYPE_FOUNDATIONAL_AGENT,
   EVENT_ITEM_TYPE_FOUNDATIONAL_FLOW,
   EVENT_ITEM_TYPE_FOUNDATIONAL_EXTERNAL_AGENT,
   EVENT_FOUNDATIONAL_AGENT_FLOW_NAME,
   EVENT_CUSTOM_AGENT_ITEM_SCHEMA_VERSION,
-} from './constants';
+  FLOW_TOOLS_SERVER_GITLAB,
+} from './item_type_constants';
 
 const LIST_SEPARATOR = ',';
 
@@ -33,12 +37,14 @@ const FOUNDATIONAL_ITEM_TYPES = {
   [AI_CATALOG_TYPE_FLOW]: EVENT_ITEM_TYPE_FOUNDATIONAL_FLOW,
   [AI_CATALOG_TYPE_THIRD_PARTY_FLOW]: EVENT_ITEM_TYPE_FOUNDATIONAL_EXTERNAL_AGENT,
   [AI_CATALOG_TYPE_AGENT]: EVENT_ITEM_TYPE_FOUNDATIONAL_AGENT,
+  [AI_CATALOG_TYPE_FOUNDATIONAL_AGENT]: EVENT_ITEM_TYPE_FOUNDATIONAL_AGENT,
 };
 
 const CUSTOM_ITEM_TYPES = {
   [AI_CATALOG_TYPE_FLOW]: EVENT_ITEM_TYPE_CUSTOM_FLOW,
   [AI_CATALOG_TYPE_THIRD_PARTY_FLOW]: EVENT_ITEM_TYPE_CUSTOM_EXTERNAL_AGENT,
   [AI_CATALOG_TYPE_AGENT]: EVENT_ITEM_TYPE_CUSTOM_AGENT,
+  [AI_CATALOG_TYPE_SKILL]: EVENT_ITEM_TYPE_CUSTOM_SKILL,
 };
 
 const findEventItemType = (item) => {
@@ -83,7 +89,16 @@ const parseFlowDefinition = (definition) => {
     return {};
   }
 
-  const parsed = safeLoad(definition);
+  // The definition is user-authored YAML, so invalid input is expected and
+  // must not be reported as an application error.
+  let parsed;
+  try {
+    // Like the backend's Psych, keep the last of duplicate keys and merge `<<` maps.
+    // Psych refuses aliases such as `<<: *base`, but this accepts them.
+    parsed = parse(definition, { uniqueKeys: false, merge: true });
+  } catch {
+    return {};
+  }
 
   return parsed && typeof parsed === 'object' ? parsed : {};
 };
@@ -93,6 +108,14 @@ const flowToolNames = ({ components = [] }) => {
     if (component.toolset) {
       return component.toolset.map((entry) =>
         entry !== null && typeof entry === 'object' ? Object.keys(entry)[0] : entry,
+      );
+    }
+
+    if (component.tools) {
+      return component.tools.flatMap(({ server, name = [] }) =>
+        server === FLOW_TOOLS_SERVER_GITLAB
+          ? name
+          : name.map((toolName) => `${server}_${toolName}`),
       );
     }
 

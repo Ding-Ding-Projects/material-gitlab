@@ -20,10 +20,10 @@ RSpec.describe BulkImports::NetworkError, :clean_gitlab_redis_shared_state, feat
         raise described_class, cause
       rescue StandardError => exception
         described_class::MAX_RETRIABLE_COUNT.times do
-          expect(exception.retriable?(tracker)).to eq(true)
+          expect(exception.retriable?(tracker)).to be(true)
         end
 
-        expect(exception.retriable?(tracker)).to eq(false)
+        expect(exception.retriable?(tracker)).to be(false)
       end
     end
 
@@ -31,10 +31,10 @@ RSpec.describe BulkImports::NetworkError, :clean_gitlab_redis_shared_state, feat
       exception = described_class.new(response: double(code: 429))
 
       described_class::MAX_RETRIABLE_COUNT.times do
-        expect(exception.retriable?(tracker)).to eq(true)
+        expect(exception.retriable?(tracker)).to be(true)
       end
 
-      expect(exception.retriable?(tracker)).to eq(false)
+      expect(exception.retriable?(tracker)).to be(false)
     end
 
     it 'returns false for other exceptions' do
@@ -43,7 +43,7 @@ RSpec.describe BulkImports::NetworkError, :clean_gitlab_redis_shared_state, feat
       begin
         raise described_class, cause
       rescue StandardError => exception
-        expect(exception.retriable?(tracker)).to eq(false)
+        expect(exception.retriable?(tracker)).to be(false)
       end
     end
 
@@ -104,6 +104,20 @@ RSpec.describe BulkImports::NetworkError, :clean_gitlab_redis_shared_state, feat
         exception = described_class.new(response: double(code: 429, headers: {}))
 
         expect(exception.retry_delay).to eq(described_class::DEFAULT_RETRY_DELAY_SECONDS.seconds)
+      end
+
+      it 'caps the "Retry-After" at MAX_RETRY_AFTER_SECONDS' do
+        exception = described_class.new(response: double(code: 429, headers: { 'Retry-After' => 100_000 }))
+
+        expect(exception.retry_delay).to eq(described_class::MAX_RETRY_AFTER_SECONDS.seconds)
+      end
+
+      it 'falls back to the default when "Retry-After" is not a positive integer' do
+        %w[not-a-number 0 -5].each do |value|
+          exception = described_class.new(response: double(code: 429, headers: { 'Retry-After' => value }))
+
+          expect(exception.retry_delay).to eq(described_class::DEFAULT_RETRY_DELAY_SECONDS.seconds)
+        end
       end
     end
   end

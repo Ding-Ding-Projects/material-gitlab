@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 module GroupsHelper
+  # Matches the `maxlength` of the server-rendered group description field.
+  GROUP_DESCRIPTION_MAX_LENGTH = 500
+
   def can_change_group_visibility_level?(group)
     can?(current_user, :change_visibility_level, group)
   end
@@ -36,7 +39,9 @@ module GroupsHelper
   end
 
   def can_create_organization_from_group_settings?(group)
-    return false unless Organizations::Release.enabled?(:create_org_from_group_settings, group)
+    return false unless link_group_to_new_organization?(group) ||
+      Organizations::Release.enabled?(:create_org_from_group_settings, group)
+
     return false unless group.root?
     return false unless can?(current_user, :admin_group, group)
 
@@ -46,11 +51,22 @@ module GroupsHelper
     group.organization.unconfirmed?
   end
 
+  def link_group_to_new_organization?(group)
+    Organizations::Organization.default?(group.organization_id) &&
+      Organizations::Release.enabled?(:create_linked_org_from_group_settings, group) &&
+      Organizations::LinkedGroup.enabled_for?(group.organization)
+  end
+
+  def linked_organization_for_group(group)
+    organization_id = Organizations::LinkedGroup.organization_id_linked_to(group.id)
+    Organizations::Organization.find_by_id(organization_id) if organization_id
+  end
+
   def show_prevent_inviting_groups_outside_hierarchy_setting?(group)
     group.root?
   end
 
-  def group_icon_url(group, options = {})
+  def group_icon_url(group, _options = {})
     group = Group.find_by_full_path(group) if group.is_a?(String)
 
     group.try(:avatar_url) || ActionController::Base.helpers.image_path('no_group_avatar.png')
@@ -58,10 +74,10 @@ module GroupsHelper
 
   def push_group_breadcrumbs(group)
     sorted_ancestors(group).with_route.reverse_each do |parent|
-      push_to_schema_breadcrumb(simple_sanitize(parent.name), group_path(parent), parent.try(:avatar_url))
+      push_to_schema_breadcrumb(parent.name, group_path(parent), parent.try(:avatar_url))
     end
 
-    push_to_schema_breadcrumb(simple_sanitize(group.name), group_path(group), group.try(:avatar_url))
+    push_to_schema_breadcrumb(group.name, group_path(group), group.try(:avatar_url))
   end
 
   def projects_lfs_status(group)
@@ -112,7 +128,7 @@ module GroupsHelper
   end
 
   def render_setting_to_allow_project_access_token_creation?(group)
-    group.root? && current_user.can?(:admin_setting_to_allow_resource_access_token_creation, group)
+    group.root? && Ability.allowed?(current_user, :update_resource_access_token_setting, group)
   end
 
   def show_thanks_for_purchase_alert?(quantity)
@@ -143,8 +159,8 @@ module GroupsHelper
       subgroups_and_projects_endpoint: group_children_path(group, format: :json),
       initial_sort: group_project_list_sort_by,
       full_path: group.full_path,
-      new_subgroup_path: new_group_path(parent_id: group.id, anchor: 'create-group-pane'),
-      new_project_path: new_project_path(namespace_id: group.id),
+      new_subgroup_path: new_group_path(parent_id: group.id, anchor: 'create-group-pane', organization_path: group.organization.scoped_path),
+      new_project_path: new_project_path(namespace_id: group.id, organization_path: group.organization.scoped_path),
       can_create_subgroups: can?(current_user, :create_subgroup, group),
       can_create_projects: can?(current_user, :create_projects, group),
       empty_projects_illustration: image_path('illustrations/empty-state/empty-projects-md.svg')
@@ -164,6 +180,14 @@ module GroupsHelper
     can?(current_user, :read_code, group.readme_project)
   end
 
+  def show_group_overview_sidebar?(group)
+    group.root? && Feature.enabled?(:group_overview_sidebar, group)
+  end
+
+  def show_trial_first_steps_checklist?(_group)
+    false
+  end
+
   def group_settings_readme_app_data(group)
     {
       group_readme_path: group.group_readme&.present&.web_path,
@@ -173,12 +197,69 @@ module GroupsHelper
     }
   end
 
+  # Data for the Vue-rendered group general settings form (naming,
+  # description, avatar, README, visibility level). EE adds the licensed
+  # repository-size-limit fields via an override.
+  def group_general_settings_data(group)
+    service_ping_settings_path =
+      if current_user.can_admin_all_resources?
+        metrics_and_profiling_admin_application_settings_path(anchor: 'js-usage-settings')
+      else
+        ''
+      end
+
+    group_settings_readme_app_data(group).merge(
+      group_name: group.name,
+      group_description: group.description,
+      group_avatar_url: group.avatar_url,
+      group_avatar_removable: group.avatar?.to_s,
+      max_description_length: GROUP_DESCRIPTION_MAX_LENGTH,
+      form_action: group_path(group),
+      show_repository_size_limit_cta: registration_features_can_be_prompted?.to_s,
+      service_ping_settings_path: service_ping_settings_path
+    ).merge(group_visibility_level_settings_data(group))
+  end
+
+  def group_visibility_level_settings_data(group)
+    {
+      visibility_level: group.visibility_level,
+      can_change_visibility_level: can_change_group_visibility_level?(group).to_s,
+      public_visibility_billing_path: group_public_visibility_billing_path(group),
+      disabled_visibility_levels: group_disabled_visibility_levels(group).to_json
+    }
+  end
+
+  # Disabled visibility levels mapped to the reason they are disabled. Mirrors
+  # the popovers in `shared/_visibility_radios.html.haml`. Keep the reasons in
+  # sync with `DISABLED_VISIBILITY_LEVEL_REASONS` in `group_general_settings.vue`.
+  def group_disabled_visibility_levels(group)
+    all_visibility_levels.each_with_object({}) do |level, levels|
+      next unless disabled_visibility_level?(group, level)
+
+      levels[level] = group_disabled_visibility_level_reason(group, level)
+    end
+  end
+
+  # Only called for disabled levels, so a level that is not restricted or
+  # disallowed by the organization or parent is disallowed by a child.
+  def group_disabled_visibility_level_reason(group, level)
+    if restricted_visibility_level?(level)
+      :restricted
+    elsif disallowed_visibility_level_by_parent?(group, level)
+      :parent
+    elsif disallowed_visibility_level_by_organization?(group, level)
+      :organization
+    else
+      :child
+    end
+  end
+
   def group_archive_settings_app_data(group)
     {
       resource_type: 'group',
       resource_id: group.id,
       resource_path: group_path(group),
-      marked_for_deletion: group.scheduled_for_deletion_in_hierarchy_chain?.to_s
+      marked_for_deletion: group.deletion_in_progress_or_scheduled_in_hierarchy_chain?.to_s
     }
   end
 
@@ -214,7 +295,7 @@ module GroupsHelper
       endpoint: endpoint,
       initial_sort: group_project_list_sort_by,
       base_path: dashboard_groups_path,
-      can_create_group: current_user.can_create_group?
+      can_create_group: can?(current_user, :create_group)
     }.to_json
   end
 
@@ -286,7 +367,7 @@ module GroupsHelper
   end
 
   def default_help
-    s_("GroupSettings|Applied to all subgroups unless overridden by a group owner. Groups already added to the project lose access.")
+    s_("GroupSettings|Applies to all subgroups. If you clear this checkbox later, subgroups keep the setting on. Groups already added to projects lose access while the setting is on, and get it back when it's off.")
   end
 
   def ancestor_locked_but_you_can_override(group)

@@ -20,7 +20,7 @@ class DashboardEnvironmentsSerializer < BaseSerializer
         :route,
         :project_feature,
         { environments_for_dashboard: [
-            project: [:project_feature, :group, { namespace: :route }]
+            { project: [:project_feature, :group, { namespace: :route }] }
           ],
           namespace: [:route, :owner] }
       ]

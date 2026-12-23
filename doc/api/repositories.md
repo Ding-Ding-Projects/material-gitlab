@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for Git repositories in GitLab.
 title: Repositories API
 ---
@@ -20,6 +20,7 @@ Use this API to manage [Git repositories](../user/project/repository/_index.md).
 {{< history >}}
 
 - `with_last_commit` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234455) in GitLab 19.3.
+- `422 Unprocessable Entity` response for an invalid `page_token` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281001) in GitLab 19.8.
 
 {{< /history >}}
 
@@ -54,6 +55,7 @@ Supported attributes:
 | `recursive`  | boolean           | No       | If `true`, get a recursive tree. Default is `false`. |
 | `ref`        | string            | No       | Name of a repository branch or tag. If not specified, uses the default branch. |
 | `with_last_commit` | boolean     | No       | If `true`, include the last commit for each tree entry. Cannot be combined with `recursive`. Default is `false`. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and an array of tree objects.
 When `with_last_commit` is `true`, each tree object includes a `last_commit` object with
@@ -190,7 +192,13 @@ response attributes:
 | `content`  | string  | Base64 encoded blob content. |
 | `encoding` | string  | Encoding used for the blob content. |
 | `sha`      | string  | Blob SHA.   |
-| `size`     | integer | Size of the blob in bytes. |
+| `size`     | integer | Size of the raw Git blob in bytes. |
+
+> [!note]
+> For text files not stored as valid UTF-8 in Git (such as UTF-16 or `ISO-8859-1`),
+> `content` is converted to UTF-8 before Base64 encoding.
+> In these cases, `size` reflects the raw blob size, which might differ from the length of the decoded content.
+> To retrieve the exact bytes stored in Git, use the [raw blob endpoint](#retrieve-raw-blob-content).
 
 Example request:
 
@@ -351,6 +359,7 @@ Supported attributes:
 | `path`              | string            | No       | Subpath of the repository to download. If an empty string, defaults to the whole repository. |
 | `sha`               | string            | No       | Commit SHA to download. Accepts a tag, branch reference, or SHA. If not specified, defaults to the tip of the default branch. |
 | `ref_type`          | string            | No       | Type of ref in `sha`. Use to select the correct ref when a branch and tag share a name. |
+{.sortable}
 
 Example request:
 
@@ -359,25 +368,70 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.com/api/v4/projects/<project_id>/repository/archive?sha=<commit_sha>&path=<path>&exclude_paths=<path1,path2>"
 ```
 
+The top-level directory in the archive and the archive filename (without the file extension) use the same name.
+The name joins these parts with hyphens (`-`):
+
+- The project path, without the group or namespace
+- The value of `sha`, without a `refs/heads/` or `refs/tags/` prefix
+- The full SHA of the commit
+- The value of `path`, if you specify it
+
+If you omit `sha`, GitLab uses the name of the default branch.
+
+GitLab replaces each slash (`/`) in the branch, tag, or commit name and in `path` with a hyphen.
+If you pass an empty string (`path=`), GitLab archives the whole repository and
+the name ends with a hyphen.
+
+For example, in a project with the path `my-project`:
+
+| Request attributes      | Top-level directory |
+|:------------------------|:--------------------|
+| `sha=main`              | `my-project-main-<full_commit_sha>` |
+| `sha=feature/login`     | `my-project-feature-login-<full_commit_sha>` |
+| `sha=<commit_sha>`      | `my-project-<commit_sha>-<full_commit_sha>` |
+| `sha=main&path=doc/api` | `my-project-main-<full_commit_sha>-doc-api` |
+| `sha=main&path=`        | `my-project-main-<full_commit_sha>-` |
+
 ## Compare branches, tags, or commits
 
 {{< history >}}
 
 - `collapsed` and `too_large` response attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199633) in GitLab 18.4.
+- Limit of 100 commits for unauthenticated requests [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268855) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `compare_api_anonymous_commits_limit`. Disabled by default.
+- `503 Service Unavailable` response after a comparison times out [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268448) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `compare_api_diff_timeout_cache`. Disabled by default.
+- Rate limits [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268459) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `compare_api_rate_limit`. Disabled by default.
 
 {{< /history >}}
+
+> [!flag]
+> The limit on commits for unauthenticated requests, the `503 Service Unavailable` response after a
+> timeout, and the rate limits are controlled by feature flags.
+> For more information, see the history.
 
 Retrieves the differences between two branches, tags, or commits in a specified project.
 This endpoint can be accessed without authentication if the repository is
 publicly accessible.
+For unauthenticated requests, the `commits` array contains
+at most the 100 most recent commits in the range.
+Authenticate to retrieve all commits.
 
 When `compare_timeout` is `true`, the comparison exceeded size limits
 or timed out:
 
-- The `commits` array is always complete.
+- The `commits` array is complete for authenticated requests.
 - The `diffs` array might be incomplete.
 - Individual diff objects might have empty `diff` strings
   if their content exceeded limits.
+
+If computing the diff times out in Gitaly, the endpoint returns
+[`503 Service Unavailable`](rest/troubleshooting.md#status-codes) with a `Retry-After`
+header. Requests for the same comparison return `503` without recomputing the diff
+until the `Retry-After` period has passed.
+
+This endpoint is [rate limited](../rate_limits/api/projects.md#configure-rate-limits-on-comparing-repository-refs).
+On GitLab.com, each user can make 2,000 requests every minute.
+Unauthenticated requests are limited to 100 requests every minute for each IP address.
+On GitLab Self-Managed and GitLab Dedicated, the limits are off by default.
 
 ```plaintext
 GET /projects/:id/repository/compare
@@ -393,6 +447,7 @@ Supported attributes:
 | `from_project_id` | integer           | No       | ID to compare from. |
 | `straight`        | boolean           | No       | If `true`, comparison method is direct comparison between `from` and `to` (`from`..`to`). If `false`, compare using merge base (`from`...`to`). Default is `false`. |
 | `unidiff`         | boolean           | No       | If `true`, present diffs in the [unified diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html) format. Default is `false`. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -400,7 +455,7 @@ response attributes:
 | Attribute                | Type         | Description |
 |--------------------------|--------------|-------------|
 | `commit`                 | object       | Details of the latest commit in the comparison. |
-| `commits`                | object array | Commits between the two references. Always complete, even when `compare_timeout` is `true`. |
+| `commits`                | object array | Commits between the two references. Complete for authenticated requests, even when `compare_timeout` is `true`. For unauthenticated requests, at most the 100 most recent commits. |
 | `commits[].author_email` | string       | Commit author's email address. |
 | `commits[].author_name`  | string       | Commit author's name. |
 | `commits[].created_at`   | datetime     | Commit creation timestamp. |
@@ -415,12 +470,14 @@ response attributes:
 | `diffs[].collapsed`      | boolean      | If `true`, file diffs are excluded but can be fetched on request. |
 | `diffs[].deleted_file`   | boolean      | If `true`, file has been removed. |
 | `diffs[].diff`           | string       | Diff content showing changes made to the file. |
+| `diffs[].generated_file` | boolean      | Always `null`. This endpoint does not check whether files are [marked as generated](../user/project/merge_requests/changes.md#collapse-generated-files). |
 | `diffs[].new_file`       | boolean      | If `true`, file has been added. |
 | `diffs[].new_path`       | string       | New path of the file. |
 | `diffs[].old_path`       | string       | Old path of the file. |
 | `diffs[].renamed_file`   | boolean      | If `true`, file has been renamed. |
 | `diffs[].too_large`      | boolean      | If `true`, file diffs are excluded and cannot be retrieved. |
 | `web_url`                | string       | Web URL for viewing the comparison. |
+{.sortable}
 
 Example request:
 
@@ -459,7 +516,8 @@ Example response:
     "too_large": false,
     "new_file": false,
     "renamed_file": false,
-    "deleted_file": false
+    "deleted_file": false,
+    "generated_file": null
   }],
   "compare_timeout": false,
   "compare_same_ref": false,
@@ -564,6 +622,7 @@ response attributes:
 | `title`             | string   | Commit title. |
 | `trailers`          | object   | Git trailers parsed from the commit message. |
 | `web_url`           | string   | URL to view the commit in the GitLab web interface. |
+{.sortable}
 
 Example request, with the refs truncated for readability:
 
@@ -592,6 +651,94 @@ Example response:
   "extended_trailers": {},
   "web_url": "https://gitlab.example.com/example-group/example-project/-/commit/1a0b36b3cdad1d2ee32457c102a8c0b7056fa863"
 }
+```
+
+## Retrieve diff statistics
+
+{{< details >}}
+
+- Status: Beta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234456) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `repository_diff_stats_api`. Disabled by default. This feature is in [beta](../policy/development_stages_support.md).
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Retrieves the number of added and deleted lines for each file that differs between two refs.
+
+This endpoint requires authentication.
+Unauthenticated requests are rejected with [`401 Unauthorized`](rest/troubleshooting.md#status-codes).
+
+Use the `page` and `per_page` [pagination](rest/_index.md#offset-based-pagination) parameters to
+control the pagination of results.
+
+```plaintext
+GET /projects/:id/repository/diff_stats
+```
+
+Supported attributes:
+
+| Attribute | Type              | Required | Description |
+|-----------|-------------------|----------|-------------|
+| `id`      | integer or string | Yes      | ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the project. |
+| `from`    | string            | Yes      | Ref to compare from. Accepts a commit SHA, branch name, or tag name. Maximum length is 255 characters. |
+| `to`      | string            | Yes      | Ref to compare to. Accepts a commit SHA, branch name, or tag name. Maximum length is 255 characters. |
+
+If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and an array of diff
+statistics with the following response attributes:
+
+| Attribute   | Type    | Description |
+|-------------|---------|-------------|
+| `additions` | integer | Number of added lines. |
+| `deletions` | integer | Number of deleted lines. |
+| `old_path`  | string  | Previous path of the file. Differs from `path` when the file was renamed. |
+| `path`      | string  | Path of the file. |
+
+Can return the following status codes:
+
+- `400 Bad Request`: `from` or `to` is missing or exceeds the maximum length.
+- `401 Unauthorized`: The request is not authenticated.
+- `403 Forbidden`: You do not have permission to compare repository contents in this project, or the repository is disabled.
+- `404 Not Found`: The project does not exist or is not visible to you, a specified ref does not exist, or the `repository_diff_stats_api` feature flag is disabled.
+- `429 Too Many Requests`: The rate limit for this endpoint is exceeded.
+
+Example request:
+
+```shell
+curl --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/5/repository/diff_stats?from=main&to=feature"
+```
+
+Example response:
+
+```json
+[
+  {
+    "old_path": "app/models/user.rb",
+    "path": "app/models/user.rb",
+    "additions": 15,
+    "deletions": 4
+  },
+  {
+    "old_path": "app/assets/javascripts/pages/users/index.js",
+    "path": "app/assets/javascripts/pages/users/show.js",
+    "additions": 8,
+    "deletions": 0
+  },
+  {
+    "old_path": "spec/models/user_spec.rb",
+    "path": "spec/models/user_spec.rb",
+    "additions": 22,
+    "deletions": 3
+  }
+]
 ```
 
 ## Retrieve diverging commit counts
@@ -659,6 +806,82 @@ Example response:
 }
 ```
 
+## Retrieve changed paths
+
+{{< details >}}
+
+- Status: Beta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234458) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `repository_changed_paths_api`. Disabled by default. This feature is in [beta](../policy/development_stages_support.md).
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Retrieves the list of files that changed between two commits, branches, or tags.
+
+This endpoint requires authentication.
+Unauthenticated requests are rejected with [`401 Unauthorized`](rest/troubleshooting.md#status-codes).
+
+```plaintext
+GET /projects/:id/repository/changed_paths
+```
+
+Supported attributes:
+
+| Attribute      | Type              | Required | Description |
+|----------------|-------------------|----------|-------------|
+| `id`           | integer or string | Yes      | ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the project. |
+| `from`         | string            | Yes      | Commit SHA, branch, or tag to compare from. |
+| `to`           | string            | Yes      | Commit SHA, branch, or tag to compare to. |
+| `find_renames` | boolean           | No       | If `true`, detect file renames. Defaults to `false`. |
+
+If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and a list of
+changed paths with the following response attributes:
+
+| Attribute  | Type   | Description |
+|------------|--------|-------------|
+| `new_mode` | string | New file mode. |
+| `old_mode` | string | Previous file mode. |
+| `old_path` | string | Previous path of the file. An empty string for added files. |
+| `path`     | string | Path of the file. |
+| `status`   | string | Change type. One of `ADDED`, `MODIFIED`, `DELETED`, `RENAMED`, `TYPE_CHANGED`, or `COPIED`. |
+
+Can return the following status codes:
+
+- `400 Bad Request`: `from` or `to` is missing or exceeds the maximum length.
+- `401 Unauthorized`: The request is not authenticated.
+- `403 Forbidden`: You do not have permission to compare repository contents in this project, or the repository is disabled.
+- `404 Not Found`: The project does not exist or is not visible to you, a specified ref does not exist, or the `repository_changed_paths_api` feature flag is disabled.
+- `429 Too Many Requests`: The rate limit for this endpoint is exceeded.
+
+Example request:
+
+```shell
+curl --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/5/repository/changed_paths?from=main&to=feature"
+```
+
+Example response:
+
+```json
+[
+  {
+    "status": "MODIFIED",
+    "path": "app/models/user.rb",
+    "old_path": "app/models/user.rb",
+    "old_mode": "100644",
+    "new_mode": "100644"
+  }
+]
+```
+
 ## Generate changelog data
 
 {{< history >}}
@@ -696,7 +919,8 @@ Supported attributes:
 | `date`            | datetime | No       | Date and time of the release. Uses ISO 8601 format. Example: `2016-03-11T03:45:40Z`. Defaults to the current time. |
 | `from`            | string   | No       | Start of the range of commits (as a SHA) to use for generating the changelog. This commit itself isn't included in the list. |
 | `to`              | string   | No       | End of the range of commits (as a SHA) to use for the changelog. This commit is included in the list. Defaults to the HEAD of the default project branch. |
-| `trailer`         | string   | No       | Git trailer to use for including commits. Defaults to `Changelog`. |
+| `trailer`         | string   | No       | Git trailer to use for including commits. Defaults to `Changelog`. Case-sensitive: `Example` does not match `example` or `eXaMpLE`. Maximum 255 characters. Limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272986) in GitLab 19.7. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -712,15 +936,11 @@ curl --header "PRIVATE-TOKEN: token" \
   --url "https://gitlab.com/api/v4/projects/42/repository/changelog?version=1.0.0"
 ```
 
-Example response, with line breaks added for readability:
+Example response:
 
 ```json
 {
-  "notes": "## 1.0.0 (2021-11-17)\n\n### feature (2 changes)\n\n-
-    [Title 2](namespace13/project13@ad608eb642124f5b3944ac0ac772fecaf570a6bf)
-    ([merge request](namespace13/project13!2))\n-
-    [Title 1](namespace13/project13@3c6b80ff7034fa0d585314e1571cc780596ce3c8)
-    ([merge request](namespace13/project13!1))\n"
+  "notes": "## 1.0.0 (2021-11-17)\n\n### feature (2 changes)\n\n- [Title 2](namespace13/project13@ad608eb642124f5b3944ac0ac772fecaf570a6bf) ([merge request](namespace13/project13!2))\n- [Title 1](namespace13/project13@3c6b80ff7034fa0d585314e1571cc780596ce3c8) ([merge request](namespace13/project13!1))\n"
 }
 ```
 
@@ -738,10 +958,8 @@ Example response:
 
 ### feature (2 changes)
 
-- [Title 2](namespace13/project13@ad608eb642124f5b3944ac0ac772fecaf570a6bf)
-  ([merge request](namespace13/project13!2))
-- [Title 1](namespace13/project13@3c6b80ff7034fa0d585314e1571cc780596ce3c8)
-  ([merge request](namespace13/project13!1))
+- [Title 2](namespace13/project13@ad608eb642124f5b3944ac0ac772fecaf570a6bf) ([merge request](namespace13/project13!2))
+- [Title 1](namespace13/project13@3c6b80ff7034fa0d585314e1571cc780596ce3c8) ([merge request](namespace13/project13!1))
 ```
 
 ## Add changelog data to file
@@ -775,29 +993,27 @@ Changelogs support the following attributes:
 
 | Attribute              | Type     | Required | Description |
 |------------------------|----------|----------|-------------|
-| `version` <sup>1</sup> | string   | Yes      | Version to generate the changelog for. Format must follow [semantic versioning](https://semver.org/). |
+| `version`[^version-attribute-include] | string   | Yes      | Version to generate the changelog for. Format must follow [semantic versioning](https://semver.org/). |
 | `branch`               | string   | No       | Branch to commit the changelog changes to. Defaults to the project's default branch. |
 | `config_file`          | string   | No       | Path to the changelog configuration file in the project's Git repository. Defaults to `.gitlab/changelog_config.yml`. |
 | `config_file_ref`      | string   | No       | Git reference (for example, branch) where the changelog configuration file is defined. Defaults to the default repository branch. |
 | `date`                 | datetime | No       | Date and time of the release. Defaults to the current time. |
 | `file`                 | string   | No       | File to commit the changes to. Defaults to `CHANGELOG.md`. |
-| `from` <sup>2</sup>    | string   | No       | SHA of the commit that marks the beginning of the range of commits to include in the changelog. This commit isn't included in the changelog. |
+| `from`[^unspecified-automatically-finds]    | string   | No       | SHA of the commit that marks the beginning of the range of commits to include in the changelog. This commit isn't included in the changelog. |
 | `message`              | string   | No       | Commit message to use when committing the changes. Defaults to `Add changelog for version X`, where `X` is the value of the `version` argument. |
 | `to`                   | string   | No       | SHA of the commit that marks the end of the range of commits to include in the changelog. This commit is included in the changelog. Defaults to the branch specified in the `branch` attribute. Limited to 15000 commits. |
-| `trailer`              | string   | No       | Git trailer to use for including commits. Defaults to `Changelog`. Case-sensitive: `Example` does not match `example` or `eXaMpLE`. |
+| `trailer`              | string   | No       | Git trailer to use for including commits. Defaults to `Changelog`. Case-sensitive: `Example` does not match `example` or `eXaMpLE`. Maximum 255 characters. Limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272986) in GitLab 19.7. |
+{.sortable}
 
-**Footnotes**:
+[^version-attribute-include]: The `version` attribute can include or omit the `v` prefix. Both `1.0.0` and `v1.0.0` produce identical results.
+    [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/437616) in GitLab 17.0.
+[^unspecified-automatically-finds]: When `from` is unspecified, GitLab automatically finds the last stable version tag that precedes
+    your specified version. GitLab recognizes tags in `X.Y.Z` or `vX.Y.Z` format, following semantic versioning.
 
-1. The `version` attribute can include or omit the `v` prefix. Both `1.0.0` and `v1.0.0` produce identical results.
-   [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/437616) in GitLab 17.0.
+    For example, if `version` is `2.1.0`, GitLab uses tag `v2.0.0`. When `version` is `1.1.1` or `1.2.0`,
+    GitLab uses tag `v1.1.0`. Pre-release tags like `v1.0.0-pre1` are ignored.
 
-1. When `from` is unspecified, GitLab automatically finds the last stable version tag that precedes
-   your specified version. GitLab recognizes tags in `X.Y.Z` or `vX.Y.Z` format, following semantic versioning.
-
-   For example, if `version` is `2.1.0`, GitLab uses tag `v2.0.0`. When `version` is `1.1.1` or `1.2.0`,
-   GitLab uses tag `v1.1.0`. Pre-release tags like `v1.0.0-pre1` are ignored.
-
-   If no suitable tag is found, the API returns an error and you must explicitly specify the `from` attribute.
+    If no suitable tag is found, the API returns an error and you must explicitly specify the `from` attribute.
 
 ### Examples
 
@@ -881,6 +1097,7 @@ However, until that issue has been completed, the expected version header format
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/182220) in GitLab 17.10. Guarded behind the
   [`project_repositories_health`](https://gitlab.com/gitlab-org/gitlab/-/issues/521115) feature flag.
 - New fields [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/191263) in GitLab 18.1.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/521115) in GitLab 18.7. Feature flag `project_repositories_health` removed.
 
 {{< /history >}}
 

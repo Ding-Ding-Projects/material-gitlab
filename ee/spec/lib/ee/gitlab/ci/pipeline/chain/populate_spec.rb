@@ -9,7 +9,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Populate, feature_category: :pipelin
   let_it_be(:user) { create(:user) }
 
   let(:pipeline) do
-    build(:ci_empty_pipeline, project: project, ref: 'master', user: user)
+    build(:ci_pipeline, project: project, ref: 'master', user: user)
   end
 
   let(:command) do
@@ -27,9 +27,13 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Populate, feature_category: :pipelin
           job_options: {},
           creating_policy_pipeline?: true,
           creating_any_policy_pipeline?: true,
-          force_pipeline_creation_on_empty_pipeline?: force_pipeline_creation
+          force_pipeline_creation_on_empty_pipeline?: force_pipeline_creation,
+          seed_seconds_used: 0.0,
+          add_seed_seconds_used: nil
         ),
-        job_options: {}
+        job_options: {},
+        dependency_firewall_job_proxy_scripts: nil,
+        dependency_firewall_job_scripts: nil
       ),
       seeds_block: nil
     )

@@ -23,6 +23,8 @@ module Gitlab
 
         def cast_value(value)
           return unless value
+          # Rails 8.0 `insert_all` casts a value that is already cast.
+          return value if value.is_a?(::CvssSuite::Cvss)
 
           ::CvssSuite.new(value)
         end

@@ -174,6 +174,12 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
       expect(project.deletion_error).to match(error_message)
     end
 
+    it 'increments deletion_attempt_count' do
+      destroy_project(project, user, {})
+
+      expect(project.reload.deletion_attempt_count).to eq(1)
+    end
+
     context 'when parent group visibility was made more restrictive while project was marked "pending deletion"' do
       let!(:group) { create(:group, :public) }
       let!(:project) { create(:project, :repository, :public, namespace: group) }
@@ -275,6 +281,64 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
       expect { destroy_project(project, user, {}) }.to change { MergeRequestDiffFile.count }.by(-records_count)
     end
 
+    it 'deletes diff rows without referencing merge_requests in the same statement', :aggregate_failures do
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      # Drop the query comments: the service file path in them contains `merge_requests`.
+      statements = recorder.log.map { |sql| sql.gsub(%r{/\*.*?\*/}m, '') }
+      diff_table_statements = statements.grep(/\bmerge_request_diff(s|_files)\b/)
+
+      expect(diff_table_statements).not_to be_empty
+      expect(diff_table_statements.grep(/\bmerge_requests\b/)).to be_empty
+    end
+
+    context 'when the merge request has more diffs than BATCH_SIZE' do
+      let!(:extra_diffs) { create_list(:merge_request_diff, 2, merge_request: merge_request) }
+
+      before do
+        stub_const("#{described_class}::BATCH_SIZE", 1)
+
+        extra_diffs.each { |diff| create(:merge_request_diff_file, merge_request_diff: diff) }
+      end
+
+      it 'deletes the MergeRequestDiffFile records one diff slice at a time', :aggregate_failures do
+        diff_ids = merge_request.merge_request_diffs.pluck(:id)
+
+        recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+        delete_statements = recorder.log.grep(/DELETE FROM "merge_request_diff_files"/)
+
+        expect(MergeRequestDiffFile.where(merge_request_diff_id: diff_ids)).to be_empty
+        slice_ids = delete_statements.map { |sql| sql[/"merge_request_diff_files"\."merge_request_diff_id" = (\d+) LIMIT/, 1] }
+
+        expect(slice_ids).to all(be_present)
+        expect(slice_ids.uniq.map(&:to_i)).to match_array(diff_ids)
+      end
+    end
+
+    context 'when other projects have merge request diffs' do
+      let_it_be(:other_merge_request) { create(:merge_request) }
+
+      let_it_be_with_reload(:upstream_project) { create(:project, :repository, namespace: user.namespace) }
+
+      let!(:merge_request_into_upstream) do
+        fork_project(upstream_project, user, target_project: project)
+
+        create(:merge_request, source_project: project, target_project: upstream_project)
+      end
+
+      it 'keeps the MergeRequestDiffFile records of merge requests that target other projects' do
+        other_diff_ids = MergeRequestDiff.where(merge_request: [other_merge_request, merge_request_into_upstream]).pluck(:id)
+        other_files_count = MergeRequestDiffFile.where(merge_request_diff_id: other_diff_ids).count
+        own_diff_ids = merge_request.merge_request_diffs.pluck(:id)
+
+        destroy_project(project, user, {})
+
+        expect(other_files_count).to be_positive
+        expect(MergeRequestDiffFile.where(merge_request_diff_id: other_diff_ids).count).to eq(other_files_count)
+        expect(MergeRequestDiffFile.where(merge_request_diff_id: own_diff_ids)).to be_empty
+      end
+    end
+
     it "does not delete MergeRequestDiffCommit records directly (handled by loose foreign key worker)" do
       merge_request_diffs = merge_request.merge_request_diffs
       expect(merge_request_diffs.size).to eq(1)
@@ -318,6 +382,51 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
       expect { destroy_project(project, user, {}) }.to change { MergeRequestDiff.count }.by(-1)
       expect { another_project_mr.reload }.not_to raise_error
     end
+
+    context 'with externally stored diffs' do
+      let!(:regular_diff) { create(:merge_request_diff, :external, merge_request: merge_request) }
+      let!(:merge_head_diff) { create(:merge_request_diff, :external, :merge_head, merge_request: merge_request) }
+      let!(:other_project_diff) { create(:merge_request_diff, :external, merge_request: another_project_mr) }
+
+      it 'removes the external diff files and keeps those of other projects', :sidekiq_inline, :aggregate_failures do
+        expect(regular_diff.external_diff.file).to be_exists
+
+        destroy_project(project, user, {})
+
+        expect(MergeRequestDiff.where(merge_request_id: merge_request.id)).to be_empty
+        expect(regular_diff.external_diff.file).not_to be_exists
+        expect(merge_head_diff.external_diff.file).not_to be_exists
+        expect(other_project_diff.external_diff.file).to be_exists
+      end
+
+      it 'enqueues the files of each merge request batch after deleting its diff rows' do
+        second_merge_request = create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'fix')
+        second_diff = create(:merge_request_diff, :external, merge_request: second_merge_request)
+        stub_const("#{described_class}::BATCH_SIZE", 1)
+
+        expect(MergeRequests::DeleteExternalDiffFilesWorker).to receive(:enqueue).twice do |rows|
+          diff_ids = rows.pluck('id')
+
+          expect(MergeRequestDiff.id_in(diff_ids)).to be_empty
+          expect(diff_ids).to contain_exactly(regular_diff.id, merge_head_diff.id).or contain_exactly(second_diff.id)
+        end
+
+        destroy_project(project, user, {})
+      end
+
+      context 'when destroy_external_diffs_on_delete is disabled' do
+        before do
+          stub_feature_flags(destroy_external_diffs_on_delete: false)
+        end
+
+        it 'keeps the external diff files', :sidekiq_inline, :aggregate_failures do
+          destroy_project(project, user, {})
+
+          expect(MergeRequestDiff.where(merge_request_id: merge_request.id)).to be_empty
+          expect(regular_diff.external_diff.file).to be_exists
+        end
+      end
+    end
   end
 
   context 'deleting a project with deployments' do
@@ -325,6 +434,111 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
 
     it 'deletes deployments' do
       expect { destroy_project(project, user, {}) }.to change { Deployment.count }.by(-1)
+    end
+  end
+
+  context 'deleting a project with ML records' do
+    let!(:project) { create(:project, namespace: user.namespace) }
+
+    it 'deletes the rows of every ml_* table for the project and keeps the rows of other projects' do
+      other_project = create(:project)
+      create_ml_records(project, candidate_count: 2)
+      create_ml_records(other_project, candidate_count: 1)
+      other_project_counts = ml_row_counts(other_project)
+      expect(ml_row_counts(project).values).to all(be > 0)
+
+      allow(Gitlab::AppLogger).to receive(:info)
+      expect(Gitlab::AppLogger).to receive(:info).with(
+        class: described_class.name,
+        project_id: project.id,
+        message: 'Deleting ML records completed',
+        deleted_ml_record_counts: ml_row_counts(project)
+      )
+
+      destroy_project(project, user, {})
+
+      expect(ml_row_counts(project).values).to all(eq(0))
+      expect(ml_row_counts(other_project)).to eq(other_project_counts)
+    end
+
+    it 'deletes each table in (rows // batch size) + 1 statements' do
+      batch_size = 2
+      stub_const("#{described_class}::ML_DELETE_BATCH_SIZES",
+        described_class::ML_DELETE_BATCH_SIZES.transform_values { batch_size })
+      create_ml_records(project, candidate_count: 3)
+      expected_statements = ml_row_counts(project).transform_values { |count| (count / batch_size) + 1 }
+      expect(expected_statements.values.max).to be > 2
+
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      expect(ml_delete_statement_counts(recorder)).to eq(expected_statements)
+    end
+
+    it 'keeps deleting a table after a short batch while rows of the project remain' do
+      batch_size = 2
+      stub_const("#{described_class}::ML_DELETE_BATCH_SIZES",
+        described_class::ML_DELETE_BATCH_SIZES.transform_values { batch_size })
+      create_ml_records(project, candidate_count: 3)
+      # The first ml_candidates statement deletes one row less than the batch size, as when another
+      # transaction deletes a row the LIMIT subquery selected.
+      allow(::Ml::Candidate).to receive(:where).and_wrap_original do |where, *args|
+        where.call(*args).tap do |scope|
+          allow(scope).to receive(:limit).and_return(scope.limit(batch_size - 1), scope.limit(batch_size))
+        end
+      end
+
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      expect(ml_delete_statement_counts(recorder)['ml_candidates']).to eq(3)
+      expect(ml_row_counts(project).values).to all(eq(0))
+    end
+
+    it 'issues the same number of ML statements regardless of the number of rows within a batch' do
+      control_project = create(:project, namespace: user.namespace)
+      create_ml_records(control_project, candidate_count: 1)
+      create_ml_records(project, candidate_count: 4)
+
+      control = ActiveRecord::QueryRecorder.new { destroy_project(control_project, user, {}) }
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      expect(ml_statement_count(recorder)).to eq(ml_statement_count(control))
+      expect(ml_delete_statement_counts(recorder).values).to all(eq(1))
+    end
+
+    it 'runs only the two existence checks for a project without ML rows' do
+      allow(Gitlab::AppLogger).to receive(:info)
+      expect(Gitlab::AppLogger).not_to receive(:info).with(hash_including(message: 'Deleting ML records completed'))
+
+      recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+      expect(ml_statement_count(recorder)).to eq(2)
+      expect(ml_delete_statement_counts(recorder).values).to all(eq(0))
+    end
+
+    def create_ml_records(project, candidate_count:)
+      experiment = create(:ml_experiments, :with_metadata, project: project)
+      candidates = create_list(:ml_candidates, candidate_count, :with_metrics_and_params, :with_metadata,
+        experiment: experiment, project: project)
+      candidates.each { |candidate| create(:ml_candidate_latest_metrics, metric: candidate.metrics.first) }
+      model = create(:ml_models, :with_metadata, project: project)
+      model_version = create(:ml_model_versions, model: model, project: project)
+      create(:ml_model_version_metadata, model_version: model_version, project: project)
+    end
+
+    def ml_row_counts(project)
+      described_class::ML_DELETE_BATCH_SIZES.each_key.to_h do |model|
+        [model.table_name, model.where(project_id: project.id).count]
+      end
+    end
+
+    def ml_delete_statement_counts(recorder)
+      described_class::ML_DELETE_BATCH_SIZES.each_key.to_h do |model|
+        [model.table_name, recorder.log.count { |sql| sql.start_with?(%(DELETE FROM "#{model.table_name}")) }]
+      end
+    end
+
+    def ml_statement_count(recorder)
+      recorder.log.count { |sql| sql.include?('"ml_') }
     end
   end
 
@@ -350,7 +564,7 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
 
   context 'with running pipelines' do
     let!(:pipelines)               { create_list(:ci_pipeline, 3, :running, project: project) }
-    let(:destroy_pipeline_service) { double('DestroyPipelineService', unsafe_execute: nil) }
+    let(:destroy_pipeline_service) { instance_double(::Ci::DestroyPipelineService, unsafe_execute: nil) }
 
     it 'bulks-fails with AbortPipelineService and then executes DestroyPipelineService for each pipelines' do
       allow(::Ci::DestroyPipelineService).to receive(:new).and_return(destroy_pipeline_service)
@@ -638,6 +852,22 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
       end
     end
 
+    context 'when the container registry cannot be reached' do
+      before do
+        # allow_any_instance_of is used here because the root repository is built ad hoc and not exposed
+        allow_any_instance_of(ContainerRepository)
+          .to receive(:has_tags?).and_raise(Faraday::ConnectionFailed, 'Connection refused')
+      end
+
+      it 'fails with an actionable error and does not delete the project', :aggregate_failures do
+        expect(destroy_project(project, user)).to be false
+
+        expect(project.reload.pending_delete).to be(false)
+        expect(project.deletion_error).to include(Gitlab.config.registry.api_url)
+        expect(project.deletion_error).to include('disable the integration')
+      end
+    end
+
     describe 'tag protection rules handling' do
       let_it_be_with_refind(:project) { create(:project, :repository, namespace: user.namespace) }
 
@@ -769,11 +999,26 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
       # 3. Design repository
 
       it 'Repositories::DestroyService is called for existing repos' do
+        DesignManagement.repository_for(project)
+
         expect_next_instances_of(::Repositories::DestroyService, 3) do |instance|
           expect(instance).to receive(:execute).and_return(status: :success)
         end
 
         trash_project_repositories!
+      end
+
+      context 'when design_management_repository does not exist' do
+        it 'skips design repository removal and does not create a record', :aggregate_failures do
+          expect(project.design_management_repository).to be_nil
+
+          expect_next_instances_of(::Repositories::DestroyService, 2) do |instance|
+            expect(instance).to receive(:execute).and_return(status: :success)
+          end
+
+          expect { trash_project_repositories! }.not_to change { DesignManagement::Repository.count }
+          expect(project.reload.design_management_repository).to be_nil
+        end
       end
 
       context 'when the removal has errors' do
@@ -782,7 +1027,7 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
         let(:mock_error) { instance_double(::Repositories::DestroyService, execute: { message: 'foo', status: :error }) }
         let(:project_repository) { project.repository }
         let(:wiki_repository) { project.wiki.repository }
-        let(:design_repository) { project.design_repository }
+        let(:design_repository) { DesignManagement.repository_for(project) }
 
         where(:repo, :message) do
           ref(:project_repository) | 'Failed to remove project repository. Please try again or contact administrator.'
@@ -814,9 +1059,16 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
     end
 
     it 'removes design repository' do
-      project.design_repository.create_if_not_exists
+      DesignManagement.repository_for(project).create_if_not_exists
 
-      expect { destroy_project(project, user, {}) }.to change { project.design_repository.exists? }.from(true).to(false)
+      expect { destroy_project(project, user, {}) }.to change { DesignManagement.repository_for(project).exists? }.from(true).to(false)
+    end
+
+    it 'does not create a design repository record when none exists' do
+      expect(project.design_management_repository).to be_nil
+      expect(project).not_to receive(:create_design_management_repository)
+
+      destroy_project(project, user, {})
     end
   end
 
@@ -1003,7 +1255,7 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
       let!(:pipeline_artifact) { create(:ci_pipeline_artifact, pipeline: pipeline) }
 
       before do
-        destroy_pipeline_double = instance_double('::Ci::DestroyPipelineService')
+        destroy_pipeline_double = instance_double(::Ci::DestroyPipelineService)
 
         allow(::Ci::DestroyPipelineService)
           .to receive(:new)
@@ -1190,6 +1442,169 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
     end
   end
 
+  describe '#delete_label_links' do
+    let(:service) { described_class.new(project, user, {}) }
+    let(:label) { create(:label, project: project) }
+    let(:issue) { create(:issue, project: project) }
+    let(:merge_request) { create(:merge_request, source_project: project) }
+    let(:issue_link) { create(:label_link, label: label, target: issue) }
+    let(:merge_request_link) { create(:label_link, label: label, target: merge_request) }
+
+    context 'when there are no label links' do
+      it 'does not delete anything and logs zero count' do
+        expect(Gitlab::AppLogger).to receive(:info).with(
+          class: described_class.name,
+          project_id: project.id,
+          message: 'Deleting label links completed',
+          deleted_label_link_count: 0
+        )
+
+        expect { service.send(:delete_label_links) }.not_to change { LabelLink.count }
+      end
+    end
+
+    context 'when project labels have label links' do
+      let!(:group_label_link) { create(:label_link, label: create(:group_label), target: issue) }
+      let!(:other_project_link) { create(:label_link) }
+
+      before do
+        issue_link
+        merge_request_link
+      end
+
+      it 'deletes label links of project labels only and logs the count' do
+        expect(Gitlab::AppLogger).to receive(:info).with(
+          class: described_class.name,
+          project_id: project.id,
+          message: 'Deleting label links completed',
+          deleted_label_link_count: 2
+        )
+
+        expect { service.send(:delete_label_links) }
+          .to change { LabelLink.where(label: label).count }.from(2).to(0)
+
+        expect(LabelLink.where(id: [group_label_link.id, other_project_link.id]).count).to eq(2)
+      end
+
+      context 'when a label has more label links than the label links batch size' do
+        before do
+          stub_const("#{described_class}::LABEL_LINKS_BATCH_SIZE", 1)
+        end
+
+        it 'deletes the label links in batches of the label links batch size and logs the total count' do
+          expect(Gitlab::AppLogger).to receive(:info).with(
+            class: described_class.name,
+            project_id: project.id,
+            message: 'Deleting label links completed',
+            deleted_label_link_count: 2
+          )
+
+          recorder = ActiveRecord::QueryRecorder.new { service.send(:delete_label_links) }
+
+          expect(LabelLink.where(label: project.labels)).to be_empty
+          expect(recorder.log.count { |query| query.include?('DELETE FROM "label_links"') }).to eq(2)
+        end
+      end
+
+      context 'when the project has more labels than the label batch size' do
+        let(:other_label) { create(:label, project: project) }
+
+        before do
+          stub_const("#{described_class}::BATCH_SIZE", 1)
+          create(:label_link, label: other_label, target: issue)
+        end
+
+        it 'deletes the label links of every label batch and logs the total count' do
+          expect(Gitlab::AppLogger).to receive(:info).with(
+            class: described_class.name,
+            project_id: project.id,
+            message: 'Deleting label links completed',
+            deleted_label_link_count: 3
+          )
+
+          recorder = ActiveRecord::QueryRecorder.new { service.send(:delete_label_links) }
+
+          label_id_plucks = recorder.log.grep(%r{\ASELECT "labels"."id" FROM "labels" WHERE .*"labels"."id" >= \d+( AND "labels"."id" < \d+)? /\*})
+
+          expect(LabelLink.where(label: [label, other_label])).to be_empty
+          expect(label_id_plucks.size).to eq(2)
+        end
+      end
+
+      context 'when a project label link has a namespace other than the project namespace' do
+        let!(:foreign_namespace_link) do
+          create(:label_link, label: label, target: create(:issue, project: project)).tap do |link|
+            link.update_column(:namespace_id, create(:group).id)
+          end
+        end
+
+        it 'leaves the link for the label destroy to remove' do
+          service.send(:delete_label_links)
+
+          expect(LabelLink.where(label: label)).to contain_exactly(foreign_namespace_link)
+        end
+
+        it 'removes the link when destroying the project' do
+          destroy_project(project, user, {})
+
+          expect(LabelLink.exists?(foreign_namespace_link.id)).to be(false)
+        end
+      end
+
+      context 'when the project shares a group with other projects' do
+        let_it_be(:group) { create(:group) }
+        let_it_be(:sibling_project) { create(:project, group: group) }
+        let_it_be(:sibling_issue) { create(:issue, project: sibling_project) }
+
+        let!(:project) { create(:project, :repository, group: group) }
+        let!(:sibling_links) do
+          [
+            create(:label_link, label: create(:label, project: sibling_project), target: sibling_issue),
+            create(:label_link, label: create(:group_label, group: group), target: sibling_issue),
+            create(:label_link, label: label, target: sibling_issue)
+          ]
+        end
+
+        it 'deletes only the label links in the project namespace' do
+          expect(sibling_links.map(&:namespace_id)).to all(eq(sibling_project.project_namespace_id))
+
+          expect { service.send(:delete_label_links) }
+            .to change { LabelLink.where(label: label).count }.from(3).to(1)
+
+          expect(LabelLink.where(id: [issue_link, merge_request_link])).to be_empty
+          expect(LabelLink.where(id: sibling_links)).to match_array(sibling_links)
+        end
+      end
+
+      it 'deletes label links in batches when destroying the project' do
+        create(:label_link, label: label, target: create(:issue, project: project))
+
+        recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+        expect(LabelLink.where(label_id: label.id)).to be_empty
+        expect(recorder.log).to include(
+          a_string_matching(
+            /\ADELETE FROM "label_links" WHERE "label_links"."namespace_id" = #{project.project_namespace_id} AND "label_links"."label_id" = #{label.id} AND "label_links"."id" >= \d+/
+          )
+        )
+        expect(recorder.log).not_to include(a_string_including('DELETE FROM "label_links" WHERE "label_links"."id" ='))
+      end
+
+      context 'when the batch_delete_label_links_on_project_destroy flag is disabled' do
+        before do
+          stub_feature_flags(batch_delete_label_links_on_project_destroy: false)
+        end
+
+        it 'leaves the label links to the label destroy' do
+          recorder = ActiveRecord::QueryRecorder.new { destroy_project(project, user, {}) }
+
+          expect(LabelLink.where(label_id: label.id)).to be_empty
+          expect(recorder.log).not_to include(a_string_matching(/\ADELETE FROM "label_links" WHERE "label_links"."namespace_id" =/))
+        end
+      end
+    end
+  end
+
   context 'deleting a project with lfs_objects_projects' do
     let!(:lfs_objects_projects) { create_list(:lfs_objects_project, 2, project: project) }
 
@@ -1239,6 +1654,7 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
     let(:service) { described_class.new(project, user) }
 
     context 'when there are no orphaned job artifacts' do
+      let(:project) { build_stubbed(:project) }
       let(:no_job_artifacts) { Ci::JobArtifact.none }
 
       before do
@@ -1325,6 +1741,120 @@ RSpec.describe Projects::DestroyService, :aggregate_failures, :event_store_publi
           .not_to receive(:perform_async)
 
         service.send(:destroy_relation_export_uploads!)
+      end
+    end
+  end
+
+  describe '#track_destroy_failure' do
+    let(:service) { described_class.new(project, user) }
+
+    before do
+      stub_container_registry_config(enabled: false)
+      allow(project).to receive(:destroy!).and_raise(described_class::DestroyError, 'something broke')
+      allow(Gitlab::ErrorTracking).to receive(:track_exception).and_call_original
+    end
+
+    context 'when the project was destroyed but a later step failed' do
+      before do
+        allow(project).to receive(:destroy!) do
+          allow(project).to receive(:destroyed?).and_return(true)
+          raise described_class::DestroyError, 'after_commit hook broke'
+        end
+      end
+
+      it 'still reports the failure to Sentry' do
+        service.execute
+
+        expect(Gitlab::ErrorTracking).to have_received(:track_exception).once.with(
+          an_object_having_attributes(message: a_string_including('after_commit hook broke')),
+          hash_including(project_id: project.id)
+        )
+      end
+    end
+
+    context 'when deletion_attempt_count is below MAX_DESTROY_ATTEMPTS' do
+      before do
+        ns_details = project.project_namespace.namespace_details
+        ns_details.update!(
+          state_metadata: ns_details.state_metadata.merge(
+            'deletion_attempt_count' => described_class::MAX_DESTROY_ATTEMPTS - 2
+          )
+        )
+      end
+
+      it 'reports the per-failure error to Sentry but does not escalate with DeletionStuckError' do
+        service.execute
+
+        expect(Gitlab::ErrorTracking).to have_received(:track_exception).once.with(
+          an_object_having_attributes(message: a_string_including('something broke')),
+          hash_including(project_id: project.id, deletion_attempt_count: described_class::MAX_DESTROY_ATTEMPTS - 1)
+        )
+        expect(Gitlab::ErrorTracking).not_to have_received(:track_exception).with(
+          an_instance_of(described_class::DeletionStuckError), anything
+        )
+      end
+    end
+
+    context 'when deletion_attempt_count reaches MAX_DESTROY_ATTEMPTS' do
+      before do
+        ns_details = project.project_namespace.namespace_details
+        ns_details.update!(
+          state_metadata: ns_details.state_metadata.merge(
+            'deletion_attempt_count' => described_class::MAX_DESTROY_ATTEMPTS - 1
+          )
+        )
+      end
+
+      context 'when the previous failure is recent (inside STUCK_FAILURE_WINDOW)' do
+        before do
+          ns_details = project.project_namespace.namespace_details
+          ns_details.update!(
+            state_metadata: ns_details.state_metadata.merge(
+              'deletion_last_failed_at' => 1.hour.ago.iso8601
+            )
+          )
+        end
+
+        it 'reports the per-failure error but does not escalate with DeletionStuckError' do
+          service.execute
+
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception).once.with(
+            an_object_having_attributes(message: a_string_including('something broke')),
+            hash_including(project_id: project.id, deletion_attempt_count: described_class::MAX_DESTROY_ATTEMPTS)
+          )
+          expect(Gitlab::ErrorTracking).not_to have_received(:track_exception).with(
+            an_instance_of(described_class::DeletionStuckError), anything
+          )
+        end
+      end
+
+      context 'when the previous failure is older than STUCK_FAILURE_WINDOW' do
+        before do
+          ns_details = project.project_namespace.namespace_details
+          ns_details.update!(
+            state_metadata: ns_details.state_metadata.merge(
+              'deletion_last_failed_at' => 13.hours.ago.iso8601
+            )
+          )
+        end
+
+        it 'reports the per-failure error and escalates with DeletionStuckError' do
+          service.execute
+
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(
+            an_object_having_attributes(message: 'something broke'),
+            hash_including(project_id: project.id, deletion_attempt_count: described_class::MAX_DESTROY_ATTEMPTS)
+          )
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(
+            an_instance_of(described_class::DeletionStuckError).and(having_attributes(
+              message: 'Project stuck in deletion: something broke'
+            )),
+            hash_including(
+              project_id: project.id,
+              deletion_attempt_count: described_class::MAX_DESTROY_ATTEMPTS
+            )
+          )
+        end
       end
     end
   end

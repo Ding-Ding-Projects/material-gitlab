@@ -6,6 +6,8 @@ module EE
       module Base
         extend ActiveSupport::Concern
 
+        SSH_CERTIFICATE_AUDIT_VALUE_LIMIT = 255
+
         prepended do
           helpers do
             extend ::Gitlab::Utils::Override
@@ -32,10 +34,20 @@ module EE
               end
             end
 
+            override :audit_two_factor_recovery_codes_regenerated
+            def audit_two_factor_recovery_codes_regenerated(user)
+              ::Users::TwoFactorRecoveryCodesAuditor.new(user, source: :ssh).execute
+            end
+
             override :two_factor_manual_otp_check
             def two_factor_manual_otp_check
-              return { success: false, message: 'Feature is not available' } unless ::License.feature_available?(:git_two_factor_enforcement)
-              return { success: false, message: 'Feature flag is disabled' } unless ::Feature.enabled?(:two_factor_for_cli)
+              unless ::License.feature_available?(:git_two_factor_enforcement)
+                return { success: false, message: 'Feature is not available' }
+              end
+
+              unless ::Feature.enabled?(:two_factor_for_cli)
+                return { success: false, message: 'Feature flag is disabled' }
+              end
 
               actor.update_last_used_at!
               user = actor.user
@@ -44,11 +56,15 @@ module EE
 
               return { success: false, message: error_message } if error_message
 
-              return { success: false, message: 'Deploy keys cannot be used for Two Factor' } if actor.key.is_a?(DeployKey)
+              if actor.key.is_a?(DeployKey)
+                return { success: false, message: 'Deploy keys cannot be used for Two Factor' }
+              end
 
-              return { success: false, message: 'Two-factor authentication is not enabled for this user' } unless user.two_factor_enabled?
+              unless user.two_factor_enabled?
+                return { success: false, message: 'Two-factor authentication is not enabled for this user' }
+              end
 
-              return { success: false, message: 'Your account is locked' } unless user.can?(:log_in)
+              return { success: false, message: 'Your account is locked' } unless Ability.allowed?(user, :log_in)
 
               otp_validation_result = ::Users::ValidateManualOtpService.new(user).execute(params.fetch(:otp_attempt))
 
@@ -70,8 +86,13 @@ module EE
 
             override :two_factor_push_otp_check
             def two_factor_push_otp_check
-              return { success: false, message: 'Feature is not available' } unless ::License.feature_available?(:git_two_factor_enforcement)
-              return { success: false, message: 'Feature flag is disabled' } unless ::Feature.enabled?(:two_factor_for_cli)
+              unless ::License.feature_available?(:git_two_factor_enforcement)
+                return { success: false, message: 'Feature is not available' }
+              end
+
+              unless ::Feature.enabled?(:two_factor_for_cli)
+                return { success: false, message: 'Feature flag is disabled' }
+              end
 
               actor.update_last_used_at!
               user = actor.user
@@ -80,9 +101,13 @@ module EE
 
               return { success: false, message: error_message } if error_message
 
-              return { success: false, message: 'Deploy keys cannot be used for Two Factor' } if actor.key.is_a?(DeployKey)
+              if actor.key.is_a?(DeployKey)
+                return { success: false, message: 'Deploy keys cannot be used for Two Factor' }
+              end
 
-              return { success: false, message: 'Two-factor authentication is not enabled for this user' } unless user.two_factor_enabled?
+              unless user.two_factor_enabled?
+                return { success: false, message: 'Two-factor authentication is not enabled for this user' }
+              end
 
               otp_validation_result = ::Users::ValidatePushOtpService.new(user).execute
 
@@ -101,24 +126,40 @@ module EE
               access_checker = access_checker_for(actor, params[:protocol])
               access_checker.geo_custom_ssh_action
             end
-          end
 
-          namespace 'internal' do
-            route_setting :authorization, skip_granular_token_authorization: :gitlab_shell_token_auth
-            get '/authorized_certs', feature_category: :source_code_management, urgency: :high do
-              response = ::Groups::SshCertificates::FindService.new(params[:key], params[:user_identifier]).execute
+            override :group_ssh_certificate_response
+            def group_ssh_certificate_response
+              ::Groups::SshCertificates::FindService
+                .new(params[:key], params[:user_identifier]).execute
+            end
 
-              render_api_error!(response.message, response.reason) if response.error?
+            override :audit_ssh_certificate_authentication_failure
+            def audit_ssh_certificate_authentication_failure(reason)
+              return unless ::Feature.enabled?(:ssh_certificate_authentication_rate_limit, :instance)
+              return if ::Gitlab::Database.read_only?
 
-              group, user = response.payload.values_at(:group, :user)
+              identity = bounded_audit_value(params[:user_identifier])
 
-              status 200
+              ::Gitlab::Database::QueryAnalyzers::PreventWritesOnGet.allow_write_on_get(
+                url: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/650021'
+              ) do
+                ::Authn::UnauthenticatedSecurityEventAuditor.new(
+                  identity,
+                  'SSH_CERTIFICATE',
+                  event_name: 'ssh_certificate_authentication_failed',
+                  message: 'Failed to authenticate with SSH certificate',
+                  additional_details: {
+                    ca_fingerprint: bounded_audit_value(params[:key]),
+                    certificate_identity: identity,
+                    reason: reason.to_s
+                  },
+                  ip_address: ssh_client_ip
+                ).execute
+              end
+            end
 
-              {
-                success: true,
-                namespace: group.full_path,
-                username: user.username
-              }
+            def bounded_audit_value(value)
+              value.presence&.truncate(SSH_CERTIFICATE_AUDIT_VALUE_LIMIT) if value.is_a?(String)
             end
           end
         end

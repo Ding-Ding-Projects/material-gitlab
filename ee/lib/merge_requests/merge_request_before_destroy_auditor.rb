@@ -37,11 +37,7 @@ module MergeRequests
       labels = merge_request.labels.pluck_titles.to_sentence
       approvers = merge_request.approved_by_user_ids.to_sentence
       merged_by_id = merge_request.metrics&.merged_by_id
-      committer_ids = if Feature.enabled?(:destroy_mr_audit_use_committer_ids_from_diff, merge_request.project)
-                        merge_request.committer_user_ids_from_diff.to_sentence
-                      else
-                        merge_request.commits.committer_user_ids.to_sentence
-                      end
+      committer_ids = merge_request.committer_user_ids_from_diff.to_sentence
 
       message = "Removed MergeRequest(#{merge_request.title} with IID: #{merge_request.iid} " \
         "and ID: #{merge_request.id})"

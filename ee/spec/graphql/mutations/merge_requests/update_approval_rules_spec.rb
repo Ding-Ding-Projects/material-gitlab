@@ -18,10 +18,10 @@ RSpec.describe Mutations::MergeRequests::UpdateApprovalRule, feature_category: :
     let(:name) { "test-rule" }
     let(:group_ids) { [] }
     let(:user_ids) { [] }
-    let(:mutated_approval_rule) { subject[:approval_merge_request_rule] }
+    let(:mutated_approval_rule) { mutation_result[:approval_merge_request_rule] }
     let(:remove_hidden_groups) { false }
 
-    subject do
+    subject(:mutation_result) do
       mutation.resolve(project_path: merge_request.project.full_path,
         iid: merge_request.iid,
         approvals_required: approvals_required,
@@ -115,7 +115,7 @@ RSpec.describe Mutations::MergeRequests::UpdateApprovalRule, feature_category: :
       end
 
       it 'receives unauthorized status' do
-        expect { subject }.to raise_error(::Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { mutation_result }.to raise_error(::Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

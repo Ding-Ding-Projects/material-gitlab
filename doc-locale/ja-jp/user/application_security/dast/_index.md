@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 動的アプリケーションセキュリティテスト
 description: 自動ペネトレーションテスト、脆弱性検出、Webアプリケーションスキャン、セキュリティ評価、CI/CDインテグレーション。
 ---

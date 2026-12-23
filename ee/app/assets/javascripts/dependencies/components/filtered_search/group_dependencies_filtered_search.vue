@@ -1,10 +1,10 @@
 <script>
-import { __ } from '~/locale';
+import { __, s__ } from '~/locale';
 import {
   OPERATORS_IS,
   OPERATORS_IS_NOT,
 } from '~/vue_shared/components/filtered_search_bar/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
 import MalwareToken from 'ee/security_dashboard/components/shared/filtered_search/tokens/malware_token.vue';
 import LicenseToken from './tokens/license_token.vue';
 import ProjectToken from './tokens/project_token.vue';
@@ -13,10 +13,11 @@ import VersionToken from './tokens/version_token.vue';
 import DependenciesFilteredSearch from './dependencies_filtered_search.vue';
 
 export default {
+  name: 'GroupDependenciesFilteredSearch',
   components: {
     DependenciesFilteredSearch,
   },
-  mixins: [glFeatureFlagsMixin()],
+  mixins: [glAbilitiesMixin()],
   computed: {
     tokens() {
       const tokens = [
@@ -54,10 +55,10 @@ export default {
         },
       ];
 
-      if (this.glFeatures.maliciousPackageDetection) {
+      if (this.glAbilities.readAdvancedDependencyManagement) {
         tokens.push({
           type: 'malware',
-          title: MalwareToken.i18n.label,
+          title: s__('SecurityReports|Malware'),
           multiSelect: false,
           unique: true,
           token: MalwareToken,

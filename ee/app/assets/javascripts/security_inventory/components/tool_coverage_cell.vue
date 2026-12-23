@@ -4,6 +4,7 @@ import GroupToolCoverageIndicator from './group_tool_coverage_indicator.vue';
 import ProjectToolCoverageIndicator from './project_tool_coverage_indicator.vue';
 
 export default {
+  name: 'ToolCoverageCell',
   components: {
     GroupToolCoverageIndicator,
     ProjectToolCoverageIndicator,

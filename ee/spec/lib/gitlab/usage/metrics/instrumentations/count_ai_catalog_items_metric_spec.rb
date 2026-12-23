@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetric, feature_category: :workflow_catalog do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetric, feature_category: :ai_catalog_curation do
   let_it_be(:organization) { create(:organization) }
   let_it_be(:user) { create(:user) }
 
@@ -10,6 +10,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetr
     [
       create(:ai_catalog_agent, :public, organization: organization),
       create(:ai_catalog_agent, :private, organization: organization),
+      create(:ai_catalog_agent, :restricted, organization: organization),
       create(:ai_catalog_agent, :private, created_at: 2.months.ago, organization: organization)
     ]
   end
@@ -18,6 +19,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetr
     [
       create(:ai_catalog_flow, :public, organization: organization),
       create(:ai_catalog_flow, :private, organization: organization),
+      create(:ai_catalog_flow, :restricted, organization: organization),
       create(:ai_catalog_flow, :public, created_at: 2.months.ago, organization: organization)
     ]
   end
@@ -25,9 +27,13 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetr
   let_it_be(:agent_type) { Ai::Catalog::Item.item_types["agent"] }
   let_it_be(:flow_type) { Ai::Catalog::Item.item_types["flow"] }
 
+  let_it_be(:private_visibility) { Ai::Catalog::Item.visibilities["private"] }
+  let_it_be(:restricted_visibility) { Ai::Catalog::Item.visibilities["restricted"] }
+  let_it_be(:public_visibility) { Ai::Catalog::Item.visibilities["public"] }
+
   context 'with no options' do
     context 'with all time frame' do
-      let(:expected_value) { 6 }
+      let(:expected_value) { 8 }
       let(:expected_query) do
         "SELECT COUNT(\"ai_catalog_items\".\"id\") FROM \"ai_catalog_items\""
       end
@@ -45,7 +51,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetr
 
   context 'with item_type agent' do
     context 'with all time frame' do
-      let(:expected_value) { 3 }
+      let(:expected_value) { 4 }
       let(:expected_query) do
         "SELECT COUNT(\"ai_catalog_items\".\"id\") FROM \"ai_catalog_items\" " \
           "WHERE \"ai_catalog_items\".\"item_type\" = #{agent_type}"
@@ -60,7 +66,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetr
         let(:expected_query) do
           "SELECT COUNT(\"ai_catalog_items\".\"id\") FROM \"ai_catalog_items\" " \
             "WHERE \"ai_catalog_items\".\"item_type\" = #{agent_type} " \
-            "AND \"ai_catalog_items\".\"visibility\" = 2"
+            "AND \"ai_catalog_items\".\"visibility\" = #{public_visibility}"
         end
 
         it_behaves_like 'a correct instrumented metric value and query',
@@ -73,19 +79,32 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetr
         let(:expected_query) do
           "SELECT COUNT(\"ai_catalog_items\".\"id\") FROM \"ai_catalog_items\" " \
             "WHERE \"ai_catalog_items\".\"item_type\" = #{agent_type} " \
-            "AND \"ai_catalog_items\".\"visibility\" = 0"
+            "AND \"ai_catalog_items\".\"visibility\" = #{private_visibility}"
         end
 
         it_behaves_like 'a correct instrumented metric value and query',
           time_frame: 'all',
           options: { visibility: 'private', item_type: 'agent' }
       end
+
+      context 'with restricted visibility' do
+        let(:expected_value) { 1 }
+        let(:expected_query) do
+          "SELECT COUNT(\"ai_catalog_items\".\"id\") FROM \"ai_catalog_items\" " \
+            "WHERE \"ai_catalog_items\".\"item_type\" = #{agent_type} " \
+            "AND \"ai_catalog_items\".\"visibility\" = #{restricted_visibility}"
+        end
+
+        it_behaves_like 'a correct instrumented metric value and query',
+          time_frame: 'all',
+          options: { visibility: 'restricted', item_type: 'agent' }
+      end
     end
   end
 
   context 'with item_type flow' do
     context 'with all time frame' do
-      let(:expected_value) { 3 }
+      let(:expected_value) { 4 }
       let(:expected_query) do
         "SELECT COUNT(\"ai_catalog_items\".\"id\") FROM \"ai_catalog_items\" " \
           "WHERE \"ai_catalog_items\".\"item_type\" = #{flow_type}"
@@ -100,7 +119,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetr
         let(:expected_query) do
           "SELECT COUNT(\"ai_catalog_items\".\"id\") FROM \"ai_catalog_items\" " \
             "WHERE \"ai_catalog_items\".\"item_type\" = #{flow_type} " \
-            "AND \"ai_catalog_items\".\"visibility\" = 2"
+            "AND \"ai_catalog_items\".\"visibility\" = #{public_visibility}"
         end
 
         it_behaves_like 'a correct instrumented metric value and query',
@@ -113,12 +132,25 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiCatalogItemsMetr
         let(:expected_query) do
           "SELECT COUNT(\"ai_catalog_items\".\"id\") FROM \"ai_catalog_items\" " \
             "WHERE \"ai_catalog_items\".\"item_type\" = #{flow_type} " \
-            "AND \"ai_catalog_items\".\"visibility\" = 0"
+            "AND \"ai_catalog_items\".\"visibility\" = #{private_visibility}"
         end
 
         it_behaves_like 'a correct instrumented metric value and query',
           time_frame: 'all',
           options: { visibility: 'private', item_type: 'flow' }
+      end
+
+      context 'with restricted visibility' do
+        let(:expected_value) { 1 }
+        let(:expected_query) do
+          "SELECT COUNT(\"ai_catalog_items\".\"id\") FROM \"ai_catalog_items\" " \
+            "WHERE \"ai_catalog_items\".\"item_type\" = #{flow_type} " \
+            "AND \"ai_catalog_items\".\"visibility\" = #{restricted_visibility}"
+        end
+
+        it_behaves_like 'a correct instrumented metric value and query',
+          time_frame: 'all',
+          options: { visibility: 'restricted', item_type: 'flow' }
       end
     end
   end

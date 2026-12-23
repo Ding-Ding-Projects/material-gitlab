@@ -5,8 +5,6 @@ module Gitlab
     class Config
       module Yaml
         class Loader
-          include Gitlab::Utils::StrongMemoize
-
           AVAILABLE_TAGS = [Config::Yaml::Tags::Reference].freeze
           MAX_DOCUMENTS = 2
 
@@ -53,6 +51,7 @@ module Gitlab
               content,
               max_documents: MAX_DOCUMENTS,
               additional_permitted_classes: AVAILABLE_TAGS,
+              allowed_leading_directives: ['%YAML 1.1'],
               reject_empty: true,
               filename: filename
             ).load!

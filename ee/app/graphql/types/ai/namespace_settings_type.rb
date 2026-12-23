@@ -23,11 +23,57 @@ module Types
         scopes: [:api, :read_api, :ai_workflows],
         description: 'Level of prompt injection protection for the namespace.'
 
+      field :duo_project_memory_enabled, # rubocop:disable GraphQL/ExtractType -- same as other Duo settings
+        GraphQL::Types::Boolean,
+        null: false,
+        scopes: [:api, :read_api, :ai_workflows],
+        experiment: { milestone: '19.8' },
+        feature_category: :duo_agent_platform,
+        description: 'Indicates whether project memory is allowed for the namespace.'
+
+      field :web_search_enabled,
+        GraphQL::Types::Boolean,
+        null: false,
+        scopes: [:api, :read_api, :ai_workflows],
+        description: 'Indicates whether web search is allowed in GitLab Duo Chat for the namespace.'
+
+      field :file_attachments_allowed,
+        GraphQL::Types::Boolean,
+        null: false,
+        scopes: [:api, :read_api, :ai_workflows],
+        experiment: { milestone: '19.8' },
+        feature_category: :web_chat,
+        description: 'Indicates whether the current user can attach files in GitLab Duo Chat in the namespace. ' \
+          'The same answer as `fileAttachmentsAllowed` of a session there, available before one exists. ' \
+          'Returns `false` when the `dap_web_chat_file_attachments` feature flag is disabled. ' \
+          'On GitLab.com, the top-level group setting decides. On GitLab Self-Managed and GitLab Dedicated, ' \
+          'the instance setting decides.'
+
       field :ai_catalog_restricted_to_group_hierarchy,
         GraphQL::Types::Boolean,
         null: false,
         scopes: [:api, :read_api, :ai_workflows],
         description: "Indicates whether the AI Catalog is restricted to items within the top-level group's hierarchy."
+
+      field :external_agent_audit_event_content_enabled,
+        GraphQL::Types::Boolean,
+        null: false,
+        scopes: [:api, :read_api, :ai_workflows],
+        description: 'Indicates whether AI audit events from external agent sessions that glab uploads ' \
+          'keep content. When false, they keep metadata only. Set on the top-level group, which ' \
+          'applies it to all its subgroups and projects.'
+
+      def file_attachments_allowed
+        ::Ai::FileAttachments.allowed?(object.namespace, user: current_user)
+      end
+
+      def duo_project_memory_enabled
+        object.namespace.root_ancestor.ai_settings.duo_project_memory_enabled
+      end
+
+      def external_agent_audit_event_content_enabled
+        object.namespace.root_ancestor.external_agent_audit_event_content_enabled
+      end
     end
   end
 end

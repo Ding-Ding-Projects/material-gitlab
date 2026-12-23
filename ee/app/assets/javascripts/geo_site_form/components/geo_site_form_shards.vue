@@ -8,9 +8,7 @@ const mapItemToListboxFormat = (item) => ({ ...item, text: item.label });
 export default {
   name: 'GeoSiteFormShards',
   i18n: {
-    noSelectedDropdownTitle: s__('Geo|Select shards to replicate'),
     withSelectedDropdownTitle: (len) => n__('Geo|%d shard selected', 'Geo|%d shards selected', len),
-    nothingFound: s__('Geo|Nothing found…'),
   },
   components: {
     GlCollapsibleListbox,
@@ -32,7 +30,7 @@ export default {
     },
     dropdownTitle() {
       if (this.selectedShards.length === 0) {
-        return this.$options.i18n.noSelectedDropdownTitle;
+        return s__('Geo|Select shards to replicate');
       }
 
       return this.$options.i18n.withSelectedDropdownTitle(this.selectedShards.length);
@@ -51,7 +49,7 @@ export default {
     :items="dropdownItems"
     :toggle-text="dropdownTitle"
     :selected="selectedShards"
-    :no-results-text="$options.i18n.nothingFound"
+    :no-results-text="s__('Geo|Nothing found…')"
     multiple
     fluid-width
     @select="onItemSelect"

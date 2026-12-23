@@ -6,7 +6,7 @@ module Geo
     # resolution strategy.
     #
     # Dry run by default (the rake task only acts when DRY_RUN=false). The same flag gates
-    # the destructive strategies (remove_duplicate_registries, delete_orphaned_uploads); the
+    # the destructive strategies (for example delete_orphaned_uploads); the
     # count and sample shown by the caller are the operator's safety check before a real
     # run. The actual detection and mutation live in the per-strategy Geo::Tools::Resolutions
     # object; this service just orchestrates the site guard and the dry-run gate.
@@ -39,7 +39,7 @@ module Geo
       # plain integer so callers can still do arithmetic on it.
       def dry_run_response(count, label)
         ServiceResponse.success(
-          message: "Dry run: #{label} records would be affected. Re-run with DRY_RUN=false to resolve.",
+          message: known_error.resolution.dry_run_message(label),
           payload: { count: count, dry_run: true }
         )
       end

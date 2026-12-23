@@ -6,6 +6,8 @@ module Types
     graphql_name 'EpicDescendantCount'
     description 'Counts of descendent epics'
 
+    authorize_granular_token parent_authorizes: :read_epic
+
     field :closed_epics, GraphQL::Types::Int, null: true, description: 'Number of closed child epics.'
     field :closed_issues, GraphQL::Types::Int, null: true, description: 'Number of closed epic issues.'
     field :opened_epics, GraphQL::Types::Int, null: true, description: 'Number of opened child epics.'

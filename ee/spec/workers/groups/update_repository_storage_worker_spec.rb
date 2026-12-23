@@ -12,4 +12,14 @@ RSpec.describe Groups::UpdateRepositoryStorageWorker, feature_category: :gitaly 
     let(:service_klass) { Groups::UpdateRepositoryStorageService }
     let(:repository_storage_move_klass) { Groups::RepositoryStorageMove }
   end
+
+  describe '#perform' do
+    context 'when the repository storage move does not exist' do
+      it 'does not raise an error and does not call the update repository storage service' do
+        expect(Groups::UpdateRepositoryStorageService).not_to receive(:new)
+
+        expect { described_class.new.perform(non_existing_record_id) }.not_to raise_error
+      end
+    end
+  end
 end

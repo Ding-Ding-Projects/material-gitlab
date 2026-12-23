@@ -20,7 +20,7 @@ RSpec.describe 'CI shared runner settings', feature_category: :fleet_visibility 
     context 'without global shared runners quota' do
       it 'displays ratio with global quota' do
         visit_admin_group_path
-        expect(page).to have_content("Compute quota: 400 / Unlimited")
+        expect(page).to have_text("Compute quota: 400 / Unlimited")
       end
     end
 
@@ -31,19 +31,19 @@ RSpec.describe 'CI shared runner settings', feature_category: :fleet_visibility 
 
       it 'displays ratio with global quota' do
         visit_admin_group_path
-        expect(page).to have_content("Compute quota: 400 / 500")
+        expect(page).to have_text("Compute quota: 400 / 500")
       end
 
       it 'displays new ratio with overridden group quota' do
         set_group_shared_runners_minutes 300
         visit_admin_group_path
-        expect(page).to have_content("Compute quota: 400 / 300")
+        expect(page).to have_text("Compute quota: 400 / 300")
       end
 
       it 'displays unlimited ratio with overridden group quota' do
         set_group_shared_runners_minutes 0
         visit_admin_group_path
-        expect(page).to have_content("Compute quota: 400 / Unlimited")
+        expect(page).to have_text("Compute quota: 400 / Unlimited")
       end
     end
 

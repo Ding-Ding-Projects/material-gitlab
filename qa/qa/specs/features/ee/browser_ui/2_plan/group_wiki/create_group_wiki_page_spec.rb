@@ -13,10 +13,7 @@ module QA
       context 'when wiki is empty' do
         let(:group) { create(:group) }
 
-        it 'creates a new page', quarantine: {
-          type: :broken,
-          issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24049'
-        } do
+        it 'creates a new page' do
           group.visit!
 
           Page::Group::Menu.perform(&:go_to_wiki)
@@ -27,6 +24,7 @@ module QA
             edit.set_title(wiki_title)
             edit.set_content(wiki_content)
             edit.click_submit
+            edit.confirm_message
           end
 
           EE::Page::Group::Wiki::Show.perform do |wiki|
@@ -39,10 +37,7 @@ module QA
       context 'when wiki has a home page' do
         let(:wiki) { create(:group_wiki_page) }
 
-        it 'adds a second page', quarantine: {
-          type: :broken,
-          issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24049'
-        } do
+        it 'adds a second page' do
           wiki.visit!
 
           EE::Page::Group::Wiki::Show.perform(&:click_new_page)
@@ -52,6 +47,7 @@ module QA
             edit.set_title(wiki_title)
             edit.set_content(wiki_content)
             edit.click_submit
+            edit.confirm_message
           end
 
           EE::Page::Group::Wiki::Show.perform do |wiki|

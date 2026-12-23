@@ -14,7 +14,7 @@ FactoryBot.define do
         panels: [
           {
             title: "Panel",
-            visualization: "number",
+            visualization: { type: 'SingleStat', data: { type: 'glql', query: { glql: 'type = Issue' } }, options: {} },
             gridAttributes: { width: 4, height: 2 }
           }
         ]

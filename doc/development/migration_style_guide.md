@@ -140,6 +140,20 @@ bundle exec rails g migration migration_name_here
 
 This generates the migration file in `db/migrate`.
 
+Do not type the migration version by hand.
+
+The version is the 14-digit timestamp at the start of the filename.
+The version must be unique across the repository, and hand-typed versions often collide with existing migrations.
+
+Use the Rails generator above, which picks a valid version for you.
+
+If you want to create the migration file by hand, use one of these options to ensure the filename has a proper version:
+
+- Use the version from the current UTC time with `date -u +%Y%m%d%H%M%S`.
+- Or run `scripts/refresh-migrations-timestamps`. See [Migration timestamp age](#migration-timestamp-age).
+
+The RuboCop cop `Migration/RoundTimestamp` rejects a version that ends in `0000`, because that pattern points to a hand-typed value.
+
 ### Regular schema migrations to add new models
 
 To create a new model you can use the following Rails generator:
@@ -242,7 +256,7 @@ and explains how to perform them without requiring downtime.
 
 ## Reversibility
 
-Your migration **must be** reversible. This is very important, as it should
+Your migration must be reversible. This is very important, as it should
 be possible to downgrade in case of a vulnerability or bugs.
 
 > [!note]
@@ -251,8 +265,13 @@ be possible to downgrade in case of a vulnerability or bugs.
 > The `down` method is used primarily in the development environment, for example, when a developer wants to ensure
 > their local copy of `structure.sql` file and database are in a consistent state when switching between commits or branches.
 
-In your migration, add a comment describing how the reversibility of the
-migration was tested.
+The `db:check-migrations` job migrates and rolls back every new migration
+in `db/migrate` and `db/post_migrate`, and checks that the schema
+returns to its previous state.
+If the job rolled back your migrations, you don't have to test the rollback locally.
+Otherwise, test the rollback locally.
+The job runs on an empty database, so check by hand any `down` method
+that depends on existing data, for example one that adds back a constraint.
 
 Some migrations cannot be reversed. For example, some data migrations can't be
 reversed because we lose information about the state of the database before the migration.
@@ -309,9 +328,9 @@ If your single-transaction migration takes long to finish, you have several opti
 In all cases, remember to select the appropriate migration type
 depending on [how long a migration takes](#how-long-a-migration-should-take)
 
-- Split the migration into **multiple single-transaction migrations**.
-- Use **multiple transactions** by [using `disable_ddl_transaction!`](#disable-transaction-wrapped-migration).
-- Keep using a single-transaction migration after **adjusting statement and lock timeout settings**.
+- Split the migration into multiple single-transaction migrations.
+- Use multiple transactions by [using `disable_ddl_transaction!`](#disable-transaction-wrapped-migration).
+- Keep using a single-transaction migration after adjusting statement and lock timeout settings.
   If your heavy workload must use the guarantees of a transaction,
   you should check your migration can execute without hitting the timeout limits.
   The same advice applies to both single-transaction migrations and individual transactions.
@@ -330,6 +349,8 @@ depending on [how long a migration takes](#how-long-a-migration-should-take)
 
 The migration helper `disable_statement_timeout` enables you to
 temporarily set the statement timeout to `0` per transaction or per connection.
+On PostgreSQL 17 and later, the helper also sets `transaction_timeout` to `0` for the same scope.
+A database-wide transaction limit then does not terminate the connection while the statement runs.
 
 - You use the per-connection option when your statement does not support
   running inside an explicit transaction, like `CREATE INDEX CONCURRENTLY`.
@@ -453,9 +474,15 @@ For example, if we are currently developing against GitLab 16.0, the previous
 required stop is 15.11. 15.11 was released on April 23rd, 2023. Therefore, the
 minimum acceptable timestamp would be 20230424000000.
 
-#### Best practice
+#### Three-week limit
 
-While the above should be considered a hard rule, it is a best practice to try to keep migration timestamps to within three weeks of the date it is anticipated that the migration will be merged upstream, regardless of how much time has elapsed since the last required stop.
+A new migration's timestamp must also be no more than three weeks (21 days) old.
+This limit applies regardless of how long ago the last required stop was.
+The [`db:check-migrations` job](database/dbcheck-migrations-job.md) enforces it and measures the age when the job runs, not when the migration merges.
+
+The limit does not apply to merge requests that target a stable branch (for example, `19-5-stable-ee`).
+A backport must keep the migration timestamp from the default branch.
+With a new timestamp, instances that upgrade to the next version run the migration again.
 
 To update a migration timestamp:
 
@@ -479,8 +506,13 @@ This script:
 
 1. Updates all migration timestamps to be current
 1. Maintains the relative order of the migrations
-1. Updates both the filename and the timestamp within the migration class
+1. Updates the filename of the migration
 1. Handles both regular and post-deployment migrations
+
+By default, the script compares your branch against `origin/master`, or `master`
+if that ref doesn't exist, to find the migrations it should rename. To compare
+against a different branch, set the `TARGET` environment variable, for example
+`TARGET=upstream/master`.
 
 > [!note]
 > Run this script before merging if your migrations have been in review for a long time (_> 3 weeks_) or when rebasing old migration branches.
@@ -659,7 +691,7 @@ end
 
 #### Minimizing lock contention with 2-step foreign key validation
 
-For high-traffic tables or when adding foreign keys that might cause lock contention during deployment, consider separating the foreign key creation and validation into different migrations. **This is especially important for partitioned tables**, where foreign keys must be added to each partition individually before being added to the parent table.
+For high-traffic tables or when adding foreign keys that might cause lock contention during deployment, consider separating the foreign key creation and validation into different migrations. This is especially important for partitioned tables, where foreign keys must be added to each partition individually before being added to the parent table.
 
 1. **First migration**: Add the foreign key with `validate: false` to avoid blocking writes during deployment
 1. **Second migration**: Validate the foreign key asynchronously using `prepare_async_foreign_key_validation`
@@ -703,7 +735,7 @@ end
 
 ### When to use the helper method
 
-You can **only** use the `with_lock_retries` helper method when the execution is not already inside
+You can only use the `with_lock_retries` helper method when the execution is not already inside
 an open transaction (using PostgreSQL subtransactions is discouraged). It can be used with
 standard Rails migration helper methods. Calling more than one migration
 helper is not a problem if they're executed on the same table.
@@ -718,7 +750,7 @@ Example changes:
 - `change_column_default`
 - `create_table` / `drop_table`
 
-The `with_lock_retries` method **cannot** be used within the `change` method, you must manually define the `up` and `down` methods to make the migration reversible.
+The `with_lock_retries` method cannot be used within the `change` method, you must manually define the `up` and `down` methods to make the migration reversible.
 
 ### How the helper method works
 
@@ -830,7 +862,7 @@ end
 
 You can verify that the index is not being used with [Grafana](https://dashboards.gitlab.net/explore?schemaVersion=1&panes=%7B%22pum%22:%7B%22datasource%22:%22mimir-gitlab-gprd%22,%22queries%22:%5B%7B%22refId%22:%22A%22,%22expr%22:%22sum%20by%20%28type%29%28rate%28pg_stat_user_indexes_idx_scan%7Benv%3D%5C%22gprd%5C%22,%20indexrelname%3D%5C%22INSERT%20INDEX%20NAME%20HERE%5C%22%7D%5B30d%5D%29%29%22,%22range%22:true,%22instant%22:true,%22datasource%22:%7B%22type%22:%22prometheus%22,%22uid%22:%22mimir-gitlab-gprd%22%7D,%22editorMode%22:%22code%22,%22legendFormat%22:%22__auto%22%7D%5D,%22range%22:%7B%22from%22:%22now-1h%22,%22to%22:%22now%22%7D%7D%7D&orgId=1):
 
-```sql
+```promql
 sum by (type)(rate(pg_stat_user_indexes_idx_scan{env="gprd", indexrelname="INSERT INDEX NAME HERE"}[30d]))
 ```
 
@@ -998,7 +1030,7 @@ provided by Rails is generally considered safe. Before dropping the table,
 consider the following:
 
 If your table has foreign keys on a [high-traffic table](#high-traffic-tables) (like `projects`), then
-the `DROP TABLE` statement is likely to stall concurrent traffic until it fails with **statement timeout** error.
+the `DROP TABLE` statement is likely to stall concurrent traffic until it fails with `statement timeout` error.
 
 Table **has no records** (feature was never in use) and **no foreign
 keys**:
@@ -1115,7 +1147,7 @@ end
 
 > [!note]
 > `add_sequence` should be avoided for columns with foreign keys.
-> Adding sequence to these columns is **only allowed** in the down method (restore previous schema state).
+> Adding sequence to these columns is only allowed in the down method (restore previous schema state).
 
 ## Truncate a table
 
@@ -1131,7 +1163,7 @@ Under the hood, it works like this:
 
 ## Swapping primary key
 
-Swapping the primary key is required to partition a table as the **partition key must be included in the primary key**.
+Swapping the primary key is required to partition a table as the partition key must be included in the primary key.
 
 You can use the `swap_primary_key` method provided by the database team.
 
@@ -1239,6 +1271,32 @@ class AddOptionsToBuildMetadata < Gitlab::Database::Migration[2.1]
 end
 ```
 
+New `JSONB` and `JSON` columns must also have a database-level size limit, added as an
+`octet_length(column::text) <= N` `CHECK` constraint:
+
+```ruby
+class AddOptionsToBuildMetadataSizeLimit < Gitlab::Database::Migration[2.1]
+  disable_ddl_transaction!
+
+  CONSTRAINT_NAME = 'check_ci_builds_metadata_config_options_size'
+
+  def up
+    add_check_constraint :ci_builds_metadata, 'octet_length(config_options::text) <= 65536', CONSTRAINT_NAME
+  end
+
+  def down
+    remove_check_constraint :ci_builds_metadata, CONSTRAINT_NAME
+  end
+end
+```
+
+The `spec/db/open_ended_columns_spec.rb` spec fails for any new `text`, `varchar` without a length,
+`bytea`, `json`, or `jsonb` column that has no such limit. Use `add_text_limit` for text columns
+(see [Strings and the Text data type](database/strings_and_the_text_data_type.md)) and an
+`octet_length(column) <= N` `CHECK` constraint for `bytea` columns. Array columns cannot be fully
+bounded: add a `cardinality(column) <= N` constraint, then add the column to
+`spec/support/database/open-ended-columns-allowlist.yml`.
+
 By default hash keys will be strings. Optionally you can add a custom data type to provide different access to keys.
 
 ```ruby
@@ -1247,7 +1305,7 @@ class BuildMetadata
 end
 ```
 
-When using a `JSONB` column, use the [JsonSchemaValidator](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/validators/json_schema_validator.rb) to keep control of the data being inserted over time. You must also specify a `size_limit` to prevent performance issues from large JSONB data, with **64 KB** as the recommended maximum.
+When using a `JSONB` column, use the [JsonSchemaValidator](https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/validators/json_schema_validator.rb) to keep control of the data being inserted over time. You must also specify a `size_limit` to prevent performance issues from large JSONB data, with 64 KB as the recommended maximum.
 
 If your JSON schema uses `additionalProperties: false`, see
 [Changing JSON/JSONB columns with schema validation](database/avoiding_downtime_in_migrations.md#changing-jsonjsonb-columns-with-schema-validation)
@@ -1412,7 +1470,7 @@ Be aware of the limitations [when using models in migrations](#using-application
 
 ### Modifying existing data
 
-In most circumstances, prefer migrating data in **batches** when modifying data in the database.
+In most circumstances, prefer migrating data in batches when modifying data in the database.
 
 Use the helper [`each_batch_range`](https://gitlab.com/gitlab-org/gitlab/blob/d430ac7e5b994a4328d648302f85e8d47ed41e11/lib/gitlab/database/migration_helpers.rb#L52-52) which facilitates the process of iterating over a collection in a performant way. The default size of the batch is defined in the `BATCH_SIZE` constant.
 
@@ -1453,8 +1511,8 @@ application code in order to avoid copying hundreds of lines of code spread
 across multiple files into the migration. In these rare cases it's critical to
 ensure the migration has good tests so that anyone refactoring the code in
 future will learn if they break the migration. Using application code is also
-[discouraged for batched background migrations](database/batched_background_migrations.md#isolation)
-, the model needs to be declared in the migration.
+[discouraged for batched background migrations](database/batched_background_migrations.md#isolation),
+the model needs to be declared in the migration.
 
 Usually you can avoid using application code (specifically models) in a
 migration by defining a class that inherits from `MigrationRecord` (see

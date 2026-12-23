@@ -53,12 +53,28 @@ RSpec.shared_examples 'job is unchanged' do
   end
 end
 
+RSpec.shared_context 'with doom! feature flag checks' do
+  def expect_doom_flag_outside_transaction
+    allow(Feature).to receive(:enabled?).and_call_original
+    expect(Feature).to receive(:enabled?).with(:ci_build_doom_optimistic_locking, any_args)
+      .and_wrap_original do |method, *args, **kwargs|
+        expect(Ci::ApplicationRecord).not_to be_inside_transaction
+        expect(ApplicationRecord).not_to be_inside_transaction
+
+        method.call(*args, **kwargs)
+      end
+  end
+end
+
 RSpec.shared_examples 'when invalid dooms the job bypassing validations' do
-  it 'does not change status' do
+  include_context 'with doom! feature flag checks'
+
+  it 'fails the job with a data integrity error', :aggregate_failures do
     allow_next_found_instance_of(Ci::Build) do |build|
       allow(build).to receive(:drop!).and_raise(StateMachines::InvalidTransition)
     end
 
+    expect_doom_flag_outside_transaction
     expect(Gitlab::ErrorTracking)
       .to receive(:track_exception)
       .with(anything, a_hash_including(build_id: job.id))

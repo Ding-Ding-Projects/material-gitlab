@@ -27,7 +27,41 @@ RSpec.describe 'Gitlab OAuth2 Client Credentials Flow', feature_category: :syste
     json_response
   end
 
+  describe 'client authentication sent by both the Basic header and params' do
+    let(:headers) do
+      { 'Authorization' => ActionController::HttpAuthentication::Basic.encode_credentials(client_id, client_secret) }
+    end
+
+    let(:access_token) { create(:oauth_access_token, application: application, scopes: %w[api]) }
+    let(:params) { { client_id: client_id, client_secret: client_secret, token: access_token.plaintext_token } }
+
+    it 'revokes the token' do
+      post oauth_revoke_path, params: params, headers: headers
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(access_token.reload).to be_revoked
+    end
+
+    it 'introspects the token' do
+      post oauth_introspect_path, params: params, headers: headers
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['active']).to be(true)
+    end
+  end
+
   describe 'Token Request' do
+    context 'when the credentials are sent by both the Basic header and params' do
+      let(:basic_credentials) { ActionController::HttpAuthentication::Basic.encode_credentials(client_id, client_secret) }
+
+      it 'returns an access token' do
+        post oauth_token_path, params: token_params, headers: { 'Authorization' => basic_credentials }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include('access_token', 'token_type', 'expires_in', 'scope')
+      end
+    end
+
     context 'with valid client credentials' do
       it 'returns an access token' do
         fetch_access_token
@@ -41,6 +75,13 @@ RSpec.describe 'Gitlab OAuth2 Client Credentials Flow', feature_category: :syste
         fetch_access_token
 
         expect(json_response['token_type']).to eq('Bearer')
+      end
+
+      it 'returns a routable access token for the organization, without a user' do
+        fetch_access_token
+
+        expect(Authn::TokenField::Decoders::V1::RoutablePayload.new(json_response['access_token']).decode)
+          .to include('o' => organization.id).and(exclude('u'))
       end
 
       it 'does not return a refresh token' do

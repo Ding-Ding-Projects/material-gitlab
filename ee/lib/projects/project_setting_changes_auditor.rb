@@ -40,11 +40,60 @@ module Projects
         event_type: 'duo_features_enabled_updated'
       )
       audit_changes(
+        :duo_auto_mode_enabled,
+        as: 'duo_auto_mode_enabled',
+        entity: @project,
+        model: model,
+        event_type: 'duo_auto_mode_enabled_updated'
+      )
+      audit_changes(
+        :duo_code_review_depth_allowed,
+        as: 'duo_code_review_depth_allowed',
+        entity: @project,
+        model: model,
+        event_type: 'duo_code_review_depth_allowed_updated'
+      )
+      audit_changes(
+        :duo_code_review_default_depth,
+        as: 'duo_code_review_default_depth',
+        entity: @project,
+        model: model,
+        event_type: 'duo_code_review_default_depth_updated'
+      )
+      audit_changes(
         :ai_audit_events_storage_enabled,
         as: 'ai_audit_events_storage_enabled',
         entity: @project,
         model: model,
         event_type: 'ai_audit_events_storage_enabled_updated'
+      )
+      audit_changes(
+        :ai_governance_enabled,
+        as: 'ai_governance_enabled',
+        entity: @project,
+        model: model,
+        event_type: 'ai_governance_enabled_updated'
+      )
+      audit_changes(
+        :ai_governance_dap_dashboard_enabled,
+        as: 'ai_governance_dap_dashboard_enabled',
+        entity: @project,
+        model: model,
+        event_type: 'ai_governance_dap_dashboard_enabled_updated'
+      )
+      audit_changes(
+        :ai_governance_external_agents_dashboard_enabled,
+        as: 'ai_governance_external_agents_dashboard_enabled',
+        entity: @project,
+        model: model,
+        event_type: 'ai_governance_external_agents_dashboard_enabled_updated'
+      )
+      audit_changes(
+        :ai_governance_mcp_auditing_enabled,
+        as: 'ai_governance_mcp_auditing_enabled',
+        entity: @project,
+        model: model,
+        event_type: 'ai_governance_mcp_auditing_enabled_updated'
       )
       audit_changes(
         :selective_code_owner_removals,
@@ -88,6 +137,7 @@ module Projects
         model: model,
         event_type: 'project_only_allow_merge_if_all_status_checks_passed_updated'
       )
+      audit_git_throttle_overrides
     end
 
     def attributes_from_auditable_model(column)
@@ -99,6 +149,18 @@ module Projects
     end
 
     private
+
+    def audit_git_throttle_overrides
+      ProjectSetting::GIT_THROTTLE_COLUMNS.each_value do |column|
+        audit_changes(
+          column,
+          as: column.to_s,
+          entity: @project,
+          model: model,
+          event_type: "#{column}_updated"
+        )
+      end
+    end
 
     def audit_squash_option
       return unless audit_required? :squash_option

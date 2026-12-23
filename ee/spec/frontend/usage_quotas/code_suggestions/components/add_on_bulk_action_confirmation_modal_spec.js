@@ -158,19 +158,27 @@ describe('Add On Bulk Action Confirmation Modal', () => {
     });
   });
 
-  it('should emit cancel when cancel button is clicked', () => {
-    createComponent();
+  describe('when cancel button is clicked', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    findCancelButton().vm.$emit('click');
+    it('should emit cancel', () => {
+      findCancelButton().vm.$emit('click');
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 
-  it('should emit cancel when the hide event is emitted', () => {
-    createComponent();
+  describe('when the hide event is emitted', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    findModal().vm.$emit('hide');
+    it('should emit cancel', () => {
+      findModal().vm.$emit('hide');
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 });

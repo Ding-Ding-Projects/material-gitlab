@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::Chat::IncludedProjectsResolver, feature_category: :duo_chat do
+RSpec.describe Resolvers::Ai::Chat::IncludedProjectsResolver, feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:current_user) { create(:user) }

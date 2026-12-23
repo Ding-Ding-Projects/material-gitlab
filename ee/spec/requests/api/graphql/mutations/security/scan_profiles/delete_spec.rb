@@ -53,14 +53,6 @@ RSpec.describe 'SecurityScanProfileDelete', feature_category: :security_testing_
         let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
 
-      context 'when the configurable_security_scan_profiles feature flag is disabled' do
-        before do
-          stub_feature_flags(configurable_security_scan_profiles: false)
-        end
-
-        it_behaves_like 'a mutation that returns a top-level access error'
-      end
-
       context 'when the security_scan_profiles licensed feature is unavailable' do
         before do
           stub_licensed_features(security_scan_profiles: false)
@@ -92,7 +84,8 @@ RSpec.describe 'SecurityScanProfileDelete', feature_category: :security_testing_
           expect(Security::ScanProfiles::DeleteScanProfilesWorker).not_to receive(:perform_async)
 
           expect { post_graphql_mutation(mutation, current_user: current_user) }
-            .not_to change { Security::ScanProfile.not_deleted.count }
+            .to not_change { Security::ScanProfile.not_deleted.count }
+            .and not_trigger_internal_events('delete_scan_profile')
 
           expect(response).to have_gitlab_http_status(:success)
           expect(mutation_response['deletedScanProfileId']).to be_nil
@@ -120,6 +113,15 @@ RSpec.describe 'SecurityScanProfileDelete', feature_category: :security_testing_
 
           post_graphql_mutation(mutation, current_user: current_user)
         end
+
+        it 'tracks the delete_scan_profile internal event' do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .to trigger_internal_events('delete_scan_profile').with(
+              category: 'Mutations::Security::ScanProfiles::Delete',
+              user: current_user,
+              namespace: root_group
+            )
+        end
       end
 
       context 'with audit events' do
@@ -140,6 +142,7 @@ RSpec.describe 'SecurityScanProfileDelete', feature_category: :security_testing_
             target_type: 'Security::ScanProfile',
             details: hash_including(
               event_name: 'security_scan_profile_delete',
+              organization_id: root_group.organization_id,
               custom_message: "Deleted security scan profile 'Secrets'",
               profile_id: profile.id,
               scan_type: 'secret_detection',

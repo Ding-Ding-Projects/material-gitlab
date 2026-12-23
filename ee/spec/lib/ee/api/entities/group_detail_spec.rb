@@ -9,7 +9,7 @@ RSpec.describe API::Entities::GroupDetail do
 
     let(:feature_enabled) { true }
 
-    subject { described_class.new(group, current_user: user).as_json }
+    subject(:json) { described_class.new(group, current_user: user).as_json }
 
     before do
       allow(group).to receive(:unique_project_download_limit_enabled?) { feature_enabled }
@@ -26,16 +26,16 @@ RSpec.describe API::Entities::GroupDetail do
     it 'exposes the attributes' do
       group.add_owner(user)
 
-      expect(subject[:unique_project_download_limit]).to eq 1
-      expect(subject[:unique_project_download_limit_interval_in_seconds]).to eq 2
-      expect(subject[:unique_project_download_limit_allowlist]).to contain_exactly(user.username)
-      expect(subject[:unique_project_download_limit_alertlist]).to contain_exactly(user.id)
-      expect(subject[:auto_ban_user_on_excessive_projects_download]).to be true
+      expect(json[:unique_project_download_limit]).to eq 1
+      expect(json[:unique_project_download_limit_interval_in_seconds]).to eq 2
+      expect(json[:unique_project_download_limit_allowlist]).to contain_exactly(user.username)
+      expect(json[:unique_project_download_limit_alertlist]).to contain_exactly(user.id)
+      expect(json[:auto_ban_user_on_excessive_projects_download]).to be true
     end
 
     shared_examples 'does not expose the attributes' do
       it 'does not expose the attributes' do
-        expect(subject.keys).not_to include(
+        expect(json.keys).not_to include(
           :unique_project_download_limit,
           :unique_project_download_limit_interval,
           :unique_project_download_limit_allowlist,
@@ -46,8 +46,11 @@ RSpec.describe API::Entities::GroupDetail do
     end
 
     context 'when group has no associated settings record' do
-      before do
+      before_all do
         group.add_owner(user)
+      end
+
+      before do
         group.namespace_settings.destroy!
         group.reload
       end
@@ -58,7 +61,7 @@ RSpec.describe API::Entities::GroupDetail do
     context 'when feature is not enabled' do
       let(:feature_enabled) { false }
 
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -66,7 +69,7 @@ RSpec.describe API::Entities::GroupDetail do
     end
 
     context 'when user is not an owner' do
-      before do
+      before_all do
         group.add_maintainer(user)
       end
 
@@ -100,6 +103,105 @@ RSpec.describe API::Entities::GroupDetail do
     end
   end
 
+  describe 'GitLab Duo remote flows attributes', feature_category: :duo_agent_platform do
+    let_it_be(:owner) { create(:user) }
+    let_it_be(:developer) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, owners: owner, developers: developer) }
+
+    let(:user) { owner }
+
+    subject(:group_detail_entity) { described_class.new(group, current_user: user).as_json }
+
+    context 'when ai_workflows feature is available' do
+      before do
+        stub_licensed_features(ai_workflows: true)
+      end
+
+      it 'exposes the attributes' do
+        expect(group_detail_entity).to include(duo_remote_flows_enabled: true, lock_duo_remote_flows_enabled: false)
+      end
+
+      context 'when a parent group disabled and locked the setting' do
+        let_it_be(:parent) do
+          create(:group).tap { |parent| parent.namespace_settings.update!(duo_remote_flows_availability: false) }
+        end
+
+        let_it_be(:group) { create(:group, parent: parent, owners: owner) }
+
+        it 'exposes the inherited value and lock' do
+          expect(group_detail_entity).to include(duo_remote_flows_enabled: false, lock_duo_remote_flows_enabled: true)
+        end
+      end
+
+      context 'when the instance disabled and locked the setting' do
+        before do
+          stub_application_setting(duo_remote_flows_enabled: false, lock_duo_remote_flows_enabled: true)
+        end
+
+        it 'exposes the instance value and lock' do
+          expect(group_detail_entity).to include(duo_remote_flows_enabled: false, lock_duo_remote_flows_enabled: true)
+        end
+      end
+
+      context 'when group has no associated settings record' do
+        before do
+          group.namespace_settings.destroy!
+          group.reload
+        end
+
+        it 'exposes nil values' do
+          expect(group_detail_entity).to include(duo_remote_flows_enabled: nil, lock_duo_remote_flows_enabled: nil)
+        end
+      end
+
+      context 'when user is not a group owner' do
+        let(:user) { developer }
+
+        it 'does not expose the attributes' do
+          expect(group_detail_entity.keys).not_to include(:duo_remote_flows_enabled, :lock_duo_remote_flows_enabled)
+        end
+      end
+    end
+
+    context 'when ai_workflows feature is not available' do
+      before do
+        stub_licensed_features(ai_workflows: false)
+      end
+
+      it 'does not expose the attributes' do
+        expect(group_detail_entity.keys).not_to include(:duo_remote_flows_enabled, :lock_duo_remote_flows_enabled)
+      end
+    end
+  end
+
+  describe 'AI Governance attributes', feature_category: :ai_governance do
+    let_it_be(:owner) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, owners: owner) }
+
+    subject(:json) { described_class.new(group, current_user: owner).as_json }
+
+    context 'when the group has no associated settings record' do
+      before do
+        stub_licensed_features(ai_features: true)
+        group.namespace_settings.destroy!
+        group.reload
+      end
+
+      it 'exposes nil values for the settings and their locks' do
+        expect(json).to include(
+          ai_governance_enabled: nil,
+          lock_ai_governance_enabled: nil,
+          ai_governance_dap_dashboard_enabled: nil,
+          lock_ai_governance_dap_dashboard_enabled: nil,
+          ai_governance_external_agents_dashboard_enabled: nil,
+          lock_ai_governance_external_agents_dashboard_enabled: nil,
+          ai_governance_mcp_auditing_enabled: nil,
+          lock_ai_governance_mcp_auditing_enabled: nil
+        )
+      end
+    end
+  end
+
   describe 'allowed_email_domains_list' do
     let_it_be(:owner) { create(:user) }
     let_it_be(:guest) { create(:user) }
@@ -111,11 +213,11 @@ RSpec.describe API::Entities::GroupDetail do
 
     let(:user) { guest }
 
-    subject { described_class.new(group, current_user: user).as_json }
+    subject(:json) { described_class.new(group, current_user: user).as_json }
 
     context 'when allowed_email_domains feature is not enabled' do
       it 'does not expose allowed_email_domains_list attr' do
-        expect(subject.keys).not_to include(:allowed_email_domains_list)
+        expect(json.keys).not_to include(:allowed_email_domains_list)
       end
     end
 
@@ -125,7 +227,7 @@ RSpec.describe API::Entities::GroupDetail do
       end
 
       it 'exposes the allowed_email_domains_list attr' do
-        expect(subject[:allowed_email_domains_list]).to eq("example.com,example.org")
+        expect(json[:allowed_email_domains_list]).to eq("example.com,example.org")
       end
     end
   end
@@ -134,7 +236,7 @@ RSpec.describe API::Entities::GroupDetail do
     let_it_be_with_reload(:group) { create(:group) }
     let_it_be(:user) { create(:user) }
 
-    subject { described_class.new(group, current_user: user).as_json }
+    subject(:json) { described_class.new(group, current_user: user).as_json }
 
     before do
       update_group_attrs(group, user, { ip_restriction_ranges: "192.168.0.0/24,10.0.0.0/8" })
@@ -146,7 +248,7 @@ RSpec.describe API::Entities::GroupDetail do
       end
 
       it 'exposes the attributes' do
-        expect(subject[:ip_restriction_ranges]).to eq("192.168.0.0/24,10.0.0.0/8")
+        expect(json[:ip_restriction_ranges]).to eq("192.168.0.0/24,10.0.0.0/8")
       end
     end
 
@@ -156,7 +258,7 @@ RSpec.describe API::Entities::GroupDetail do
       end
 
       it 'does not expose ip_restriction_ranges attributes' do
-        expect(subject.keys).not_to include(
+        expect(json.keys).not_to include(
           :ip_restriction_ranges
         )
       end
@@ -168,21 +270,17 @@ RSpec.describe API::Entities::GroupDetail do
         end
 
         it 'exposes the attributes' do
-          expect(subject[:ip_restriction_ranges]).to eq("192.168.0.0/24,10.0.0.0/8")
+          expect(json[:ip_restriction_ranges]).to eq("192.168.0.0/24,10.0.0.0/8")
         end
       end
     end
   end
 
   describe 'merge request settings' do
-    let_it_be_with_reload(:group) { create(:group) }
     let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, owners: user) }
 
-    subject { described_class.new(group, current_user: user).as_json }
-
-    before do
-      group.add_owner(user)
-    end
+    subject(:json) { described_class.new(group, current_user: user).as_json }
 
     context 'with group_level_merge_checks_setting license' do
       before do
@@ -195,9 +293,9 @@ RSpec.describe API::Entities::GroupDetail do
       end
 
       it 'exposes merge request settings' do
-        expect(subject[:only_allow_merge_if_pipeline_succeeds]).to be(true)
-        expect(subject[:allow_merge_on_skipped_pipeline]).to be(false)
-        expect(subject[:only_allow_merge_if_all_discussions_are_resolved]).to be(true)
+        expect(json[:only_allow_merge_if_pipeline_succeeds]).to be(true)
+        expect(json[:allow_merge_on_skipped_pipeline]).to be(false)
+        expect(json[:only_allow_merge_if_all_discussions_are_resolved]).to be(true)
       end
     end
 
@@ -212,7 +310,7 @@ RSpec.describe API::Entities::GroupDetail do
       end
 
       it 'does not expose merge request settings' do
-        expect(subject.keys).not_to include(
+        expect(json.keys).not_to include(
           :only_allow_merge_if_pipeline_succeeds,
           :allow_merge_on_skipped_pipeline,
           :only_allow_merge_if_all_discussions_are_resolved
@@ -228,9 +326,9 @@ RSpec.describe API::Entities::GroupDetail do
       end
 
       it 'does not expose merge request settings' do
-        expect(subject[:only_allow_merge_if_pipeline_succeeds]).to be_nil
-        expect(subject[:allow_merge_on_skipped_pipeline]).to be_nil
-        expect(subject[:only_allow_merge_if_all_discussions_are_resolved]).to be_nil
+        expect(json[:only_allow_merge_if_pipeline_succeeds]).to be_nil
+        expect(json[:allow_merge_on_skipped_pipeline]).to be_nil
+        expect(json[:only_allow_merge_if_all_discussions_are_resolved]).to be_nil
       end
     end
   end

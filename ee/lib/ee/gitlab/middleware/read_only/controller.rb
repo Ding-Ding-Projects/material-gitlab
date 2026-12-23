@@ -73,34 +73,38 @@ module EE
           end
 
           def git_write_routes
-            geo_proxy_git_ssh_route? || geo_proxy_git_http_route? || lfs_locks_route?
+            geo_proxy_git_http_route? || lfs_locks_route?
           end
 
           def admin_settings_update?
             return false if ::Gitlab::Geo.secondary?
 
-            request.path.start_with?('/api/v4/application/settings',
-              '/admin/application_settings/general')
+            request.path.start_with?(url_with_relative_root('api/v4/application/settings'),
+              url_with_relative_root('admin/application_settings/general'))
           end
 
           def geo_node_update_route?
             # Calling route_hash may be expensive. Only do it if we think there's a possible match
-            return false unless request.path.start_with?('/admin/geo/')
+            return false unless request.path.start_with?(url_with_relative_root('admin/geo/'))
 
             controller = route_hash[:controller]
             action = route_hash[:action]
 
             if ALLOWLISTED_GEO_ROUTES[controller]&.include?(action)
-              ::ApplicationRecord.database.primary?
+              !database_receives_replication?
             else
               ALLOWLISTED_GEO_ROUTES_TRACKING_DB[controller]&.include?(action)
             end
           end
 
-          def geo_proxy_git_ssh_route?
-            ::Gitlab::Middleware::ReadOnly::API_VERSIONS.any? do |version|
-              request.path.start_with?("/api/v#{version}/geo/proxy_git_ssh")
-            end
+          # @note A streaming standby is read-only, but an LR subscriber's database is always writable, so it
+          #   still receives replication until its subscription is gone.
+          # @return [Boolean] false on a primary or a failed-over secondary
+          def database_receives_replication?
+            return true unless ::ApplicationRecord.database.primary?
+            return false unless ::Gitlab::Geo::LogicalReplication.configured?
+
+            ::Gitlab::Geo::LogicalReplication.subscription_names.any?
           end
 
           def geo_proxy_git_http_route?
@@ -116,7 +120,7 @@ module EE
           end
 
           def geo_sign_out_route?
-            return unless request_path.start_with?('/users/auth/geo/sign_out')
+            return unless request_path.start_with?(url_with_relative_root('users/auth/geo/sign_out'))
 
             ALLOWLISTED_SIGN_OUT_ROUTES[route_hash[:controller]]&.include?(route_hash[:action])
           end
@@ -136,9 +140,12 @@ module EE
           def sign_in_route?
             return unless request.post?
 
-            is_regular_sign_in_route = request.path.start_with?('/users/sign_in', '/oauth/token', '/users/auth/geo/sign_in') &&
-              ALLOWLISTED_SIGN_IN_ROUTES[route_hash[:controller]]&.include?(route_hash[:action])
-            is_sso_callback_route = request.path.start_with?('/users/auth/') &&
+            is_regular_sign_in_route = request.path.start_with?(
+              url_with_relative_root('users/sign_in'),
+              url_with_relative_root('oauth/token'),
+              url_with_relative_root('users/auth/geo/sign_in')
+            ) && ALLOWLISTED_SIGN_IN_ROUTES[route_hash[:controller]]&.include?(route_hash[:action])
+            is_sso_callback_route = request.path.start_with?(url_with_relative_root('users/auth/')) &&
               ALLOWLISTED_SSO_SIGN_IN_CONTROLLERS.include?(route_hash[:controller])
 
             is_regular_sign_in_route || is_sso_callback_route
@@ -155,7 +162,11 @@ module EE
           end
 
           def jwt_auth_route?
-            request.post? && request.path.start_with?('/jwt/auth')
+            request.post? && request.path.start_with?(url_with_relative_root('jwt/auth'))
+          end
+
+          def url_with_relative_root(path)
+            File.join(relative_url, path)
           end
 
           override :read_only?

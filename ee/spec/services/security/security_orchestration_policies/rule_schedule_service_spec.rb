@@ -52,7 +52,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::RuleScheduleService, fea
       end
     end
 
-    it 'returns a successful service response' do
+    it 'returns a successful service response', :aggregate_failures do
       service_result = service.execute(schedule)
 
       expect(service_result).to be_kind_of(ServiceResponse)
@@ -66,7 +66,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::RuleScheduleService, fea
           policy_index: schedule.policy_index)
       end
 
-      it 'creates a ScanExecutionProjectSchedule record' do
+      it 'creates a ScanExecutionProjectSchedule record', :aggregate_failures do
         expect { service.execute(schedule) }
           .to change { Security::ScanExecutionProjectSchedule.count }.by(1)
 
@@ -124,7 +124,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::RuleScheduleService, fea
           policy[:rules].first.merge!({ time_window: { distribution: 'random', value: 3600 } })
         end
 
-        it 'creates a record with a random delay within the time window' do
+        it 'creates a record with a random delay within the time window', :aggregate_failures do
           expect { service.execute(schedule) }.to change { Security::ScanExecutionProjectSchedule.count }.by(1)
 
           project_schedule = Security::ScanExecutionProjectSchedule.last
@@ -151,11 +151,19 @@ RSpec.describe Security::SecurityOrchestrationPolicies::RuleScheduleService, fea
           expect(project_schedule.reload.next_run_applied_delay).to eq(original_delay)
         end
 
+        context 'when the effective time window is zero' do
+          before do
+            allow(schedule).to receive(:effective_time_window).and_return(0)
+          end
+
+          it 'creates a record without a delay' do
+            expect { service.execute(schedule) }.not_to raise_error
+
+            expect(Security::ScanExecutionProjectSchedule.last.next_run_applied_delay).to eq(0)
+          end
+        end
+
         context 'when the time_window exceeds the schedule interval' do
-          # The schedule fires every hour (cron: '0 * * * *') but the
-          # time_window is 2 hours (7200s). The effective window should be capped
-          # to the time until the next scheduled run (4500s at 10:00 UTC because
-          # the worker cron '*/15 * * * *' aligns 11:00 -> 11:15).
           let(:schedule) do
             create(:security_orchestration_policy_rule_schedule,
               security_orchestration_policy_configuration: policy_configuration,
@@ -163,15 +171,12 @@ RSpec.describe Security::SecurityOrchestrationPolicies::RuleScheduleService, fea
           end
 
           before do
-            policy[:rules].first[:time_window][:value] = 7200
+            policy[:rules].first[:time_window][:value] = 7200 # 2 hours
           end
 
-          it 'caps the time_window to the schedule interval' do
+          it 'caps to interval between first and second occurrence to prevent overlap', :aggregate_failures do
             travel_to(Time.zone.parse('2024-06-15 10:00:00 UTC')) do
-              # effective_time_window = min(7200, 4500) = 4500
-              # Random.rand is called once for the project schedule delay and
-              # once per branch for enqueue_pipelines (perform_in).
-              expect(Random).to receive(:rand).with(4500).and_return(450)
+              expect(Random).to receive(:rand).with(3600).and_return(450)
 
               service.execute(schedule)
 
@@ -220,6 +225,15 @@ RSpec.describe Security::SecurityOrchestrationPolicies::RuleScheduleService, fea
 
           service.execute(schedule)
         end
+      end
+
+      context 'when the effective time window is zero' do
+        before do
+          policy[:rules].first[:time_window] = { distribution: 'random', value: 3600 }
+          allow(schedule).to receive(:effective_time_window).and_return(0)
+        end
+
+        it_behaves_like 'enqueues Security::ScanExecutionPolicies::CreatePipelineWorker for each branch'
       end
 
       context 'when scan type is dast' do
@@ -364,6 +378,12 @@ RSpec.describe Security::SecurityOrchestrationPolicies::RuleScheduleService, fea
         let(:policy) { nil }
 
         it_behaves_like 'does not enqueue Security::ScanExecutionPolicies::CreatePipelineWorker'
+      end
+    end
+
+    context 'when schedule is nil' do
+      it 'returns an error' do
+        expect(service.execute(nil).to_h).to include(status: :error, message: "No rules")
       end
     end
   end

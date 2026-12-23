@@ -7,6 +7,16 @@ RSpec.describe Geo::PackagesHelmMetadataCacheReplicator, feature_category: :geo_
 
   include_examples 'a blob replicator'
 
+  it_behaves_like 'a blob replicator whose blob path can be reused' do
+    let(:record_reusing_path) do
+      create(:helm_metadata_cache, project: model_record.project, channel: model_record.channel)
+    end
+
+    let(:record_with_other_path) do
+      create(:helm_metadata_cache, project: model_record.project, channel: "other-#{model_record.channel}")
+    end
+  end
+
   describe '#immutable?' do
     it 'returns false' do
       expect(model_record.replicator.immutable?).to be false

@@ -2,7 +2,7 @@
 - add_page_specific_style 'page_bundles/terminal'
 
 .top-area.gl-items-center.gl-pt-4
-  = render ::Layouts::PageHeadingComponent.new("#{_("Terminal for environment")} #{@environment.name}")
+  = render ::Layouts::PageHeadingComponent.new(format(_('Terminal for environment %{name}'), name: @environment.name))
 
   .gl-flex-shrink-0{ class: "@lg/panel:gl-ml-auto" }
     - if @environment.external_url.present?

@@ -20,18 +20,18 @@ describe('ConfigurationInstructions', () => {
   const findClipboardButton = () => wrapper.findComponent(ClipboardButton);
   const findLinks = () => wrapper.findAllComponents(GlLink);
 
-  const createComponent = ({ id = '', customState = {} } = {}) => {
+  const createComponent = ({ id = '' } = {}) => {
     const pinia = createTestingPinia({ stubActions: false });
     const store = useIntegrationForm();
     Object.assign(store, {
-      customState: { ...mockIntegrationProps, ...customState },
+      customState: { ...mockIntegrationProps },
     });
 
     wrapper = shallowMount(ConfigurationInstructions, {
       propsData: {
         id,
       },
-      pinia,
+      global: { plugins: [pinia] },
       stubs: {
         GlSprintf,
         SettingsSection,

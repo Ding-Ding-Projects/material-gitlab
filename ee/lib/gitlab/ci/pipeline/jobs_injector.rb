@@ -18,9 +18,16 @@ module Gitlab
           @pipeline_stages_by_name = pipeline.stages.index_by(&:name)
           @job_renames = {} # Keep track of all job renaming performed due to conflicts
           @jobs_with_needs = [] # Keep track of all jobs with `needs` that may require update due to the renaming
+          @injected_job_names = Set.new # Keep track of the jobs injected here, to resolve `needs` against them first
+          @all_policy_job_names = Set.new # Keep track of all policy job names, including jobs dropped with their stage
         end
 
         def inject_jobs(jobs:, stage:)
+          # What: Claim the job's name here, before the stage check can drop it.
+          # Why:  A `needs` on a dropped policy job must resolve to nothing,
+          #       not to a same-named project job.
+          @all_policy_job_names.merge(jobs.map(&:name))
+
           target_stage = ensure_stage_exists(stage)
           return unless target_stage
 
@@ -93,6 +100,8 @@ module Gitlab
 
           stage.statuses << job
           pipeline_jobs_by_name[job.name] = job
+          @injected_job_names << job.name
+          @all_policy_job_names << job.name
           @jobs_with_needs << job if job.needs.present?
         end
 
@@ -112,8 +121,17 @@ module Gitlab
 
         def expand_needs_references(needs)
           needs.flat_map do |need|
+            # Own-job needs stay untouched. Expanding them via the mapping table would
+            # let the policy consume project artifacts under a name the policy itself declared.
+            next [need] if @all_policy_job_names.include?(need.name)
+
             normalized_names = job_name_mappings[need.name.to_sym]
             next [need] if normalized_names.blank?
+
+            # The same base name can be parallelized by both the policy and the project.
+            # Prefer the policy's own variants when they exist.
+            own_variants = normalized_names.select { |name| @injected_job_names.include?(name) }
+            normalized_names = own_variants if own_variants.any?
 
             normalized_names.map { |normalized_name| need.dup.tap { |n| n.name = normalized_name } }
           end

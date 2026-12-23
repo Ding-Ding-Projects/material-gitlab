@@ -21,10 +21,10 @@ RSpec.describe Gitlab::Utils::Gzip do
     stub_const('ExampleClass', example_class)
   end
 
-  subject { ExampleClass.new }
+  subject(:instance) { ExampleClass.new }
 
-  let(:sample_string) { subject.lorem_ipsum }
-  let(:compressed_string) { subject.gzip_compress(sample_string) }
+  let(:sample_string) { instance.lorem_ipsum }
+  let(:compressed_string) { instance.gzip_compress(sample_string) }
 
   describe "#gzip_compress" do
     it "compresses data passed to it" do
@@ -39,7 +39,7 @@ RSpec.describe Gitlab::Utils::Gzip do
   end
 
   describe "#gzip_decompress" do
-    let(:decompressed_string) { subject.gzip_decompress(compressed_string) }
+    let(:decompressed_string) { instance.gzip_decompress(compressed_string) }
 
     it "decompresses encoded data" do
       expect(decompressed_string).to eq sample_string
@@ -52,7 +52,7 @@ RSpec.describe Gitlab::Utils::Gzip do
     end
 
     it "returns unmodified data when it is determined to be uncompressed" do
-      expect(subject.gzip_decompress(sample_string)).to eq sample_string
+      expect(instance.gzip_decompress(sample_string)).to eq sample_string
     end
   end
 end

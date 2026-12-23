@@ -1,10 +1,12 @@
-import Vue from 'vue';
+import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import DuoAgenticChatStateManager from 'ee/ai/duo_agentic_chat/components/duo_agentic_chat_state_manager.vue';
+import { getFirstComponentChild } from '~/lib/utils/vue3compat/get_first_component_child';
 import { initDuoPanel } from 'ee/ai/init_duo_panel';
+import * as aiPanelRouter from 'ee/ai/duo_agents_platform/router/ai_panel_router';
 import { setAgenticMode } from 'ee/ai/utils';
-import DuoChat from 'ee/ai/tanuki_bot/components/duo_chat_state_manager.vue';
 import { initLazyHandRaiseLeadModal } from 'ee/hand_raise_leads/hand_raise_lead/init_lazy_hand_raise_lead_modal';
+import { duoChatGlobalState } from 'ee/ai/state';
+import { activeWorkItemIds } from '~/work_items/utils';
 
 Vue.use(VueApollo);
 
@@ -15,22 +17,15 @@ jest.mock('ee/ai/utils', () => ({
   },
 }));
 
-jest.mock('ee/ai/duo_agents_platform/router/ai_panel_router', () => ({
-  createRouter: jest.fn(() => {
-    const mockRouter = {
-      push: jest.fn().mockResolvedValue(true),
-      beforeEach: jest.fn(),
-    };
-    return mockRouter;
-  }),
-}));
-
+jest.mock('ee/ai/duo_chat_host');
 jest.mock('ee/hand_raise_leads/hand_raise_lead/init_lazy_hand_raise_lead_modal', () => ({
   initLazyHandRaiseLeadModal: jest.fn(),
 }));
 
 describe('initDuoPanel', () => {
   let el;
+
+  const findAiPanel = (vm) => getFirstComponentChild(getFirstComponentChild(vm));
 
   const cleanEl = () => {
     if (el && el.parentNode) {
@@ -42,7 +37,7 @@ describe('initDuoPanel', () => {
     cleanEl();
     const element = document.createElement('div');
     element.id = 'duo-chat-panel';
-    Object.assign(element.dataset, {
+    const attributes = {
       userId: 'gid://gitlab/User/1',
       projectId: 'gid://gitlab/Project/123',
       namespaceId: 'gid://gitlab/Group/456',
@@ -58,8 +53,16 @@ describe('initDuoPanel', () => {
       chatDisabledReason: '',
       creditsAvailable: 'true',
       defaultNamespaceSelected: 'true',
+      isSaas: 'true',
       preferencesPath: '/-/profile/preferences',
       ...dataset,
+    };
+    // Object.assign(element.dataset, ...) stringifies `undefined`/`null` to "undefined"/"null",
+    // so filter them out to let callers opt out of a default (e.g. namespaceId: null).
+    Object.entries(attributes).forEach(([key, value]) => {
+      if (value !== null && value !== undefined) {
+        element.dataset[key] = value;
+      }
     });
     document.body.appendChild(element);
     return element;
@@ -67,6 +70,7 @@ describe('initDuoPanel', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(aiPanelRouter, 'createRouter');
     // Create a mock page layout element
     const pageLayout = document.createElement('div');
     pageLayout.className = 'js-page-layout';
@@ -112,7 +116,7 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const aiPanelProps = vueInstance.$children[0].$props;
+        const aiPanelProps = findAiPanel(vueInstance).$props;
 
         expect(aiPanelProps.userId).toBe('gid://gitlab/User/999');
         expect(aiPanelProps.projectId).toBe('gid://gitlab/Project/888');
@@ -124,17 +128,75 @@ describe('initDuoPanel', () => {
       });
     });
 
-    describe('chat configuration', () => {
-      it('provides chat configuration with agentic and classic components', () => {
-        el = createDuoPanelElement();
-        const vueInstance = initDuoPanel();
-
-        // Access the AIPanel component which is the first child
-        const aiPanel = vueInstance.$children[0];
-        expect(aiPanel.chatConfiguration.agenticComponent).toBe(DuoAgenticChatStateManager);
-        expect(aiPanel.chatConfiguration.classicComponent).toBe(DuoChat);
+    describe('resource id', () => {
+      afterEach(() => {
+        activeWorkItemIds.value = [];
       });
 
+      it('follows the latest open work item, then falls back to the dataset', async () => {
+        el = createDuoPanelElement({ resourceId: 'gid://gitlab/Resource/555' });
+        const vueInstance = initDuoPanel();
+
+        activeWorkItemIds.value = ['gid://gitlab/WorkItem/1', 'gid://gitlab/WorkItem/2'];
+        await nextTick();
+
+        expect(findAiPanel(vueInstance).$props.resourceId).toBe('gid://gitlab/WorkItem/2');
+
+        activeWorkItemIds.value = [];
+        await nextTick();
+
+        expect(findAiPanel(vueInstance).$props.resourceId).toBe('gid://gitlab/Resource/555');
+      });
+    });
+
+    describe('router options', () => {
+      it('passes the parsed autoExpand flag to the router', () => {
+        el = createDuoPanelElement({ autoExpand: 'true' });
+        initDuoPanel();
+
+        expect(aiPanelRouter.createRouter).toHaveBeenCalledWith(
+          '/',
+          'side_panel',
+          expect.objectContaining({ autoExpand: true }),
+        );
+      });
+
+      describe('when the attribute is absent', () => {
+        beforeEach(() => {
+          initDuoPanel();
+        });
+
+        it('defaults autoExpand to false', () => {
+          expect(aiPanelRouter.createRouter).toHaveBeenCalledWith(
+            '/',
+            'side_panel',
+            expect.objectContaining({ autoExpand: false }),
+          );
+        });
+      });
+    });
+
+    describe('MFE settings', () => {
+      it('passes them to AiPanel', () => {
+        el = createDuoPanelElement({
+          mfeLocalMode: 'false',
+          mfeServerOrigin: 'http://localhost:8081',
+        });
+
+        const aiPanelProps = findAiPanel(initDuoPanel()).$props;
+
+        expect(aiPanelProps.mfeLocalMode).toBe(false);
+        expect(aiPanelProps.mfeServerOrigin).toBe('http://localhost:8081');
+      });
+
+      it('parses local mode', () => {
+        el = createDuoPanelElement({ mfeLocalMode: 'true' });
+
+        expect(findAiPanel(initDuoPanel()).$props.mfeLocalMode).toBe(true);
+      });
+    });
+
+    describe('chat configuration', () => {
       it('sets correct chat titles', () => {
         el = createDuoPanelElement({
           chatTitle: 'Custom Chat Title',
@@ -142,7 +204,7 @@ describe('initDuoPanel', () => {
 
         const vueInstance = initDuoPanel();
 
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         expect(aiPanel.chatConfiguration.agenticTitle).toBe('Custom Chat Title');
         expect(aiPanel.chatConfiguration.classicTitle).toBeDefined();
       });
@@ -158,7 +220,7 @@ describe('initDuoPanel', () => {
 
         const vueInstance = initDuoPanel();
 
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
         expect(defaultProps.userId).toBe('gid://gitlab/User/123');
         expect(defaultProps.projectId).toBe('gid://gitlab/Project/456');
@@ -168,25 +230,55 @@ describe('initDuoPanel', () => {
       });
     });
 
-    describe('agentic mode initialization', () => {
-      it('does not set agentic mode when forceAgenticModeForCoreDuoUsers is false', () => {
-        el = createDuoPanelElement({
-          forceAgenticModeForCoreDuoUsers: 'false',
-        });
-
-        initDuoPanel();
-        expect(setAgenticMode).not.toHaveBeenCalled();
+    describe('agentic availability', () => {
+      afterEach(() => {
+        duoChatGlobalState.isAgenticAvailable = false;
       });
 
-      it('sets agentic mode when forceAgenticModeForCoreDuoUsers is true', () => {
-        el = createDuoPanelElement({
-          forceAgenticModeForCoreDuoUsers: 'true',
+      describe.each`
+        agenticAvailable | expected
+        ${'true'}        | ${true}
+        ${'false'}       | ${false}
+      `('when agenticAvailable is $agenticAvailable', ({ agenticAvailable, expected }) => {
+        beforeEach(() => {
+          el = createDuoPanelElement({ agenticAvailable });
+
+          initDuoPanel();
         });
 
-        initDuoPanel();
-        expect(setAgenticMode).toHaveBeenCalledWith({
-          agenticMode: true,
-          saveCookie: true,
+        it(`sets isAgenticAvailable to ${expected}`, () => {
+          expect(duoChatGlobalState.isAgenticAvailable).toBe(expected);
+        });
+      });
+    });
+
+    describe('agentic mode initialization', () => {
+      describe('when forceAgenticModeForCoreDuoUsers is false', () => {
+        beforeEach(() => {
+          el = createDuoPanelElement({
+            forceAgenticModeForCoreDuoUsers: 'false',
+          });
+          initDuoPanel();
+        });
+
+        it('does not set agentic mode', () => {
+          expect(setAgenticMode).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when forceAgenticModeForCoreDuoUsers is true', () => {
+        beforeEach(() => {
+          el = createDuoPanelElement({
+            forceAgenticModeForCoreDuoUsers: 'true',
+          });
+          initDuoPanel();
+        });
+
+        it('sets agentic mode', () => {
+          expect(setAgenticMode).toHaveBeenCalledWith({
+            agenticMode: true,
+            saveCookie: true,
+          });
         });
       });
     });
@@ -199,6 +291,20 @@ describe('initDuoPanel', () => {
         expect(vueInstance.$options.name).toBe('DuoPanel');
       });
 
+      it("provides the panel's data attributes for the Duo Chat MFE", () => {
+        el = createDuoPanelElement({ namespaceId: null, trialActive: 'true' });
+        const vueInstance = initDuoPanel();
+
+        expect(vueInstance.$options.provide.duoChatPanelData).toEqual(
+          expect.objectContaining({
+            projectId: 'gid://gitlab/Project/123',
+            rootNamespaceId: 'gid://gitlab/Group/789',
+            trialActive: 'true',
+          }),
+        );
+        expect(vueInstance.$options.provide.duoChatPanelData).not.toHaveProperty('namespaceId');
+      });
+
       it('provides isSidePanelView as true', () => {
         el = createDuoPanelElement();
         const vueInstance = initDuoPanel();
@@ -206,6 +312,69 @@ describe('initDuoPanel', () => {
         // isSidePanelView is provided to child components, check it's in the provide
         expect(vueInstance.$options.provide.isSidePanelView).toBe(true);
       });
+
+      describe.each`
+        webSearchAllowedForGroup | expected
+        ${'true'}                | ${true}
+        ${'false'}               | ${false}
+        ${undefined}             | ${false}
+      `(
+        'when the data attribute webSearchAllowedForGroup is $webSearchAllowedForGroup',
+        ({ webSearchAllowedForGroup, expected }) => {
+          let vueInstance;
+
+          beforeEach(() => {
+            el = createDuoPanelElement({ webSearchAllowedForGroup });
+            vueInstance = initDuoPanel();
+          });
+
+          it(`provides webSearchAllowedForGroup as ${expected}`, () => {
+            expect(vueInstance.$options.provide.webSearchAllowedForGroup).toBe(expected);
+          });
+        },
+      );
+
+      describe.each`
+        webSearchRequestable | expected
+        ${'true'}            | ${true}
+        ${'false'}           | ${false}
+        ${undefined}         | ${false}
+      `(
+        'when the data attribute webSearchRequestable is $webSearchRequestable',
+        ({ webSearchRequestable, expected }) => {
+          let vueInstance;
+
+          beforeEach(() => {
+            el = createDuoPanelElement({ webSearchRequestable });
+            vueInstance = initDuoPanel();
+          });
+
+          it(`provides webSearchRequestable as ${expected}`, () => {
+            expect(vueInstance.$options.provide.webSearchRequestable).toBe(expected);
+          });
+        },
+      );
+
+      describe.each`
+        fileAttachmentsAllowed | expected
+        ${'true'}              | ${true}
+        ${'false'}             | ${false}
+        ${undefined}           | ${false}
+      `(
+        'when the data attribute fileAttachmentsAllowed is $fileAttachmentsAllowed',
+        ({ fileAttachmentsAllowed, expected }) => {
+          let vueInstance;
+
+          beforeEach(() => {
+            el = createDuoPanelElement({ fileAttachmentsAllowed });
+            vueInstance = initDuoPanel();
+          });
+
+          it(`provides fileAttachmentsAllowed as ${expected}`, () => {
+            expect(vueInstance.$options.provide.fileAttachmentsAllowed).toBe(expected);
+          });
+        },
+      );
 
       it('initializes with store', () => {
         el = createDuoPanelElement();
@@ -230,7 +399,7 @@ describe('initDuoPanel', () => {
 
       it('parses `canStartTrial` from backend', () => {
         const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
 
         expect(defaultProps.canStartTrial).toBe(false);
@@ -244,7 +413,7 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
 
         expect(defaultProps.defaultNamespaceSelected).toBe(true);
@@ -256,21 +425,26 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
 
         expect(defaultProps.defaultNamespaceSelected).toBe(false);
       });
 
-      it('defaults to false when defaultNamespaceSelected is not provided', () => {
-        el = createDuoPanelElement();
-        delete el.dataset.defaultNamespaceSelected;
+      describe('when defaultNamespaceSelected is not provided', () => {
+        let defaultProps;
 
-        const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
-        const { defaultProps } = aiPanel.chatConfiguration;
+        beforeEach(() => {
+          el = createDuoPanelElement();
+          delete el.dataset.defaultNamespaceSelected;
+          const vueInstance = initDuoPanel();
+          const aiPanel = findAiPanel(vueInstance);
+          ({ defaultProps } = aiPanel.chatConfiguration);
+        });
 
-        expect(defaultProps.defaultNamespaceSelected).toBe(false);
+        it('defaults to false', () => {
+          expect(defaultProps.defaultNamespaceSelected).toBe(false);
+        });
       });
     });
 
@@ -281,21 +455,67 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
 
         expect(defaultProps.preferencesPath).toBe('/-/profile/preferences');
       });
 
-      it('sets preferencesPath to undefined when not provided', () => {
-        el = createDuoPanelElement();
-        delete el.dataset.preferencesPath;
+      describe('when not provided', () => {
+        let defaultProps;
 
-        const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
-        const { defaultProps } = aiPanel.chatConfiguration;
+        beforeEach(() => {
+          el = createDuoPanelElement();
+          delete el.dataset.preferencesPath;
+          const vueInstance = initDuoPanel();
+          const aiPanel = findAiPanel(vueInstance);
+          ({ defaultProps } = aiPanel.chatConfiguration);
+        });
 
-        expect(defaultProps.preferencesPath).toBeUndefined();
+        it('sets preferencesPath to undefined', () => {
+          expect(defaultProps.preferencesPath).toBeUndefined();
+        });
+      });
+    });
+
+    describe('defaultNamespaceRequired attribute', () => {
+      describe.each`
+        condition                                                                       | dataset                                                                                            | expected
+        ${'defaultNamespaceSelected is false and there is no namespaceId or projectId'} | ${{ defaultNamespaceSelected: 'false', namespaceId: null, projectId: null }}                       | ${true}
+        ${'a namespaceId is present'}                                                   | ${{ defaultNamespaceSelected: 'false', namespaceId: 'gid://gitlab/Group/456', projectId: null }}   | ${false}
+        ${'a projectId is present'}                                                     | ${{ defaultNamespaceSelected: 'false', projectId: 'gid://gitlab/Project/123', namespaceId: null }} | ${false}
+        ${'defaultNamespaceSelected is true'}                                           | ${{ defaultNamespaceSelected: 'true', namespaceId: null, projectId: null }}                        | ${false}
+        ${'isSaas is false'}                                                            | ${{ isSaas: 'false', defaultNamespaceSelected: 'false', namespaceId: null, projectId: null }}      | ${false}
+      `('when $condition', ({ dataset, expected }) => {
+        let defaultProps;
+
+        beforeEach(() => {
+          el = createDuoPanelElement(dataset);
+
+          const vueInstance = initDuoPanel();
+          ({ defaultProps } = findAiPanel(vueInstance).chatConfiguration);
+        });
+
+        it(`sets defaultNamespaceRequired to ${expected}`, () => {
+          expect(defaultProps.defaultNamespaceRequired).toBe(expected);
+        });
+      });
+
+      describe('when a default namespace is required', () => {
+        let vueInstance;
+
+        beforeEach(() => {
+          el = createDuoPanelElement({
+            defaultNamespaceSelected: 'false',
+            namespaceId: null,
+            projectId: null,
+          });
+          vueInstance = initDuoPanel();
+        });
+
+        it('marks the panel as blocked', () => {
+          expect(findAiPanel(vueInstance).$props.shouldShowBlockedState).toBe(true);
+        });
       });
     });
 
@@ -306,7 +526,7 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
 
         expect(defaultProps.isTrial).toBe(true);
@@ -318,21 +538,26 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
 
         expect(defaultProps.isTrial).toBe(false);
       });
 
-      it('defaults to false when isTrial is not provided', () => {
-        el = createDuoPanelElement();
-        delete el.dataset.isTrial;
+      describe('when isTrial is not provided', () => {
+        let defaultProps;
 
-        const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
-        const { defaultProps } = aiPanel.chatConfiguration;
+        beforeEach(() => {
+          el = createDuoPanelElement();
+          delete el.dataset.isTrial;
+          const vueInstance = initDuoPanel();
+          const aiPanel = findAiPanel(vueInstance);
+          ({ defaultProps } = aiPanel.chatConfiguration);
+        });
 
-        expect(defaultProps.isTrial).toBe(false);
+        it('defaults to false', () => {
+          expect(defaultProps.isTrial).toBe(false);
+        });
       });
     });
 
@@ -343,21 +568,26 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
 
         expect(defaultProps.buyAddonPath).toBe('/groups/test/-/billings');
       });
 
-      it('sets buyAddonPath to undefined when not provided', () => {
-        el = createDuoPanelElement();
-        delete el.dataset.buyAddonPath;
+      describe('when not provided', () => {
+        let defaultProps;
 
-        const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
-        const { defaultProps } = aiPanel.chatConfiguration;
+        beforeEach(() => {
+          el = createDuoPanelElement();
+          delete el.dataset.buyAddonPath;
+          const vueInstance = initDuoPanel();
+          const aiPanel = findAiPanel(vueInstance);
+          ({ defaultProps } = aiPanel.chatConfiguration);
+        });
 
-        expect(defaultProps.buyAddonPath).toBeUndefined();
+        it('sets buyAddonPath to undefined', () => {
+          expect(defaultProps.buyAddonPath).toBeUndefined();
+        });
       });
     });
 
@@ -368,7 +598,7 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
 
         expect(defaultProps.canBuyAddon).toBe(true);
@@ -380,21 +610,26 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
+        const aiPanel = findAiPanel(vueInstance);
         const { defaultProps } = aiPanel.chatConfiguration;
 
         expect(defaultProps.canBuyAddon).toBe(false);
       });
 
-      it('defaults to false when canBuyAddon is not provided', () => {
-        el = createDuoPanelElement();
-        delete el.dataset.canBuyAddon;
+      describe('when canBuyAddon is not provided', () => {
+        let defaultProps;
 
-        const vueInstance = initDuoPanel();
-        const aiPanel = vueInstance.$children[0];
-        const { defaultProps } = aiPanel.chatConfiguration;
+        beforeEach(() => {
+          el = createDuoPanelElement();
+          delete el.dataset.canBuyAddon;
+          const vueInstance = initDuoPanel();
+          const aiPanel = findAiPanel(vueInstance);
+          ({ defaultProps } = aiPanel.chatConfiguration);
+        });
 
-        expect(defaultProps.canBuyAddon).toBe(false);
+        it('defaults to false', () => {
+          expect(defaultProps.canBuyAddon).toBe(false);
+        });
       });
     });
 
@@ -403,7 +638,7 @@ describe('initDuoPanel', () => {
         el = createDuoPanelElement({ subscriptionExpired: 'true' });
 
         const vueInstance = initDuoPanel();
-        const { defaultProps } = vueInstance.$children[0].chatConfiguration;
+        const { defaultProps } = findAiPanel(vueInstance).chatConfiguration;
 
         expect(defaultProps.isSubscriptionExpired).toBe(true);
       });
@@ -412,19 +647,24 @@ describe('initDuoPanel', () => {
         el = createDuoPanelElement({ subscriptionExpired: 'false' });
 
         const vueInstance = initDuoPanel();
-        const { defaultProps } = vueInstance.$children[0].chatConfiguration;
+        const { defaultProps } = findAiPanel(vueInstance).chatConfiguration;
 
         expect(defaultProps.isSubscriptionExpired).toBe(false);
       });
 
-      it('defaults to false when subscriptionExpired is not provided', () => {
-        el = createDuoPanelElement();
-        delete el.dataset.subscriptionExpired;
+      describe('when subscriptionExpired is not provided', () => {
+        let defaultProps;
 
-        const vueInstance = initDuoPanel();
-        const { defaultProps } = vueInstance.$children[0].chatConfiguration;
+        beforeEach(() => {
+          el = createDuoPanelElement();
+          delete el.dataset.subscriptionExpired;
+          const vueInstance = initDuoPanel();
+          ({ defaultProps } = findAiPanel(vueInstance).chatConfiguration);
+        });
 
-        expect(defaultProps.isSubscriptionExpired).toBe(false);
+        it('defaults to false', () => {
+          expect(defaultProps.isSubscriptionExpired).toBe(false);
+        });
       });
     });
 
@@ -433,7 +673,7 @@ describe('initDuoPanel', () => {
         el = createDuoPanelElement({ duoAgentPlatformEnabled: 'true' });
 
         const vueInstance = initDuoPanel();
-        const { defaultProps } = vueInstance.$children[0].chatConfiguration;
+        const { defaultProps } = findAiPanel(vueInstance).chatConfiguration;
 
         expect(defaultProps.isDuoAgentPlatformEnabled).toBe(true);
       });
@@ -442,18 +682,23 @@ describe('initDuoPanel', () => {
         el = createDuoPanelElement({ duoAgentPlatformEnabled: 'false' });
 
         const vueInstance = initDuoPanel();
-        const { defaultProps } = vueInstance.$children[0].chatConfiguration;
+        const { defaultProps } = findAiPanel(vueInstance).chatConfiguration;
 
         expect(defaultProps.isDuoAgentPlatformEnabled).toBe(false);
       });
 
-      it('defaults to false when duoAgentPlatformEnabled is not provided', () => {
-        el = createDuoPanelElement();
+      describe('when duoAgentPlatformEnabled is not provided', () => {
+        let defaultProps;
 
-        const vueInstance = initDuoPanel();
-        const { defaultProps } = vueInstance.$children[0].chatConfiguration;
+        beforeEach(() => {
+          el = createDuoPanelElement();
+          const vueInstance = initDuoPanel();
+          ({ defaultProps } = findAiPanel(vueInstance).chatConfiguration);
+        });
 
-        expect(defaultProps.isDuoAgentPlatformEnabled).toBe(false);
+        it('defaults to false', () => {
+          expect(defaultProps.isDuoAgentPlatformEnabled).toBe(false);
+        });
       });
     });
 
@@ -465,27 +710,54 @@ describe('initDuoPanel', () => {
         });
 
         const vueInstance = initDuoPanel();
-        const { defaultProps } = vueInstance.$children[0].chatConfiguration;
+        const { defaultProps } = findAiPanel(vueInstance).chatConfiguration;
 
         expect(defaultProps.identityVerificationRequired).toBe(true);
         expect(defaultProps.identityVerificationPath).toBe('/-/identity_verification');
       });
 
-      it('defaults identityVerificationRequired to false when not provided', () => {
-        el = createDuoPanelElement();
+      describe('when not provided', () => {
+        let defaultProps;
 
-        const vueInstance = initDuoPanel();
-        const { defaultProps } = vueInstance.$children[0].chatConfiguration;
+        beforeEach(() => {
+          el = createDuoPanelElement();
+          const vueInstance = initDuoPanel();
+          ({ defaultProps } = findAiPanel(vueInstance).chatConfiguration);
+        });
 
-        expect(defaultProps.identityVerificationRequired).toBe(false);
+        it('defaults identityVerificationRequired to false', () => {
+          expect(defaultProps.identityVerificationRequired).toBe(false);
+        });
       });
 
-      it('marks the panel as blocked when identity verification is required', () => {
-        el = createDuoPanelElement({ identityVerificationRequired: 'true' });
+      describe('when identity verification is required', () => {
+        let vueInstance;
+
+        beforeEach(() => {
+          el = createDuoPanelElement({ identityVerificationRequired: 'true' });
+          vueInstance = initDuoPanel();
+        });
+
+        it('marks the panel as blocked', () => {
+          expect(findAiPanel(vueInstance).$props.shouldShowBlockedState).toBe(true);
+        });
+      });
+    });
+
+    describe('duo disabled for an administrator', () => {
+      it('marks the panel as blocked and duo disabled so the "turn on Duo" empty state renders', () => {
+        el = createDuoPanelElement({
+          chatDisabledReason: 'group',
+          duoSettingsPath: '/groups/the-group/-/settings/gitlab_duo',
+        });
 
         const vueInstance = initDuoPanel();
+        const { defaultProps } = findAiPanel(vueInstance).chatConfiguration;
 
-        expect(vueInstance.$children[0].$props.shouldShowBlockedState).toBe(true);
+        expect(defaultProps.isDuoDisabled).toBe(true);
+        expect(defaultProps.isDuoDisabledForAdmin).toBe(true);
+        expect(defaultProps.canConfigureDuoSettings).toBe(true);
+        expect(findAiPanel(vueInstance).$props.shouldShowBlockedState).toBe(true);
       });
     });
 
@@ -498,22 +770,32 @@ describe('initDuoPanel', () => {
         expect(initLazyHandRaiseLeadModal).toHaveBeenCalledWith(el);
       });
 
-      it('sets isHandRaiseLeadAvailable to true when initLazyHandRaiseLeadModal returns true', () => {
-        initLazyHandRaiseLeadModal.mockReturnValue(true);
-        el = createDuoPanelElement();
+      describe('when initLazyHandRaiseLeadModal returns true', () => {
+        let defaultProps;
 
-        const { defaultProps } = initDuoPanel().$children[0].chatConfiguration;
+        beforeEach(() => {
+          initLazyHandRaiseLeadModal.mockReturnValue(true);
+          el = createDuoPanelElement();
+          ({ defaultProps } = findAiPanel(initDuoPanel()).chatConfiguration);
+        });
 
-        expect(defaultProps.isHandRaiseLeadAvailable).toBe(true);
+        it('sets isHandRaiseLeadAvailable to true', () => {
+          expect(defaultProps.isHandRaiseLeadAvailable).toBe(true);
+        });
       });
 
-      it('sets isHandRaiseLeadAvailable to false when initLazyHandRaiseLeadModal returns false', () => {
-        initLazyHandRaiseLeadModal.mockReturnValue(false);
-        el = createDuoPanelElement();
+      describe('when initLazyHandRaiseLeadModal returns false', () => {
+        let defaultProps;
 
-        const { defaultProps } = initDuoPanel().$children[0].chatConfiguration;
+        beforeEach(() => {
+          initLazyHandRaiseLeadModal.mockReturnValue(false);
+          el = createDuoPanelElement();
+          ({ defaultProps } = findAiPanel(initDuoPanel()).chatConfiguration);
+        });
 
-        expect(defaultProps.isHandRaiseLeadAvailable).toBe(false);
+        it('sets isHandRaiseLeadAvailable to false', () => {
+          expect(defaultProps.isHandRaiseLeadAvailable).toBe(false);
+        });
       });
     });
   });

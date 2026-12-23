@@ -221,7 +221,7 @@ RSpec.describe RemoteDevelopment::WorkspacesFinder, feature_category: :workspace
       let(:filter_arguments) { { actual_states: ["doesn't matter, not used or checked"] } }
 
       before do
-        allow(current_user).to receive(:can?).with(:access_workspaces_feature).and_return(false)
+        stub_ability(current_user, :global, access_workspaces_feature: false)
       end
 
       it "returns none" do

@@ -9,8 +9,20 @@ module Security
 
     ANALYZER_COLUMNS = Enums::Security.extended_analyzer_types.keys
 
+    # Mirrors TRIAGE_CAPABILITY_ANALYZER_TYPES in ee/app/assets/javascripts/security_inventory/constants.js.
+    # Keep both mappings and the INCLUDE columns of idx_sec_inv_filters_traversal_proj_triage_covered_v2
+    # in sync when adding capabilities or analyzers to preserve index-only scans.
+    CAPABILITY_ANALYZERS = {
+      (Security::TriageCoverage::CapabilityBitmask.mask_for(:sast_false_positive) |
+       Security::TriageCoverage::CapabilityBitmask.mask_for(:sast_vulnerability_resolution)) => %i[sast],
+      Security::TriageCoverage::CapabilityBitmask.mask_for(:secret_detection_false_positive) => %i[
+        secret_detection_pipeline_based
+      ],
+      Security::TriageCoverage::CapabilityBitmask.mask_for(:sbom_ingested) => %i[dependency_scanning]
+    }.freeze
+
     SORTABLE_ANALYZER_COLUMNS = %i[sast dependency_scanning secret_detection].freeze
-    STATUS_SORT_PRIORITY = %i[failed stale not_configured success].freeze
+    STATUS_SORT_PRIORITY = %i[failed not_run stale not_configured success].freeze
 
     belongs_to :project
     validates :archived, allow_nil: false, inclusion: { in: [true, false] }
@@ -39,6 +51,8 @@ module Security
     scope :order_by_project_id_asc, -> { order(project_id: :asc) }
     scope :unarchived, -> { where(archived: false) }
     scope :unordered, -> { reorder(nil) }
+    scope :with_triage_coverage, -> { where.not(triage_capabilities_on: 0) }
+    scope :by_has_triage_coverage, ->(value) { value ? with_triage_coverage : where(triage_capabilities_on: 0) }
 
     # Builds a keyset order so SimpleOrderBuilder uses it as is and does not add the `id` primary
     # key as a tiebreaker. `project_id` is unique on this table which makes the `id` addition redundant
@@ -114,6 +128,27 @@ module Security
       where(arel_table[analyzer_type].eq(Enums::Security.analyzer_statuses[status.to_sym]))
     end
 
+    scope :by_triage_trigger, ->(trigger_type, auto_only: false) do
+      mask = Security::TriageCoverage::CapabilityBitmask.mask_for(trigger_type)
+      return none unless mask
+
+      column = auto_only ? :triage_capabilities_auto : :triage_capabilities_on
+      with_triage_coverage.where("#{table_name}.#{column} & ? > 0", mask)
+    end
+
+    scope :for_scan_profile_link, -> do
+      where(arel_table[:project_id].eq(Security::ScanProfileProject.arel_table[:project_id]))
+    end
+
+    scope :by_scan_profile_id, ->(profile_id) do
+      links = Security::ScanProfileProject
+        .for_scan_profiles(profile_id)
+        .unarchived
+        .where(Security::ScanProfileProject.arel_table[:project_id].eq(arel_table[:project_id]))
+
+      where_exists(links)
+    end
+
     scope :by_security_attributes, ->(is_one_of_filters, is_not_one_of_filters) do
       return none if is_one_of_filters.empty? && is_not_one_of_filters.empty?
 
@@ -160,6 +195,10 @@ module Security
       )
     end
 
+    def self.update_archived_for(project_ids, archived:)
+      by_project_id(project_ids).where.not(archived: archived).update_all(archived: archived)
+    end
+
     def self.analyzer_status_eq(status)
       analyzer_columns_or_sql { |column| column.eq(status) }
     end
@@ -182,9 +221,54 @@ module Security
         .select(
           Arel.sql('COUNT(*) FILTER (WHERE has_scanners) AS with_scanners'),
           Arel.sql('COUNT(*) FILTER (WHERE has_failed_or_warning) AS with_failures'),
-          Arel.sql('COUNT(*) FILTER (WHERE has_stale) AS with_stale')
+          Arel.sql('COUNT(*) FILTER (WHERE has_stale) AS with_stale'),
+          Arel.sql('COUNT(*) FILTER (WHERE triage_capabilities_on <> 0) AS with_triage_coverage')
         )
         .take
     end
+
+    def self.triage_coverage_counts_for(namespace, mask, missing_mask:, off_for_group_mask:, duo_locked_off: false)
+      active_mask = mask & ~off_for_group_mask
+      active = capability_on_sql(active_mask)
+      needs_attention = "#{active} AND (#{triage_attention_condition(active_mask, missing_mask, duo_locked_off)})"
+
+      within(namespace.traversal_ids)
+        .unarchived
+        .with_triage_coverage
+        .select(
+          Arel.sql("COUNT(*) FILTER (WHERE #{active}) - COUNT(*) FILTER (WHERE #{needs_attention}) AS enabled_count"),
+          Arel.sql("COUNT(*) FILTER (WHERE #{needs_attention}) AS needs_attention_count"),
+          sanitize_sql_array(["COUNT(*) FILTER (WHERE triage_capabilities_auto & ? > 0) AS auto_count", mask]),
+          sanitize_sql_array(["COUNT(*) FILTER (WHERE triage_capabilities_on & ? > 0) AS flow_missing_count",
+            mask & missing_mask])
+        )
+        .take
+    end
+
+    def triage_capabilities
+      Security::TriageCoverage::CapabilityBitmask.decode(triage_capabilities_on, triage_capabilities_auto)
+    end
+
+    def self.triage_attention_condition(active_mask, missing_mask, duo_locked_off)
+      return 'TRUE' if duo_locked_off
+
+      conditions = CAPABILITY_ANALYZERS.filter_map do |cap_mask, columns|
+        cap_active = active_mask & cap_mask
+        next if cap_active == 0
+
+        scanners_off = columns.map { |col| "#{connection.quote_column_name(col)} = 0" }.join(' AND ')
+        "(#{capability_on_sql(cap_active)} AND #{scanners_off})"
+      end
+
+      unavailable_mask = active_mask & missing_mask
+      conditions << capability_on_sql(unavailable_mask) if unavailable_mask > 0
+
+      conditions.any? ? conditions.join(' OR ') : 'FALSE'
+    end
+
+    def self.capability_on_sql(mask)
+      sanitize_sql_array(['triage_capabilities_on & ? > 0', mask])
+    end
+    private_class_method :triage_attention_condition, :capability_on_sql
   end
 end

@@ -68,6 +68,8 @@ RSpec.describe Gitlab::Ci::Variables::Builder::ScanExecutionPolicies, feature_ca
         end
       end
 
+      ds_excluded_paths = '**/spec,**/test,**/tests,**/tmp,**/node_modules,**/.bundle,**/vendor,**/.git'
+
       # the suffixes get assigned in order of the actions in the policies
       where(:job_name, :expected_variables) do
         'build-job'                              | {}
@@ -83,7 +85,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::ScanExecutionPolicies, feature_ca
                                                      'SAST_EXCLUDED_ANALYZERS' => '',
                                                      'SAST_EXCLUDED_PATHS' => 'spec, test, tests, tmp' }
         'gemnasium-python-dependency-scanning-4' | { 'DS_IMAGE_SUFFIX' => '-fips',
-                                                     'DS_EXCLUDED_PATHS' => 'spec, test, tests, tmp',
+                                                     'DS_EXCLUDED_PATHS' => ds_excluded_paths,
                                                      'DS_EXCLUDED_ANALYZERS' => '' }
       end
 
@@ -148,7 +150,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder::ScanExecutionPolicies, feature_ca
         end
 
         with_them do
-          it do
+          it 'returns the variables the scheduled policies define for the job' do
             is_expected.to match_array(expected_variables_lambda.call)
           end
         end

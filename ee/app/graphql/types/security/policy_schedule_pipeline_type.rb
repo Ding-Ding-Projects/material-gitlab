@@ -7,6 +7,8 @@ module Types
       description 'Represents a pipeline created by a scheduled security policy.'
 
       authorize :read_policy_schedule_pipeline
+      authorize_granular_token permissions: :read_policy_schedule_pipeline, boundary: :project,
+        boundary_type: :project
 
       field :id, ::Types::GlobalIDType[::Security::PolicySchedulePipeline],
         null: false,

@@ -15,12 +15,12 @@ describe('Edit Access Levels Drawer', () => {
   const findAdministratorsCheckbox = () => wrapper.findByTestId('admins-role-checkbox');
   const findMaintainersCheckbox = () => wrapper.findByTestId('maintainers-role-checkbox');
   const findDevelopersAndMaintainersCheckbox = () =>
-    wrapper.findByTestId('developers-role-checkbox');
+    wrapper.findComponentByTestId('developers-role-checkbox');
   const findNoOneCheckbox = () => wrapper.findByTestId('no-one-role-checkbox');
   const findUsersSelector = () => wrapper.findComponentByTestId('users-selector');
   const findGroupsSelector = () => wrapper.findComponentByTestId('groups-selector');
   const findDeployKeysSelector = () => wrapper.findComponentByTestId('deploy-keys-selector');
-  const findSaveButton = () => wrapper.findByText('Save changes');
+  const findSaveButton = () => wrapper.findComponentByTestId('save-allowed-to-merge');
 
   const createComponent = (
     props = allowedToMergeDrawerProps,
@@ -69,7 +69,7 @@ describe('Edit Access Levels Drawer', () => {
         id: 123,
         name: 'peter',
         src: 'test.com/user.png',
-        webUrl: 'test.com',
+        webPath: '/peter',
       },
     ]);
   });
@@ -103,9 +103,31 @@ describe('Edit Access Levels Drawer', () => {
   });
 
   it('enables the save button when users or groups are selected', async () => {
-    findUsersSelector().vm.$emit('change', ['some data']);
+    findUsersSelector().vm.$emit('change', [{ id: 1 }]);
     await nextTick();
     expect(findSaveButton().attributes('disabled')).toBeUndefined();
+  });
+
+  describe('with a saved user and every role cleared', () => {
+    beforeEach(async () => {
+      createComponent({ ...allowedToMergeDrawerProps, roles: [30] });
+      await wrapper.setProps({ isOpen: true });
+
+      // `change` is required because `isRuleUpdated` is set by the @change handler.
+      findDevelopersAndMaintainersCheckbox().vm.$emit('input', false);
+      findDevelopersAndMaintainersCheckbox().vm.$emit('change', false);
+      await nextTick();
+    });
+
+    it('keeps the save button enabled', () => {
+      expect(findSaveButton().attributes('disabled')).toBeUndefined();
+    });
+
+    it('sends only the user', () => {
+      findSaveButton().vm.$emit('click');
+
+      expect(wrapper.emitted('edit-rule')[0][0]).toEqual([{ userId: 'gid://gitlab/User/123' }]);
+    });
   });
 
   describe('when enterprise access levels are not enabled', () => {

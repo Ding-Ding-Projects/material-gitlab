@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 RSpec.shared_examples 'a resolver that batch resolves by full path' do
+  let(:max_resolve_queries) { 3 }
+
   describe '#resolve' do
     it 'batch-resolves entities by full path' do
       paths = [entity1.full_path, entity2.full_path]
-      result = batch_sync(max_queries: 3) do
+      result = batch_sync(max_queries: max_resolve_queries) do
         paths.map { |path| send(resolve_method, path) }
       end
       expect(result).to contain_exactly(entity1, entity2)

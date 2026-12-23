@@ -7,9 +7,9 @@ RSpec.describe Banzai::Filter::References::EpicReferenceFilter, feature_category
 
   let(:urls) { Gitlab::Routing.url_helpers }
 
-  let(:group) { create(:group) }
-  let(:another_group) { create(:group) }
-  let(:epic) { create(:epic, group: group) }
+  let_it_be(:group) { create(:group) }
+  let_it_be(:another_group) { create(:group) }
+  let_it_be_with_reload(:epic) { create(:epic, group: group) }
   let(:full_ref_text) { "Check #{epic.group.full_path}&#{epic.iid}" }
 
   def doc(reference = nil)
@@ -94,7 +94,7 @@ RSpec.describe Banzai::Filter::References::EpicReferenceFilter, feature_category
     end
   end
 
-  context 'internal reference with &number reference syntax' do
+  context 'with internal reference with &number reference syntax' do
     let(:reference) { "&#{epic.iid}" }
     let(:written_reference) { "&#{epic.iid}" }
     let(:epic_url) { urls.group_epic_url(group, epic) }
@@ -121,7 +121,7 @@ RSpec.describe Banzai::Filter::References::EpicReferenceFilter, feature_category
     it_behaves_like 'a internal reference'
   end
 
-  context 'internal escaped reference' do
+  context 'with internal escaped reference' do
     let(:reference) { "&amp;#{epic.iid}" }
 
     it 'links to a valid reference' do
@@ -143,7 +143,7 @@ RSpec.describe Banzai::Filter::References::EpicReferenceFilter, feature_category
     end
   end
 
-  context 'internal reference with [epic:number] reference syntax' do
+  context 'with internal reference with [epic:number] reference syntax' do
     let(:reference) { "[epic:#{epic.iid}]" }
     let(:written_reference) { "&#{epic.iid}" }
     let(:epic_url) { urls.group_epic_url(group, epic) }
@@ -175,26 +175,26 @@ RSpec.describe Banzai::Filter::References::EpicReferenceFilter, feature_category
     end
   end
 
-  context 'cross-reference path&number' do
+  context 'with cross-reference path&number' do
     let(:reference) { "&#{epic.iid}" }
 
     it_behaves_like 'a cross-reference'
   end
 
-  context 'cross-reference [epic:path/number]' do
+  context 'with cross-reference [epic:path/number]' do
     let(:reference) { "[epic:#{epic.iid}]" }
     let(:full_ref_text) { "Check [epic:#{epic.group.full_path}/#{epic.iid}]" }
 
     it_behaves_like 'a cross-reference'
   end
 
-  context 'escaped cross-reference path&amp;number' do
+  context 'with escaped cross-reference path&amp;number' do
     let(:reference) { "&amp;#{epic.iid}" }
 
     it_behaves_like 'a cross-reference'
   end
 
-  context 'subgroup cross-reference' do
+  context 'with subgroup cross-reference' do
     before do
       subgroup = create(:group, parent: another_group)
       epic.update_attribute(:group_id, subgroup.id)
@@ -225,7 +225,7 @@ RSpec.describe Banzai::Filter::References::EpicReferenceFilter, feature_category
     end
   end
 
-  context 'url reference' do
+  context 'with url reference' do
     let(:link) { urls.group_epic_url(epic.group, epic) }
     let(:text) { "Check #{link}" }
     let(:project) { create(:project) }
@@ -253,7 +253,7 @@ RSpec.describe Banzai::Filter::References::EpicReferenceFilter, feature_category
     end
   end
 
-  context 'full cross-refererence in a link href' do
+  context 'with full cross-reference in a link href' do
     let(:link) { "#{another_group.path}&#{epic.iid}" }
     let(:text) do
       ref = %(<a href="#{link}">Reference</a>)
@@ -277,7 +277,7 @@ RSpec.describe Banzai::Filter::References::EpicReferenceFilter, feature_category
     end
   end
 
-  context 'url in a link href' do
+  context 'with url in a link href' do
     let(:link) { urls.group_epic_url(epic.group, epic) }
     let(:text) do
       ref = %(<a href="#{link}">Reference</a>)
@@ -301,7 +301,7 @@ RSpec.describe Banzai::Filter::References::EpicReferenceFilter, feature_category
     end
   end
 
-  context 'checking N+1' do
+  context 'when checking N+1' do
     let(:epic2) { create(:epic, group: another_group) }
     let(:project) { create(:project, group: another_group) }
     let(:full_ref_text) { "#{epic.group.full_path}&#{epic.iid}" }

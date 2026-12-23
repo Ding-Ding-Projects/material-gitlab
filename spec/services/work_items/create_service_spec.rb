@@ -48,6 +48,12 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
 
           service_result
         end
+
+        it 'triggers namespaceWorkItemChanges subscription' do
+          expect(GraphqlTriggers).to receive(:work_item_created).with(instance_of(WorkItem))
+
+          service_result
+        end
       end
 
       context 'when params are invalid' do
@@ -61,12 +67,13 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
         end
       end
 
-      context 'checking spam' do
+      context 'when checking spam' do
         let(:perform_spam_check) { true }
 
         it 'checks for spam' do
           expect_next_instance_of(WorkItem) do |instance|
-            expect(instance).to receive(:check_for_spam).with(user: current_user, action: :create)
+            expect(instance).to receive(:check_for_spam)
+              .with(user: current_user, action: :create, skip_rate_limit: false)
           end
 
           service_result
@@ -78,6 +85,28 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
           it 'does not check for spam' do
             expect_next_instance_of(WorkItem) do |instance|
               expect(instance).not_to receive(:check_for_spam)
+            end
+
+            service_result
+          end
+        end
+
+        context 'when `skip_spam_check_rate_limit` is set' do
+          let(:service) do
+            described_class.new(
+              container: container,
+              current_user: current_user,
+              params: opts.merge(extra_params),
+              perform_spam_check: true,
+              widget_params: widget_params,
+              skip_spam_check_rate_limit: true
+            )
+          end
+
+          it 'skips the spam check rate limit' do
+            expect_next_instance_of(WorkItem) do |instance|
+              expect(instance).to receive(:check_for_spam)
+                .with(user: current_user, action: :create, skip_rate_limit: true)
             end
 
             service_result
@@ -141,7 +170,7 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
             let_it_be(:parent) { create(:work_item, :task, **container_args) }
 
             it_behaves_like 'fails creating work item and returns errors' do
-              let(:error_message) { "it's not allowed to add this type of parent item" }
+              let(:error_message) { "Task items cannot have Issue items as children" }
             end
           end
         end
@@ -254,6 +283,72 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
         expect(service_result[:work_item].work_item_children).to contain_exactly(
           task
         )
+      end
+    end
+
+    context 'with the /internal_note quick action in the description' do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:user) { project.creator }
+
+      let(:params) do
+        {
+          title: 'Awesome work_item',
+          description: "please fix\n/internal_note"
+        }
+      end
+
+      let(:widget_params) { {} }
+
+      it 'strips the quick action from the description and ignores it', :aggregate_failures do
+        service_result = service.execute
+
+        expect(service_result[:status]).to be(:success)
+        expect(service_result[:work_item].description).to eq('please fix')
+      end
+    end
+
+    context 'when the user is the support bot' do
+      let_it_be(:project) { create(:project, :private, service_desk_enabled: true) }
+      let_it_be(:user) { Users::Internal.in_organization(project.organization_id).support_bot }
+
+      let(:ticket_type) { ::WorkItems::TypesFramework::Provider.new(project).find_by_base_type(:ticket) }
+      let(:params) do
+        { title: 'Awesome work_item', description: "please fix\n/close", work_item_type_id: ticket_type.id }
+      end
+
+      let(:widget_params) { {} }
+
+      before do
+        allow(::ServiceDesk).to receive(:supported?).and_return(true)
+      end
+
+      it 'does not execute quick actions in the description', :aggregate_failures do
+        result = service.execute
+        work_item = result[:work_item]
+
+        expect(result[:status]).to be(:success), result[:message].to_s
+        expect(work_item).to be_persisted
+        expect(work_item).to be_opened
+        expect(work_item.description).to eq("please fix\n/close")
+      end
+    end
+
+    context 'with the /type Ticket quick action in the description' do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:user) { create(:user, reporter_of: project) }
+
+      let(:params) { { title: 'Awesome work_item', description: "please fix\n/type Ticket" } }
+      let(:widget_params) { {} }
+
+      before do
+        allow(::ServiceDesk).to receive(:enabled?).with(project).and_return(true)
+      end
+
+      it 'does not change the work item type to ticket', :aggregate_failures do
+        service_result = service.execute
+
+        expect(service_result[:status]).to be(:success)
+        expect(service_result[:work_item].work_item_type).not_to be_ticket
       end
     end
   end

@@ -8,7 +8,7 @@ RSpec.describe Gitlab::Geo::BaseBatcher,
   include EE::GeoHelpers
 
   # Models which are operated on by VerificationStateBackfillService
-  models_with_separate_verification_state_table = [
+  verification_backfill_models = [
     Ci::JobArtifact,
     Ci::SecureFile,
     ContainerRepository,
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::Geo::BaseBatcher,
     Upload
   ]
 
-  models_with_separate_verification_state_table.each do |model|
+  verification_backfill_models.each do |model|
     context "for #{model.name}" do
       let(:source_class) { model }
       let(:destination_class) { model.verification_state_table_class }

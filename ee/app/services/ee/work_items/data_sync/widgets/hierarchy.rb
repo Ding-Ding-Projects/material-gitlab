@@ -97,7 +97,7 @@ module EE
             # `epic_issue` will be present if the Issue has an epic as a parent. This is true for legacy Epic data.
             # This should not be needed once we finish legacy Epic cleanup in
             # Workstream 5: https://gitlab.com/groups/gitlab-org/-/epics/13356
-            return unless work_item.epic_issue.present?
+            return create_missing_epic_issue unless work_item.epic_issue.present?
 
             # When the new type is an epic with synced legacy epic, we need to sync the epic-epic relationship.
             # This happens when an issue with an epic_issue relationship gets promoted to an epic.
@@ -117,6 +117,21 @@ module EE
 
               EpicIssue.create!(epic_issue_attributes)
             end
+          end
+
+          # The source issue's parent link had no legacy epic_issues row, so there is nothing to copy. Build the row
+          # from the new parent link instead of carrying the gap over to the target work item, otherwise moving an
+          # affected issue re-creates it: https://gitlab.com/gitlab-org/gitlab/-/issues/612058
+          def create_missing_epic_issue
+            # A target with a legacy epic is a promotion, it has no epic_issues row of its own.
+            return if target_work_item.sync_object.present?
+            return unless target_work_item.parent_link.present?
+
+            epic_issue = EpicIssue.find_or_initialize_from_parent_link(target_work_item.parent_link)
+            return unless epic_issue
+
+            epic_issue.relative_position = target_work_item.parent_link.relative_position
+            epic_issue.save!
           end
         end
       end

@@ -54,25 +54,35 @@ describe('TemplateSelector', () => {
     expect(findDropdown().props('selected')).toBe(LATEST_TEMPLATE);
   });
 
-  it('emits "input" event when "latest" is selected', () => {
-    createComponent();
-    expect(wrapper.emitted('input')).toEqual(undefined);
-    expect(wrapper.emitted('remove')).toEqual(undefined);
-    findDropdown().vm.$emit('select', LATEST_TEMPLATE);
-    expect(wrapper.emitted('input')).toEqual([[{ template: LATEST_TEMPLATE }]]);
-    expect(wrapper.emitted('remove')).toEqual(undefined);
+  describe('when "latest" is selected', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('emits "input" event', () => {
+      expect(wrapper.emitted('input')).toEqual(undefined);
+      expect(wrapper.emitted('remove')).toEqual(undefined);
+      findDropdown().vm.$emit('select', LATEST_TEMPLATE);
+      expect(wrapper.emitted('input')).toEqual([[{ template: LATEST_TEMPLATE }]]);
+      expect(wrapper.emitted('remove')).toEqual(undefined);
+    });
   });
 
-  it('emits "remove" event when "default" is selected', () => {
-    createComponent();
-    expect(wrapper.emitted('input')).toEqual(undefined);
-    expect(wrapper.emitted('remove')).toEqual(undefined);
-    findDropdown().vm.$emit('select', LATEST_TEMPLATE);
-    expect(wrapper.emitted('input')).toHaveLength(1);
-    expect(wrapper.emitted('remove')).toEqual(undefined);
-    findDropdown().vm.$emit('select', DEFAULT_TEMPLATE);
-    expect(wrapper.emitted('input')).toHaveLength(1);
-    expect(wrapper.emitted('remove')).toEqual([[]]);
+  describe('when "default" is selected', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('emits "remove" event', () => {
+      expect(wrapper.emitted('input')).toEqual(undefined);
+      expect(wrapper.emitted('remove')).toEqual(undefined);
+      findDropdown().vm.$emit('select', LATEST_TEMPLATE);
+      expect(wrapper.emitted('input')).toHaveLength(1);
+      expect(wrapper.emitted('remove')).toEqual(undefined);
+      findDropdown().vm.$emit('select', DEFAULT_TEMPLATE);
+      expect(wrapper.emitted('input')).toHaveLength(1);
+      expect(wrapper.emitted('remove')).toEqual([[]]);
+    });
   });
 
   describe('with versioned templates', () => {
@@ -93,12 +103,16 @@ describe('TemplateSelector', () => {
       );
     });
 
-    it('emits input event when a versioned template is selected', () => {
-      createComponent({ scanType: REPORT_TYPE_DEPENDENCY_SCANNING });
+    describe('when a versioned template is selected', () => {
+      beforeEach(() => {
+        createComponent({ scanType: REPORT_TYPE_DEPENDENCY_SCANNING });
 
-      findDropdown().vm.$emit('select', 'v2');
+        findDropdown().vm.$emit('select', 'v2');
+      });
 
-      expect(wrapper.emitted('input')).toEqual([[{ template: 'v2' }]]);
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toEqual([[{ template: 'v2' }]]);
+      });
     });
 
     it('shows versioned template tooltip for versioned templates', () => {

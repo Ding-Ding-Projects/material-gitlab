@@ -1,7 +1,15 @@
+import Vue, { nextTick } from 'vue';
+import VueApollo from 'vue-apollo';
 import { GlButton, GlModal } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { EMPTY_CATALOGS, fetchCatalogs } from 'ee/policy_store/catalog/catalogs';
+import { EMPTY_CATALOGS } from 'ee/policy_store/utils';
+import { ACTIONS } from 'ee/policy_store/catalog/actions';
+import { RULES } from 'ee/policy_store/catalog/rules';
+import { TRIGGERS } from 'ee/policy_store/catalog/triggers';
+import getPolicyStoreCatalogs from 'ee/policy_store/graphql/get_policy_store_catalogs.query.graphql';
+import getNamespacePolicyStoreCatalogs from 'ee/policy_store/graphql/get_namespace_policy_store_catalogs.query.graphql';
 import StepWizard from 'ee/policy_store/components/editor/step_wizard.vue';
 import BuildPolicyStep from 'ee/policy_store/components/editor/steps/build_policy_step.vue';
 import ScopeStep from 'ee/policy_store/components/editor/steps/scope_step.vue';
@@ -9,20 +17,58 @@ import ReviewStep from 'ee/policy_store/components/editor/steps/review_step.vue'
 import PolicyNameField from 'ee/policy_store/components/editor/policy_name_field.vue';
 import WizardControls from 'ee/policy_store/components/editor/wizard_controls.vue';
 
-jest.mock('ee/policy_store/catalog/catalogs', () => ({
-  ...jest.requireActual('ee/policy_store/catalog/catalogs'),
-  fetchCatalogs: jest.fn(),
-}));
+Vue.use(VueApollo);
+
+const ORGANIZATION_GID = 'gid://gitlab/Organizations::Organization/42';
+
+const catalogsResponse = ({
+  triggers = [{ id: 'deployment_requested', name: 'Deployment', __typename: 'PolicyStoreTrigger' }],
+  rules = [{ id: 'custom', name: 'Custom', __typename: 'PolicyStoreRule' }],
+  actions = [{ id: 'block', name: 'Block', __typename: 'PolicyStoreAction' }],
+  toolCallPresets = [],
+} = {}) => ({
+  data: {
+    organization: {
+      id: ORGANIZATION_GID,
+      __typename: 'Organization',
+      policyStore: { triggers, rules, actions, toolCallPresets, __typename: 'PolicyStore' },
+    },
+  },
+});
+
+// The host's error reporter, injected through the mount.
+const services = { reportError: jest.fn() };
 
 describe('StepWizard', () => {
   let wrapper;
+  let catalogsHandler;
 
-  const createComponent = (propsData = {}) => {
-    wrapper = shallowMountExtended(StepWizard, { propsData });
+  // Next refuses to leave a step whose required information is missing, so every
+  // test that navigates forward starts from a policy the build step accepts.
+  const completePolicy = {
+    name: 'Prod gate',
+    trigger_type: 'deployment_requested',
+    rules: [{ type: 'custom', value: 'package governance' }],
+  };
+  const customRuleUpdate = {
+    trigger: 'deployment_requested',
+    triggerConfig: {},
+    rules: ['custom'],
+    ruleConfigs: {},
+    actions: [],
+    actionConfigs: {},
+  };
+
+  const createComponent = (propsData = {}, provide = {}) => {
+    wrapper = shallowMountExtended(StepWizard, {
+      propsData,
+      apolloProvider: createMockApollo([[getPolicyStoreCatalogs, catalogsHandler]]),
+      provide: { services, organizationId: '42', namespaceType: 'organization', ...provide },
+    });
   };
 
   beforeEach(() => {
-    fetchCatalogs.mockResolvedValue({ catalogs: EMPTY_CATALOGS, failedCatalogs: [] });
+    catalogsHandler = jest.fn().mockResolvedValue(catalogsResponse());
   });
 
   const findNameField = () => wrapper.findComponent(PolicyNameField);
@@ -52,6 +98,36 @@ describe('StepWizard', () => {
     expect(findNameField().props('description')).toBe('Some description');
   });
 
+  it('forwards the name error to the name field', () => {
+    createComponent({ nameError: 'A policy with this name already exists.' });
+
+    expect(findNameField().props('error')).toBe('A policy with this name already exists.');
+  });
+
+  describe('if the name is edited', () => {
+    beforeEach(async () => {
+      createComponent({ nameError: 'A policy with this name already exists.' });
+
+      await findNameField().vm.$emit('update:name', 'Fresh name');
+    });
+
+    it('emits name-update, so the error can be cleared', () => {
+      expect(wrapper.emitted('name-update')).toHaveLength(1);
+    });
+  });
+
+  describe('when only the description is edited', () => {
+    beforeEach(async () => {
+      createComponent({ nameError: 'A policy with this name already exists.' });
+
+      await findNameField().vm.$emit('update:description', 'New description');
+    });
+
+    it('does not emit name-update', () => {
+      expect(wrapper.emitted('name-update')).toBeUndefined();
+    });
+  });
+
   it('renders the steps in order with the first step current', () => {
     createComponent();
 
@@ -75,7 +151,7 @@ describe('StepWizard', () => {
   });
 
   it('completes a step once it has been passed', async () => {
-    createComponent();
+    createComponent({ policy: completePolicy });
 
     await findButtonByText('Next').vm.$emit('click');
 
@@ -83,7 +159,7 @@ describe('StepWizard', () => {
   });
 
   it('keeps the header above the content on every step', async () => {
-    createComponent();
+    createComponent({ policy: completePolicy });
 
     expect(findNameField().exists()).toBe(true);
     expect(findControls().exists()).toBe(true);
@@ -95,8 +171,8 @@ describe('StepWizard', () => {
     expect(findBuildStep().exists()).toBe(false);
   });
 
-  it('renders the scope step when advancing to it', async () => {
-    createComponent();
+  it('renders the scope step after advancing to it', async () => {
+    createComponent({ policy: completePolicy });
 
     expect(findScopeStep().exists()).toBe(false);
 
@@ -105,39 +181,59 @@ describe('StepWizard', () => {
     expect(findScopeStep().exists()).toBe(true);
   });
 
-  it('renders the enforcement mode selector defaulting to Enforce', () => {
+  // The wizard always sends a mode, so its proposed default is what a new
+  // policy saves as.
+  it('renders the enforcement mode selector defaulting to Audit', () => {
     createComponent();
+
+    expect(findControls().props('mode')).toBe('audit');
+  });
+
+  it('keeps the mode of a policy being edited instead of the default', () => {
+    createComponent({ policy: { mode: 'enforce' } });
 
     expect(findControls().props('mode')).toBe('enforce');
   });
 
-  it('fetches the catalogs when the editor opens and passes them to the steps', async () => {
-    const catalogs = { triggers: [], rules: [], actions: [] };
-    fetchCatalogs.mockResolvedValue({ catalogs, failedCatalogs: [] });
-
-    createComponent();
+  it('queries the catalogs for the organization once and passes them to the steps', async () => {
+    createComponent({ policy: completePolicy });
     await waitForPromises();
 
-    expect(findBuildStep().props('catalogs')).toBe(catalogs);
+    expect(catalogsHandler).toHaveBeenCalledTimes(1);
+    expect(catalogsHandler).toHaveBeenCalledWith({ id: ORGANIZATION_GID });
+
+    const catalogs = {
+      triggers: [TRIGGERS.find(({ id }) => id === 'deployment_requested')],
+      rules: [RULES.find(({ id }) => id === 'custom')],
+      actions: [ACTIONS.find(({ id }) => id === 'block')],
+      toolCallPresets: [],
+    };
+    expect(findBuildStep().props('catalogs')).toEqual(catalogs);
 
     await findButtonByText('Next').vm.$emit('click');
     await findButtonByText('Next').vm.$emit('click');
 
-    expect(wrapper.findComponent(ReviewStep).props('catalogs')).toBe(catalogs);
+    expect(wrapper.findComponent(ReviewStep).props('catalogs')).toEqual(catalogs);
   });
 
-  it('marks the catalogs as loading while the fetch is in flight and disables Next', () => {
-    fetchCatalogs.mockReturnValue(new Promise(() => {}));
+  it('marks the catalogs as loading while the query is in flight and disables Next', async () => {
+    catalogsHandler = jest.fn().mockReturnValue(new Promise(() => {}));
 
-    createComponent();
+    createComponent({ policy: completePolicy });
+
+    // First render, before any tick: a late-arriving loading state would
+    // flash the empty state instead of the skeleton.
+    expect(findBuildStep().props('catalogsLoading')).toBe(true);
+
+    await nextTick();
 
     expect(findBuildStep().props('catalogsLoading')).toBe(true);
     expect(findBuildStep().props('catalogs')).toBe(EMPTY_CATALOGS);
     expect(findButtonByText('Next').props('disabled')).toBe(true);
   });
 
-  it('ends the loading state and enables Next once the fetch resolves', async () => {
-    createComponent();
+  it('ends the loading state and enables Next once the query resolves', async () => {
+    createComponent({ policy: completePolicy });
     await waitForPromises();
 
     expect(findBuildStep().props('catalogsLoading')).toBe(false);
@@ -145,35 +241,195 @@ describe('StepWizard', () => {
     expect(findButtonByText('Next').props('disabled')).toBe(false);
   });
 
+  it('reports an empty catalog through the injected reporter', async () => {
+    catalogsHandler = jest.fn().mockResolvedValue(catalogsResponse({ triggers: [] }));
+
+    createComponent();
+    await waitForPromises();
+
+    expect(services.reportError).toHaveBeenCalledTimes(1);
+    expect(services.reportError).toHaveBeenCalledWith(
+      new Error('Policy Store returned no triggers'),
+      { tags: { policyStoreCatalog: 'triggers' } },
+    );
+  });
+
   it('passes the failing catalogs alongside the partial results', async () => {
-    const catalogs = { triggers: [], rules: [{ id: 'custom' }], actions: [{ id: 'block' }] };
-    fetchCatalogs.mockResolvedValue({ catalogs, failedCatalogs: ['triggers'] });
+    catalogsHandler = jest.fn().mockResolvedValue(catalogsResponse({ triggers: [] }));
 
     createComponent();
     await waitForPromises();
 
     expect(findBuildStep().props('failedCatalogs')).toEqual(['triggers']);
-    expect(findBuildStep().props('catalogs')).toBe(catalogs);
+    expect(findBuildStep().props('catalogs')).toEqual({
+      triggers: [],
+      rules: [RULES.find(({ id }) => id === 'custom')],
+      actions: [ACTIONS.find(({ id }) => id === 'block')],
+      toolCallPresets: [],
+    });
     expect(findBuildStep().props('catalogsLoading')).toBe(false);
   });
 
-  it('treats an unexpected error as all catalogs failing', async () => {
-    fetchCatalogs.mockRejectedValue(new Error('request failed'));
+  it('treats a query error as all catalogs failing and reports it', async () => {
+    catalogsHandler = jest.fn().mockRejectedValue(new Error('request failed'));
 
     createComponent();
     await waitForPromises();
 
     expect(findBuildStep().props('failedCatalogs')).toEqual(['triggers', 'rules', 'actions']);
+    expect(findBuildStep().props('catalogs')).toEqual(EMPTY_CATALOGS);
     expect(findBuildStep().props('catalogsLoading')).toBe(false);
+    expect(services.reportError).toHaveBeenCalledWith(expect.any(Error), {
+      tags: { policyStoreCatalog: 'all' },
+    });
   });
 
-  it('goes back to the previous step when Back is clicked', async () => {
-    createComponent();
+  describe('when the organization is not accessible', () => {
+    beforeEach(async () => {
+      catalogsHandler = jest.fn().mockResolvedValue({ data: { organization: null } });
 
-    await findButtonByText('Next').vm.$emit('click');
-    await findButtonByText('Back').vm.$emit('click');
+      createComponent();
+      await waitForPromises();
+    });
 
-    expect(findBuildStep().exists()).toBe(true);
+    it('fails every catalog', () => {
+      expect(findBuildStep().props('failedCatalogs')).toEqual(['triggers', 'rules', 'actions']);
+      expect(findBuildStep().props('catalogs')).toEqual(EMPTY_CATALOGS);
+      expect(findBuildStep().props('catalogsLoading')).toBe(false);
+    });
+  });
+
+  describe('without an organization id', () => {
+    beforeEach(() => {
+      createComponent({}, { organizationId: '', namespaceType: 'organization' });
+    });
+
+    it('never queries the catalogs', async () => {
+      await waitForPromises();
+
+      expect(catalogsHandler).not.toHaveBeenCalled();
+    });
+
+    it('starts settled with every catalog failed instead of loading forever', () => {
+      expect(findBuildStep().props('catalogsLoading')).toBe(false);
+      expect(findBuildStep().props('catalogs')).toBe(EMPTY_CATALOGS);
+      expect(findBuildStep().props('failedCatalogs')).toEqual(['triggers', 'rules', 'actions']);
+    });
+  });
+
+  describe('when Back is clicked', () => {
+    beforeEach(async () => {
+      createComponent({ policy: completePolicy });
+
+      await findButtonByText('Next').vm.$emit('click');
+      await findButtonByText('Back').vm.$emit('click');
+    });
+
+    it('goes back to the previous step', () => {
+      expect(findBuildStep().exists()).toBe(true);
+    });
+  });
+
+  describe('step gating', () => {
+    const reachability = () =>
+      findControls()
+        .props('steps')
+        .map(({ reachable }) => reachable);
+
+    it('disables Next until the build step has a name, a trigger and a rule', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(findButtonByText('Next').props('disabled')).toBe(true);
+
+      await findNameField().vm.$emit('update:name', 'Prod gate');
+      await findBuildStep().vm.$emit('update', customRuleUpdate);
+
+      expect(findButtonByText('Next').props('disabled')).toBe(false);
+    });
+
+    describe('when Next fires while the build step is incomplete', () => {
+      beforeEach(async () => {
+        createComponent();
+
+        await findButtonByText('Next').vm.$emit('click');
+      });
+
+      it('stays on the build step', () => {
+        expect(findBuildStep().exists()).toBe(true);
+      });
+    });
+
+    it('disables Next on the scope step until a specific scope names a project', async () => {
+      createComponent({ policy: completePolicy });
+      await waitForPromises();
+      await findButtonByText('Next').vm.$emit('click');
+
+      await findScopeStep().vm.$emit('update', { mode: 'specific', projects: [] });
+
+      expect(findButtonByText('Next').props('disabled')).toBe(true);
+
+      await findScopeStep().vm.$emit('update', {
+        mode: 'specific',
+        projects: [{ id: 'gid://gitlab/Project/1' }],
+      });
+
+      expect(findButtonByText('Next').props('disabled')).toBe(false);
+    });
+
+    describe('when the shared name is cleared', () => {
+      beforeEach(async () => {
+        createComponent({ policy: completePolicy });
+        await waitForPromises();
+        await findButtonByText('Next').vm.$emit('click');
+
+        await findNameField().vm.$emit('update:name', '');
+      });
+
+      it('disables Next on the scope step', () => {
+        expect(findButtonByText('Next').props('disabled')).toBe(true);
+        expect(reachability()).toEqual([true, true, false]);
+      });
+    });
+
+    it('offers no step beyond the current one while the current one is incomplete', () => {
+      createComponent();
+
+      expect(reachability()).toEqual([true, false, false]);
+    });
+
+    it('offers every step once the earlier ones are complete', async () => {
+      createComponent({ policy: completePolicy });
+      await waitForPromises();
+
+      expect(reachability()).toEqual([true, true, true]);
+    });
+
+    it('jumps forward to a step selected from the stepper', async () => {
+      createComponent({ policy: completePolicy });
+      await waitForPromises();
+
+      await findControls().vm.$emit('select-step', 2);
+
+      expect(wrapper.findComponent(ReviewStep).exists()).toBe(true);
+    });
+
+    it('goes back to an earlier step selected from the stepper', async () => {
+      createComponent({ policy: completePolicy });
+      await findButtonByText('Next').vm.$emit('click');
+
+      await findControls().vm.$emit('select-step', 0);
+
+      expect(findBuildStep().exists()).toBe(true);
+    });
+
+    it('ignores a step that cannot be reached yet', async () => {
+      createComponent();
+
+      await findControls().vm.$emit('select-step', 2);
+
+      expect(findBuildStep().exists()).toBe(true);
+    });
   });
 
   describe('build step', () => {
@@ -201,7 +457,7 @@ describe('StepWizard', () => {
       createComponent({
         policy: {
           name: 'Prod gate',
-          trigger_id: 'deployment_requested',
+          trigger_type: 'deployment_requested',
           rules: [{ type: 'custom', value: 'package governance' }],
           actions: [{ type: 'block' }],
         },
@@ -215,29 +471,68 @@ describe('StepWizard', () => {
       });
     });
 
-    it('keeps policy data when navigating away and back', async () => {
+    describe('when navigating away and back', () => {
+      beforeEach(async () => {
+        createComponent({ policy: { name: 'Prod gate' } });
+
+        findBuildStep().vm.$emit('update', customRuleUpdate);
+        await findButtonByText('Next').vm.$emit('click');
+        await findButtonByText('Back').vm.$emit('click');
+      });
+
+      it('keeps policy data', () => {
+        expect(findBuildStep().props('policyData')).toMatchObject({
+          trigger: 'deployment_requested',
+          rules: ['custom'],
+        });
+      });
+    });
+
+    it('reveals nothing on a rule the author is still filling in', () => {
       createComponent();
 
-      findBuildStep().vm.$emit('update', {
-        trigger: 'deployment_requested',
-        triggerConfig: {},
-        rules: ['custom'],
-        ruleConfigs: {},
-        actions: [],
-        actionConfigs: {},
-      });
+      expect(findBuildStep().props('revealedEntryIds')).toEqual([]);
+    });
+
+    // Stepping forward is the moment the author claims the build step is done, so the
+    // rules selected by then are the ones that may complain on return.
+    it('reveals the rules selected once the author steps past the build step', async () => {
+      createComponent({ policy: { name: 'Prod gate' } });
+
+      findBuildStep().vm.$emit('update', customRuleUpdate);
       await findButtonByText('Next').vm.$emit('click');
       await findButtonByText('Back').vm.$emit('click');
 
-      expect(findBuildStep().props('policyData')).toMatchObject({
-        trigger: 'deployment_requested',
-        rules: ['custom'],
+      expect(findBuildStep().props('revealedEntryIds')).toEqual(['custom']);
+    });
+
+    describe('if a rule is removed and added again', () => {
+      beforeEach(async () => {
+        createComponent({ policy: { name: 'Prod gate' } });
+
+        findBuildStep().vm.$emit('update', customRuleUpdate);
+        await findButtonByText('Next').vm.$emit('click');
+        await findButtonByText('Back').vm.$emit('click');
+
+        findBuildStep().vm.$emit('update', {
+          trigger: 'deployment_requested',
+          triggerConfig: {},
+          rules: [],
+          ruleConfigs: {},
+          actions: [],
+          actionConfigs: {},
+        });
+        await findBuildStep().vm.$emit('update', customRuleUpdate);
+      });
+
+      it('drops the revealed mark, so the rule opens neutral', () => {
+        expect(findBuildStep().props('revealedEntryIds')).toEqual([]);
       });
     });
   });
 
   it('hides Back on the first step and Next on the last step', async () => {
-    createComponent();
+    createComponent({ policy: completePolicy });
 
     expect(findButtonByText('Back')).toBeUndefined();
 
@@ -249,7 +544,7 @@ describe('StepWizard', () => {
   });
 
   it('renders the review step on the last step seeded with the policy name', async () => {
-    createComponent({ policy: { name: 'My policy' } });
+    createComponent({ policy: { ...completePolicy, name: 'My policy' } });
 
     expect(wrapper.findComponent(ReviewStep).exists()).toBe(false);
 
@@ -264,8 +559,8 @@ describe('StepWizard', () => {
       policy: {
         name: 'My policy',
         mode: 'warn',
-        scope: { mode: 'specific', projects: [1], exclusions: [] },
-        trigger_id: 'deployment_requested',
+        policy_scope: { projects: { including: [1] } },
+        trigger_type: 'deployment_requested',
         rules: [{ type: 'custom', value: 'package x' }],
         actions: [{ type: 'block' }],
       },
@@ -276,64 +571,444 @@ describe('StepWizard', () => {
 
     expect(wrapper.findComponent(ReviewStep).props('policy')).toMatchObject({
       mode: 'warn',
-      scope: { mode: 'specific', projects: [1] },
+      scope: { mode: 'specific', projects: [{ id: 'gid://gitlab/Project/1' }] },
       trigger: 'deployment_requested',
       rules: ['custom'],
       actions: ['block'],
     });
   });
 
-  it('returns to the first step when the review step emits edit', async () => {
-    createComponent();
-    await findButtonByText('Next').vm.$emit('click');
-    await findButtonByText('Next').vm.$emit('click');
+  describe('save button', () => {
+    const findSaveButton = () => wrapper.findComponentByTestId('save-policy-button');
+    const savablePolicy = completePolicy;
 
-    await wrapper.findComponent(ReviewStep).vm.$emit('edit');
+    const goToLastStep = async () => {
+      await findButtonByText('Next').vm.$emit('click');
+      await findButtonByText('Next').vm.$emit('click');
+    };
 
-    expect(findBuildStep().exists()).toBe(true);
-    expect(wrapper.findComponent(ReviewStep).exists()).toBe(false);
+    it('does not render before the last step', () => {
+      createComponent();
+
+      expect(findSaveButton().exists()).toBe(false);
+    });
+
+    // The name lives in the shared header, so it can be emptied again after the
+    // build step was left with one.
+    it('is disabled once the name is cleared from the header', async () => {
+      createComponent({ policy: savablePolicy });
+      await goToLastStep();
+
+      await findNameField().vm.$emit('update:name', '  ');
+
+      expect(findSaveButton().props('disabled')).toBe(true);
+    });
+
+    it('is enabled once the policy has a name, a trigger and a rule', async () => {
+      createComponent({ policy: savablePolicy });
+      await goToLastStep();
+
+      expect(findSaveButton().props('disabled')).toBe(false);
+    });
+
+    it('is disabled while a selected rule is missing its required config', async () => {
+      createComponent({
+        policy: { ...savablePolicy, rules: [{ type: 'custom', value: '' }] },
+      });
+      await goToLastStep();
+
+      expect(findSaveButton().props('disabled')).toBe(true);
+      expect(wrapper.findComponent(ReviewStep).props('saveBlockers')).toEqual([
+        'Custom Rule (Rego) is missing Rego policy definition.',
+      ]);
+    });
+
+    it('is disabled while an environment rule names neither environments nor tiers', async () => {
+      createComponent({
+        policy: { ...savablePolicy, rules: [{ type: 'environment', value: {} }] },
+      });
+      await goToLastStep();
+
+      expect(findSaveButton().props('disabled')).toBe(true);
+      expect(wrapper.findComponent(ReviewStep).props('saveBlockers')).toEqual([
+        'Environment State needs at least one of: Environment names, Environment tiers.',
+      ]);
+    });
+
+    it('is disabled while a selected action is missing the rule it reads its config from', async () => {
+      createComponent({
+        policy: {
+          ...savablePolicy,
+          trigger_type: 'project.after_create',
+          actions: [{ type: 'set_setting' }],
+        },
+      });
+      await goToLastStep();
+
+      expect(findSaveButton().props('disabled')).toBe(true);
+      expect(wrapper.findComponent(ReviewStep).props('saveBlockers')).toEqual([
+        'Set project setting needs the Setting validation rule to supply its configuration.',
+      ]);
+    });
+
+    it('is enabled once that action has its rule', async () => {
+      createComponent({
+        policy: {
+          ...savablePolicy,
+          trigger_type: 'project.after_create',
+          actions: [{ type: 'set_setting' }],
+          rules: [
+            { type: 'setting_validation', value: { setting: 'visibility', value: 'private' } },
+          ],
+        },
+      });
+      await goToLastStep();
+
+      expect(wrapper.findComponent(ReviewStep).props('saveBlockers')).toEqual([]);
+      expect(findSaveButton().props('disabled')).toBe(false);
+    });
+
+    // The picker refuses this pairing, but a policy loaded from the API can already hold it.
+    it('is disabled while a selected action cannot answer the trigger', async () => {
+      createComponent({
+        policy: {
+          ...savablePolicy,
+          trigger_type: 'project.after_create',
+          actions: [{ type: 'block' }],
+        },
+      });
+      await goToLastStep();
+
+      expect(findSaveButton().props('disabled')).toBe(true);
+      expect(wrapper.findComponent(ReviewStep).props('saveBlockers')).toEqual([
+        'Block is not available with Project created, which runs after the change: there is nothing left to stop.',
+      ]);
+    });
+
+    it('emits save with everything the wizard edits', async () => {
+      createComponent({ policy: savablePolicy });
+      await goToLastStep();
+
+      findSaveButton().vm.$emit('click');
+
+      expect(wrapper.emitted('save')).toEqual([
+        [
+          {
+            name: 'Prod gate',
+            description: '',
+            mode: 'audit',
+            scope: { mode: 'all', projects: [] },
+            scopeChanged: false,
+            policyData: expect.objectContaining({
+              trigger: 'deployment_requested',
+              rules: ['custom'],
+            }),
+            toolCallPresets: [],
+          },
+        ],
+      ]);
+    });
+
+    describe('with the AI agent tool call trigger', () => {
+      const toolCallPolicy = {
+        name: 'No publishing',
+        mode: 'warn',
+        trigger_type: 'ai_agent.before_tool_call',
+        rules: [
+          {
+            type: 'ai_tool_call_control',
+            value: {
+              target: 'command',
+              blocked_patterns: ['npm\\s+publish'],
+              preset_id: 'command_publish_artifacts',
+            },
+          },
+        ],
+        actions: [{ type: 'ask_user', value: { message: 'Publish?' } }],
+      };
+
+      it('hides the mode picker', async () => {
+        createComponent({ policy: toolCallPolicy });
+        await waitForPromises();
+
+        expect(wrapper.findComponent(WizardControls).props()).toMatchObject({
+          mode: 'enforce',
+          modeSelectable: false,
+        });
+      });
+
+      it('saves in enforce mode whatever mode was stored', async () => {
+        createComponent({ policy: toolCallPolicy });
+        await goToLastStep();
+
+        findSaveButton().vm.$emit('click');
+
+        expect(wrapper.emitted('save')[0][0].mode).toBe('enforce');
+      });
+
+      it('blocks saving a rule the trigger cannot evaluate', async () => {
+        createComponent({
+          policy: {
+            ...toolCallPolicy,
+            rules: [
+              ...toolCallPolicy.rules,
+              { type: 'setting_validation', value: { setting: 'visibility', value: 'private' } },
+            ],
+          },
+        });
+        await goToLastStep();
+
+        expect(wrapper.findComponent(ReviewStep).props('saveBlockers')).toContain(
+          'Setting validation is not available with AI agent tool call requested.',
+        );
+      });
+
+      describe('with presets from the catalog', () => {
+        const preset = ({ id, name, action, message }) => ({
+          id,
+          name,
+          description: '',
+          target: 'file',
+          value: { target: 'file', operations: ['any'], path_patterns: [id] },
+          action,
+          message,
+          __typename: 'PolicyStoreToolCallPreset',
+        });
+
+        beforeEach(() => {
+          catalogsHandler.mockResolvedValue(
+            catalogsResponse({
+              toolCallPresets: [
+                preset({
+                  id: 'keys',
+                  name: 'Private keys',
+                  action: 'block',
+                  message: 'Keys are blocked.',
+                }),
+                preset({
+                  id: 'ci',
+                  name: 'CI definitions',
+                  action: 'ask_user',
+                  message: 'Change CI?',
+                }),
+              ],
+            }),
+          );
+        });
+
+        const pickPresets = (presets, actionConfigs = {}, actions = ['ask_user']) =>
+          findBuildStep().vm.$emit('update', {
+            trigger: 'ai_agent.before_tool_call',
+            triggerConfig: {},
+            rules: ['ai_tool_call_control'],
+            ruleConfigs: { ai_tool_call_control: { presets } },
+            actions,
+            actionConfigs,
+          });
+
+        it.each([
+          ['ask_user', ['keys']],
+          ['block', ['ci']],
+        ])('saves presets under %s whatever their default action', async (action, presets) => {
+          createComponent({ policy: toolCallPolicy });
+          await waitForPromises();
+          await pickPresets(presets, { [action]: { message: 'Stop.' } }, [action]);
+          await goToLastStep();
+
+          expect(wrapper.findComponent(ReviewStep).props('saveBlockers')).toEqual([]);
+        });
+
+        it('prefills an empty action message from the first matching preset', async () => {
+          createComponent({ policy: toolCallPolicy });
+          await waitForPromises();
+          await pickPresets(['keys', 'ci'], {
+            ask_user: { message: '' },
+          });
+
+          expect(findBuildStep().props('policyData').actionConfigs).toEqual({
+            ask_user: { message: 'Change CI?' },
+          });
+        });
+
+        it('keeps a cleared action message empty while the picks stay the same', async () => {
+          createComponent({ policy: toolCallPolicy });
+          await waitForPromises();
+          await pickPresets(['keys', 'ci'], { ask_user: { message: '' } });
+          await pickPresets(['keys', 'ci'], { ask_user: { message: '' } });
+
+          expect(findBuildStep().props('policyData').actionConfigs).toEqual({
+            ask_user: { message: '' },
+          });
+        });
+      });
+
+      describe('when presets and custom patterns fan out past the rule limit', () => {
+        beforeEach(async () => {
+          const presetRule = (id) => ({
+            type: 'ai_tool_call_control',
+            value: { target: 'command', blocked_patterns: [id], preset_id: id },
+          });
+
+          createComponent({
+            policy: {
+              ...toolCallPolicy,
+              rules: [
+                ...['a', 'b', 'c', 'd', 'e'].map((id) => presetRule(id)),
+                {
+                  type: 'ai_tool_call_control',
+                  value: { target: 'mcp', server_patterns: ['^x$'] },
+                },
+              ],
+            },
+          });
+          await goToLastStep();
+        });
+
+        it('blocks saving', () => {
+          expect(wrapper.findComponent(ReviewStep).props('saveBlockers')).toContain(
+            'This policy saves as 6 rules, but a policy can have at most 5. Remove some rules.',
+          );
+        });
+      });
+    });
+
+    it('reports the scope as changed once the Scope step is touched', async () => {
+      createComponent({ policy: savablePolicy });
+      await findButtonByText('Next').vm.$emit('click');
+
+      await findScopeStep().vm.$emit('update', {
+        mode: 'specific',
+        projects: [{ id: 'gid://gitlab/Project/1' }],
+      });
+      await findButtonByText('Next').vm.$emit('click');
+
+      findSaveButton().vm.$emit('click');
+
+      expect(wrapper.emitted('save')[0][0]).toMatchObject({
+        scopeChanged: true,
+        scope: { mode: 'specific', projects: [{ id: 'gid://gitlab/Project/1' }] },
+      });
+    });
+
+    it('shows as loading while the save is in flight', async () => {
+      createComponent({ policy: savablePolicy, saving: true });
+      await goToLastStep();
+
+      expect(findSaveButton().props('loading')).toBe(true);
+    });
   });
 
-  it('emits cancel immediately when there are no unsaved changes', () => {
-    createComponent();
+  describe('when there are no unsaved changes', () => {
+    beforeEach(() => {
+      createComponent();
 
-    findButtonByText('Cancel').vm.$emit('click');
+      findButtonByText('Cancel').vm.$emit('click');
+    });
 
-    expect(findModal().props('visible')).toBe(false);
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+    it('emits cancel immediately', () => {
+      expect(findModal().props('visible')).toBe(false);
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 
-  it('confirms before discarding when the name has changed', async () => {
-    createComponent();
+  describe('when the name has changed', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    await findNameField().vm.$emit('update:name', 'My new policy');
-    await findButtonByText('Cancel').vm.$emit('click');
+      await findNameField().vm.$emit('update:name', 'My new policy');
+      await findButtonByText('Cancel').vm.$emit('click');
+    });
 
-    expect(findModal().props('visible')).toBe(true);
-    expect(wrapper.emitted('cancel')).toBeUndefined();
+    it('confirms before discarding', () => {
+      expect(findModal().props('visible')).toBe(true);
+      expect(wrapper.emitted('cancel')).toBeUndefined();
+    });
   });
 
-  it('emits cancel when the discard action is confirmed', async () => {
-    createComponent();
-    await findNameField().vm.$emit('update:name', 'My new policy');
-    await findButtonByText('Cancel').vm.$emit('click');
+  describe('when the discard action is confirmed', () => {
+    beforeEach(async () => {
+      createComponent();
+      await findNameField().vm.$emit('update:name', 'My new policy');
+      await findButtonByText('Cancel').vm.$emit('click');
 
-    findModal().vm.$emit('primary');
+      findModal().vm.$emit('primary');
+    });
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+    it('emits cancel', () => {
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 
-  it('leaves immediately when an existing policy is opened and left unchanged', () => {
-    createComponent({ policy: { name: 'My policy', description: 'Some description' } });
+  describe('leaving the page with unsaved changes', () => {
+    const dispatchBeforeUnload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event;
+    };
 
-    findButtonByText('Cancel').vm.$emit('click');
+    describe('when there are unsaved changes', () => {
+      beforeEach(async () => {
+        createComponent();
+        await findNameField().vm.$emit('update:name', 'My new policy');
+      });
 
-    expect(findModal().props('visible')).toBe(false);
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+      it('prompts before unloading', () => {
+        expect(dispatchBeforeUnload().defaultPrevented).toBe(true);
+      });
+    });
+
+    describe('when nothing has changed', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not prompt', () => {
+        expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
+      });
+    });
+
+    it('does not prompt while the save-triggered navigation is in flight', async () => {
+      createComponent({ saving: true });
+      await findNameField().vm.$emit('update:name', 'My new policy');
+
+      expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
+    });
+
+    it('does not prompt again after the discard was confirmed', async () => {
+      createComponent();
+      await findNameField().vm.$emit('update:name', 'My new policy');
+      await findButtonByText('Cancel').vm.$emit('click');
+
+      findModal().vm.$emit('primary');
+
+      expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
+    });
+
+    it('stops guarding once the wizard is destroyed', async () => {
+      createComponent();
+      await findNameField().vm.$emit('update:name', 'My new policy');
+
+      wrapper.destroy();
+
+      expect(dispatchBeforeUnload().defaultPrevented).toBe(false);
+    });
+  });
+
+  describe('when an existing policy is opened and left unchanged', () => {
+    beforeEach(() => {
+      createComponent({ policy: { name: 'My policy', description: 'Some description' } });
+
+      findButtonByText('Cancel').vm.$emit('click');
+    });
+
+    it('leaves immediately', () => {
+      expect(findModal().props('visible')).toBe(false);
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 
   it('leaves immediately on cancel after only advancing a step', async () => {
-    createComponent();
+    createComponent({ policy: completePolicy });
     await findButtonByText('Next').vm.$emit('click');
 
     findButtonByText('Cancel').vm.$emit('click');
@@ -342,41 +1017,138 @@ describe('StepWizard', () => {
     expect(wrapper.emitted('cancel')).toHaveLength(1);
   });
 
-  it('confirms before discarding when the enforcement mode has changed', async () => {
-    createComponent();
+  describe('when the enforcement mode has changed', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    await findControls().vm.$emit('select-mode', 'audit');
-    await findButtonByText('Cancel').vm.$emit('click');
-
-    expect(findModal().props('visible')).toBe(true);
-    expect(wrapper.emitted('cancel')).toBeUndefined();
-  });
-
-  it('confirms before discarding when the scope has changed', async () => {
-    createComponent();
-    await findButtonByText('Next').vm.$emit('click');
-
-    await findScopeStep().vm.$emit('update', { mode: 'specific', projects: [{ id: '1' }] });
-    await findButtonByText('Cancel').vm.$emit('click');
-
-    expect(findModal().props('visible')).toBe(true);
-    expect(wrapper.emitted('cancel')).toBeUndefined();
-  });
-
-  it('confirms before discarding when the Build step selections have changed', async () => {
-    createComponent();
-
-    await findBuildStep().vm.$emit('update', {
-      trigger: null,
-      triggerConfig: {},
-      rules: ['custom'],
-      ruleConfigs: {},
-      actions: [],
-      actionConfigs: {},
+      await findControls().vm.$emit('select-mode', 'enforce');
+      await findButtonByText('Cancel').vm.$emit('click');
     });
-    await findButtonByText('Cancel').vm.$emit('click');
 
-    expect(findModal().props('visible')).toBe(true);
-    expect(wrapper.emitted('cancel')).toBeUndefined();
+    it('confirms before discarding', () => {
+      expect(findModal().props('visible')).toBe(true);
+      expect(wrapper.emitted('cancel')).toBeUndefined();
+    });
+  });
+
+  describe('when the scope has changed', () => {
+    beforeEach(async () => {
+      createComponent({ policy: completePolicy });
+      await findButtonByText('Next').vm.$emit('click');
+
+      await findScopeStep().vm.$emit('update', { mode: 'specific', projects: [{ id: '1' }] });
+      await findButtonByText('Cancel').vm.$emit('click');
+    });
+
+    it('confirms before discarding', () => {
+      expect(findModal().props('visible')).toBe(true);
+      expect(wrapper.emitted('cancel')).toBeUndefined();
+    });
+  });
+
+  describe('when the Build step selections have changed', () => {
+    beforeEach(async () => {
+      createComponent();
+
+      await findBuildStep().vm.$emit('update', {
+        trigger: null,
+        triggerConfig: {},
+        rules: ['custom'],
+        ruleConfigs: {},
+        actions: [],
+        actionConfigs: {},
+      });
+      await findButtonByText('Cancel').vm.$emit('click');
+    });
+
+    it('confirms before discarding', () => {
+      expect(findModal().props('visible')).toBe(true);
+      expect(wrapper.emitted('cancel')).toBeUndefined();
+    });
+  });
+
+  describe('in group context', () => {
+    const groupCatalogsResponse = ({
+      triggers = [
+        { id: 'deployment_requested', name: 'Deployment', __typename: 'PolicyStoreTrigger' },
+      ],
+      rules = [{ id: 'custom', name: 'Custom', __typename: 'PolicyStoreRule' }],
+      actions = [{ id: 'block', name: 'Block', __typename: 'PolicyStoreAction' }],
+      toolCallPresets = [],
+    } = {}) => ({
+      data: {
+        namespace: {
+          id: 'gid://gitlab/Group/123',
+          __typename: 'Namespace',
+          policyStore: { triggers, rules, actions, toolCallPresets, __typename: 'PolicyStore' },
+        },
+      },
+    });
+
+    let groupCatalogsHandler;
+
+    const createGroupComponent = (propsData = {}, provide = {}) => {
+      wrapper = shallowMountExtended(StepWizard, {
+        propsData,
+        apolloProvider: createMockApollo([[getNamespacePolicyStoreCatalogs, groupCatalogsHandler]]),
+        provide: {
+          services,
+          namespaceType: 'group',
+          namespacePath: 'my-org/my-group',
+          organizationId: '',
+          ...provide,
+        },
+      });
+    };
+
+    beforeEach(() => {
+      groupCatalogsHandler = jest.fn().mockResolvedValue(groupCatalogsResponse());
+    });
+
+    it('queries the group catalogs with fullPath instead of organization id', async () => {
+      createGroupComponent();
+      await waitForPromises();
+
+      expect(groupCatalogsHandler).toHaveBeenCalledTimes(1);
+      expect(groupCatalogsHandler).toHaveBeenCalledWith({ fullPath: 'my-org/my-group' });
+    });
+
+    it('passes catalogs from the group response to the build step', async () => {
+      createGroupComponent();
+      await waitForPromises();
+
+      const catalogs = {
+        triggers: [TRIGGERS.find(({ id }) => id === 'deployment_requested')],
+        rules: [RULES.find(({ id }) => id === 'custom')],
+        actions: [ACTIONS.find(({ id }) => id === 'block')],
+        toolCallPresets: [],
+      };
+      expect(findBuildStep().props('catalogs')).toEqual(catalogs);
+    });
+
+    describe('when mounted without a namespacePath', () => {
+      beforeEach(() => {
+        createGroupComponent({}, { namespacePath: '' });
+      });
+
+      it('fails every catalog', () => {
+        expect(findBuildStep().props('catalogsLoading')).toBe(false);
+        expect(findBuildStep().props('catalogs')).toBe(EMPTY_CATALOGS);
+        expect(findBuildStep().props('failedCatalogs')).toEqual(['triggers', 'rules', 'actions']);
+      });
+    });
+
+    it('treats a query error as all catalogs failing', async () => {
+      groupCatalogsHandler = jest.fn().mockRejectedValue(new Error('request failed'));
+
+      createGroupComponent();
+      await waitForPromises();
+
+      expect(findBuildStep().props('failedCatalogs')).toEqual(['triggers', 'rules', 'actions']);
+      expect(findBuildStep().props('catalogs')).toEqual(EMPTY_CATALOGS);
+      expect(services.reportError).toHaveBeenCalledWith(expect.any(Error), {
+        tags: { policyStoreCatalog: 'all' },
+      });
+    });
   });
 });

@@ -15,6 +15,12 @@ RSpec.describe 'Deleting a DAST Profile', feature_category: :dynamic_application
   it_behaves_like 'an on-demand scan mutation when user cannot run an on-demand scan'
 
   it_behaves_like 'an on-demand scan mutation when user can run an on-demand scan' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_on_demand_dast_scan do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'deletes the dast_profile' do
       expect { subject }.to change { Dast::Profile.count }.by(-1)
     end

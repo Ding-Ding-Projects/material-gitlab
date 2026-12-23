@@ -34,4 +34,12 @@ RSpec.describe Mutations::Notes::Create::Note, feature_category: :team_planning 
 
     mutation.resolve(params)
   end
+
+  context 'when internal is true' do
+    let(:params) { super().merge(internal: true) }
+
+    it 'creates an internal note' do
+      expect(mutation.resolve(params)[:note]).to be_internal
+    end
+  end
 end

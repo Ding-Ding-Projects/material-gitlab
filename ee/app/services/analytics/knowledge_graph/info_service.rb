@@ -41,6 +41,14 @@ module Analytics
         log("knowledge_graph.enabled", value: knowledge_graph_enabled?)
         log("gRPC endpoint", value: grpc_endpoint_display)
         log("License :orbit available", value: orbit_license_available?)
+
+        unless Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+          log("Orbit instance access", value: instance_orbit_access_state)
+        end
+
+        Settings.all_settings.each do |setting_name, config|
+          log(config[:label].call, value: Gitlab::CurrentSettings[setting_name])
+        end
         display_entries
       end
 
@@ -81,6 +89,12 @@ module Analytics
         false
       end
 
+      def instance_orbit_access_state
+        ::Analytics::Orbit::Billing.instance_account.access(group: nil, current_user: nil).state
+      rescue StandardError
+        'unknown'
+      end
+
       def display_service_health_section
         log_header("Service health")
         log("gRPC endpoint", value: GrpcClient.configured_endpoint)
@@ -115,12 +129,12 @@ module Analytics
       # but included here as a safety net). Programming errors like
       # ArgumentError are intentionally not rescued.
       def fetch_cluster_health(user)
-        client = GrpcClient.new
         # An explicit source_type is required: GKG rejects JWTs with a null
         # source_type claim. REST is the appropriate classification for a
         # server-side diagnostic invoked via rake.
         context = RequestContext.new(source_type: SourceType::REST)
-        client.get_cluster_health(user: user, request_context: context)
+        client = GrpcClient.new(user: user, request_context: context)
+        client.get_cluster_health
       rescue GrpcClient::AuthorizationError, GrpcClient::ConnectionError, GRPC::BadStatus => e
         { status: 'unknown', error: e.message }
       end
@@ -158,6 +172,7 @@ module Analytics
         log_header("Indexing status")
         log("Group count (top-level)", value: Group.top_level.count)
         log("EnabledNamespace count", value: EnabledNamespace.count)
+        log("ExcludedNamespace count", value: ExcludedNamespace.count)
         # rubocop:disable CodeReuse/ActiveRecord -- time-scoped count for diagnostic display
         log("CodeIndexingTask count (last 24h)", value: CodeIndexingTask.where(created_at: 24.hours.ago..).count)
         # rubocop:enable CodeReuse/ActiveRecord

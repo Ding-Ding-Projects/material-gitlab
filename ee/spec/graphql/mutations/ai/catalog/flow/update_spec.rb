@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Ai::Catalog::Flow::Update, feature_category: :workflow_catalog do
+RSpec.describe Mutations::Ai::Catalog::Flow::Update, feature_category: :ai_catalog_curation do
   include GraphqlHelpers
 
   subject(:mutation) { described_class }

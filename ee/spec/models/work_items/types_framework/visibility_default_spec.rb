@@ -140,6 +140,47 @@ RSpec.describe WorkItems::TypesFramework::VisibilityDefault, feature_category: :
     end
   end
 
+  describe '#work_item_type' do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
+    let_it_be(:task_type) { build(:work_item_system_defined_type, :task) }
+
+    shared_examples 'resolves types through one provider per record' do
+      it 'builds the provider once for lookups and validation' do
+        allow(WorkItems::TypesFramework::Provider).to receive(:new).and_call_original
+        expect(WorkItems::TypesFramework::Provider).to receive(:new).with(provider_scope).once.and_call_original
+
+        expect(record.work_item_type).to eq(issue_type)
+
+        record.work_item_type_id = task_type.id
+
+        expect(record.work_item_type).to eq(task_type)
+        expect(record).to be_valid
+      end
+    end
+
+    context 'when namespace-scoped' do
+      let(:record) do
+        build(:work_item_type_visibility_default, namespace: namespace, work_item_type_id: issue_type.id)
+      end
+
+      let(:provider_scope) { namespace }
+
+      it_behaves_like 'resolves types through one provider per record'
+    end
+
+    context 'when organization-scoped' do
+      let(:record) do
+        build(:work_item_type_visibility_default, :for_organization, organization: organization,
+          work_item_type_id: issue_type.id)
+      end
+
+      let(:provider_scope) { organization }
+
+      it_behaves_like 'resolves types through one provider per record'
+    end
+  end
+
   describe '.defaults_for_settings' do
     let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
     let_it_be(:task_type) { build(:work_item_system_defined_type, :task) }

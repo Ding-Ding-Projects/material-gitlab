@@ -13,7 +13,7 @@ exports[`Merge request status badge component renders badge 1`] = `
 </gl-badge-stub>
 `;
 
-exports[`Merge request status badge component renders badge when currentUser is a reviewer 1`] = `
+exports[`Merge request status badge component when currentUser is a reviewer renders badge 1`] = `
 <gl-badge-stub
   data-testid="merge-request-status-badge"
   icon="status-alert"

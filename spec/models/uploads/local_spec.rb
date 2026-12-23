@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Uploads::Local do
+RSpec.describe Uploads::Local, feature_category: :geo_replication do
   let(:data_store) { described_class.new }
 
   before do
@@ -27,7 +27,7 @@ RSpec.describe Uploads::Local do
       let(:keys) { data_store.keys(relation) }
       let!(:uploads) { create_list(:upload, 2, :with_file, :issuable_upload, model: project) }
 
-      subject { data_store.delete_keys(keys) }
+      subject(:delete_keys) { data_store.delete_keys(keys) }
 
       it 'deletes multiple data' do
         paths = relation.map(&:absolute_path)
@@ -36,7 +36,7 @@ RSpec.describe Uploads::Local do
           expect(File.exist?(path)).to be_truthy
         end
 
-        subject
+        delete_keys
 
         paths.each do |path|
           expect(File.exist?(path)).to be_falsey

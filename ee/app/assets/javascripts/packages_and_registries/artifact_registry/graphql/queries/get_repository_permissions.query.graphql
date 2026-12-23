@@ -1,0 +1,17 @@
+# @feature_category: artifact_registry
+
+query getArtifactRegistryRepositoryPermissions(
+  $organizationId: OrganizationsOrganizationID!
+  $name: String!
+) {
+  organization(id: $organizationId) {
+    id
+    artifactCentralRepository(name: $name) {
+      id
+      name
+      userPermissions {
+        deleteArtifact
+      }
+    }
+  }
+}

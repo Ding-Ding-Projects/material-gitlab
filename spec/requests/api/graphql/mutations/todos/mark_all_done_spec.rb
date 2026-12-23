@@ -99,6 +99,50 @@ RSpec.describe 'Marking all todos done', feature_category: :team_planning do
     expect(updated_todo_ids).to be_empty
   end
 
+  # Distinct projects keep the query cache from hiding per-target authorization loads.
+  [%i[issue], %i[merge_request], %i[issue merge_request]].each do |target_types|
+    it "does not run queries per updated to-do item with #{target_types.join(' and ')} targets" do
+      create_pending_todos(1, target_types)
+      post_graphql_mutation(mutation, current_user: current_user) # warm up schema and request caches
+
+      create_pending_todos(2, target_types)
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        post_graphql_mutation(mutation, current_user: current_user)
+      end
+
+      create_pending_todos(5, target_types)
+
+      expect { post_graphql_mutation(mutation, current_user: current_user) }.not_to exceed_all_query_limit(control)
+      expect(mutation_response['todos'].size).to eq(5 * target_types.size)
+    end
+  end
+
+  it 'marks to-dos with a commit target done' do
+    commit_project = create(:project, :repository, developers: current_user)
+    commit_todo = create(:on_commit_todo, user: current_user, author: author, project: commit_project)
+
+    post_graphql_mutation(mutation, current_user: current_user)
+
+    expect(graphql_errors).to be_nil
+    expect(commit_todo.reload).to be_done
+  end
+
+  def create_pending_todos(count, target_types)
+    count.times do
+      project = create(:project, developers: current_user)
+
+      target_types.each do |target_type|
+        target = if target_type == :issue
+                   create(:issue, project: project)
+                 else
+                   create(:merge_request, :skip_diff_creation, source_project: project)
+                 end
+
+        create(:todo, user: current_user, author: author, state: :pending, target: target, project: project)
+      end
+    end
+  end
+
   context 'when user is not logged in' do
     let(:current_user) { nil }
 
@@ -118,6 +162,18 @@ RSpec.describe 'Marking all todos done', feature_category: :team_planning do
       expect(todo1.reload.state).to eq('pending')
       expect(todo3.reload.state).to eq('pending')
       expect(todo4.reload.state).to eq('done')
+    end
+  end
+
+  context 'when the home Organization of the user is isolated and the request names another one' do
+    include_context 'with to-dos in two organizations', isolated: true
+
+    it 'marks only the to-dos of the home Organization as done' do
+      post_graphql(mutation.query, current_user: todos_user, variables: mutation.variables,
+        headers: { 'X-GitLab-Organization-ID' => organization_b.id.to_s })
+
+      expect(organization_a_todos.map { |todo| todo.reload.state }).to all(eq('done'))
+      expect(organization_b_todos.map { |todo| todo.reload.state }).to all(eq('pending'))
     end
   end
 end

@@ -165,6 +165,80 @@ RSpec.shared_examples 'includes Activatable concern' do
       end
     end
 
+    describe '#validate_total_limit' do
+      before do
+        stub_const('AuditEvents::Activatable::TOTAL_LIMIT', 2)
+      end
+
+      context 'when limit_scope is group' do
+        next unless described_class.limit_scope == :group
+
+        let(:group) { create(:group) }
+        let(:error_message) do
+          "Maximum number of #{described_class.limit_name.humanize(capitalize: false)} (2) exceeded, " \
+            "including inactive ones. Delete unused destinations to add more."
+        end
+
+        it 'allows a create below the limit' do
+          create(model_factory_name, active: false, group: group)
+
+          expect(build(model_factory_name, group: group)).to be_valid
+        end
+
+        context 'when the group is at the limit with inactive records' do
+          let!(:existing) { create_list(model_factory_name, 2, active: false, group: group) }
+
+          it 'rejects the create', :aggregate_failures do
+            model = build(model_factory_name, group: group)
+
+            expect(model).not_to be_valid
+            expect(model.errors[:base]).to include(error_message)
+          end
+
+          it 'still allows updating an existing record' do
+            existing.first.name = 'renamed destination'
+
+            expect(existing.first).to be_valid
+          end
+
+          it 'does not count records of other groups' do
+            expect(build(model_factory_name, group: create(:group))).to be_valid
+          end
+        end
+
+        context 'when the group streaming destinations table is at the limit' do
+          next unless described_class < AuditEvents::GroupStreamDestinationMappable
+
+          let!(:stream_destinations) do
+            create_list(:audit_events_group_external_streaming_destination, 2, :inactive, group: group)
+          end
+
+          it 'rejects a create through the legacy API', :aggregate_failures do
+            model = build(model_factory_name, group: group)
+
+            expect(model).not_to be_valid
+            expect(model.errors[:base]).to include(error_message)
+          end
+
+          it 'allows the legacy copy of a streaming destination' do
+            model = build(model_factory_name, group: group, stream_destination: stream_destinations.first)
+
+            expect(model).to be_valid
+          end
+        end
+      end
+
+      context 'when limit_scope is GLOBAL_SCOPE' do
+        next unless described_class.limit_scope == Limitable::GLOBAL_SCOPE
+
+        it 'does not apply' do
+          create_list(model_factory_name, 2, active: false)
+
+          expect(build(model_factory_name)).to be_valid
+        end
+      end
+    end
+
     describe 'limit_relation assignment' do
       it 'sets limit_relation to active_records_for_limit_check' do
         expect(described_class.limit_relation).to eq(:active_records_for_limit_check)

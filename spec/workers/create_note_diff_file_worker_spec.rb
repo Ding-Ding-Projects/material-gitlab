@@ -9,25 +9,23 @@ RSpec.describe CreateNoteDiffFileWorker, feature_category: :code_review_workflow
     it 'creates diff file' do
       diff_note.note_diff_file.destroy!
 
-      expect_any_instance_of(DiffNote).to receive(:create_diff_file)
-        .and_call_original
+      allow(DiffNote).to receive(:find_by_id).with(diff_note.id).and_return(diff_note.reload)
+      expect(diff_note).to receive(:create_diff_file).and_call_original
 
       described_class.new.perform(diff_note.id)
     end
 
     context "when the supplied diff_note_id doesn't belong to an existing DiffNote" do
       it "returns nil without raising an error" do
-        expect_any_instance_of(DiffNote).not_to receive(:create_diff_file)
-        .and_call_original
+        expect(DiffNote).to receive(:find_by_id).with(non_existing_record_id).and_call_original
 
-        described_class.new.perform(non_existing_record_id)
+        expect(described_class.new.perform(non_existing_record_id)).to be_nil
       end
     end
 
     context "when called with a missing diff_note id" do
       it "returns nil without creating diff file" do
-        expect_any_instance_of(DiffNote).not_to receive(:create_diff_file)
-        .and_call_original
+        expect(DiffNote).not_to receive(:find_by_id)
 
         described_class.new.perform(nil)
       end

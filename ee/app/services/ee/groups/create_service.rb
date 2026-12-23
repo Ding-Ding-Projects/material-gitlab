@@ -4,6 +4,7 @@ module EE
   module Groups
     module CreateService
       extend ::Gitlab::Utils::Override
+      include ::Ai::DuoSettings::GroupParams
 
       AUDIT_EVENT_TYPE = 'group_created'
       AUDIT_EVENT_MESSAGE = 'Added group'
@@ -20,7 +21,7 @@ module EE
           return false
         end
 
-        if current_user.enforce_top_level_group_limit?
+        if top_level_group_limit.exceeded?
           top_level_group_limit_error
           return false
         end
@@ -51,9 +52,28 @@ module EE
       def after_successful_creation_hook
         super
 
-        GitlabSubscriptions::FreeGroupUpgradeLinkCache.invalidate(current_user.id)
+        ::Ai::UserAuthorizer.clear_group_with_mcp_server_enabled_cache(current_user.id)
+        ::GitlabSubscriptions::FreeGroupUpgradeLinkCache.invalidate(current_user.id)
         log_audit_event
         seed_work_item_type_visibility_defaults
+      end
+
+      override :create_group
+      def create_group
+        super
+      rescue ::Namespaces::TopLevelGroupLimit::ExceededError
+        top_level_group_limit_error
+      end
+
+      override :after_save_in_transaction_hook
+      def after_save_in_transaction_hook
+        super
+
+        top_level_group_limit.record_creation!(group)
+      end
+
+      def top_level_group_limit
+        @top_level_group_limit ||= ::Namespaces::TopLevelGroupLimit.new(current_user)
       end
 
       def seed_work_item_type_visibility_defaults
@@ -62,7 +82,10 @@ module EE
 
       override :remove_unallowed_params
       def remove_unallowed_params
-        unless current_user&.admin?
+        remove_unavailable_duo_settings_params
+        strip_unavailable_auto_mode_classifier_setting!
+
+        unless Ability.allowed?(current_user, :update_compute_minutes_quota)
           params.delete(:shared_runners_minutes_limit)
           params.delete(:extra_shared_runners_minutes_limit)
         end
@@ -71,8 +94,24 @@ module EE
         params.delete(:remove_dormant_members)
         params.delete(:remove_dormant_members_period)
         params.delete(:display_gitlab_credits_user_data)
+        # The setter saves a row for each status when the list is assigned, so it needs a group that is saved.
+        params.delete(:foundational_agents_statuses)
 
         super
+      end
+
+      def duo_settings_available?
+        parent = ::Group.find_by_id(params[:parent_id]) if params[:parent_id].present?
+        return duo_settings_available_for?(parent) if parent
+
+        instance_ai_features_available?
+      end
+
+      def instance_ai_features_available?
+        return false if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+        ::License.feature_available?(:ai_features) || ::License.feature_available?(:ai_chat) ||
+          ::License.has_active_gitlab_credits_add_on?
       end
 
       def log_audit_event
@@ -97,7 +136,7 @@ module EE
         )
 
         group.errors.add(
-          :identity_verification,
+          :base,
           s_('CreateGroup|You have reached the group limit until you verify your account.')
         )
       end

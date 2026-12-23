@@ -5,6 +5,7 @@ module Gitlab
     module Importer
       class IssueImporter
         include ::Import::PlaceholderReferences::Pusher
+        include Gitlab::Utils::StrongMemoize
 
         attr_reader :project, :issue, :client, :user_finder, :milestone_finder, :issuable_finder
 
@@ -29,37 +30,23 @@ module Gitlab
           new_issue = create_issue
           issuable_finder.cache_database_id(new_issue.id)
 
-          push_issue_placeholder_references(new_issue)
+          push_placeholder_references(new_issue)
 
           new_issue
         end
 
-        private
-
-        # Returns a Hash of { GitLabUserId => GitHubUserId }
-        # that can be used for both importing and pushing user references.
-        def issue_assignee_map
-          @map ||= issue.assignees.each_with_object({}) do |assignee, map|
-            gitlab_user_id = user_finder.user_id_for(assignee, ghost: false)
-            next unless gitlab_user_id
-
-            map[gitlab_user_id] = assignee[:id]
-          end
-        end
-
-        # Creates a new GitLab issue for the current GitHub issue.
-        def create_issue
+        # Returns the GitLab attributes for this representation, so a sync can reuse them.
+        def import_attributes
           author_id, author_found = user_finder.author_id_for(issue)
 
           description = MarkdownText.format(issue.description, issue.author, author_found, project: project,
             client: client)
-          assignee_ids = issue_assignee_map.keys
 
-          attributes = {
+          {
             iid: issue.iid,
             title: issue.truncated_title,
             author_id: author_id,
-            assignee_ids: assignee_ids,
+            assignee_ids: issue_assignee_map.keys,
             project_id: project.id,
             namespace_id: project.project_namespace_id,
             description: description,
@@ -70,14 +57,19 @@ module Gitlab
             work_item_type_id: issue.work_item_type_id,
             imported_from: ::Import::SOURCE_GITHUB
           }
+        end
+        strong_memoize_attr :import_attributes
 
-          project.issues.create!(attributes.merge(importing: true))
+        def push_placeholder_references(imported_issue)
+          push_reference(project, imported_issue, :author_id, issue.author&.id)
+          push_assignee_placeholder_references(imported_issue)
         end
 
-        def push_issue_placeholder_references(new_issue)
-          push_reference(project, new_issue, :author_id, issue.author&.id)
+        def push_assignee_placeholder_references(imported_issue, user_ids: nil)
+          issue_assignees = imported_issue.issue_assignees
+          issue_assignees = issue_assignees.select { |assignee| user_ids.include?(assignee.user_id) } if user_ids
 
-          new_issue.issue_assignees.each do |issue_assignee|
+          issue_assignees.each do |issue_assignee|
             github_user_id = issue_assignee_map[issue_assignee.user_id]
 
             push_reference_with_composite_key(
@@ -89,7 +81,41 @@ module Gitlab
             )
           end
         end
+
+        def assignee_source_user_id(user_id)
+          github_user_id = issue_assignee_map[user_id]
+          return unless github_user_id
+
+          source_user_mapper(project).find_source_user(github_user_id)&.id
+        end
+
+        private
+
+        # @note Maps GitLab user IDs to GitHub user IDs. Users past the license limit are not looked up,
+        #   so no source user is created for them.
+        def issue_assignee_map
+          @map ||= issue.assignees.each_with_object({}) do |assignee, map|
+            break map if map.size >= assignee_limit
+
+            gitlab_user_id = user_finder.user_id_for(assignee, ghost: false)
+            next unless gitlab_user_id
+
+            map[gitlab_user_id] = assignee[:id]
+          end
+        end
+
+        def assignee_limit
+          project.licensed_feature_available?(:multiple_issue_assignees) ? Float::INFINITY : 1
+        end
+        strong_memoize_attr :assignee_limit
+
+        # Creates a new GitLab issue for the current GitHub issue.
+        def create_issue
+          project.issues.create!(import_attributes.merge(importing: true))
+        end
       end
     end
   end
 end
+
+Gitlab::GithubImport::Importer::IssueImporter.prepend_mod

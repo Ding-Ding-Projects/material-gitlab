@@ -8,13 +8,11 @@ RSpec.describe Ci::Minutes::UpdateProjectAndNamespaceUsageWorker, feature_catego
   let_it_be(:build) { create(:ci_build, project: project) }
 
   let(:consumption) { 100 }
-  let(:consumption_seconds) { consumption * 60 }
   let(:duration) { 60_000 }
-  let(:worker) { described_class.new }
 
   describe '#perform', :clean_gitlab_redis_shared_state do
     context 'when duration param is not passed in' do
-      subject { perform_multiple([consumption, project.id, namespace.id, build.id]) }
+      subject(:perform) { perform_multiple([consumption, project.id, namespace.id, build.id]) }
 
       context 'behaves idempotently for monthly usage update' do
         it 'executes UpdateProjectAndNamespaceUsageService' do
@@ -22,15 +20,15 @@ RSpec.describe Ci::Minutes::UpdateProjectAndNamespaceUsageWorker, feature_catego
           expect(::Ci::Minutes::UpdateProjectAndNamespaceUsageService).to receive(:new).at_least(:once).and_return(service_instance)
           expect(service_instance).to receive(:execute).at_least(:once).with(consumption, 0)
 
-          subject
+          perform
         end
 
         it 'updates monthly usage but not shared_runners_duration', :aggregate_failures do
-          subject
+          perform
 
-          namespace_usage = Ci::Minutes::NamespaceMonthlyUsage.find_by(namespace: namespace)
-          expect(namespace_usage.amount_used).to eq(consumption)
-          expect(namespace_usage.shared_runners_duration).to eq(0)
+          namespace_usages = Ci::Minutes::NamespaceMonthlyUsage.all_current_usages(namespace.id)
+          expect(namespace_usages.sum(:amount_used)).to eq(consumption)
+          expect(namespace_usages.sum(:shared_runners_duration)).to eq(0)
 
           project_usage = Ci::Minutes::ProjectMonthlyUsage.find_by(project: project)
           expect(project_usage.amount_used).to eq(consumption)
@@ -40,7 +38,7 @@ RSpec.describe Ci::Minutes::UpdateProjectAndNamespaceUsageWorker, feature_catego
     end
 
     context 'when duration param is passed in' do
-      subject { perform_multiple([consumption, project.id, namespace.id, build.id, { 'duration' => duration }]) }
+      subject(:perform) { perform_multiple([consumption, project.id, namespace.id, build.id, { 'duration' => duration }]) }
 
       context 'behaves idempotently for monthly usage update' do
         it 'executes UpdateProjectAndNamespaceUsageService' do
@@ -48,15 +46,15 @@ RSpec.describe Ci::Minutes::UpdateProjectAndNamespaceUsageWorker, feature_catego
           expect(::Ci::Minutes::UpdateProjectAndNamespaceUsageService).to receive(:new).at_least(:once).and_return(service_instance)
           expect(service_instance).to receive(:execute).at_least(:once).with(consumption, duration)
 
-          subject
+          perform
         end
 
         it 'updates monthly usage and shared_runners_duration', :aggregate_failures do
-          subject
+          perform
 
-          namespace_usage = Ci::Minutes::NamespaceMonthlyUsage.find_by(namespace: namespace)
-          expect(namespace_usage.amount_used).to eq(consumption)
-          expect(namespace_usage.shared_runners_duration).to eq(duration)
+          namespace_usages = Ci::Minutes::NamespaceMonthlyUsage.all_current_usages(namespace.id)
+          expect(namespace_usages.sum(:amount_used)).to eq(consumption)
+          expect(namespace_usages.sum(:shared_runners_duration)).to eq(duration)
 
           project_usage = Ci::Minutes::ProjectMonthlyUsage.find_by(project: project)
           expect(project_usage.amount_used).to eq(consumption)

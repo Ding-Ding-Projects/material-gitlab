@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Linear
+description: Configure the Linear integration to link a GitLab project to a Linear workspace and reference Linear issues in GitLab.
 ---
 
 {{< details >}}
@@ -20,34 +21,36 @@ title: Linear
 
 You can use [Linear](https://linear.app/) as an
 [external issue tracker](../../../integration/external-issue-tracker.md).
-To enable the Linear integration in a project:
+To turn on the Linear integration in a project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **Integrations**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Integrations" >}}.
 1. Select **Linear**.
-1. Under **Enable integration**, select the **Active** checkbox.
+1. Under {{< ui text="Enable integration" >}}, select the {{< ui text="Active" >}} checkbox.
 1. Fill in the required fields:
 
-   - **Workspace URL**: The URL to the Linear Workspace project to link to this GitLab project.
+   - {{< ui text="LinearIntegration|Workspace URL" >}}: The URL to the Linear workspace project to link to this GitLab project.
 
-1. Optional. Select **Test settings**.
-1. Select **Save changes**.
+1. Optional. Select {{< ui text="Test settings" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
-After you have configured and enabled Linear, you see the Linear link on the GitLab project pages,
-which takes you to your Linear workspace.
+After you configure and turn on Linear, a link appears on the GitLab project pages.
+The link directs you to your Linear workspace.
 
 For example, this is a configuration for a workspace named `example`:
 
 - Workspace URL: `https://linear.app/example`
 
-You can also disable [GitLab internal issue tracking](../issues/_index.md) in this project.
-For more information about the steps and consequences of disabling GitLab issues, see
-Configure project [visibility](../../public_access.md#change-project-visibility), [features, and permissions](../settings/_index.md#configure-project-features-and-permissions).
+You can also turn off [GitLab internal issue tracking](../issues/_index.md) in this project.
+For more information about the steps and consequences of turning off GitLab issues, see:
+
+- [Change project visibility](../../public_access.md#change-project-visibility).
+- [Configure project features and permissions](../settings/_index.md#configure-project-features-and-permissions).
 
 ## Reference Linear issues in GitLab
 
 You can reference your Linear issues using:
 
 - `<TEAM>-<ID>`, for example `API-123`, where:
-  - `<TEAM>` is a team identifier
+  - `<TEAM>` is a team identifier.
   - `<ID>` is a number.

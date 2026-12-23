@@ -30,6 +30,11 @@ module Gitlab
       GRANULAR_SCOPE
     ].freeze
 
+    MCP_RESOURCE_SCOPES = {
+      '/api/v4/mcp' => MCP_SCOPE,
+      '/api/v4/orbit/mcp' => MCP_ORBIT_SCOPE
+    }.freeze
+
     # Scopes for Duo
     AI_FEATURES = :ai_features
     AI_FEATURES_SCOPES = [AI_FEATURES].freeze
@@ -125,27 +130,39 @@ module Gitlab
 
         raise IpBlocked if !skip_rate_limit?(login: login) && rate_limiter.banned?
 
-        # `user_with_password_for_git` should be the last check
-        # because it's the most expensive, especially when LDAP
-        # is enabled.
-        result =
-          service_request_check(login, password, project) ||
-          build_access_token_check(login, password) ||
-          lfs_token_check(login, password, project, request) ||
-          oauth_access_token_check(password) ||
-          personal_access_token_check(password, project) ||
-          deploy_token_check(login, password, project) ||
-          user_with_password_for_git(login, password) ||
-          Gitlab::Auth::Result::EMPTY
+        result = git_client_checks(login, password, project, request)
 
-        rate_limit!(rate_limiter, success: result.success?, login: login, request: request)
+        # An IAM outage says nothing about the client, so it must not ban the IP.
+        unless result.iam_revocation_check_failed?
+          rate_limit!(rate_limiter, success: result.success?, login: login, request: request)
+        end
+
         look_to_limit_user(result.actor)
 
-        return result if result.success? || authenticate_using_internal_or_ldap_password?
+        # The outage result must reach the caller, which answers 503 rather than 401.
+        return result if result.success? || result.iam_revocation_check_failed?
+        return result if authenticate_using_internal_or_ldap_password?
 
         # If sign-in is disabled and LDAP is not configured, recommend a
         # personal access token on failed auth attempts
         raise Gitlab::Auth::MissingPersonalAccessTokenError
+      end
+
+      # Split out from find_for_git_client so EE can override just the
+      # credential checks without duplicating the rate-limiting wrapper
+      # around them.
+      def git_client_checks(login, password, project, request)
+        # `user_with_password_for_git` should be the last check
+        # because it's the most expensive, especially when LDAP
+        # is enabled.
+        service_request_check(login, password, project) ||
+          build_access_token_check(login, password) ||
+          lfs_token_check(login, password, project, request) ||
+          oauth_access_token_check(password, project) ||
+          personal_access_token_check(password, project) ||
+          deploy_token_check(login, password, project) ||
+          user_with_password_for_git(login, password) ||
+          Gitlab::Auth::Result::EMPTY
       end
 
       # Find and return a user if the provided password is valid for various
@@ -243,6 +260,9 @@ module Gitlab
       def user_with_password_for_git(login, password)
         # Prevent LDAP and database authentication attempts when password is a token
         return if password.present? && Authn::AgnosticTokenIdentifier.token?(password)
+        # IAM access tokens are not AgnosticTokenIdentifier types, so a revoked or
+        # unverifiable one would otherwise be tried as a password.
+        return if Authn::Tokens::IamOauthToken.prefix?(password)
 
         user = find_with_user_password(login, password, activity: :git)
         return unless user
@@ -264,7 +284,7 @@ module Gitlab
         Gitlab::Auth::Result.new(user, nil, :gitlab_or_ldap, full_authentication_abilities)
       end
 
-      def oauth_access_token_check(password)
+      def oauth_access_token_check(password, project)
         return unless password.present?
 
         # Try IAM JWT first (if enabled and looks like JWT) or fallback to Doorkeeper OAuth tokens
@@ -275,10 +295,17 @@ module Gitlab
           return if identity && !identity.valid?
 
           user = User.id_in(token.resource_owner_id).first
-          return unless user && (user.can_log_in_with_non_expired_password? || valid_composite_identity?(user))
+          return unless user
+          return unless token_owner_can_use_git?(user, project)
 
-          Gitlab::Auth::Result.new(user, nil, :oauth, abilities_for_scopes(token.scopes))
+          Gitlab::Auth::Result.new(user, nil, :oauth, abilities_for_scopes(token.scopes), oauth_access_token: token)
+        elsif iam_revocation_check_failed?(token)
+          Gitlab::Auth::Result::IAM_REVOCATION_CHECK_FAILED
         end
+      end
+
+      def iam_revocation_check_failed?(token)
+        token.is_a?(Authn::Tokens::IamOauthToken) && !token.expired? && token.revocation_check_failed?
       end
 
       def personal_access_token_check(password, project)
@@ -294,9 +321,14 @@ module Gitlab
         return unless valid_scoped_token?(token, all_available_scopes)
 
         return if token.user.blocked?
+        return personal_agent_token_check(token) if ::Users::PersonalAgents.agent?(token.user)
 
-        if project && (token.user.project_bot? || token.user.service_account?)
-          return unless can_read_project?(token.user, project)
+        token_user_check(token, project)
+      end
+
+      def token_user_check(token, project)
+        if project && (token.user.project_bot? || token.user.service_account?) && !can_read_project?(token.user, project)
+          return
         end
 
         if token.user.can_log_in_with_non_expired_password? || (token.user.project_bot? || token.user.service_account?)
@@ -307,8 +339,42 @@ module Gitlab
         end
       end
 
+      # @note Service accounts can't log in, so, as for personal access tokens, they must be able
+      #   to read the project instead. Without a project, as for the container registry, they need not.
+      def token_owner_can_use_git?(user, project)
+        return true if user.can_log_in_with_non_expired_password? || valid_composite_identity?(user)
+        return false unless user.service_account? && !user.blocked?
+        return false if ::Users::PersonalAgents.agent?(user)
+
+        project.nil? || can_read_project?(user, project)
+      end
+
+      # Git and container registry requests made with a personal agent's token run as the agent's owner.
+      def personal_agent_token_check(token)
+        owner = ::Gitlab::Auth::PersonalAgent.link_from_personal_access_token!(token)
+
+        ::PersonalAccessTokens::LastUsedService.new(token).execute
+
+        Gitlab::Auth::Result.new(owner, nil, :personal_access_token, abilities_for_scopes(token.scopes),
+          personal_access_token: token)
+      rescue ::Gitlab::Auth::Identity::IdentityError => e
+        # Same log fields as refused tokens on the API; never the token itself.
+        Gitlab::ApplicationContext.push(
+          user: token.user,
+          auth_fail: Gitlab::Auth::AuthFailure.new(
+            reason: ::Gitlab::Auth::PersonalAgent.refusal_reason(e),
+            token_id: "#{token.class}/#{token.id}",
+            requested_scopes: '',
+            token_type: 'PersonalAccessToken',
+            auth_header_type: 'other'
+          )
+        )
+
+        nil
+      end
+
       def can_read_project?(user, project)
-        user.can?(:read_project, project)
+        Ability.allowed?(user, :read_project, project)
       end
 
       def bot_user_can_read_project?(user, project)
@@ -405,9 +471,11 @@ module Gitlab
         return unless build.project.builds_enabled?
 
         if build.user
-          return unless build.user.can_log_in_with_non_expired_password? || bot_user_can_read_project?(build.user, build.project)
+          unless build.user.can_log_in_with_non_expired_password? || bot_user_can_read_project?(build.user, build.project)
+            return
+          end
 
-          auth_context = { authentication_method: :ci_job_token, authentication_method_id: build.id }
+          auth_context = { authentication_method: :ci_job_token, authentication_method_id: build.id, ci_job: build }
           # If user is assigned to build, use restricted credentials of user
           Gitlab::Auth::Result.new(build.user, build.project, :build, build_authentication_abilities, auth_context)
         else
@@ -471,8 +539,7 @@ module Gitlab
 
       # Other available scopes
       def optional_scopes
-        all_available_scopes + OPENID_SCOPES + PROFILE_SCOPES + AI_WORKFLOW_SCOPES + DYNAMIC_SCOPES - DEFAULT_SCOPES -
-          [GRANULAR_SCOPE]
+        all_available_scopes + OPENID_SCOPES + PROFILE_SCOPES + AI_WORKFLOW_SCOPES + DYNAMIC_SCOPES - DEFAULT_SCOPES
       end
 
       def registry_scopes
@@ -502,9 +569,7 @@ module Gitlab
         when User
           scopes = non_admin_available_scopes
 
-          if resource.admin? # rubocop: disable Cop/UserAdmin
-            scopes += ADMIN_SCOPES
-          end
+          scopes += ADMIN_SCOPES if resource.admin? # rubocop: disable Cop/UserAdmin
 
           scopes
         when Project, Group
@@ -592,7 +657,7 @@ module Gitlab
       end
 
       def valid_composite_identity?(user)
-        user.composite_identity_enforced? && user.service_account?
+        user.composite_ai_service_account?
       end
     end
   end

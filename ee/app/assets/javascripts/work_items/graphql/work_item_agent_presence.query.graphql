@@ -1,0 +1,24 @@
+# @feature_category: duo_agent_platform
+
+query workItemAgentPresence($fullPath: ID!, $iid: String!) {
+  namespace(fullPath: $fullPath) {
+    id
+    workItem(iid: $iid) {
+      id
+      agentPresence {
+        sessionId
+        agentName
+        agentCatalogWebPath
+        triggerSource
+        user {
+          id
+          username
+          webPath
+        }
+        userPermissions {
+          readDuoWorkflow
+        }
+      }
+    }
+  }
+}

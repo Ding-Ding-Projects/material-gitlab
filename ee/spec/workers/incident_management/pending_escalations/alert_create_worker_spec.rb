@@ -8,7 +8,7 @@ RSpec.describe IncidentManagement::PendingEscalations::AlertCreateWorker, featur
   let_it_be(:alert) { create(:alert_management_alert) }
 
   describe '#perform' do
-    subject { worker.perform(*args) }
+    subject(:perform) { worker.perform(*args) }
 
     context 'with valid alert' do
       let(:args) { [alert.id.to_s] }
@@ -18,7 +18,7 @@ RSpec.describe IncidentManagement::PendingEscalations::AlertCreateWorker, featur
           expect(service).to receive(:execute)
         end
 
-        subject
+        perform
       end
     end
 
@@ -27,7 +27,7 @@ RSpec.describe IncidentManagement::PendingEscalations::AlertCreateWorker, featur
 
       it 'does nothing' do
         expect(IncidentManagement::PendingEscalations::CreateService).not_to receive(:new)
-        expect { subject }.not_to raise_error
+        expect { perform }.not_to raise_error
       end
     end
   end

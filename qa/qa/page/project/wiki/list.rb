@@ -5,7 +5,7 @@ module QA
     module Project
       module Wiki
         class List < Base
-          view 'app/views/shared/wikis/_pages_wiki_page.html.haml' do
+          view 'app/assets/javascripts/wikis/components/wiki_pages_list_entry.vue' do
             element 'wiki-page-link'
           end
 

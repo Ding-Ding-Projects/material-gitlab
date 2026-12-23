@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe "projects/security/discover/show", type: :view do
-  let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project) }
+RSpec.describe "projects/security/discover/show", feature_category: :activation do
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
 
   before do
     allow(view).to receive(:current_user).and_return(user)
@@ -13,6 +13,6 @@ RSpec.describe "projects/security/discover/show", type: :view do
   end
 
   it 'renders vue app root with correct link' do
-    expect(rendered).to have_selector('#js-security-discover-app[data-link-main="/-/trial_registrations/new?glm_content=discover-project-security&glm_source=gitlab.com"]')
+    expect(rendered).to have_css('#js-security-discover-app[data-link-main="/-/trial_registrations/new?glm_content=discover-project-security&glm_source=gitlab.com"]')
   end
 end

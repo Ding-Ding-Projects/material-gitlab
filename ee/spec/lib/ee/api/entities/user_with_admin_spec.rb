@@ -3,16 +3,16 @@
 require 'spec_helper'
 
 RSpec.describe ::EE::API::Entities::UserWithAdmin, feature_category: :user_management do
-  subject { entity.as_json }
+  subject(:json) { entity.as_json }
 
   let_it_be_with_reload(:user) { create(:user) }
 
   let(:entity) { ::API::Entities::UserWithAdmin.new(user) }
 
-  context 'using_license_seat' do
+  context 'with using_license_seat' do
     context 'when user is using seat' do
       it 'returns true' do
-        expect(subject[:using_license_seat]).to be true
+        expect(json[:using_license_seat]).to be true
       end
     end
 
@@ -20,22 +20,22 @@ RSpec.describe ::EE::API::Entities::UserWithAdmin, feature_category: :user_manag
       it 'returns false' do
         allow(user).to receive(:using_license_seat?).and_return(false)
 
-        expect(subject[:using_license_seat]).to be false
+        expect(json[:using_license_seat]).to be false
       end
     end
   end
 
-  context 'is_auditor' do
+  context 'with is_auditor' do
     context 'when auditor_user is available' do
       it 'returns false when user is not an auditor' do
-        expect(subject[:is_auditor]).to be false
+        expect(json[:is_auditor]).to be false
       end
 
       context 'when user is an auditor' do
         let(:user) { create(:user, :auditor) }
 
         it 'returns true' do
-          expect(subject[:is_auditor]).to be true
+          expect(json[:is_auditor]).to be true
         end
       end
     end
@@ -46,19 +46,19 @@ RSpec.describe ::EE::API::Entities::UserWithAdmin, feature_category: :user_manag
       end
 
       it 'does not have the is_auditor param' do
-        expect(subject[:is_auditor]).to be_nil
+        expect(json[:is_auditor]).to be_nil
       end
     end
   end
 
-  context 'provisioned_by_group_id' do
-    context 'group_saml is available' do
+  context 'with provisioned_by_group_id' do
+    context 'when group_saml is available' do
       before do
         stub_licensed_features(group_saml: true)
       end
 
       it 'returns false when user is not provisioned by group' do
-        expect(subject[:provisioned_by_group]).to be_nil
+        expect(json[:provisioned_by_group]).to be_nil
       end
 
       context 'when user is provisioned by group' do
@@ -71,7 +71,7 @@ RSpec.describe ::EE::API::Entities::UserWithAdmin, feature_category: :user_manag
         end
 
         it 'returns group_id' do
-          expect(subject[:provisioned_by_group_id]).to eq(group.id)
+          expect(json[:provisioned_by_group_id]).to eq(group.id)
         end
       end
     end
@@ -82,19 +82,19 @@ RSpec.describe ::EE::API::Entities::UserWithAdmin, feature_category: :user_manag
       end
 
       it 'does not have the provisioned_by_group_id param' do
-        expect(subject[:provisioned_by_group_id]).to be_nil
+        expect(json[:provisioned_by_group_id]).to be_nil
       end
     end
   end
 
-  context 'enterprise_group_id' do
+  context 'with enterprise_group_id' do
     context 'when domain_verification is available' do
       before do
         stub_licensed_features(domain_verification: true)
       end
 
       it 'returns nil when user is not associated with an enterprise group' do
-        expect(subject[:enterprise_group_id]).to be_nil
+        expect(json[:enterprise_group_id]).to be_nil
       end
 
       context 'when user is associated with an enterprise group' do
@@ -105,7 +105,7 @@ RSpec.describe ::EE::API::Entities::UserWithAdmin, feature_category: :user_manag
         end
 
         it 'returns the id of the enterprise group' do
-          expect(subject[:enterprise_group_id]).to eq(group.id)
+          expect(json[:enterprise_group_id]).to eq(group.id)
         end
       end
     end
@@ -116,19 +116,19 @@ RSpec.describe ::EE::API::Entities::UserWithAdmin, feature_category: :user_manag
       end
 
       it 'does not have the enterprise_group_id param' do
-        expect(subject[:enterprise_group_id]).to be_nil
+        expect(json[:enterprise_group_id]).to be_nil
       end
     end
   end
 
-  context 'enterprise_group_associated_at' do
+  context 'with enterprise_group_associated_at' do
     context 'when domain_verification is available' do
       before do
         stub_licensed_features(domain_verification: true)
       end
 
       it 'returns nil when user is not associated with an enterprise group' do
-        expect(subject[:enterprise_group_associated_at]).to be_nil
+        expect(json[:enterprise_group_associated_at]).to be_nil
       end
 
       context 'when user is associated with an enterprise group' do
@@ -140,7 +140,7 @@ RSpec.describe ::EE::API::Entities::UserWithAdmin, feature_category: :user_manag
         end
 
         it 'returns the time when the user was associated with the enterprise group' do
-          expect(subject[:enterprise_group_associated_at]).to eq(associated_at)
+          expect(json[:enterprise_group_associated_at]).to be_like_time(associated_at)
         end
       end
     end
@@ -151,7 +151,7 @@ RSpec.describe ::EE::API::Entities::UserWithAdmin, feature_category: :user_manag
       end
 
       it 'does not have the enterprise_group_associated_at param' do
-        expect(subject[:enterprise_group_associated_at]).to be_nil
+        expect(json[:enterprise_group_associated_at]).to be_nil
       end
     end
   end

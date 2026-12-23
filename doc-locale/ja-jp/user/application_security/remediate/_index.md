@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 修正
 description: 根本原因の特定と分析。
 ---
@@ -57,7 +57,7 @@ SASTによって検出された一部の脆弱性について、GitLabは次の�
 脆弱性を無視するとき:
 
 1. 無視した理由を述べる簡単なコメントを入力します。
-1. 脆弱性のステータスを**やめる**に変更します。
+1. 脆弱性のステータスを**却下済み**に変更します。
 1. 脆弱性のイシューを作成した場合は、脆弱性を無視したことを示すコメントを追加し、そのイシューをクローズします。
 
    無視された脆弱性は、後続のスキャンで検出されても無視されます。

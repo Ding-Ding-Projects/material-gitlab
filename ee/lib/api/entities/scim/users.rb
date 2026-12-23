@@ -4,12 +4,12 @@ module API
   module Entities
     module Scim
       class Users < Grape::Entity
-        expose :schemas
-        expose :total_results, as: :totalResults
-        expose :items_per_page, as: :itemsPerPage
-        expose :start_index, as: :startIndex
+        expose :schemas, documentation: { type: 'String', is_array: true }
+        expose :total_results, as: :totalResults, documentation: { type: 'Integer' }
+        expose :items_per_page, as: :itemsPerPage, documentation: { type: 'Integer' }
+        expose :start_index, as: :startIndex, documentation: { type: 'Integer' }
 
-        expose :resources, as: :Resources, using: ::API::Entities::Scim::User
+        expose :resources, as: :Resources, using: ::API::Entities::Scim::User, documentation: { is_array: true }
 
         private
 

@@ -1,6 +1,8 @@
+import { GlPopover } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import DocLine from '~/code_navigation/components/doc_line.vue';
 import Popover from '~/code_navigation/components/popover.vue';
+import { setCurrentHoverElement } from '~/code_navigation/utils';
 import Markdown from '~/vue_shared/components/markdown/non_gfm_markdown.vue';
 
 const DEFINITION_PATH_PREFIX = 'http://gitlab.com';
@@ -64,7 +66,7 @@ function factory({ position, data, definitionPathPrefix, blobPath = 'index.js' }
 describe('Code navigation popover component', () => {
   it('renders popover', () => {
     factory({
-      position: { x: 0, y: 0, height: 0 },
+      position: { lineIndex: 0, charIndex: 0 },
       data: MOCK_CODE_DATA,
       definitionPathPrefix: DEFINITION_PATH_PREFIX,
     });
@@ -72,19 +74,39 @@ describe('Code navigation popover component', () => {
     expect(wrapper.element).toMatchSnapshot();
   });
 
-  it('srender references tab with empty text when no references exist', () => {
+  it('stays attached to the token that was current at creation', () => {
+    const token = document.createElement('span');
+    setCurrentHoverElement(token);
     factory({
-      position: { x: 0, y: 0, height: 0 },
+      position: { lineIndex: 0, charIndex: 0 },
       data: MOCK_CODE_DATA,
       definitionPathPrefix: DEFINITION_PATH_PREFIX,
     });
 
-    expect(wrapper.find('[data-testid="references-tab"]').text()).toContain('No references found');
+    setCurrentHoverElement(document.createElement('span'));
+
+    expect(wrapper.findComponent(GlPopover).props('target')).toBe(token);
+  });
+
+  describe('when no references exist', () => {
+    beforeEach(() => {
+      factory({
+        position: { lineIndex: 0, charIndex: 0 },
+        data: MOCK_CODE_DATA,
+        definitionPathPrefix: DEFINITION_PATH_PREFIX,
+      });
+    });
+
+    it('renders references tab with empty text', () => {
+      expect(wrapper.find('[data-testid="references-tab"]').text()).toContain(
+        'No references found',
+      );
+    });
   });
 
   it('renders link with hash to current file', () => {
     factory({
-      position: { x: 0, y: 0, height: 0 },
+      position: { lineIndex: 0, charIndex: 0 },
       data: MOCK_CODE_DATA,
       definitionPathPrefix: DEFINITION_PATH_PREFIX,
       blobPath: 'test.js',
@@ -95,7 +117,7 @@ describe('Code navigation popover component', () => {
 
   it('renders list of references', () => {
     factory({
-      position: { x: 0, y: 0, height: 0 },
+      position: { lineIndex: 0, charIndex: 0 },
       data: MOCK_DATA_WITH_REFERENCES,
       definitionPathPrefix: DEFINITION_PATH_PREFIX,
     });
@@ -107,7 +129,7 @@ describe('Code navigation popover component', () => {
   describe('code output', () => {
     it('renders code output', () => {
       factory({
-        position: { x: 0, y: 0, height: 0 },
+        position: { lineIndex: 0, charIndex: 0 },
         data: MOCK_CODE_DATA,
         definitionPathPrefix: DEFINITION_PATH_PREFIX,
       });
@@ -120,7 +142,7 @@ describe('Code navigation popover component', () => {
   describe('documentation output', () => {
     it('renders code output', () => {
       factory({
-        position: { x: 0, y: 0, height: 0 },
+        position: { lineIndex: 0, charIndex: 0 },
         data: MOCK_DOCS_DATA,
         definitionPathPrefix: DEFINITION_PATH_PREFIX,
       });
@@ -131,7 +153,7 @@ describe('Code navigation popover component', () => {
 
     it('renders markdown', () => {
       factory({
-        position: { x: 0, y: 0, height: 0 },
+        position: { lineIndex: 0, charIndex: 0 },
         data: MOCK_DOCS_DATA,
         definitionPathPrefix: DEFINITION_PATH_PREFIX,
       });

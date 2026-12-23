@@ -8,6 +8,15 @@ module Resolvers
 
         self.link_type_enum = Types::Ai::DuoWorkflows::MergeRequestLinkTypeEnum
         self.links_association = :merge_request_links
+
+        private
+
+        def preloads
+          {
+            [:merge_request, :reviewers] => [{ merge_request: :reviewers }],
+            [:merge_request, :author] => [{ merge_request: :author }]
+          }
+        end
       end
     end
   end

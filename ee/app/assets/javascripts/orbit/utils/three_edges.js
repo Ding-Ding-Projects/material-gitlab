@@ -1,4 +1,3 @@
-// Shared edge primitives used by three_edges_2d.js, three_edges_3d.js, and interaction classes.
 import * as THREE from 'three';
 import { GRAPH_DEFAULTS } from '../constants';
 

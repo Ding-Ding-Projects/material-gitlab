@@ -27,6 +27,8 @@ export default {
           return !this.summarizeReviewLoading;
         },
         result({ data }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           const content = data.aiCompletionResponse?.content;
           const errors = data.aiCompletionResponse?.errors;
 
@@ -43,10 +45,6 @@ export default {
   },
   components: {
     GlButton,
-  },
-  model: {
-    prop: 'summarizeReviewLoading',
-    event: 'loading',
   },
   props: {
     id: {
@@ -70,11 +68,11 @@ export default {
     },
   },
   methods: {
-    triggerAiMutation() {
+    async triggerAiMutation() {
       this.$emit('loading', true);
 
       try {
-        this.$apollo.mutate({
+        await this.$apollo.mutate({
           mutation: aiSummarizeReviewMutation,
           variables: {
             resourceId: this.resourceId,

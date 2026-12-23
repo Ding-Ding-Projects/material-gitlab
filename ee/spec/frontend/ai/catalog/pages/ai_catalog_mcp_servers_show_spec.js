@@ -85,7 +85,7 @@ describe('AiCatalogMcpServersShow', () => {
       expect(itemFields.at(3).props('value')).toBe('OAuth');
     });
 
-    it('renders edit button when user has update permission', () => {
+    it('renders edit button for a user with update permission', () => {
       expect(findEditButton().exists()).toBe(true);
       expect(findEditButton().props('to')).toEqual({
         name: AI_CATALOG_MCP_SERVERS_EDIT_ROUTE,

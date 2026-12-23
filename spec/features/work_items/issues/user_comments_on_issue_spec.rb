@@ -5,6 +5,7 @@ require "spec_helper"
 RSpec.describe "User comments on issue", :js, feature_category: :team_planning do
   include Features::AutocompleteHelpers
   include Features::NotesHelpers
+  include RichTextEditorHelpers
 
   let_it_be(:project) { create(:project, :public) }
   let_it_be(:issue) { create(:issue, project: project) }
@@ -18,16 +19,16 @@ RSpec.describe "User comments on issue", :js, feature_category: :team_planning d
   end
 
   context "when adding comments" do
-    it "adds comment" do
-      fill_in 'Add a reply', with: 'XML attached'
+    it 'adds a comment written in the rich text editor', feature_category: :markdown do
+      switch_to_content_editor
+      type_in_content_editor '**bold** text'
+      wait_until_hidden_field_is_updated(/\*\*bold\*\* text/)
       click_button 'Comment'
 
       within('.work-item-notes') do
-        expect(page).to have_content('XML attached')
+        expect(page).to have_css('strong', text: 'bold')
       end
     end
-
-    it_behaves_like 'rich text editor - common'
 
     it "adds comment with code block" do
       code_block_content = "Command [1]: /usr/local/bin/git , see [text](doc/text)"
@@ -46,24 +47,24 @@ RSpec.describe "User comments on issue", :js, feature_category: :team_planning d
 
       fill_in 'Add a reply', with: '/l'
 
-      expect(find_highlighted_autocomplete_item).to have_content('/label')
+      expect(find_highlighted_autocomplete_item).to have_text('/label')
     end
 
     it "switches back to edit mode if a comment is submitted in preview mode" do
       fill_in 'Add a reply', with: 'just a regular comment'
       click_button 'Preview'
 
-      expect(page).to have_content('Continue editing')
+      expect(page).to have_text('Continue editing')
 
       click_button 'Comment'
 
-      expect(page).not_to have_content('Continue editing')
+      expect(page).to have_no_text('Continue editing')
     end
 
     context "with a user whose name contains XSS" do
       let_it_be(:xss_user) { create(:user, name: "User <img src=x onerror=alert(2)&lt;img src=x onerror=alert(1)&gt;") }
 
-      before do
+      before_all do
         project.add_guest(xss_user)
       end
 
@@ -73,7 +74,7 @@ RSpec.describe "User comments on issue", :js, feature_category: :team_planning d
         fill_in 'Add a reply', with: mention
 
         expect { click_button 'Comment' }.not_to raise_error
-        expect(page).to have_content(mention)
+        expect(page).to have_text(mention)
       end
     end
   end
@@ -84,7 +85,7 @@ RSpec.describe "User comments on issue", :js, feature_category: :team_planning d
       click_button 'Comment'
 
       within('.work-item-notes') do
-        expect(page).to have_content("Comment with a header").and have_no_css("#comment-with-a-header")
+        expect(page).to have_text("Comment with a header").and have_no_css("#comment-with-a-header")
 
         click_button('Edit comment')
         fill_in('Edit comment', with: '+1 Awesome!')
@@ -95,7 +96,7 @@ RSpec.describe "User comments on issue", :js, feature_category: :team_planning d
         click_button("Save comment")
 
         expect(page).to have_text('+1 Awesome!')
-        expect(page).not_to have_css('.md-preview-holder')
+        expect(page).to have_no_css('.md-preview-holder')
       end
     end
   end

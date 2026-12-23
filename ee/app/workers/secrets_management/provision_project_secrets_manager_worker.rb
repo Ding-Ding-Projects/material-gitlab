@@ -6,19 +6,17 @@ module SecretsManagement
 
     data_consistency :sticky
 
-    urgency :high
+    urgency :low
+
+    worker_has_external_dependencies!
+
+    defer_on_database_health_signal :gitlab_main_org, [:project_secrets_managers], 1.minute
 
     idempotent!
 
     feature_category :secrets_management
 
-    def perform(current_user_id, project_secrets_manager_id)
-      ProjectSecretsManager.find_by_id(project_secrets_manager_id).try do |secrets_manager|
-        user = User.find_by_id(current_user_id)
-        next unless user
-
-        ProjectSecretsManagers::ProvisionService.new(secrets_manager, user).execute
-      end
-    end
+    # @note No-op until the class is deleted in https://gitlab.com/gitlab-org/gitlab/-/work_items/604891
+    def perform(_current_user_id, _project_secrets_manager_id); end
   end
 end

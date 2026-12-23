@@ -9,9 +9,13 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::WorkspaceUrlHelper, featu
   let(:gitlab_workspaces_proxy_http_enabled) { true }
   let(:url_prefix) { "#{port}-#{name}" }
   let(:url_query_string) { { example: "/value" }.to_query }
-  let(:host_suffix) { dns_zone }
   let(:expected_url_template) { "${PORT}-name.example.dns.zone" }
   let(:expected_url) { "https://1234-name.example.dns.zone/?example=%2Fvalue" }
+  let(:gitlab_config_workspaces) { { enabled: false } }
+
+  before do
+    stub_config(workspaces: gitlab_config_workspaces)
+  end
 
   subject(:returned_value) do
     url_template = described_class.url_template(name, dns_zone, gitlab_workspaces_proxy_http_enabled)
@@ -40,10 +44,6 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::WorkspaceUrlHelper, featu
 
   describe "when gitlab_workspaces_proxy_http_enabled is set to false" do
     let(:gitlab_workspaces_proxy_http_enabled) { false }
-
-    before do
-      stub_config(workspaces: gitlab_config_workspaces)
-    end
 
     context "when gitlab config is set correctly" do
       let(:gitlab_config_workspaces_host) { "config.workspaces.host:1234" }

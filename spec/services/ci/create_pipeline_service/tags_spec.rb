@@ -110,7 +110,7 @@ RSpec.describe Ci::CreatePipelineService, :request_store, feature_category: :con
           }
         end
 
-        it do
+        it 'persists the tags of each build, with $CI_JOB_NAME expanded' do
           expect(pipeline).to be_created_successfully
           expect(pipeline.bridges.size).to eq(1)
           expect(pipeline.builds.size).to eq(4)

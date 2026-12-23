@@ -14,7 +14,7 @@ module System
       Gitlab::Access::OWNER
     ].freeze
 
-    cache_markdown_field :message, pipeline: :broadcast_message, whitelisted: true
+    cache_markdown_field :message, pipeline: :broadcast_message, allowlisted: true
 
     validates :message,   presence: true
     validates :starts_at, presence: true

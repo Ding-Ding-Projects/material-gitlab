@@ -7,10 +7,10 @@ module EE
       include Loggable
 
       override :execute
-      def execute(protected_branch)
+      def execute(protected_branch, skip_authorization: false, skip_rate_limit: false)
         raise ::Gitlab::Access::AccessDeniedError if blocked_by_scan_result_policy?(protected_branch)
 
-        super(protected_branch).tap do |protected_branch_service|
+        super.tap do |protected_branch_service|
           # DestroyService returns the value of #.destroy instead of the
           # instance, in comparison with the other services
           # (CreateService and UpdateService) so if the destroy service
@@ -30,7 +30,7 @@ module EE
       def blocked_on_project_level?(protected_branch)
         project = protected_branch.project
 
-        return false unless project&.licensed_feature_available?(:security_orchestration_policies)
+        return false unless ::Security::PolicyAvailability.any_available?(project)
 
         service = ::Security::SecurityOrchestrationPolicies::ProtectedBranchesDeletionCheckService.new(
           project: project, current_user: current_user)

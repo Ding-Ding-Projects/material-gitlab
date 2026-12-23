@@ -1,7 +1,17 @@
-# @feature_category: duo_agent_platform
+# @feature_category: dap_triggers
 
 mutation updateAiFlowTrigger($input: AiFlowTriggerUpdateInput!) {
   aiFlowTriggerUpdate(input: $input) {
+    aiFlowTrigger {
+      id
+      active
+      eventTypes
+      filter
+      goals
+      statusOnFinish
+      readyMergeRequestsOnFinish
+    }
     errors
+    errorReason
   }
 }

@@ -26,12 +26,12 @@ RSpec.describe Todos::Destroy::ConfidentialIssueService, feature_category: :team
       create(:todo, user: user, target: issue_1, project: project)
     end
 
-    subject { described_class.new(issue_id: issue_1.id).execute }
+    subject(:execute_service) { described_class.new(issue_id: issue_1.id).execute }
 
     context 'when issue_id parameter is present' do
       context 'when provided issue is confidential' do
         it 'removes issue todos for users who can not access the confidential issue' do
-          expect { subject }.to change { Todo.count }.from(6).to(4)
+          expect { execute_service }.to change { Todo.count }.from(6).to(4)
         end
       end
 
@@ -39,7 +39,7 @@ RSpec.describe Todos::Destroy::ConfidentialIssueService, feature_category: :team
         it 'does not remove any todos' do
           issue_1.update!(confidential: false)
 
-          expect { subject }.not_to change { Todo.count }
+          expect { execute_service }.not_to change { Todo.count }
         end
       end
 
@@ -53,7 +53,7 @@ RSpec.describe Todos::Destroy::ConfidentialIssueService, feature_category: :team
           create(:issue, :confidential, project: project, author: author, assignees: [])
         end
 
-        subject { described_class.new(issue_id: issue_without_assignee.id).execute }
+        subject(:execute_service) { described_class.new(issue_id: issue_without_assignee.id).execute }
 
         it 'removes todos for users who can no longer access the issue' do
           create(:todo, user: guest, target: issue_without_assignee, project: project)
@@ -61,13 +61,13 @@ RSpec.describe Todos::Destroy::ConfidentialIssueService, feature_category: :team
           create(:todo, user: project_member, target: issue_without_assignee, project: project)
           create(:todo, user: author, target: issue_without_assignee, project: project)
 
-          expect { subject }.to change { Todo.where(target: issue_without_assignee).count }.from(4).to(2)
+          expect { execute_service }.to change { Todo.where(target: issue_without_assignee).count }.from(4).to(2)
         end
       end
     end
 
     context 'when project_id parameter is present' do
-      subject { described_class.new(issue_id: nil, project_id: project.id).execute }
+      subject(:execute_service) { described_class.new(issue_id: nil, project_id: project.id).execute }
 
       it 'removes issues todos for users that cannot access confidential issues' do
         issue_2 = create(:issue, :confidential, project: project)
@@ -84,7 +84,7 @@ RSpec.describe Todos::Destroy::ConfidentialIssueService, feature_category: :team
         create(:todo, user: user, target: issue_1, project: project)
         create(:todo, user: guest, target: issue_2, project: project)
 
-        expect { subject }.to change { Todo.count }.from(14).to(9)
+        expect { execute_service }.to change { Todo.count }.from(14).to(9)
       end
     end
   end

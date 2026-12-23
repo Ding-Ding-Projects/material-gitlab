@@ -3,6 +3,7 @@ import { GlCollapse } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import DependencyScanner from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/dependency_scanner.vue';
 import ScannerHeader from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/scanner_header.vue';
+import StaleSeverityStatusAlert from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/stale_severity_status_alert.vue';
 import ExploitSettingsSection from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scanners/exploit_settings_section.vue';
 import EnrichmentDataSettings from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/enrichment_data_settings.vue';
 import AttributeFilters from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/attribute_filters.vue';
@@ -68,61 +69,100 @@ describe('DependencyScanner', () => {
     wrapper.findComponent(VulnerabilitiesAllowedSection);
   const findMalwareSettings = () => wrapper.findComponent(MalwareSettings);
 
-  describe('rendering', () => {
-    it('renders all components correctly when scanner has exploit settings', () => {
-      createComponent(ruleWithExploitSettings);
-
-      expect(findCollapse().exists()).toBe(true);
-      expect(findScannerHeader().exists()).toBe(true);
-      expect(findExploitSettingsSection().exists()).toBe(true);
-      expect(findEnrichmentDataSettings().exists()).toBe(true);
-      expect(findAttributeFilters().exists()).toBe(true);
-      expect(findFilterSelector().exists()).toBe(true);
-    });
-
-    it('does not render exploit settings section when scanner has no KEV/EPSS', () => {
+  describe('stale severity and status alert', () => {
+    it('passes the scanner to the alert', () => {
       createComponent();
 
-      expect(findExploitSettingsSection().exists()).toBe(false);
+      expect(wrapper.findComponent(StaleSeverityStatusAlert).props('scanner')).toEqual(defaultRule);
+    });
+
+    describe('when the alert emits changed', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('forwards the payload', () => {
+        const payload = { type: 'scan_finding', vulnerabilities_allowed: 0 };
+
+        wrapper.findComponent(StaleSeverityStatusAlert).vm.$emit('changed', payload);
+
+        expect(wrapper.emitted('changed')).toEqual([[payload]]);
+      });
+    });
+  });
+
+  describe('rendering', () => {
+    describe('when scanner has exploit settings', () => {
+      beforeEach(() => {
+        createComponent(ruleWithExploitSettings);
+      });
+
+      it('renders all components correctly', () => {
+        expect(findCollapse().exists()).toBe(true);
+        expect(findScannerHeader().exists()).toBe(true);
+        expect(findExploitSettingsSection().exists()).toBe(true);
+        expect(findEnrichmentDataSettings().exists()).toBe(true);
+        expect(findAttributeFilters().exists()).toBe(true);
+        expect(findFilterSelector().exists()).toBe(true);
+      });
+    });
+
+    describe('when scanner has no KEV/EPSS', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render exploit settings section', () => {
+        expect(findExploitSettingsSection().exists()).toBe(false);
+      });
     });
   });
 
   describe('EPSS value handling', () => {
-    it('preserves EPSS value of 0 when setVulnerabilityAttributes runs', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [KNOWN_EXPLOITED]: true,
-          [EPSS_SCORE]: { operator: 'greater_than', value: 0 },
-          [FIX_AVAILABLE]: true,
-        },
+    describe('when setVulnerabilityAttributes runs', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [KNOWN_EXPLOITED]: true,
+            [EPSS_SCORE]: { operator: 'greater_than', value: 0 },
+            [FIX_AVAILABLE]: true,
+          },
+        });
       });
 
-      findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
+      it('preserves EPSS value of 0', () => {
+        findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
-      expect(emitted[EPSS_SCORE]).toEqual({ operator: 'greater_than', value: 0 });
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
+        expect(emitted[EPSS_SCORE]).toEqual({ operator: 'greater_than', value: 0 });
+      });
     });
 
-    it('does not inject default EPSS attribute when EPSS is not explicitly configured', () => {
-      // The scanner has KEV but no EPSS. Editing other attributes must not
-      // silently inject EPSS defaults — that would re-add settings the user
-      // may have intentionally removed.
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [KNOWN_EXPLOITED]: true,
-          [FIX_AVAILABLE]: true,
-        },
+    describe('when EPSS is not explicitly configured', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [KNOWN_EXPLOITED]: true,
+            [FIX_AVAILABLE]: true,
+          },
+        });
       });
 
-      findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
+      it('does not inject default EPSS attribute', () => {
+        // The scanner has KEV but no EPSS. Editing other attributes must not
+        // silently inject EPSS defaults — that would re-add settings the user
+        // may have intentionally removed.
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
-      expect(emitted).toHaveProperty(KNOWN_EXPLOITED);
-      expect(emitted).not.toHaveProperty(EPSS_SCORE);
+        findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
+
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
+        expect(emitted).toHaveProperty(KNOWN_EXPLOITED);
+        expect(emitted).not.toHaveProperty(EPSS_SCORE);
+      });
     });
   });
 
@@ -141,13 +181,17 @@ describe('DependencyScanner', () => {
   });
 
   describe('exploit settings section', () => {
-    it('renders the section with values from the scanner when KEV/EPSS are present', () => {
-      createComponent(ruleWithExploitSettings);
+    describe('when KEV/EPSS are present', () => {
+      beforeEach(() => {
+        createComponent(ruleWithExploitSettings);
+      });
 
-      expect(findExploitSettingsSection().exists()).toBe(true);
-      expect(findExploitSettingsSection().props('kevFilterValue')).toBe(true);
-      expect(findExploitSettingsSection().props('epssOperator')).toBe(GREATER_THAN_OPERATOR);
-      expect(findExploitSettingsSection().props('epssValue')).toBe(DEFAULT_EPSS_VALUE);
+      it('renders the section with values from the scanner', () => {
+        expect(findExploitSettingsSection().exists()).toBe(true);
+        expect(findExploitSettingsSection().props('kevFilterValue')).toBe(true);
+        expect(findExploitSettingsSection().props('epssOperator')).toBe(GREATER_THAN_OPERATOR);
+        expect(findExploitSettingsSection().props('epssValue')).toBe(DEFAULT_EPSS_VALUE);
+      });
     });
 
     it('preserves EPSS value of 0 instead of falling back to default', () => {
@@ -161,83 +205,106 @@ describe('DependencyScanner', () => {
       expect(findExploitSettingsSection().props('epssValue')).toBe(0);
     });
 
-    it('is hidden when scanner has no KEV/EPSS attributes', () => {
-      createComponent();
+    describe('when scanner has no KEV/EPSS attributes', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findExploitSettingsSection().exists()).toBe(false);
+      it('is hidden', () => {
+        expect(findExploitSettingsSection().exists()).toBe(false);
+      });
     });
   });
 
   describe('default attribute filters', () => {
-    it('shows both attribute filters by default when no attributes provided', () => {
-      createComponent();
+    describe('when no attributes provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findAttributeFilters().exists()).toBe(true);
-      expect(findAttributeFilters().props('selected')).toEqual({
-        [FIX_AVAILABLE]: true,
-        [FALSE_POSITIVE]: false,
+      it('shows both attribute filters by default', () => {
+        expect(findAttributeFilters().exists()).toBe(true);
+        expect(findAttributeFilters().props('selected')).toEqual({
+          [FIX_AVAILABLE]: true,
+          [FALSE_POSITIVE]: false,
+        });
       });
     });
   });
 
   describe('phantom defaults do not leak into emitted policy data', () => {
-    it('does not inject phantom attributes when removing a default attribute from a scanner with only KEV/EPSS', () => {
-      // Scanner has KEV and EPSS but no explicit fix_available/false_positive.
-      // The UI shows defaults via SCANNER_DEFAULT_ATTRIBUTES — removing one
-      // must NOT inject the other as a new attribute into the emitted data.
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [KNOWN_EXPLOITED]: true,
-          [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.5 },
-        },
+    describe('when removing a default attribute from a scanner with only KEV/EPSS', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [KNOWN_EXPLOITED]: true,
+            [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.5 },
+          },
+        });
       });
 
-      findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
+      it('does not inject phantom attributes', () => {
+        // Scanner has KEV and EPSS but no explicit fix_available/false_positive.
+        // The UI shows defaults via SCANNER_DEFAULT_ATTRIBUTES — removing one
+        // must NOT inject the other as a new attribute into the emitted data.
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
-      // Should preserve KEV and EPSS, include the remaining default (false_positive),
-      // but NOT inject fix_available since the user explicitly removed it
-      expect(emitted).toHaveProperty(KNOWN_EXPLOITED);
-      expect(emitted).toHaveProperty(EPSS_SCORE);
-      expect(emitted).toHaveProperty(FALSE_POSITIVE);
-      expect(emitted).not.toHaveProperty(FIX_AVAILABLE);
+        findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
+
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
+        // Should preserve KEV and EPSS, include the remaining default (false_positive),
+        // but NOT inject fix_available since the user explicitly removed it
+        expect(emitted).toHaveProperty(KNOWN_EXPLOITED);
+        expect(emitted).toHaveProperty(EPSS_SCORE);
+        expect(emitted).toHaveProperty(FALSE_POSITIVE);
+        expect(emitted).not.toHaveProperty(FIX_AVAILABLE);
+      });
     });
 
-    it('preserves EPSS value of 0 when setVulnerabilityAttributes runs', () => {
-      // EPSS value 0 is valid ("flag all vulnerabilities"). It must not be
-      // silently dropped by a falsy check in setVulnerabilityAttributes.
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [KNOWN_EXPLOITED]: true,
-          [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0 },
-          [FIX_AVAILABLE]: true,
-        },
+    describe('when setVulnerabilityAttributes runs', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [KNOWN_EXPLOITED]: true,
+            [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0 },
+            [FIX_AVAILABLE]: true,
+          },
+        });
       });
 
-      // Trigger setVulnerabilityAttributes via removing an attribute filter
-      findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
+      it('preserves EPSS value of 0', () => {
+        // EPSS value 0 is valid ("flag all vulnerabilities"). It must not be
+        // silently dropped by a falsy check in setVulnerabilityAttributes.
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
-      expect(emitted[EPSS_SCORE]).toEqual({ operator: GREATER_THAN_OPERATOR, value: 0 });
+        // Trigger setVulnerabilityAttributes via removing an attribute filter
+        findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
+
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
+        expect(emitted[EPSS_SCORE]).toEqual({ operator: GREATER_THAN_OPERATOR, value: 0 });
+      });
     });
   });
 
   describe('KEV and EPSS defaults are not injected on unrelated edits', () => {
-    it('does not include KEV/EPSS in emitted data when scanner has no explicit vulnerability_attributes', () => {
-      // Scanners without explicit KEV/EPSS in YAML must not have those values
-      // silently injected when the user edits other attributes.
-      createComponent();
+    describe('when scanner has no explicit vulnerability_attributes', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findFilterSelector().vm.$emit('select', ATTRIBUTE);
+      it('does not include KEV/EPSS in emitted data', () => {
+        // Scanners without explicit KEV/EPSS in YAML must not have those values
+        // silently injected when the user edits other attributes.
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
-      expect(emitted).not.toHaveProperty(KNOWN_EXPLOITED);
-      expect(emitted).not.toHaveProperty(EPSS_SCORE);
+        findFilterSelector().vm.$emit('select', ATTRIBUTE);
+
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
+        expect(emitted).not.toHaveProperty(KNOWN_EXPLOITED);
+        expect(emitted).not.toHaveProperty(EPSS_SCORE);
+      });
     });
   });
 
@@ -266,153 +333,197 @@ describe('DependencyScanner', () => {
       expect(findExploitSettingsSection().props('epssValue')).toBe(0.5);
     });
 
-    it('renders attribute filters when attributes are selected', () => {
-      expect(findAttributeFilters().exists()).toBe(true);
-      expect(findAttributeFilters().props('selected')).toEqual({
-        [FIX_AVAILABLE]: true,
+    describe('when attributes are selected', () => {
+      it('renders attribute filters', () => {
+        expect(findAttributeFilters().exists()).toBe(true);
+        expect(findAttributeFilters().props('selected')).toEqual({
+          [FIX_AVAILABLE]: true,
+        });
       });
     });
   });
 
   describe('events', () => {
-    it('emits changed event when KEV filter changes', () => {
-      createComponent(ruleWithExploitSettings);
+    describe('when KEV filter changes', () => {
+      beforeEach(() => {
+        createComponent(ruleWithExploitSettings);
+      });
 
-      findExploitSettingsSection().vm.$emit('kev-change', true);
+      it('emits changed event', () => {
+        findExploitSettingsSection().vm.$emit('kev-change', true);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_attributes');
-      expect(wrapper.emitted('changed')[0][0].vulnerability_attributes).toHaveProperty(
-        KNOWN_EXPLOITED,
-        true,
-      );
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_attributes');
+        expect(wrapper.emitted('changed')[0][0].vulnerability_attributes).toHaveProperty(
+          KNOWN_EXPLOITED,
+          true,
+        );
+      });
     });
 
-    it('emits changed event when EPSS filter changes', () => {
-      createComponent(ruleWithExploitSettings);
-      const epssValue = { operator: 'less_than', value: 0.3 };
+    describe('when EPSS filter changes', () => {
+      beforeEach(() => {
+        createComponent(ruleWithExploitSettings);
+      });
 
-      findExploitSettingsSection().vm.$emit('epss-change', epssValue);
+      it('emits changed event', () => {
+        const epssValue = { operator: 'less_than', value: 0.3 };
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_attributes');
-      expect(wrapper.emitted('changed')[0][0].vulnerability_attributes).toHaveProperty(
-        EPSS_SCORE,
-        epssValue,
-      );
+        findExploitSettingsSection().vm.$emit('epss-change', epssValue);
+
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_attributes');
+        expect(wrapper.emitted('changed')[0][0].vulnerability_attributes).toHaveProperty(
+          EPSS_SCORE,
+          epssValue,
+        );
+      });
     });
 
     describe('attribute filters', () => {
-      it('emits changed event when attribute filters change', () => {
-        createComponent({
-          ...defaultRule,
-          vulnerability_attributes: {
-            [FIX_AVAILABLE]: true,
-          },
+      describe('when attribute filters change', () => {
+        beforeEach(() => {
+          createComponent({
+            ...defaultRule,
+            vulnerability_attributes: {
+              [FIX_AVAILABLE]: true,
+            },
+          });
         });
-        const payload = { [FIX_AVAILABLE]: true, [FALSE_POSITIVE]: false };
 
-        findAttributeFilters().vm.$emit('input', payload);
+        it('emits changed event', () => {
+          const payload = { [FIX_AVAILABLE]: true, [FALSE_POSITIVE]: false };
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
-        expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_attributes');
+          findAttributeFilters().vm.$emit('input', payload);
+
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_attributes');
+        });
       });
 
-      it('removes attribute filter while preserving KEV/EPSS/enrichment when they are present', () => {
-        createComponent({
-          ...defaultRule,
-          vulnerability_attributes: {
-            ...defaultExploitAttributes,
-            [ENRICHMENT_DATA_UNAVAILABLE]: { action: ENRICHMENT_DATA_ACTIONS.BLOCK },
-            [FIX_AVAILABLE]: true,
-          },
+      describe('when KEV/EPSS/enrichment are present', () => {
+        beforeEach(() => {
+          createComponent({
+            ...defaultRule,
+            vulnerability_attributes: {
+              ...defaultExploitAttributes,
+              [ENRICHMENT_DATA_UNAVAILABLE]: { action: ENRICHMENT_DATA_ACTIONS.BLOCK },
+              [FIX_AVAILABLE]: true,
+            },
+          });
         });
 
-        findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
+        it('removes attribute filter while preserving KEV/EPSS/enrichment', () => {
+          findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
-        expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_attributes');
-        expect(wrapper.emitted('changed')[0][0].vulnerability_attributes).toEqual({
-          [KNOWN_EXPLOITED]: true,
-          [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: DEFAULT_EPSS_VALUE },
-          [ENRICHMENT_DATA_UNAVAILABLE]: { action: ENRICHMENT_DATA_ACTIONS.BLOCK },
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')[0][0]).toHaveProperty('vulnerability_attributes');
+          expect(wrapper.emitted('changed')[0][0].vulnerability_attributes).toEqual({
+            [KNOWN_EXPLOITED]: true,
+            [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: DEFAULT_EPSS_VALUE },
+            [ENRICHMENT_DATA_UNAVAILABLE]: { action: ENRICHMENT_DATA_ACTIONS.BLOCK },
+          });
         });
       });
     });
   });
 
   describe('exploit settings remove and re-add', () => {
-    it('emits scanner without KEV/EPSS when exploit settings is removed', () => {
-      createComponent(ruleWithExploitSettings);
-
-      findExploitSettingsSection().vm.$emit('remove');
-
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const payload = wrapper.emitted('changed')[0][0];
-      expect(payload).not.toHaveProperty('vulnerability_attributes');
-    });
-
-    it('preserves other vulnerability_attributes when removing exploit settings', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          ...defaultExploitAttributes,
-          [FIX_AVAILABLE]: true,
-        },
+    describe('when exploit settings is removed', () => {
+      beforeEach(() => {
+        createComponent(ruleWithExploitSettings);
       });
 
-      findExploitSettingsSection().vm.$emit('remove');
+      it('emits scanner without KEV/EPSS', () => {
+        findExploitSettingsSection().vm.$emit('remove');
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
-      expect(emitted).not.toHaveProperty(KNOWN_EXPLOITED);
-      expect(emitted).not.toHaveProperty(EPSS_SCORE);
-      expect(emitted).toHaveProperty(FIX_AVAILABLE, true);
-    });
-
-    it('re-adds default KEV/EPSS when filter selector emits EXPLOIT_SETTINGS', () => {
-      createComponent();
-
-      findFilterSelector().vm.$emit('select', EXPLOIT_SETTINGS);
-
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
-      expect(emitted).toHaveProperty(KNOWN_EXPLOITED, true);
-      expect(emitted).toHaveProperty(EPSS_SCORE, {
-        operator: GREATER_THAN_OPERATOR,
-        value: DEFAULT_EPSS_VALUE,
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const payload = wrapper.emitted('changed')[0][0];
+        expect(payload).not.toHaveProperty('vulnerability_attributes');
       });
     });
 
-    it('marks EXPLOIT_SETTINGS as selected in the filter state when section is visible', () => {
-      createComponent(ruleWithExploitSettings);
+    describe('when removing exploit settings', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            ...defaultExploitAttributes,
+            [FIX_AVAILABLE]: true,
+          },
+        });
+      });
 
-      expect(findFilterSelector().props('selected')[EXPLOIT_SETTINGS]).toBe(true);
+      it('preserves other vulnerability_attributes', () => {
+        findExploitSettingsSection().vm.$emit('remove');
+
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
+        expect(emitted).not.toHaveProperty(KNOWN_EXPLOITED);
+        expect(emitted).not.toHaveProperty(EPSS_SCORE);
+        expect(emitted).toHaveProperty(FIX_AVAILABLE, true);
+      });
     });
 
-    it('marks EXPLOIT_SETTINGS as not selected in the filter state when section is hidden', () => {
-      createComponent();
+    describe('when filter selector emits EXPLOIT_SETTINGS', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findFilterSelector().props('selected')[EXPLOIT_SETTINGS]).toBe(false);
+      it('re-adds default KEV/EPSS', () => {
+        findFilterSelector().vm.$emit('select', EXPLOIT_SETTINGS);
+
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
+        expect(emitted).toHaveProperty(KNOWN_EXPLOITED, true);
+        expect(emitted).toHaveProperty(EPSS_SCORE, {
+          operator: GREATER_THAN_OPERATOR,
+          value: DEFAULT_EPSS_VALUE,
+        });
+      });
+    });
+
+    describe('when section is visible', () => {
+      beforeEach(() => {
+        createComponent(ruleWithExploitSettings);
+      });
+
+      it('marks EXPLOIT_SETTINGS as selected in the filter state', () => {
+        expect(findFilterSelector().props('selected')[EXPLOIT_SETTINGS]).toBe(true);
+      });
+    });
+
+    describe('when section is hidden', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('marks EXPLOIT_SETTINGS as not selected in the filter state', () => {
+        expect(findFilterSelector().props('selected')[EXPLOIT_SETTINGS]).toBe(false);
+      });
     });
   });
 
   describe('selecting filter', () => {
-    it('adds the opposite attribute when one is already selected', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [FIX_AVAILABLE]: true,
-        },
+    describe('when one is already selected', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [FIX_AVAILABLE]: true,
+          },
+        });
       });
 
-      findFilterSelector().vm.$emit('select');
+      it('adds the opposite attribute', () => {
+        findFilterSelector().vm.$emit('select');
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0].vulnerability_attributes).toHaveProperty(
-        FALSE_POSITIVE,
-        true,
-      );
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0].vulnerability_attributes).toHaveProperty(
+          FALSE_POSITIVE,
+          true,
+        );
+      });
     });
   });
 
@@ -423,27 +534,35 @@ describe('DependencyScanner', () => {
       expect(findFilterSelector().props('shouldDisableFilter')(ATTRIBUTE)).toBe(true);
     });
 
-    it('is not disabled when one attribute is selected', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [FIX_AVAILABLE]: true,
-        },
+    describe('when one attribute is selected', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [FIX_AVAILABLE]: true,
+          },
+        });
       });
 
-      expect(findFilterSelector().props('shouldDisableFilter')(ATTRIBUTE)).toBe(false);
+      it('is not disabled', () => {
+        expect(findFilterSelector().props('shouldDisableFilter')(ATTRIBUTE)).toBe(false);
+      });
     });
 
-    it('is disabled when both attributes are explicitly selected', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [FIX_AVAILABLE]: true,
-          [FALSE_POSITIVE]: false,
-        },
+    describe('when both attributes are explicitly selected', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [FIX_AVAILABLE]: true,
+            [FALSE_POSITIVE]: false,
+          },
+        });
       });
 
-      expect(findFilterSelector().props('shouldDisableFilter')(ATTRIBUTE)).toBe(true);
+      it('is disabled', () => {
+        expect(findFilterSelector().props('shouldDisableFilter')(ATTRIBUTE)).toBe(true);
+      });
     });
   });
 
@@ -459,50 +578,62 @@ describe('DependencyScanner', () => {
       });
     });
 
-    it('passes correct filter state when one attribute is selected', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [FIX_AVAILABLE]: true,
-        },
+    describe('when one attribute is selected', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [FIX_AVAILABLE]: true,
+          },
+        });
       });
 
-      expect(findFilterSelector().props('selected')).toEqual({
-        [FIX_AVAILABLE]: true,
-        [FALSE_POSITIVE]: false,
-        [ATTRIBUTE]: false,
-        [EXPLOIT_SETTINGS]: false,
+      it('passes correct filter state', () => {
+        expect(findFilterSelector().props('selected')).toEqual({
+          [FIX_AVAILABLE]: true,
+          [FALSE_POSITIVE]: false,
+          [ATTRIBUTE]: false,
+          [EXPLOIT_SETTINGS]: false,
+        });
       });
     });
 
-    it('passes correct filter state when both attributes are selected', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [FIX_AVAILABLE]: true,
-          [FALSE_POSITIVE]: false,
-        },
+    describe('when both attributes are selected', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [FIX_AVAILABLE]: true,
+            [FALSE_POSITIVE]: false,
+          },
+        });
       });
 
-      expect(findFilterSelector().props('selected')).toEqual({
-        [FIX_AVAILABLE]: true,
-        [FALSE_POSITIVE]: true,
-        [ATTRIBUTE]: true,
-        [EXPLOIT_SETTINGS]: false,
+      it('passes correct filter state', () => {
+        expect(findFilterSelector().props('selected')).toEqual({
+          [FIX_AVAILABLE]: true,
+          [FALSE_POSITIVE]: true,
+          [ATTRIBUTE]: true,
+          [EXPLOIT_SETTINGS]: false,
+        });
       });
     });
   });
 
   describe('collapse behavior', () => {
-    it('toggles collapse when header emits toggle', async () => {
-      createComponent();
+    describe('when header emits toggle', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findCollapse().props('visible')).toBe(true);
+      it('toggles collapse', async () => {
+        expect(findCollapse().props('visible')).toBe(true);
 
-      findScannerHeader().vm.$emit('toggle');
-      await nextTick();
+        findScannerHeader().vm.$emit('toggle');
+        await nextTick();
 
-      expect(findCollapse().props('visible')).toBe(false);
+        expect(findCollapse().props('visible')).toBe(false);
+      });
     });
   });
 
@@ -519,14 +650,18 @@ describe('DependencyScanner', () => {
       expect(findVulnerabilitiesAllowedSection().props('vulnerabilitiesAllowed')).toBe(5);
     });
 
-    it('emits changed with updated vulnerabilities_allowed when input changes', () => {
-      createComponent();
+    describe('when input changes', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findVulnerabilitiesAllowedSection().vm.$emit('input', 3);
+      it('emits changed with updated vulnerabilities_allowed', () => {
+        findVulnerabilitiesAllowedSection().vm.$emit('input', 3);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toMatchObject({
-        vulnerabilities_allowed: 3,
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toMatchObject({
+          vulnerabilities_allowed: 3,
+        });
       });
     });
   });
@@ -538,20 +673,28 @@ describe('DependencyScanner', () => {
       expect(findScannerHeader().props('showRemoveButton')).toBe(true);
     });
 
-    it('emits remove event when scanner header emits remove', () => {
-      createComponent();
+    describe('when scanner header emits remove', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findScannerHeader().vm.$emit('remove');
+      it('emits remove event', () => {
+        findScannerHeader().vm.$emit('remove');
 
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
   });
 
   describe('default configuration badge', () => {
-    it('passes isDefaultConfiguration to scanner header when provided', () => {
-      createComponent(defaultRule, { isDefaultConfiguration: true });
+    describe('when provided', () => {
+      beforeEach(() => {
+        createComponent(defaultRule, { isDefaultConfiguration: true });
+      });
 
-      expect(findScannerHeader().props('isDefaultConfiguration')).toBe(true);
+      it('passes isDefaultConfiguration to scanner header', () => {
+        expect(findScannerHeader().props('isDefaultConfiguration')).toBe(true);
+      });
     });
 
     it('passes false isDefaultConfiguration by default', () => {
@@ -560,10 +703,14 @@ describe('DependencyScanner', () => {
       expect(findScannerHeader().props('isDefaultConfiguration')).toBe(false);
     });
 
-    it('passes showDefaultRuleBadge to scanner header when provided', () => {
-      createComponent(defaultRule, { showDefaultRuleBadge: true });
+    describe('when showDefaultRuleBadge is provided', () => {
+      beforeEach(() => {
+        createComponent(defaultRule, { showDefaultRuleBadge: true });
+      });
 
-      expect(findScannerHeader().props('showDefaultRuleBadge')).toBe(true);
+      it('passes showDefaultRuleBadge to scanner header', () => {
+        expect(findScannerHeader().props('showDefaultRuleBadge')).toBe(true);
+      });
     });
 
     it('does not show default rule badge by default', () => {
@@ -572,12 +719,16 @@ describe('DependencyScanner', () => {
       expect(findScannerHeader().props('showDefaultRuleBadge')).toBe(false);
     });
 
-    it('emits reset event when scanner header emits reset', () => {
-      createComponent(defaultRule, { isDefaultConfiguration: false });
+    describe('when scanner header emits reset', () => {
+      beforeEach(() => {
+        createComponent(defaultRule, { isDefaultConfiguration: false });
+      });
 
-      findScannerHeader().vm.$emit('reset');
+      it('emits reset event', () => {
+        findScannerHeader().vm.$emit('reset');
 
-      expect(wrapper.emitted('reset')).toHaveLength(1);
+        expect(wrapper.emitted('reset')).toHaveLength(1);
+      });
     });
   });
 
@@ -606,108 +757,114 @@ describe('DependencyScanner', () => {
       );
     });
 
-    it('emits changed event with updated enrichment_data_unavailable when action changes', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [KNOWN_EXPLOITED]: true,
-          [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.5 },
-          [FIX_AVAILABLE]: true,
-        },
+    describe('when action changes', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [KNOWN_EXPLOITED]: true,
+            [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.5 },
+            [FIX_AVAILABLE]: true,
+          },
+        });
       });
 
-      findEnrichmentDataSettings().vm.$emit('change', ENRICHMENT_DATA_ACTIONS.IGNORE);
+      it('emits changed event with updated enrichment_data_unavailable', () => {
+        findEnrichmentDataSettings().vm.$emit('change', ENRICHMENT_DATA_ACTIONS.IGNORE);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
-      expect(emitted).toHaveProperty(ENRICHMENT_DATA_UNAVAILABLE, {
-        action: ENRICHMENT_DATA_ACTIONS.IGNORE,
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
+        expect(emitted).toHaveProperty(ENRICHMENT_DATA_UNAVAILABLE, {
+          action: ENRICHMENT_DATA_ACTIONS.IGNORE,
+        });
+        // Should also preserve other attributes
+        expect(emitted).toHaveProperty(KNOWN_EXPLOITED);
+        expect(emitted).toHaveProperty(EPSS_SCORE);
+        expect(emitted).toHaveProperty(FIX_AVAILABLE);
       });
-      // Should also preserve other attributes
-      expect(emitted).toHaveProperty(KNOWN_EXPLOITED);
-      expect(emitted).toHaveProperty(EPSS_SCORE);
-      expect(emitted).toHaveProperty(FIX_AVAILABLE);
     });
 
-    it('preserves enrichment_data_unavailable when editing other attributes', () => {
-      createComponent({
-        ...defaultRule,
-        vulnerability_attributes: {
-          [KNOWN_EXPLOITED]: true,
-          [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.5 },
-          [FIX_AVAILABLE]: true,
-          [ENRICHMENT_DATA_UNAVAILABLE]: { action: ENRICHMENT_DATA_ACTIONS.IGNORE },
-        },
+    describe('when editing other attributes', () => {
+      beforeEach(() => {
+        createComponent({
+          ...defaultRule,
+          vulnerability_attributes: {
+            [KNOWN_EXPLOITED]: true,
+            [EPSS_SCORE]: { operator: GREATER_THAN_OPERATOR, value: 0.5 },
+            [FIX_AVAILABLE]: true,
+            [ENRICHMENT_DATA_UNAVAILABLE]: { action: ENRICHMENT_DATA_ACTIONS.IGNORE },
+          },
+        });
       });
 
-      findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
+      it('preserves enrichment_data_unavailable', () => {
+        findAttributeFilters().vm.$emit('remove', FIX_AVAILABLE);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
-      expect(emitted).toHaveProperty(ENRICHMENT_DATA_UNAVAILABLE, {
-        action: ENRICHMENT_DATA_ACTIONS.IGNORE,
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        const emitted = wrapper.emitted('changed')[0][0].vulnerability_attributes;
+        expect(emitted).toHaveProperty(ENRICHMENT_DATA_UNAVAILABLE, {
+          action: ENRICHMENT_DATA_ACTIONS.IGNORE,
+        });
       });
     });
   });
 
   describe('malware settings', () => {
-    const enabled = {
-      glFeatures: { securityPoliciesMalwareAttribute: true },
-    };
-
     describe('visibility', () => {
-      it('renders the control when the feature flag is enabled', () => {
-        createComponent(defaultRule, enabled);
+      it('renders the control', () => {
+        createComponent(defaultRule);
 
         expect(findMalwareSettings().exists()).toBe(true);
-      });
-
-      it('hides the control when the feature flag is off', () => {
-        createComponent(defaultRule, {
-          glFeatures: { securityPoliciesMalwareAttribute: false },
-        });
-
-        expect(findMalwareSettings().exists()).toBe(false);
-      });
-
-      it('hides the control by default when nothing is provided', () => {
-        createComponent();
-
-        expect(findMalwareSettings().exists()).toBe(false);
       });
     });
 
     describe('value', () => {
-      it('passes value=false when scanner has no is_malicious', () => {
-        createComponent(defaultRule, enabled);
+      describe('when scanner has no is_malicious', () => {
+        beforeEach(() => {
+          createComponent(defaultRule);
+        });
 
-        expect(findMalwareSettings().props('value')).toBe(false);
+        it('passes value=false', () => {
+          expect(findMalwareSettings().props('value')).toBe(false);
+        });
       });
 
-      it('passes value=true when scanner has is_malicious set', () => {
-        createComponent({ ...defaultRule, is_malicious: true }, enabled);
+      describe('when scanner has is_malicious set', () => {
+        beforeEach(() => {
+          createComponent({ ...defaultRule, is_malicious: true });
+        });
 
-        expect(findMalwareSettings().props('value')).toBe(true);
+        it('passes value=true', () => {
+          expect(findMalwareSettings().props('value')).toBe(true);
+        });
       });
     });
 
     describe('events', () => {
-      it('adds is_malicious to the scanner when toggled on', () => {
-        createComponent(defaultRule, enabled);
+      describe('when toggled on', () => {
+        beforeEach(() => {
+          createComponent(defaultRule);
+        });
 
-        findMalwareSettings().vm.$emit('input', true);
+        it('adds is_malicious to the scanner', () => {
+          findMalwareSettings().vm.$emit('input', true);
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
-        expect(wrapper.emitted('changed')[0][0]).toHaveProperty('is_malicious', true);
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')[0][0]).toHaveProperty('is_malicious', true);
+        });
       });
 
-      it('sets is_malicious to false when toggled off', () => {
-        createComponent({ ...defaultRule, is_malicious: true }, enabled);
+      describe('when toggled off', () => {
+        beforeEach(() => {
+          createComponent({ ...defaultRule, is_malicious: true });
+        });
 
-        findMalwareSettings().vm.$emit('input', false);
+        it('sets is_malicious to false', () => {
+          findMalwareSettings().vm.$emit('input', false);
 
-        expect(wrapper.emitted('changed')).toHaveLength(1);
-        expect(wrapper.emitted('changed')[0][0]).toHaveProperty('is_malicious', false);
+          expect(wrapper.emitted('changed')).toHaveLength(1);
+          expect(wrapper.emitted('changed')[0][0]).toHaveProperty('is_malicious', false);
+        });
       });
     });
   });

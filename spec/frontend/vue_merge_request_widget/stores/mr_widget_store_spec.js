@@ -1,4 +1,6 @@
+import getStateQueryResponse from 'test_fixtures/graphql/merge_requests/get_state.query.graphql.json';
 import MergeRequestStore from '~/vue_merge_request_widget/stores/mr_widget_store';
+import { STATE_MACHINE } from '~/vue_merge_request_widget/constants';
 import { stateKey } from '~/vue_merge_request_widget/stores/state_maps';
 import mockData, { mockPipelineSubscription } from '../mock_data';
 
@@ -14,8 +16,6 @@ describe('MergeRequestStore', () => {
       gitpodEnabled: mockData.gitpod_enabled,
       showGitpodButton: mockData.show_gitpod_button,
       gitpodUrl: mockData.gitpod_url,
-      userPreferencesGitpodPath: mockData.user_preferences_gitpod_path,
-      userProfileEnableGitpodPath: mockData.user_profile_enable_gitpod_path,
     });
   });
 
@@ -27,42 +27,44 @@ describe('MergeRequestStore', () => {
     });
 
     describe('isPipelinePassing', () => {
-      it('is true when the CI status is `success`', () => {
-        store.setData({ ...mockData, ci_status: 'success' });
+      describe('when the CI status is `success`', () => {
+        beforeEach(() => {
+          store.setData({ ...mockData, ci_status: 'success' });
+        });
 
-        expect(store.isPipelinePassing).toBe(true);
+        it('is true', () => {
+          expect(store.isPipelinePassing).toBe(true);
+        });
       });
 
-      it('is true when the CI status is `success-with-warnings`', () => {
-        store.setData({ ...mockData, ci_status: 'success-with-warnings' });
+      describe('when the CI status is `success-with-warnings`', () => {
+        beforeEach(() => {
+          store.setData({ ...mockData, ci_status: 'success-with-warnings' });
+        });
 
-        expect(store.isPipelinePassing).toBe(true);
+        it('is true', () => {
+          expect(store.isPipelinePassing).toBe(true);
+        });
       });
 
-      it('is false when the CI status is `failed`', () => {
-        store.setData({ ...mockData, ci_status: 'failed' });
+      describe('when the CI status is `failed`', () => {
+        beforeEach(() => {
+          store.setData({ ...mockData, ci_status: 'failed' });
+        });
 
-        expect(store.isPipelinePassing).toBe(false);
+        it('is false', () => {
+          expect(store.isPipelinePassing).toBe(false);
+        });
       });
 
-      it('is false when the CI status is anything except `success`', () => {
-        store.setData({ ...mockData, ci_status: 'foobarbaz' });
+      describe('when the CI status is anything except `success`', () => {
+        beforeEach(() => {
+          store.setData({ ...mockData, ci_status: 'foobarbaz' });
+        });
 
-        expect(store.isPipelinePassing).toBe(false);
-      });
-    });
-
-    describe('isPipelineSkipped', () => {
-      it('should set isPipelineSkipped=true when the CI status is `skipped`', () => {
-        store.setData({ ...mockData, ci_status: 'skipped' });
-
-        expect(store.isPipelineSkipped).toBe(true);
-      });
-
-      it('should set isPipelineSkipped=false when the CI status is anything except `skipped`', () => {
-        store.setData({ ...mockData, ci_status: 'foobarbaz' });
-
-        expect(store.isPipelineSkipped).toBe(false);
+        it('is false', () => {
+          expect(store.isPipelinePassing).toBe(false);
+        });
       });
     });
 
@@ -75,69 +77,93 @@ describe('MergeRequestStore', () => {
         },
       };
 
-      it('should be `false` when the pipeline status is missing', () => {
-        store.setData({ ...mockData, pipeline: undefined });
-
-        expect(store.isPipelineBlocked).toBe(false);
-      });
-
-      it('should be `false` when the pipeline is waiting for manual action', () => {
-        store.setData({ ...mockData, pipeline: pipelineWaitingForManualAction });
-
-        expect(store.isPipelineBlocked).toBe(false);
-      });
-
-      it('should be `true` when the pipeline is waiting for manual action and the pipeline must succeed', () => {
-        store.setData({
-          ...mockData,
-          pipeline: pipelineWaitingForManualAction,
-          only_allow_merge_if_pipeline_succeeds: true,
+      describe('when the pipeline status is missing', () => {
+        beforeEach(() => {
+          store.setData({ ...mockData, pipeline: undefined });
         });
 
-        expect(store.isPipelineBlocked).toBe(true);
+        it('should be `false`', () => {
+          expect(store.isPipelineBlocked).toBe(false);
+        });
+      });
+
+      describe('when the pipeline is waiting for manual action', () => {
+        beforeEach(() => {
+          store.setData({ ...mockData, pipeline: pipelineWaitingForManualAction });
+        });
+
+        it('should be `false`', () => {
+          expect(store.isPipelineBlocked).toBe(false);
+        });
+      });
+
+      describe('when the pipeline is waiting for manual action and the pipeline must succeed', () => {
+        beforeEach(() => {
+          store.setData({
+            ...mockData,
+            pipeline: pipelineWaitingForManualAction,
+            only_allow_merge_if_pipeline_succeeds: true,
+          });
+        });
+
+        it('should be `true`', () => {
+          expect(store.isPipelineBlocked).toBe(true);
+        });
       });
     });
 
     describe('isNothingToMergeState', () => {
-      it('returns true when nothingToMerge', () => {
-        store.state = stateKey.nothingToMerge;
+      describe('when nothingToMerge', () => {
+        beforeEach(() => {
+          store.state = stateKey.nothingToMerge;
+        });
 
-        expect(store.isNothingToMergeState).toBe(true);
+        it('returns true', () => {
+          expect(store.isNothingToMergeState).toBe(true);
+        });
       });
 
-      it('returns false when not nothingToMerge', () => {
-        store.state = 'state';
+      describe('when not nothingToMerge', () => {
+        beforeEach(() => {
+          store.state = 'state';
+        });
 
-        expect(store.isNothingToMergeState).toBe(false);
+        it('returns false', () => {
+          expect(store.isNothingToMergeState).toBe(false);
+        });
       });
     });
   });
 
   describe('setPaths', () => {
-    it('should set newPipelinePath', () => {
-      store.setPaths({ ...mockData });
-
-      expect(store.newPipelinePath).toBe('/group2/project2/pipelines/new');
-    });
-
     it('should set sourceProjectDefaultUrl', () => {
       store.setPaths({ ...mockData });
 
       expect(store.sourceProjectDefaultUrl).toBe('/gitlab-org/html5-boilerplate.git');
     });
 
-    it('should set securityReportsDocsPath', () => {
-      store.setPaths({ ...mockData });
+    describe.each([true, false])('when the flag is %s', (flag) => {
+      beforeEach(() => {
+        window.gon.features = { mergeRequestReportsWidgetGroup: flag };
+        store.setPaths({ ...mockData, reportsTabPath: '/reports' });
+        store.setData({ ...mockData });
+      });
 
-      expect(store.securityReportsDocsPath).toBe('security-reports-docs-path');
+      it('keeps reportsTabPath if later widget data does not include it', () => {
+        expect(store.reportsTabPath).toBe('/reports');
+      });
     });
   });
 
   describe('preventMerge', () => {
-    it('is false when approvals are not available', () => {
-      store.hasApprovalsAvailable = false;
+    describe('when approvals are not available', () => {
+      beforeEach(() => {
+        store.hasApprovalsAvailable = false;
+      });
 
-      expect(store.preventMerge).toBe(false);
+      it('is false', () => {
+        expect(store.preventMerge).toBe(false);
+      });
     });
 
     describe('when approvals are available', () => {
@@ -145,16 +171,24 @@ describe('MergeRequestStore', () => {
         store.hasApprovalsAvailable = true;
       });
 
-      it('is true when MR is not approved', () => {
-        store.setApprovals({ approved: false });
+      describe('when MR is not approved', () => {
+        beforeEach(() => {
+          store.setApprovals({ approved: false });
+        });
 
-        expect(store.preventMerge).toBe(true);
+        it('is true', () => {
+          expect(store.preventMerge).toBe(true);
+        });
       });
 
-      it('is false when MR is approved', () => {
-        store.setApprovals({ approved: true });
+      describe('when MR is approved', () => {
+        beforeEach(() => {
+          store.setApprovals({ approved: true });
+        });
 
-        expect(store.preventMerge).toBe(false);
+        it('is false', () => {
+          expect(store.preventMerge).toBe(false);
+        });
       });
     });
 
@@ -169,36 +203,190 @@ describe('MergeRequestStore', () => {
     });
   });
 
+  describe('isMergeAllowed', () => {
+    it('reads the mergeability checks from a push', () => {
+      store.setGraphqlSubscriptionData({
+        ...getStateQueryResponse.data.project.mergeRequest,
+        mergeabilityChecks: [{ identifier: 'DRAFT_STATUS', status: 'SUCCESS' }],
+      });
+
+      expect(store.isMergeAllowed).toBe(true);
+    });
+
+    it.each`
+      mergeabilityChecks                                      | expected
+      ${null}                                                 | ${false}
+      ${[{ identifier: 'CI_MUST_PASS', status: 'CHECKING' }]} | ${false}
+      ${[{ identifier: 'DRAFT_STATUS', status: 'FAILED' }]}   | ${false}
+      ${[{ identifier: 'DRAFT_STATUS', status: 'SUCCESS' }]}  | ${true}
+    `('is $expected for the checks $mergeabilityChecks', ({ mergeabilityChecks, expected }) => {
+      store.setMergeabilityChecks(mergeabilityChecks);
+
+      expect(store.isMergeAllowed).toBe(expected);
+    });
+  });
+
+  describe('formatUserObject', () => {
+    describe('when there is no user', () => {
+      let result;
+
+      beforeEach(() => {
+        result = MergeRequestStore.formatUserObject(null);
+      });
+
+      it('returns an empty object', () => {
+        expect(result).toEqual({});
+      });
+    });
+
+    it('maps the user `path` to `webPath`', () => {
+      expect(
+        MergeRequestStore.formatUserObject({
+          name: 'Administrator',
+          username: 'root',
+          path: '/root',
+          avatar_url: 'avatar.png',
+        }),
+      ).toEqual({
+        name: 'Administrator',
+        username: 'root',
+        webPath: '/root',
+        avatarUrl: 'avatar.png',
+      });
+    });
+  });
+
   describe('buildMetrics', () => {
-    it('returns empty object when metrics is undefined', () => {
-      expect(MergeRequestStore.buildMetrics(undefined)).toEqual({});
-    });
+    describe('when metrics is undefined', () => {
+      let result;
 
-    it('does not format dates when closed_at and merged_at are null', () => {
-      const result = MergeRequestStore.buildMetrics({ closed_at: null, merged_at: null });
-
-      expect(result.closedAt).toBeNull();
-      expect(result.mergedAt).toBeNull();
-    });
-
-    it('formats closedAt when closed_at is provided', () => {
-      const result = MergeRequestStore.buildMetrics({
-        closed_at: '2020-01-01T00:00:00.000Z',
-        merged_at: null,
+      beforeEach(() => {
+        result = MergeRequestStore.buildMetrics(undefined);
       });
 
-      expect(result.closedAt).not.toBeNull();
-      expect(result.mergedAt).toBeNull();
+      it('returns empty object', () => {
+        expect(result).toEqual({});
+      });
     });
 
-    it('formats mergedAt when merged_at is provided', () => {
-      const result = MergeRequestStore.buildMetrics({
-        closed_at: null,
-        merged_at: '2020-01-01T00:00:00.000Z',
+    describe('when closed_at and merged_at are null', () => {
+      let result;
+
+      beforeEach(() => {
+        result = MergeRequestStore.buildMetrics({ closed_at: null, merged_at: null });
       });
 
-      expect(result.closedAt).toBeNull();
-      expect(result.mergedAt).not.toBeNull();
+      it('does not format dates', () => {
+        expect(result.closedAt).toBeNull();
+        expect(result.mergedAt).toBeNull();
+      });
+    });
+
+    describe('when closed_at is provided', () => {
+      let result;
+
+      beforeEach(() => {
+        result = MergeRequestStore.buildMetrics({
+          closed_at: '2020-01-01T00:00:00.000Z',
+          merged_at: null,
+        });
+      });
+
+      it('formats closedAt', () => {
+        expect(result.closedAt).not.toBeNull();
+        expect(result.mergedAt).toBeNull();
+      });
+    });
+
+    describe('when merged_at is provided', () => {
+      let result;
+
+      beforeEach(() => {
+        result = MergeRequestStore.buildMetrics({
+          closed_at: null,
+          merged_at: '2020-01-01T00:00:00.000Z',
+        });
+      });
+
+      it('formats mergedAt', () => {
+        expect(result.closedAt).toBeNull();
+        expect(result.mergedAt).not.toBeNull();
+      });
+    });
+  });
+
+  describe('setGraphqlData', () => {
+    const { project } = getStateQueryResponse.data;
+    const setGraphqlState = (state) =>
+      store.setGraphqlData({ ...project, mergeRequest: { ...project.mergeRequest, state } });
+
+    beforeEach(() => {
+      store.setData({ ...mockData, state: 'opened', merge_ongoing: false });
+      store.state = stateKey.pipelineFailed;
+    });
+
+    describe.each(['locked', 'merged'])('when GraphQL reports %s', (state) => {
+      beforeEach(() => {
+        setGraphqlState(state);
+      });
+
+      it('shows the merging state', () => {
+        expect(store.state).toBe(stateKey.merging);
+      });
+    });
+
+    describe('when GraphQL still reports opened', () => {
+      beforeEach(() => {
+        store.transitionStateMachine({ transition: STATE_MACHINE.transitions.MERGE });
+
+        setGraphqlState('opened');
+      });
+
+      it('stays in the merging machine state', () => {
+        expect(store.machineValue).toBe(STATE_MACHINE.states.MERGING);
+      });
+    });
+
+    describe('when REST reports no merge ongoing', () => {
+      beforeEach(() => {
+        store.transitionStateMachine({ transition: STATE_MACHINE.transitions.MERGE });
+
+        store.setData({ ...mockData, state: 'opened', merge_ongoing: false });
+      });
+
+      it('leaves the merging machine state', () => {
+        expect(store.machineValue).toBe(STATE_MACHINE.states.IDLE);
+      });
+    });
+
+    describe('when GraphQL reports closed', () => {
+      beforeEach(() => {
+        setGraphqlState('closed');
+      });
+
+      it('keeps the current state', () => {
+        expect(store.state).toBe(stateKey.pipelineFailed);
+      });
+    });
+  });
+
+  describe('setGraphqlSubscriptionData', () => {
+    const { project } = getStateQueryResponse.data;
+
+    it('updates the fields the polled query writes', () => {
+      store.setGraphqlData(project);
+
+      store.setGraphqlSubscriptionData({
+        ...project.mergeRequest,
+        project,
+        state: 'closed',
+        draft: true,
+        mergeError: 'Merge failed',
+      });
+
+      expect(store.mergeRequestState).toBe('closed');
+      expect(store.draft).toBe(true);
+      expect(store.mergeError).toBe('Merge failed');
     });
   });
 
@@ -243,14 +431,6 @@ describe('MergeRequestStore', () => {
       store.setPipelineStatusData(mockPipelineSubscription);
 
       expect(store.isPipelinePassing).toBe(false);
-    });
-
-    it('sets isPipelineSkipped field', () => {
-      expect(store.isPipelineSkipped).toBe(false);
-
-      store.setPipelineStatusData({ ...mockPipelineSubscription, status: 'SKIPPED' });
-
-      expect(store.isPipelineSkipped).toBe(true);
     });
 
     it('sets pipelineDetailedStatus field', () => {
@@ -384,6 +564,141 @@ describe('MergeRequestStore', () => {
         job_path: 'bar',
         name: 'generate-artifact',
         path: 'bar',
+      });
+    });
+  });
+
+  describe('translateStateToMachine', () => {
+    const { transitions } = STATE_MACHINE;
+
+    const openMergeableGraphqlData = {
+      archived: false,
+      onlyAllowMergeIfPipelineSucceeds: false,
+      mergeRequest: {
+        id: 'gid://gitlab/MergeRequest/132',
+        state: 'opened',
+        detailedMergeStatus: 'MERGEABLE',
+        commitCount: 1,
+        draft: false,
+        mergeError: null,
+        autoMergeEnabled: false,
+        userPermissions: { canMerge: true },
+      },
+    };
+
+    const createStore = () => new MergeRequestStore({ ...mockData, state: 'opened' });
+
+    describe('when a merge is in progress', () => {
+      beforeEach(() => {
+        store = createStore();
+        store.transitionStateMachine({ transition: transitions.MERGE });
+      });
+
+      describe('when a refresh still reports the merge request open', () => {
+        beforeEach(() => {
+          store.setGraphqlData(openMergeableGraphqlData);
+        });
+
+        it('stays MERGING', () => {
+          expect(store.machineValue).toBe('MERGING');
+        });
+      });
+
+      describe('when a refresh reports the merge request merged', () => {
+        beforeEach(() => {
+          store.setGraphqlData({
+            ...openMergeableGraphqlData,
+            mergeRequest: {
+              ...openMergeableGraphqlData.mergeRequest,
+              state: 'merged',
+              detailedMergeStatus: 'NOT_OPEN',
+              userPermissions: { canMerge: false },
+            },
+          });
+        });
+
+        it('stays MERGING because only the REST refresh provides the merge metrics', () => {
+          expect(store.machineValue).toBe('MERGING');
+        });
+      });
+
+      describe('when a refresh reports the merge request closed', () => {
+        beforeEach(() => {
+          store.setGraphqlData({
+            ...openMergeableGraphqlData,
+            mergeRequest: {
+              ...openMergeableGraphqlData.mergeRequest,
+              state: 'closed',
+              detailedMergeStatus: 'NOT_OPEN',
+              userPermissions: { canMerge: false },
+            },
+          });
+        });
+
+        it('stays MERGING because only the REST refresh provides the closed merge metrics', () => {
+          expect(store.machineValue).toBe('MERGING');
+        });
+      });
+
+      it('reaches MERGED from the REST refresh with merge metrics', () => {
+        store.setData({
+          ...mockData,
+          state: 'merged',
+          metrics: { merged_by: { username: 'root', name: 'Root' } },
+        });
+
+        expect(store.metrics.mergedBy.username).toBe('root');
+        expect(store.machineValue).toBe('MERGED');
+      });
+
+      describe('when the REST refresh reports the merge request closed', () => {
+        beforeEach(() => {
+          store.setData({ ...mockData, state: 'closed', metrics: {} });
+        });
+
+        it('leaves MERGING', () => {
+          expect(store.machineValue).toBe('IDLE');
+        });
+      });
+    });
+
+    describe('when auto-merge is in progress', () => {
+      beforeEach(() => {
+        store = createStore();
+        store.transitionStateMachine({ transition: transitions.AUTO_MERGE });
+      });
+
+      describe('when a refresh still reports the merge request open', () => {
+        beforeEach(() => {
+          store.setGraphqlData(openMergeableGraphqlData);
+        });
+
+        it('returns to IDLE', () => {
+          expect(store.machineValue).toBe('IDLE');
+        });
+      });
+
+      describe('when Merge is clicked after the refresh', () => {
+        beforeEach(() => {
+          store.setGraphqlData(openMergeableGraphqlData);
+          store.transitionStateMachine({ transition: transitions.MERGE });
+        });
+
+        it('reaches MERGING', () => {
+          expect(store.machineValue).toBe('MERGING');
+        });
+      });
+    });
+
+    describe('when the machine is idle', () => {
+      beforeEach(() => {
+        store = createStore();
+      });
+
+      it('stays IDLE for states without a mapped transition', () => {
+        store.setGraphqlData(openMergeableGraphqlData);
+
+        expect(store.machineValue).toBe('IDLE');
       });
     });
   });

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SAML API
 ---
 
@@ -30,7 +30,7 @@ GET /groups/:id/saml/identities
 
 グループのすべてのSAMLアイデンティティを一覧表示します。
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型    | 必須 | 説明           |
 |:------------------|:--------|:---------|:----------------------|
@@ -76,7 +76,7 @@ curl --location --request GET \
 GET /groups/:id/saml/:uid
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明               |
 | --------- | -------------- | -------- | ------------------------- |
@@ -112,7 +112,7 @@ SAMLアイデンティティの`extern_uid`フィールドを更新します:
 PATCH /groups/:id/saml/:uid
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型   | 必須 | 説明               |
 | --------- | ------ | -------- | ------------------------- |
@@ -148,7 +148,7 @@ curl --request PATCH \
 DELETE /groups/:id/saml/:uid
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明               |
 | --------- | ------- | -------- | ------------------------- |
@@ -207,7 +207,7 @@ REST APIを使用して、[SAMLグループリンク](../user/group/saml_sso/gro
 GET /groups/:id/saml_group_links
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明 |
 |:----------|:---------------|:---------|:------------|
@@ -257,7 +257,7 @@ curl \
 GET /groups/:id/saml_group_links/:saml_group_name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型           | 必須 | 説明 |
 |:------------------|:---------------|:---------|:------------|
@@ -311,7 +311,7 @@ curl \
 POST /groups/:id/saml_group_links
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型              | 必須 | 説明 |
 |:------------------|:------------------|:---------|:------------|
@@ -355,7 +355,7 @@ curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" --header "Cont
 DELETE /groups/:id/saml_group_links/:saml_group_name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型           | 必須 | 説明 |
 |:------------------|:---------------|:---------|:------------|

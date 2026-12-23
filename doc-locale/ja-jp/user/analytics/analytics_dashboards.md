@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 分析ダッシュボード
 ---
 
@@ -60,7 +60,7 @@ title: 分析ダッシュボード
 
 ## プロジェクトダッシュボードを表示 {#view-project-dashboards}
 
-前提要件:
+前提条件:
 
 - プロジェクトのレポーターロール以上が必要です。
 
@@ -80,7 +80,7 @@ title: 分析ダッシュボード
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - グループのレポーターロール以上が必要です。
 

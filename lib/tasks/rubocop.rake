@@ -74,6 +74,23 @@ unless Rails.env.production?
       end
     end
 
+    namespace :omniscient_classes do
+      desc 'Add classes protected by Gitlab/OmniscientClassMethods to its baseline'
+      task :baseline do
+        require_relative '../../rubocop/omniscient_classes_baseline'
+
+        root = File.expand_path('../..', __dir__)
+        config = RuboCop::ConfigLoader.load_file(File.join(root, '.rubocop.yml'))
+        paths = config.for_cop('Gitlab/OmniscientClassMethods')['Include']
+
+        RuboCop::OmniscientClassesBaseline.new(
+          paths: paths,
+          baseline_dir: RuboCop::Cop::Gitlab::OmniscientClassMethods.baseline_dir,
+          root: root
+        ).add_missing_classes
+      end
+    end
+
     desc 'Update documentation of all cops'
     task :docs do
       require 'yard'
@@ -142,9 +159,14 @@ unless Rails.env.production?
         [cop_class, location]
       end
 
+      # Look the gem up by its install path, which also works for gems from a git source.
+      gem_paths = Gem.loaded_specs.values.to_h { |spec| ["#{spec.full_gem_path}/", spec.name] }
+
       @cops_by_location = cops.group_by do |_, location|
-        # The regex extracts the gem name from a path like .../gems/3.3.0/rubocop-1.71.1/lib...
-        location.start_with?(gitlab_rubocop_path) ? :gitlab : location[%r{/gems/([^/]+)-[\d.].+?/}, 1]
+        next :gitlab if location.start_with?(gitlab_rubocop_path)
+
+        gem_path = gem_paths.each_key.find { |path| location.start_with?(path) }
+        gem_paths[gem_path]
       end
     end
   end

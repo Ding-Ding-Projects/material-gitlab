@@ -90,6 +90,11 @@ describe('Commit component', () => {
       expect(findIcon('commit').exists()).toBe(true);
     });
 
+    it('should render the ref and short sha links with the meta variant', () => {
+      expect(wrapper.findComponentByTestId('ref-name').props('variant')).toBe('meta');
+      expect(wrapper.findComponentByTestId('commit-sha').props('variant')).toBe('meta');
+    });
+
     describe('Given commit title and author props', () => {
       it('should render a link to the author profile', () => {
         const userAvatar = findUserAvatar();

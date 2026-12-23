@@ -45,6 +45,11 @@ module EE
             required: false,
             description: 'Input for agent plan widget.',
             experiment: { milestone: '19.0' }
+
+          argument :escalation_policy_widget, ::Types::WorkItems::Widgets::EscalationPolicyInputType,
+            required: false,
+            description: 'Input for escalation policy widget.',
+            experiment: { milestone: '19.7' }
         end
       end
     end

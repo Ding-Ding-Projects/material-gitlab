@@ -5,12 +5,11 @@ module Admin
     class ScimOauthController < Admin::ApplicationController
       feature_category :user_management
       before_action :check_feature_available
+      before_action :check_instance_saml_provider_enabled!, unless: :existing_scim_token?
 
-      # rubocop: disable CodeReuse/ActiveRecord
       def create
-        scim_token = ScimOauthAccessToken.find_or_initialize_by(group: nil) do |token|
-          token.organization_id = admin_current_organization.id
-        end
+        scim_token = ScimOauthAccessToken.first ||
+          ScimOauthAccessToken.new(organization_id: admin_current_organization.id)
 
         if scim_token.new_record?
           scim_token.save
@@ -34,7 +33,14 @@ module Admin
       def check_feature_available
         render_404 unless License.feature_available?(:instance_level_scim)
       end
+
+      def check_instance_saml_provider_enabled!
+        render_404 unless ::Gitlab::Auth::Saml::Config.enabled?
+      end
+
+      def existing_scim_token?
+        ScimOauthAccessToken.exists?
+      end
     end
   end
-  # rubocop: enable CodeReuse/ActiveRecord
 end

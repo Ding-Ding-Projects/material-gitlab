@@ -214,8 +214,46 @@ RSpec.describe Import::BulkImports::HttpFileDownloadStrategy, feature_category: 
     context 'when chunk code is not 200' do
       let(:chunk_code) { 404 }
 
-      it 'raises an error' do
-        expect { download_file }.to raise_error(described_class::ServiceError, 'File download error 404')
+      it 'logs and raises an error with the response code and body' do
+        expect(import_logger).to receive(:warn).once.with({
+          message: 'File download error 404: some chunk context',
+          response_code: chunk_code,
+          response_headers: headers,
+          last_chunk_context: 'some chunk context'
+        })
+
+        expect { download_file }.to raise_error(
+          described_class::ServiceError,
+          'File download error 404: some chunk context'
+        )
+      end
+
+      context 'when the response has a content type that is not allowed' do
+        let(:content_type) { 'application/json' }
+        let(:chunk_content) { '{"message":"404 Not Found"}' }
+
+        it 'raises the download error instead of an invalid content type error' do
+          expect { download_file }.to raise_error(
+            described_class::ServiceError,
+            'File download error 404: {"message":"404 Not Found"}'
+          )
+        end
+      end
+
+      context 'when the response body is empty' do
+        let(:chunk_content) { '' }
+
+        it 'raises an error with the response code only' do
+          expect { download_file }.to raise_error(described_class::ServiceError, 'File download error 404')
+        end
+      end
+
+      context 'when the response body contains NUL bytes' do
+        let(:chunk_content) { "Not\u0000Found" }
+
+        it 'removes them from the error message' do
+          expect { download_file }.to raise_error(described_class::ServiceError, 'File download error 404: NotFound')
+        end
       end
 
       context 'when chunk code is retriable' do
@@ -241,7 +279,7 @@ RSpec.describe Import::BulkImports::HttpFileDownloadStrategy, feature_category: 
         context 'when redirection chunk appears at a later stage of the download' do
           it 'raises an error' do
             # rubocop:disable RSpec/VerifiedDoubles -- size is delegated on HTTParty::ResponseFragment
-            another_chunk_double = double('another redirection', size: 1000, code: 303)
+            another_chunk_double = double('another redirection', size: 1000, code: 303, to_s: '')
             data_chunk = double(
               'data chunk', size: 1000, code: 200,
               http_response: instance_double(Net::HTTPResponse, to_hash: {})

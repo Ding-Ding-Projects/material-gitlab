@@ -97,6 +97,50 @@ RSpec.describe Gitlab::Patch::RedisCacheStore, :use_clean_rails_redis_caching, f
         ).to eq(3)
       end
 
+      it 'sends one multi-key del on Redis Cluster without pipeline_per_key' do
+        cache.redis.with do |redis|
+          skip 'Redis Cluster only' unless Gitlab::Redis::ClusterUtil.cluster?(redis)
+
+          expect(redis).to receive(:del)
+            .with(an_instance_of(String), an_instance_of(String), an_instance_of(String)).once.and_call_original
+          expect(redis).not_to receive(:pipelined)
+        end
+
+        Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
+          cache.delete_multi(%w[x y z])
+        end
+      end
+
+      context 'with pipeline_per_key: true' do
+        it 'deletes multiple cross-slot keys' do
+          expect(Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
+            cache.delete_multi(%w[x y z], pipeline_per_key: true)
+          end).to eq(3)
+        end
+
+        it 'deletes multiple cross-slot keys when the first key has a hash tag' do
+          keys = %w[{user1}:x y z]
+
+          expect(Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
+            cache.delete_multi(keys, pipeline_per_key: true)
+          end).to eq(3)
+          expect(keys.map { |key| cache.exist?(key) }).to all(be(false))
+        end
+
+        it 'pipelines one single-key del per key on Redis Cluster' do
+          cache.redis.with do |redis|
+            skip 'Redis Cluster only' unless Gitlab::Redis::ClusterUtil.cluster?(redis)
+
+            expect(redis).to receive(:pipelined).at_least(:once).and_call_original
+            expect(redis).not_to receive(:del)
+          end
+
+          Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
+            cache.delete_multi(%w[x y z], pipeline_per_key: true)
+          end
+        end
+      end
+
       context 'when deleting large amount of keys' do
         before do
           2000.times { |i| cache.write(i, i) }
@@ -108,6 +152,9 @@ RSpec.describe Gitlab::Patch::RedisCacheStore, :use_clean_rails_redis_caching, f
             # if the Redis is a Redis Cluster
             if Gitlab::Redis::ClusterUtil.cluster?(redis)
               expect(redis).to receive(:del).at_least(2).and_call_original
+            elsif Gitlab.next_rails?
+              # Rails 8.1 deletes through `unlink` when the patch is not applied
+              expect(redis).to receive(:unlink).and_call_original
             else
               expect(redis).to receive(:del).and_call_original
             end

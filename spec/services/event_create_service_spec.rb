@@ -6,7 +6,7 @@ RSpec.describe EventCreateService, :clean_gitlab_redis_cache, :clean_gitlab_redi
   include SnowplowHelpers
 
   let(:service) { described_class.new }
-  let(:dates) { { start_date: Date.today.beginning_of_week, end_date: Date.today.next_week } }
+  let(:dates) { { start_date: Date.current.beginning_of_week, end_date: Date.current.next_week } }
 
   let_it_be_with_reload(:user) { create :user }
   let_it_be(:project) { create(:project) }
@@ -88,6 +88,43 @@ RSpec.describe EventCreateService, :clean_gitlab_redis_cache, :clean_gitlab_redi
       event = service.open_issue(issue, issue.author)
 
       expect(event.personal_namespace_id).to eq(issue.author.namespace_id)
+    end
+  end
+
+  describe 'project of the event' do
+    let(:stale_project) { create(:project, last_activity_at: Event::RESET_PROJECT_ACTIVITY_INTERVAL.ago - 5.minutes) }
+    let(:issue) { create(:issue, project: stale_project) }
+
+    it 'does not load the project again to reset its activity' do
+      issue # the caller already holds the project the event is created for
+
+      recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        service.open_issue(issue, user)
+      end
+
+      expect(recorder.log.grep(/FROM (?:"projects"|find_projects_by_id)/)).to be_empty
+    end
+
+    it 'still resets the project activity' do
+      event = service.open_issue(issue, user)
+
+      expect(stale_project.reload.last_activity_at).to eq(event.reload.created_at)
+    end
+  end
+
+  describe 'group of the event' do
+    let_it_be(:group) { create(:group) }
+
+    it 'creates a group event without a project', :aggregate_failures do
+      event = nil
+
+      recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        event = service.transfer_group(group, user)
+      end
+
+      expect(event.group).to eq(group)
+      expect(event.project_id).to be_nil
+      expect(recorder.log.grep(/FROM (?:"projects"|find_projects_by_id)/)).to be_empty
     end
   end
 
@@ -280,13 +317,14 @@ RSpec.describe EventCreateService, :clean_gitlab_redis_cache, :clean_gitlab_redi
     end
 
     it 'updates user last activity' do
-      expect { subject }.to change { user.last_activity_on }.to(Date.today)
+      expect { subject }.to change { user.last_activity_on }.to(Date.current)
     end
 
     it 'publishes an activity event' do
       expect { subject }.to publish_event(Users::ActivityEvent).with({
         user_id: user.id,
-        namespace_id: project.root_ancestor.id
+        namespace_id: project.root_ancestor.id,
+        namespace_type: project.root_ancestor.type
       })
     end
 
@@ -671,7 +709,7 @@ RSpec.describe EventCreateService, :clean_gitlab_redis_cache, :clean_gitlab_redi
 
     context 'when it is not a diff note' do
       it 'does not change the unique action counter' do
-        tracking_params = { event_names: event_action, start_date: Date.yesterday, end_date: Date.today }
+        tracking_params = { event_names: event_action, start_date: Date.yesterday, end_date: Date.current }
 
         expect { subject }.not_to change { Gitlab::UsageDataCounters::HLLRedisCounter.unique_events(**tracking_params) }
       end

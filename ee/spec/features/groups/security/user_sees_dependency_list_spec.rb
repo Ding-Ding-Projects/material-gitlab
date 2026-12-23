@@ -37,7 +37,7 @@ RSpec.describe "User sees dependency list", :js, feature_category: :vulnerabilit
     within_testid("dependencies-table-content") do
       expect(page).to have_content "beautifulsoup4"
       expect(page).to have_content "soupsieve"
-      expect(page).to have_selector("tbody tr", count: 12)
+      expect(page).to have_css("tbody tr", count: 12)
     end
 
     within(".gl-sorting") do

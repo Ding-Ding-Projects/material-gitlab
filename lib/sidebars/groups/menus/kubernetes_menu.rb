@@ -43,7 +43,7 @@ module Sidebars
           super.merge({
             super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::OperationsMenu,
             item_id: :group_kubernetes_clusters,
-            description: _('Deploy and manage containerized applications across clusters'),
+            description: _('Deploy and manage workloads across clusters'),
             library_icon: 'kubernetes'
           })
         end

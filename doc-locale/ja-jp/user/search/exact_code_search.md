@@ -1,8 +1,8 @@
 ---
 stage: AI-powered
 group: Global Search
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: "特定のプロジェクトまたはGitLab全体でコードを検索するために、完全一致コードの検索を使用できます。"
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: "完全一致コードの検索を使用して、特定のプロジェクトまたはGitLab全体でコードを検索できます。"
 title: 完全一致コードの検索
 ---
 
@@ -17,7 +17,7 @@ title: 完全一致コードの検索
 {{< history >}}
 
 - GitLab 15.9で`index_code_with_zoekt`および`search_code_with_zoekt`[フラグ](../../administration/feature_flags/_index.md)とともに[ベータ](../../policy/development_stages_support.md#beta)として[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/105049)されました。デフォルトでは無効になっています。
-- [GitLab.comおよびGitLab Self-Managedで有効](https://gitlab.com/gitlab-org/gitlab/-/issues/388519)にGitLab 16.6でなりました。
+- GitLab 16.6の[GitLab.comおよびGitLab Self-Managedで有効](https://gitlab.com/gitlab-org/gitlab/-/issues/388519)になりました。
 - グローバルコード検索はGitLab 16.11で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147077)され、[フラグ](../../administration/feature_flags/_index.md)は`zoekt_cross_namespace_search`と名付けられました。デフォルトでは無効になっています。
 - 機能フラグ`index_code_with_zoekt`および`search_code_with_zoekt`は、GitLab 17.1で[削除](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/148378)されました。
 - GitLab 18.6でベータ版から限定提供に[変更](https://gitlab.com/groups/gitlab-org/-/epics/17918)されました。
@@ -28,25 +28,25 @@ title: 完全一致コードの検索
 > [!warning]
 > この機能は[限定的な提供](../../policy/development_stages_support.md#limited-availability)です。詳細については、[エピック9404](https://gitlab.com/groups/gitlab-org/-/epics/9404)を参照してください。[イシュー420920](https://gitlab.com/gitlab-org/gitlab/-/issues/420920)でフィードバックを提供してください。
 
-完全一致コードの検索を使用すると、完全一致モードと正規表現モードを使用して、GitLab全体または特定のプロジェクト内のコードを検索できます。
+完全一致コードの検索では、完全一致モードと正規表現モードを使用して、GitLab全体または特定のプロジェクト内のコードを検索できます。
 
-完全一致コードの検索はZoektによって提供され、機能が有効になっているグループではデフォルトで使用されます。
+完全一致コードの検索はZoektによって提供されており、この機能が有効になっているグループではデフォルトで使用されます。
 
-## 完全一致コードの検索を使用 {#use-exact-code-search}
+## 完全一致コードの検索を使用する {#use-exact-code-search}
 
 前提条件: 
 
 - 完全一致コードの検索を有効にする必要があります:
-  - GitLab.comの場合、完全一致コードの検索は有料サブスクリプションでデフォルトで有効になっています。
-  - GitLab Self-Managedの場合、管理者はZoektを[インストール](../../integration/zoekt/_index.md#install-zoekt)し、[完全一致コードの検索](../../integration/zoekt/_index.md#enable-exact-code-search)を有効にする必要があります。
+  - GitLab.comの場合、有料サブスクリプションでは完全一致コードの検索がデフォルトで有効になっています。
+  - GitLab Self-Managedの場合、管理者が[Zoektをインストール](../../integration/zoekt/_index.md#install-zoekt)し、[完全一致コードの検索](../../integration/zoekt/_index.md#enable-exact-code-search)を有効にする必要があります。
 
 完全一致コードの検索を使用するには:
 
 1. 上部のバーで、**検索または移動先**を選択します。
 1. 検索ボックスに検索語句を入力します。
-1. 左サイドバーで、**コード**を選択します。
+1. 左側のサイドバーで、**コード**を選択します。
 
-プロジェクトまたはグループで完全一致コードの検索を使用することもできます。
+プロジェクトまたはグループ内で完全一致コードの検索を使用することもできます。
 
 ## 使用可能なスコープ {#available-scopes}
 
@@ -70,7 +70,7 @@ title: 完全一致コードの検索
 
 {{< /history >}}
 
-Zoekt検索APIを使用すると、完全一致コードの検索の検索APIを使用できます。代わりに高度な検索または基本的な検索を使用するには、[検索タイプを指定](_index.md#specify-a-search-type)します。
+Zoekt検索APIでは、完全一致コードの検索に検索APIを使用できます。代わりに高度な検索または基本検索を使用するには、[検索タイプを指定](_index.md#specify-a-search-type)します。
 
 ## 検索モード {#search-modes}
 
@@ -92,7 +92,7 @@ GitLabには2つの検索モードがあります。
 
 {{< history >}}
 
-- `repo:`フィルターは、GitLab 19.0で[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/488467)されました。
+- GitLab 19.0で`repo:`フィルターが[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/488467)されました。
 
 {{< /history >}}
 
@@ -110,17 +110,17 @@ GitLabには2つの検索モードがあります。
 | `class Foo`          | `class Foo`（大文字と小文字を区別）                                                    | `class`（大文字と小文字を区別しない）と`Foo`（大文字と小文字を区別する）                           |
 | `class Foo case:yes` | `class Foo`（大文字と小文字を区別）                                                    | `class`と`Foo`（どちらも大文字と小文字を区別）                                         |
 | `foo -bar`           | `foo -bar`                                                                      | `foo`だが`bar`ではない                                                             |
-| `foo file:js`        | `js`を含む名前のファイル内の`foo`                                     | `js`を含む名前のファイル内の`foo`                                     |
-| `foo -file:test`     | `test`を含まない名前のファイル内の`foo`                            | `test`を含まない名前のファイル内の`foo`                            |
-| `foo lang:ruby`      | Rubyのソースコード内の`foo`                                                       | Rubyのソースコード内の`foo`                                                       |
-| `foo file:\.js$`     | `.js`で終わる名前のファイル内の`foo`                                   | `.js`で終わる名前のファイル内の`foo`                                   |
+| `foo file:js`        | 名前に`js`を含むファイル内の`foo`                                     | 名前に`js`を含むファイル内の`foo`                                     |
+| `foo -file:test`     | 名前に`test`を含まないファイル内の`foo`                            | 名前に`test`を含まないファイル内の`foo`                            |
+| `foo lang:ruby`      | Rubyソースコード内の`foo`                                                       | Rubyソースコード内の`foo`                                                       |
+| `foo file:\.js$`     | 名前が`.js`で終わるファイル内の`foo`                                   | 名前が`.js`で終わるファイル内の`foo`                                   |
 | `foo.*bar`           | `foo.*bar`（リテラル）                                                            | `foo.*bar`（正規表現）                                                 |
 | `sym:foo`            | クラス、メソッド、変数名などのシンボル内の`foo`                         | クラス、メソッド、変数名などのシンボル内の`foo`                         |
-| `test repo:(?i)foo`  | `test`プロジェクト名に`foo`を含むプロジェクトで（大文字/小文字を区別しない） | `test`プロジェクト名に`foo`を含むプロジェクトで（大文字/小文字を区別しない） |
+| `test repo:(?i)foo`  | 名前に`foo`を含むプロジェクト内の`test`（大文字と小文字を区別しない） | 名前に`foo`を含むプロジェクト内の`test`（大文字と小文字を区別しない） |
 
 ## 既知の問題 {#known-issues}
 
-- `20_000`トライグラム以下で1 MB未満のファイルのみが検索可能となっています。詳しくは、[イシュー455073](https://gitlab.com/gitlab-org/gitlab/-/issues/455073)をご覧ください。
-- プロジェクトのデフォルトブランチのみで、完全一致コードの検索を使用できます。詳しくは、[イシュー403307](https://gitlab.com/gitlab-org/gitlab/-/issues/403307)をご覧ください。
-- 1行に複数の一致がある場合、1つの結果としてカウントされます。
-- 改行が正しく表示されない結果に遭遇した場合は、`gitlab-zoekt`をバージョン1.5.0以降に更新してください。
+- 検索できるのは、1 MB未満でトライグラム数が`20_000`未満のファイルのみです。詳細については、[イシュー455073](https://gitlab.com/gitlab-org/gitlab/-/issues/455073)をご覧ください。
+- 完全一致コードの検索は、プロジェクトのデフォルトブランチのみで使用できます。詳細については、[イシュー403307](https://gitlab.com/gitlab-org/gitlab/-/issues/403307)をご覧ください。
+- 1行に複数の一致がある場合、1件の結果としてカウントされます。
+- 改行が正しく表示されない結果がある場合は、`gitlab-zoekt`をバージョン1.5.0以降に更新してください。

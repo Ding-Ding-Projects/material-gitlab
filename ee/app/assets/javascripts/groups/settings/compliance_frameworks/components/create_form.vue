@@ -73,7 +73,7 @@ export default {
           this.setError(new Error(error), error);
         } else {
           this.$emit('success', {
-            message: this.$options.i18n.successMessageText,
+            message: s__('ComplianceFrameworks|Compliance framework created'),
             framework: data.createComplianceFramework.framework,
           });
         }
@@ -82,20 +82,18 @@ export default {
       }
     },
   },
-  i18n: {
-    submitButtonText: s__('ComplianceFrameworks|Add framework'),
-    successMessageText: s__('ComplianceFrameworks|Compliance framework created'),
-  },
 };
 </script>
 <template>
   <form-status :loading="isLoading" :error="errorMessage">
     <shared-form
-      :name.sync="formData.name"
-      :description.sync="formData.description"
-      :pipeline-configuration-full-path.sync="formData.pipelineConfigurationFullPath"
-      :color.sync="formData.color"
-      :submit-button-text="$options.i18n.submitButtonText"
+      :name="formData.name"
+      :description="formData.description"
+      :color="formData.color"
+      :submit-button-text="s__('ComplianceFrameworks|Add framework')"
+      @update:name="formData.name = $event"
+      @update:description="formData.description = $event"
+      @update:color="formData.color = $event"
       @cancel="onCancel"
       @submit="onSubmit"
     />

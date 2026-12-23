@@ -1,5 +1,4 @@
 <script>
-import { escape } from 'lodash-es';
 import { __ } from '~/locale';
 import { computeSuggestionCommitMessage } from '~/diffs/utils/suggestions';
 import Suggestions from '~/vue_shared/components/markdown/suggestions.vue';
@@ -13,6 +12,7 @@ export default {
     store: { type: Object },
     suggestionsHelpPath: { default: '' },
     defaultSuggestionCommitMessage: { default: '' },
+    suggestionCommitMessageValues: { default: () => ({}) },
   },
   props: {
     note: {
@@ -27,17 +27,16 @@ export default {
       const filePaths = batchFilePaths.length
         ? batchFilePaths
         : [this.note.position?.new_path].filter(Boolean);
-      return escape(
-        computeSuggestionCommitMessage({
-          message: this.defaultSuggestionCommitMessage,
-          values: {
-            suggestions_count: suggestionsCount,
-            files_count: filePaths.length,
-            file_paths: filePaths.join(', '),
-            co_authored_by: __('Co-authored-by: ...'),
-          },
-        }),
-      );
+      return computeSuggestionCommitMessage({
+        message: this.defaultSuggestionCommitMessage,
+        values: {
+          ...this.suggestionCommitMessageValues,
+          suggestions_count: suggestionsCount,
+          files_count: filePaths.length,
+          file_paths: filePaths.join(', '),
+          co_authored_by: __('Co-authored-by: ...'),
+        },
+      });
     },
   },
   methods: {

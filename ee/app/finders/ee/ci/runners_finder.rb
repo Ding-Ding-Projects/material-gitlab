@@ -16,7 +16,7 @@ module EE
       def sort(items)
         return sort_by_most_active(items) if sort_key == 'most_active_desc'
 
-        super(items)
+        super
       end
 
       def sort_by_most_active(items)

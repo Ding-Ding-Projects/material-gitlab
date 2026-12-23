@@ -140,10 +140,10 @@ export default {
       :type-icon-name="typeIconName"
     >
       <template v-if="glSlots()['status-badge']" #status-badge>
-        <slot name="status-badge"></slot>
+        <slot name="status-badge" />
       </template>
       <template v-if="glSlots()['header-actions']" #header-actions>
-        <slot name="header-actions"></slot>
+        <slot name="header-actions" />
       </template>
     </issuable-header>
 
@@ -170,16 +170,16 @@ export default {
       @keydown-description="handleKeydownDescription"
     >
       <template v-if="glSlots()['status-badge']" #status-badge>
-        <slot name="status-badge"></slot>
+        <slot name="status-badge" />
       </template>
       <template v-if="glSlots()['edit-form-actions']" #edit-form-actions="{ issuableMeta }">
-        <slot name="edit-form-actions" v-bind="{ issuableMeta }"></slot>
+        <slot name="edit-form-actions" v-bind="{ issuableMeta }" />
       </template>
     </issuable-body>
 
     <issuable-discussion>
       <template v-if="glSlots().discussion" #discussion>
-        <slot name="discussion"></slot>
+        <slot name="discussion" />
       </template>
     </issuable-discussion>
 
@@ -188,13 +188,13 @@ export default {
         v-if="glSlots()['right-sidebar-top-items']"
         #right-sidebar-top-items="{ sidebarExpanded, toggleSidebar }"
       >
-        <slot name="right-sidebar-top-items" v-bind="{ sidebarExpanded, toggleSidebar }"></slot>
+        <slot name="right-sidebar-top-items" v-bind="{ sidebarExpanded, toggleSidebar }" />
       </template>
       <template
         v-if="glSlots()['right-sidebar-items']"
         #right-sidebar-items="{ sidebarExpanded, toggleSidebar }"
       >
-        <slot name="right-sidebar-items" v-bind="{ sidebarExpanded, toggleSidebar }"></slot>
+        <slot name="right-sidebar-items" v-bind="{ sidebarExpanded, toggleSidebar }" />
       </template>
     </issuable-sidebar>
   </div>

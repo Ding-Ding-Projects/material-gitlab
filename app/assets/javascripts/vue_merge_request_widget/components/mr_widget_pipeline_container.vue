@@ -4,11 +4,15 @@ import { reportToSentry } from '~/ci/utils';
 import { sanitize } from '~/lib/dompurify';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_CI_PIPELINE } from '~/graphql_shared/constants';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { EVENT_PIPELINE_STATUS_UPDATED } from '../constants';
+import eventHub from '../event_hub';
 import MrPipelineUpdated from '../subscriptions/mr_pipeline_updated.subscription.graphql';
 import ArtifactsApp from './artifacts_list_app.vue';
 import DeploymentList from './deployment/deployment_list.vue';
 import MrWidgetContainer from './mr_widget_container.vue';
-import MrWidgetPipeline from './mr_widget_pipeline.vue';
+import MrWidgetPipelineLegacy from './mr_widget_pipeline_legacy.vue';
+import MrWidgetPipelineGraphql from './pipeline/mr_widget_pipeline_graphql.vue';
 
 /**
  * Renders the pipeline and related deployments from the store.
@@ -24,12 +28,14 @@ export default {
     ArtifactsApp,
     DeploymentList,
     MrWidgetContainer,
-    MrWidgetPipeline,
+    MrWidgetPipelineLegacy,
+    MrWidgetPipelineGraphql,
     MergeTrainPositionIndicator: defineAsyncComponent(
       () =>
         import('ee_component/vue_merge_request_widget/components/merge_train_position_indicator.vue'),
     ),
   },
+  mixins: [glFeatureFlagsMixin()],
   props: {
     mr: {
       type: Object,
@@ -54,12 +60,17 @@ export default {
           };
         },
         skip() {
-          return !this.pipeline?.id;
+          return this.useGraphql || !this.pipeline?.id;
         },
         result({ data }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (!data.ciPipelineStatusUpdated) return;
 
-          this.mr.setPipelineStatusData(data.ciPipelineStatusUpdated, this.isPostMerge);
+          eventHub.$emit(EVENT_PIPELINE_STATUS_UPDATED, {
+            pipeline: data.ciPipelineStatusUpdated,
+            isPostMerge: this.isPostMerge,
+          });
         },
         error(err) {
           reportToSentry(this.$options.name, err);
@@ -68,6 +79,9 @@ export default {
     },
   },
   computed: {
+    useGraphql() {
+      return Boolean(this.glFeatures.mrWidgetPipelineGraphql);
+    },
     branch() {
       return this.isPostMerge ? this.mr.targetBranch : this.mr.sourceBranch;
     },
@@ -94,10 +108,16 @@ export default {
 </script>
 <template>
   <mr-widget-container>
-    <mr-widget-pipeline
+    <mr-widget-pipeline-graphql
+      v-if="useGraphql"
+      :target-project-full-path="mr.targetProjectFullPath"
+      :iid="String(mr.iid)"
+      :is-post-merge="isPostMerge"
+    />
+    <mr-widget-pipeline-legacy
+      v-else
       :pipeline="pipeline"
       :pipeline-coverage-delta="mr.pipelineCoverageDelta"
-      :pipeline-etag="mr.pipelineEtag"
       :builds-with-coverage="mr.buildsWithCoverage"
       :ci-status="ciStatus"
       :source-branch="branch"
@@ -106,6 +126,7 @@ export default {
       :mr-troubleshooting-docs-path="mr.mrTroubleshootingDocsPath"
       :ci-troubleshooting-docs-path="mr.ciTroubleshootingDocsPath"
       :retargeted="mr.retargeted"
+      :pipeline-unavailable-reason="isPostMerge ? null : mr.pipelineUnavailableReason"
       :target-project-id="mr.targetProjectId"
       :iid="mr.iid"
       :target-project-full-path="mr.targetProjectFullPath"

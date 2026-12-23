@@ -32,8 +32,9 @@ describe('CommitListItem', () => {
     });
   };
 
-  const createFullComponent = (props = {}) => {
+  const createFullComponent = (props = {}, stubs = {}) => {
     wrapper = mountExtended(CommitListItem, {
+      stubs,
       attachTo: document.body,
       propsData: {
         commit: mockCommit,
@@ -117,6 +118,32 @@ describe('CommitListItem', () => {
       expect(titleLink.classes()).toContain('@md/panel:gl-truncate');
       expect(titleLink.attributes('title')).toBe(mockCommit.title);
     });
+
+    it('renders reference links from titleHtml', () => {
+      createComponent({
+        commit: {
+          ...mockCommit,
+          title: 'Fix PROJ-123 typo',
+          titleHtml: 'Fix <a href="https://tracker.example/PROJ-123" class="gfm">PROJ-123</a> typo',
+        },
+      });
+
+      const referenceLink = findCommitTitleLink().find('a.gfm');
+
+      expect(referenceLink.attributes('href')).toBe('https://tracker.example/PROJ-123');
+      expect(referenceLink.text()).toBe('PROJ-123');
+    });
+
+    it('sanitizes titleHtml', () => {
+      createComponent({
+        commit: {
+          ...mockCommit,
+          titleHtml: 'Fix <img src="x" onerror="alert(1)"> bug',
+        },
+      });
+
+      expect(findCommitTitleLink().element.innerHTML).not.toContain('onerror');
+    });
   });
 
   describe('author information', () => {
@@ -153,22 +180,6 @@ describe('CommitListItem', () => {
       expect(timeago.props('time')).toBe(mockCommit.authoredDate);
       expect(timeago.props('tooltipPlacement')).toBe('bottom');
     });
-
-    describe('when authored date is outside the JS Date range', () => {
-      const outOfRangeDate = '+292278994-08-17T07:12:55+00:00';
-
-      beforeEach(() => {
-        createComponent({ commit: { ...mockCommit, authoredDate: outOfRangeDate } });
-      });
-
-      it('does not render TimeagoTooltip', () => {
-        expect(findTimeagoTooltip().exists()).toBe(false);
-      });
-
-      it('renders the raw authored date as a fallback', () => {
-        expect(wrapper.findByTestId('commit-authored-date-fallback').text()).toBe(outOfRangeDate);
-      });
-    });
   });
 
   describe('badges', () => {
@@ -184,7 +195,14 @@ describe('CommitListItem', () => {
       expect(actionButtons.props()).toMatchObject({
         isCollapsed: true,
         commit: mockCommit,
+        currentPath: '',
       });
+    });
+
+    it('passes the current path to the action buttons', () => {
+      createComponent({ currentPath: 'app/models/user.rb' });
+
+      expect(findActionButtons().props('currentPath')).toBe('app/models/user.rb');
     });
 
     it('handles click event from action buttons', async () => {
@@ -201,14 +219,27 @@ describe('CommitListItem', () => {
         const overflowMenu = findOverflowMenu();
         expect(overflowMenu.classes()).toContain('@md/panel:gl-hidden');
       });
+
+      it('passes the current path to the overflow menu', () => {
+        createComponent({ currentPath: 'app/models/user.rb' });
+
+        expect(wrapper.findComponentByTestId('overflow-menu').props('currentPath')).toBe(
+          'app/models/user.rb',
+        );
+      });
     });
   });
 
   describe('row click to show/hide description', () => {
     describe('when commit has description', () => {
-      it('shows description when row is clicked', async () => {
-        await findCommitRow().trigger('click');
-        expect(findDescription().isVisible()).toBe(true);
+      describe('when row is clicked', () => {
+        beforeEach(async () => {
+          await findCommitRow().trigger('click');
+        });
+
+        it('shows description', () => {
+          expect(findDescription().isVisible()).toBe(true);
+        });
       });
 
       it('hides description on second click', async () => {
@@ -219,29 +250,57 @@ describe('CommitListItem', () => {
         expect(findActionButtons().props('isCollapsed')).toBe(true);
       });
 
-      it('toggles via keyboard Enter key', async () => {
-        await findCommitRow().trigger('keydown.enter');
-        expect(findDescription().isVisible()).toBe(true);
-      });
-
-      it('toggles via keyboard Space key', async () => {
-        await findCommitRow().trigger('keydown.space');
-        expect(findDescription().isVisible()).toBe(true);
-      });
-
       it('applies cursor-pointer class', () => {
         expect(findCommitRow().classes()).toContain('gl-cursor-pointer');
       });
 
-      it('sets tabindex="0"', () => {
-        expect(findCommitRow().attributes('tabindex')).toBe('0');
+      it('does not make the row itself a focusable toggle', () => {
+        expect(findCommitRow().attributes('tabindex')).toBeUndefined();
+        expect(findCommitRow().attributes('aria-expanded')).toBeUndefined();
+        expect(findCommitRow().attributes('role')).toBeUndefined();
       });
 
-      it('sets aria-expanded to false initially and true immediately on click', async () => {
-        expect(findCommitRow().attributes('aria-expanded')).toBe('false');
+      it('does not toggle on keydown on the row', async () => {
+        await findCommitRow().trigger('keydown.enter');
+        await findCommitRow().trigger('keydown.space');
+        expect(findActionButtons().props('isCollapsed')).toBe(true);
+      });
+    });
 
-        await findCommitRow().trigger('click');
-        expect(findCommitRow().attributes('aria-expanded')).toBe('true');
+    describe.each`
+      layout      | findToggle
+      ${'wide'}   | ${() => wrapper.findComponent(CommitListItemActionButtons).find('button[aria-expanded]')}
+      ${'narrow'} | ${() => wrapper.findByTestId('narrow-screen-expand-collapse-button-container').find('button')}
+    `('$layout layout toggle button', ({ findToggle }) => {
+      beforeEach(() => {
+        createFullComponent({}, { Description: true });
+      });
+
+      it('toggles the description', async () => {
+        await findToggle().trigger('click');
+        expect(findDescription().exists()).toBe(true);
+        expect(findActionButtons().props('isCollapsed')).toBe(false);
+
+        emitDescriptionLoaded();
+        await nextTick();
+        await findToggle().trigger('click');
+        expect(findActionButtons().props('isCollapsed')).toBe(true);
+      });
+
+      it('is labelled by the commit title alone', () => {
+        expect(findToggle().attributes('aria-label')).toBe(mockCommit.title);
+      });
+
+      it('reflects the expanded state in aria-expanded', async () => {
+        expect(findToggle().attributes('aria-expanded')).toBe('false');
+
+        await findToggle().trigger('click');
+        expect(findToggle().attributes('aria-expanded')).toBe('true');
+
+        emitDescriptionLoaded();
+        await nextTick();
+        await findToggle().trigger('click');
+        expect(findToggle().attributes('aria-expanded')).toBe('false');
       });
     });
 
@@ -295,11 +354,8 @@ describe('CommitListItem', () => {
         expect(findCommitRow().classes()).not.toContain('gl-cursor-pointer');
       });
 
-      it('sets tabindex="-1"', () => {
-        expect(findCommitRow().attributes('tabindex')).toBe('-1');
-      });
-
-      it('does not set aria-expanded', () => {
+      it('does not set tabindex or aria-expanded on the row', () => {
+        expect(findCommitRow().attributes('tabindex')).toBeUndefined();
         expect(findCommitRow().attributes('aria-expanded')).toBeUndefined();
       });
     });
@@ -365,29 +421,39 @@ describe('CommitListItem', () => {
   });
 
   describe('internal event tracking', () => {
-    it('tracks expand event when action buttons click expands the drawer', async () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+    describe('when action buttons click expands the drawer', () => {
+      let trackEventSpy;
 
-      await findActionButtons().vm.$emit('click');
+      beforeEach(async () => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        await findActionButtons().vm.$emit('click');
+      });
 
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'expand_collapse_commit_list_item',
-        { label: 'expand' },
-        undefined,
-      );
+      it('tracks expand event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'expand_collapse_commit_list_item',
+          { label: 'expand' },
+          undefined,
+        );
+      });
     });
 
-    it('tracks collapse event when action buttons click collapses the drawer', async () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+    describe('when action buttons click collapses the drawer', () => {
+      let trackEventSpy;
 
-      await findActionButtons().vm.$emit('click');
-      await findActionButtons().vm.$emit('click');
+      beforeEach(async () => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        await findActionButtons().vm.$emit('click');
+        await findActionButtons().vm.$emit('click');
+      });
 
-      expect(trackEventSpy).toHaveBeenLastCalledWith(
-        'expand_collapse_commit_list_item',
-        { label: 'collapse' },
-        undefined,
-      );
+      it('tracks collapse event', () => {
+        expect(trackEventSpy).toHaveBeenLastCalledWith(
+          'expand_collapse_commit_list_item',
+          { label: 'collapse' },
+          undefined,
+        );
+      });
     });
   });
 });

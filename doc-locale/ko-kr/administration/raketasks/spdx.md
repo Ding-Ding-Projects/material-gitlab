@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab에 SPDX 라이선스 목록을 가져와서 정책 준수를 위한 정확한 라이선스 일치를 활성화합니다
 title: SPDX 라이선스 목록 가져오기 Rake 작업
 ---

@@ -3,6 +3,25 @@
 require 'spec_helper'
 
 RSpec.describe Analytics::KnowledgeGraph::SourceType, feature_category: :knowledge_graph do
+  shared_context 'with stateless access tokens' do
+    let_it_be(:cloud_connector_key) { create(:cloud_connector_keys) }
+    let_it_be(:token_user) { create(:user) }
+    let_it_be(:organization) { create(:organization) }
+
+    before do
+      allow(::CloudConnector::CachingKeyLoader).to receive(:private_jwk).and_return(cloud_connector_key.to_jwk)
+      allow(::CloudConnector::Keys).to receive(:valid).and_return([cloud_connector_key])
+    end
+
+    def stateless_access_token(scopes)
+      plaintext_token = Authn::Tokens::StatelessAccessToken.issue(
+        user: token_user, organization: organization, ttl: 1.hour.to_i, scopes: scopes
+      ).plaintext_token
+
+      Authn::Tokens::StatelessAccessToken.from_jwt(plaintext_token).tap { |token| expect(token).to be_present }
+    end
+  end
+
   describe '.for_orbit_request', :allow_forgery_protection do
     let(:request) { instance_double(ActionDispatch::Request, env: env, session: session) }
     let(:session) { {} }
@@ -36,6 +55,26 @@ RSpec.describe Analytics::KnowledgeGraph::SourceType, feature_category: :knowled
 
       it 'returns rest' do
         expect(source_type).to eq(described_class::REST)
+      end
+    end
+
+    context 'when request uses a stateless access token' do
+      include_context 'with stateless access tokens'
+
+      context 'with the ai_workflows scope' do
+        let(:oauth_access_token) { stateless_access_token(%w[ai_workflows mcp]) }
+
+        it 'returns dws' do
+          expect(source_type).to eq(described_class::DWS)
+        end
+      end
+
+      context 'without the ai_workflows scope' do
+        let(:oauth_access_token) { stateless_access_token(%w[mcp]) }
+
+        it 'returns rest' do
+          expect(source_type).to eq(described_class::REST)
+        end
       end
     end
 
@@ -130,6 +169,26 @@ RSpec.describe Analytics::KnowledgeGraph::SourceType, feature_category: :knowled
 
       it 'returns MCP' do
         expect(mcp_source_type).to eq(described_class::MCP)
+      end
+    end
+
+    context 'when oauth_access_token is a stateless access token' do
+      include_context 'with stateless access tokens'
+
+      context 'with the ai_workflows scope' do
+        let(:oauth_access_token) { stateless_access_token(%w[ai_workflows mcp]) }
+
+        it 'returns DWS' do
+          expect(mcp_source_type).to eq(described_class::DWS)
+        end
+      end
+
+      context 'without the ai_workflows scope' do
+        let(:oauth_access_token) { stateless_access_token(%w[mcp]) }
+
+        it 'returns MCP' do
+          expect(mcp_source_type).to eq(described_class::MCP)
+        end
       end
     end
   end

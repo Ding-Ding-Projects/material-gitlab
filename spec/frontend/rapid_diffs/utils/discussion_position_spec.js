@@ -51,42 +51,72 @@ describe('discussion_position utils', () => {
   });
 
   describe('positionMatchesDiffRefs', () => {
-    it('returns true when all three SHAs match', () => {
-      expect(positionMatchesDiffRefs(pos(), diffRefs)).toBe(true);
+    describe('when all three SHAs match', () => {
+      let result;
+
+      beforeEach(() => {
+        result = positionMatchesDiffRefs(pos(), diffRefs);
+      });
+
+      it('returns true', () => {
+        expect(result).toBe(true);
+      });
     });
 
-    it.each(['base_sha', 'head_sha', 'start_sha'])('returns false when %s differs', (key) => {
-      expect(positionMatchesDiffRefs(pos({ [key]: 'mismatch' }), diffRefs)).toBe(false);
+    describe.each(['base_sha', 'head_sha', 'start_sha'])('when %s differs', (key) => {
+      it('returns false', () => {
+        expect(positionMatchesDiffRefs(pos({ [key]: 'mismatch' }), diffRefs)).toBe(false);
+      });
     });
   });
 
   describe('positionMatchesFilePath', () => {
-    it('returns true when both paths match', () => {
-      expect(positionMatchesFilePath(pos(), { oldPath: 'a.js', newPath: 'a.js' })).toBe(true);
+    describe('when both paths match', () => {
+      let result;
+
+      beforeEach(() => {
+        result = positionMatchesFilePath(pos(), { oldPath: 'a.js', newPath: 'a.js' });
+      });
+
+      it('returns true', () => {
+        expect(result).toBe(true);
+      });
     });
 
-    it.each([
+    describe.each([
       ['old_path', { oldPath: 'b.js', newPath: 'a.js' }],
       ['new_path', { oldPath: 'a.js', newPath: 'b.js' }],
-    ])('returns false when %s differs', (_, paths) => {
-      expect(positionMatchesFilePath(pos(), paths)).toBe(false);
+    ])('when %s differs', (_, paths) => {
+      it('returns false', () => {
+        expect(positionMatchesFilePath(pos(), paths)).toBe(false);
+      });
     });
   });
 
   describe('positionMatchesLine', () => {
     const linePos = { oldPath: 'a.js', newPath: 'a.js', oldLine: 5, newLine: 10 };
 
-    it('returns true when paths and lines match', () => {
-      expect(positionMatchesLine(pos(), linePos)).toBe(true);
+    describe('when paths and lines match', () => {
+      let result;
+
+      beforeEach(() => {
+        result = positionMatchesLine(pos(), linePos);
+      });
+
+      it('returns true', () => {
+        expect(result).toBe(true);
+      });
     });
 
-    it.each([
+    describe.each([
       ['old_line', { old_line: 99 }],
       ['new_line', { new_line: 99 }],
       ['old_path', { old_path: 'b.js' }],
       ['new_path', { new_path: 'b.js' }],
-    ])('returns false when %s differs', (_, override) => {
-      expect(positionMatchesLine(pos(override), linePos)).toBe(false);
+    ])('when %s differs', (_, override) => {
+      it('returns false', () => {
+        expect(positionMatchesLine(pos(override), linePos)).toBe(false);
+      });
     });
   });
 
@@ -119,13 +149,19 @@ describe('discussion_position utils', () => {
       );
     });
 
-    it('returns undefined when no position matches', () => {
-      expect(
-        findApplicablePosition(
+    describe('when no position matches', () => {
+      let result;
+
+      beforeEach(() => {
+        result = findApplicablePosition(
           { original_position: pos(otherRefs), position: pos(otherRefs) },
           diffRefs,
-        ),
-      ).toBeUndefined();
+        );
+      });
+
+      it('returns undefined', () => {
+        expect(result).toBeUndefined();
+      });
     });
   });
 
@@ -139,10 +175,23 @@ describe('discussion_position utils', () => {
         { original_position: pos(), position: pos(otherRefs) },
         true,
       ],
+      ['matches via positions array', { position: pos(otherRefs), positions: [pos()] }, true],
       ['rejects wrong SHAs', { position: pos(otherRefs) }, false],
       ['rejects wrong line', { position: pos({ old_line: 99 }) }, false],
     ])('%s', (_, discussion, expected) => {
       expect(discussionMatchesLinePosition(discussion, linePos, diffRefs)).toBe(expected);
+    });
+
+    describe('when no diffRefs are given', () => {
+      let result;
+
+      beforeEach(() => {
+        result = discussionMatchesLinePosition({ position: pos(otherRefs) }, linePos);
+      });
+
+      it('ignores SHAs', () => {
+        expect(result).toBe(true);
+      });
     });
   });
 });

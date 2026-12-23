@@ -25,8 +25,6 @@ module SecretsManagement
           [role_path, principal_id].compact.join('/')
         when 'MemberRole'
           [user_path, "member_role_#{principal_id}"].compact.join('/')
-        when 'Group'
-          [user_path, "group_#{principal_id}"].compact.join('/')
         end
       end
 

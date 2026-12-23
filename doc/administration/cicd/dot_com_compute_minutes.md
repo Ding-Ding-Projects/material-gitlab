@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure cost factor settings for compute minutes on GitLab.com.
 title: Compute minutes administration for GitLab.com
 ---
@@ -24,12 +24,12 @@ Prerequisites:
 
 To set cost factors for a runner:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **CI/CD** > **Runners**.
-1. For the runner you want to update, select **Edit** ({{< icon name="pencil" >}}).
-1. In the **Public projects compute cost factor** text box, enter the public cost factor.
-1. In the **Private projects compute cost factor** text box, enter the private cost factor.
-1. Select **Save changes**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|CI/CD" >}} > {{< ui text="Runners" >}}.
+1. For the runner you want to update, select {{< ui text="Edit" >}} ({{< icon name="pencil" >}}).
+1. In the {{< ui text="Public projects compute cost factor" >}} text box, enter the public cost factor.
+1. In the {{< ui text="Private projects compute cost factor" >}} text box, enter the private cost factor.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Reduce cost factors for community contributions
 

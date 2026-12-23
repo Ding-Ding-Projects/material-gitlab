@@ -414,8 +414,8 @@ RSpec.describe VirtualRegistries::Container::Upstream, feature_category: :virtua
 
       # rubocop:disable Lint/BinaryOperatorWithIdenticalOperands -- binary operator is used in parameterized table
       where(:username, :password) do
-        nil  |  nil
-        ''   |  ''
+        nil  | nil
+        ''   | ''
       end
       # rubocop:enable Lint/BinaryOperatorWithIdenticalOperands
 
@@ -948,6 +948,51 @@ RSpec.describe VirtualRegistries::Container::Upstream, feature_category: :virtua
 
       context 'when url will not be updated' do
         it { expect { update_url }.not_to change { upstream.auth_url } }
+      end
+    end
+
+    context 'for restore_password!' do
+      let_it_be_with_reload(:upstream) do
+        create(:virtual_registries_container_upstream,
+          username: 'existing_username',
+          password: 'existing_password'
+        )
+      end
+
+      # rubocop:disable Layout/LineLength, Lint/BinaryOperatorWithIdenticalOperands -- one-line table syntax for readability, identical operands are a false positive
+      where(:new_username, :new_password, :update_name, :should_save, :expected_username, :expected_password,
+        :description) do
+        'new_username'      | 'new_password' | false | true  | 'new_username'      | 'new_password'      | 'updates both when username and password are changed'
+        ''                  | ''             | false | true  | ''                  | ''                  | 'updates both when username and password are changed to an empty string'
+        'existing_username' | ''             | false | true  | 'existing_username' | 'existing_password' | 'keeps original password when username remains unchanged'
+        'new_username'      | ''             | false | false | nil                 | nil                 | 'allows validation to fail when username changes with blank password'
+        'existing_username' | ''             | true  | true  | 'existing_username' | 'existing_password' | 'keeps original password when password is an empty string and updating non-credential fields'
+        'existing_username' | nil            | true  | true  | 'existing_username' | 'existing_password' | 'keeps original password when password is nil and updating non-credential fields'
+      end
+      # rubocop:enable Layout/LineLength, Lint/BinaryOperatorWithIdenticalOperands
+
+      with_them do
+        before do
+          upstream.name = 'new name' if update_name
+          upstream.username = new_username
+          upstream.password = new_password
+        end
+
+        if params[:should_save]
+          it params[:description] do
+            upstream.save!
+
+            expect(upstream.reload).to have_attributes(
+              username: expected_username,
+              password: expected_password
+            )
+          end
+        else
+          it params[:description] do
+            expect(upstream).not_to be_valid
+            expect(upstream.errors[:password]).to include("can't be blank")
+          end
+        end
       end
     end
   end

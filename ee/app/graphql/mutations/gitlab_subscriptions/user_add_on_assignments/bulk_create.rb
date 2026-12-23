@@ -7,8 +7,9 @@ module Mutations
         graphql_name 'UserAddOnAssignmentBulkCreate'
         MAX_USER_ASSIGNMENT_LIMIT = 100
         MAX_USER_ASSIGNMENT_ERROR = "The number of users to be assigned in a single API call " \
-                                    "should be less than #{MAX_USER_ASSIGNMENT_LIMIT}."
+          "should be less than #{MAX_USER_ASSIGNMENT_LIMIT}."
                                       .freeze
+        RATE_LIMIT_KEY = :user_add_on_assignment_bulk_create
         include ::GitlabSubscriptions::CodeSuggestionsHelper
 
         argument :add_on_purchase_id, ::Types::GlobalIDType[::GitlabSubscriptions::AddOnPurchase],
@@ -29,19 +30,23 @@ module Mutations
           null: true,
           description: 'Users who the add-on purchase was assigned to.'
 
-        authorize :admin_add_on_purchase
+        authorize :create_add_on_assignment
 
         authorize_granular_token permissions: :create_add_on_assignment,
           boundaries: [
             { boundary_argument: :add_on_purchase_id, boundary: :namespace, boundary_type: :group },
-            { boundary: :instance, boundary_type: :instance }
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
           ]
 
         def resolve(**args)
-          result = ::GitlabSubscriptions::Duo::BulkAssignService.new(
-            add_on_purchase: add_on_purchase,
-            user_ids: args[:user_ids]
-          ).execute
+          check_rate_limit!
+
+          result = PaperTrail.request(whodunnit: current_user.id) do
+            ::GitlabSubscriptions::Duo::BulkAssignService.new(
+              add_on_purchase: add_on_purchase,
+              user_ids: args[:user_ids]
+            ).execute
+          end
 
           if result.success?
             {
@@ -69,6 +74,14 @@ module Mutations
         private
 
         attr_reader :add_on_purchase
+
+        def check_rate_limit!
+          return unless ::Gitlab::ApplicationRateLimiter.throttled?(RATE_LIMIT_KEY, scope: { user: current_user })
+
+          raise ::RateLimitedService::RateLimitedError.new(
+            key: RATE_LIMIT_KEY, rate_limiter: ::Gitlab::ApplicationRateLimiter
+          ), ::Gitlab::ApplicationRateLimiter.throttled_error_message
+        end
       end
     end
   end

@@ -1,4 +1,5 @@
 dast-variables-check-docs:
+  description: "Catches DAST variables docs that differ from the variable definitions in code"
   variables:
     SETUP_DB: "false"
   extends:
@@ -6,8 +7,10 @@ dast-variables-check-docs:
     - .ruby-cache
     - .default-before_script
     - .dast_variables:rules:dast-variables-check-docs
+    - .repo-from-artifacts
   stage: test
   needs:
+    - !reference [.repo-from-artifacts, needs]
     - job: cache:ruby-gems
       optional: true
   script:

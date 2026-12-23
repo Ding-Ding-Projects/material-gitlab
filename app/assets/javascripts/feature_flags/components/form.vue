@@ -1,9 +1,7 @@
 <script>
 import { GlButton, GlFormTextarea } from '@gitlab/ui';
 import { cloneDeep, isNumber, uniqueId } from 'lodash-es';
-import { s__ } from '~/locale';
 import RelatedIssuesRoot from '~/related_issues/components/related_issues_root.vue';
-import featureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   ROLLOUT_STRATEGY_ALL_USERS,
   ROLLOUT_STRATEGY_PERCENT_ROLLOUT,
@@ -14,20 +12,21 @@ import Strategy from './strategy.vue';
 
 export default {
   name: 'FeatureFlagsForm',
-  i18n: {
-    removeLabel: s__('FeatureFlags|Remove'),
-    statusLabel: s__('FeatureFlags|Status'),
-  },
   components: {
     GlButton,
     Strategy,
     RelatedIssuesRoot,
     GlFormTextarea,
   },
-  mixins: [featureFlagsMixin()],
   inject: {
     featureFlagIssuesEndpoint: {
       default: '',
+    },
+    canCreateFeatureFlagIssueLink: {
+      default: false,
+    },
+    canDeleteFeatureFlagIssueLink: {
+      default: false,
     },
   },
   props: {
@@ -61,19 +60,6 @@ export default {
     },
   },
   emits: ['handle-submit'],
-  translations: {
-    allEnvironmentsText: s__('FeatureFlags|* (All Environments)'),
-
-    helpText: s__(
-      'FeatureFlags|Feature Flag behavior is built up by creating a set of rules to define the status of target environments. A default wildcard rule %{codeStart}*%{codeEnd} for %{boldStart}All Environments%{boldEnd} is set, and you are able to add as many rules as you need by choosing environment specs below. You can toggle the behavior for each of your rules to set them %{boldStart}Active%{boldEnd} or %{boldStart}Inactive%{boldEnd}.',
-    ),
-
-    newHelpText: s__(
-      'FeatureFlags|Enable features for specific users and environments by configuring feature flag strategies.',
-    ),
-    noStrategiesText: s__('FeatureFlags|Feature Flag has no strategies'),
-  },
-
   ROLLOUT_STRATEGY_ALL_USERS,
   ROLLOUT_STRATEGY_PERCENT_ROLLOUT,
   ROLLOUT_STRATEGY_USER_ID,
@@ -94,6 +80,10 @@ export default {
     },
     showRelatedIssues() {
       return Boolean(this.featureFlagIssuesEndpoint);
+    },
+    // The related issues widget has one flag for both its add and remove buttons.
+    canAdminRelatedIssues() {
+      return this.canCreateFeatureFlagIssueLink && this.canDeleteFeatureFlagIssueLink;
     },
   },
   methods: {
@@ -177,7 +167,7 @@ export default {
       <related-issues-root
         v-if="showRelatedIssues"
         :endpoint="featureFlagIssuesEndpoint"
-        :can-admin="true"
+        :can-admin="canAdminRelatedIssues"
         :show-categorized-issues="false"
         class="!gl-mt-0"
       />
@@ -185,7 +175,13 @@ export default {
         <div class="gl-flex gl-w-full gl-items-baseline gl-justify-between gl-gap-3">
           <div class="gl-flex gl-flex-col gl-gap-2">
             <h2 class="gl-heading-2 gl-my-0">{{ s__('FeatureFlags|Strategies') }}</h2>
-            <p class="gl-mb-0 gl-text-subtle">{{ $options.translations.newHelpText }}</p>
+            <p class="gl-mb-0 gl-text-subtle">
+              {{
+                s__(
+                  'FeatureFlags|Enable features for specific users and environments by configuring feature flag strategies.',
+                )
+              }}
+            </p>
           </div>
           <gl-button class="gl-shrink-0" @click="addStrategy">
             {{ s__('FeatureFlags|Add strategy') }}
@@ -203,7 +199,7 @@ export default {
         />
       </div>
       <div v-else class="gl-flex gl-w-full gl-justify-center gl-py-6">
-        <span>{{ $options.translations.noStrategiesText }}</span>
+        <span>{{ s__('FeatureFlags|Feature Flag has no strategies') }}</span>
       </div>
     </fieldset>
 

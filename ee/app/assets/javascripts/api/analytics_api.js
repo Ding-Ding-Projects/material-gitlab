@@ -80,9 +80,3 @@ export const getValueStreams = (namespacePath, data) => {
   const url = buildValueStreamRootPath({ namespacePath });
   return axios.get(url, data);
 };
-
-export const getDurationChart = ({ namespacePath, valueStreamId, stageId, params = {} }) => {
-  const stageBase = stageUrl({ namespacePath, valueStreamId, stageId });
-  const url = `${stageBase}/average_duration_chart`;
-  return axios.get(url, { params });
-};

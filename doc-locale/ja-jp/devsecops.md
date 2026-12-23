@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabを使用および管理する方法と、ソフトウェア開発のための最もスケーラブルなGitベースの完全に統合されたプラットフォームについて学びます。
 title: 'GitLab: DevSecOpsプラットフォーム'
 ---

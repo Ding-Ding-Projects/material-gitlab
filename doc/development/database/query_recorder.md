@@ -7,7 +7,7 @@ title: QueryRecorder
 
 QueryRecorder is a tool for detecting the [N+1 queries problem](https://guides.rubyonrails.org/active_record_querying.html#eager-loading-associations) from tests.
 
-> Implemented in [spec/support/query_recorder.rb](https://gitlab.com/gitlab-org/gitlab/-/blob/master/spec/support/helpers/query_recorder.rb) via [9c623e3e](https://gitlab.com/gitlab-org/gitlab-foss/commit/9c623e3e5d7434f2e30f7c389d13e5af4ede770a)
+> Implemented in [spec/support/query_recorder.rb](https://gitlab.com/gitlab-org/gitlab/-/blob/master/spec/support/helpers/query_recorder.rb) via [9c623e3e](https://gitlab.com/gitlab-org/gitlab-foss/-/commit/9c623e3e5d7434f2e30f7c389d13e5af4ede770a)
 
 As a rule, merge requests [should not increase query counts](../merge_request_concepts/performance.md#query-counts). If you find yourself adding something like `.includes(:author, :assignee)` to avoid having `N+1` queries, consider using QueryRecorder to enforce this with a test. Without this, a new feature which causes an additional model to be accessed can silently reintroduce the problem.
 
@@ -15,14 +15,15 @@ As a rule, merge requests [should not increase query counts](../merge_request_co
 
 This style of test works by counting the number of SQL queries executed by ActiveRecord. First a control count is taken, then you add new records to the database and rerun the count. If the number of queries has significantly increased then an `N+1` queries problem exists.
 
-As an example you might create 5 issues in between counts, which would cause the query count to increase by 5 if an N+1 problem exists.
+For example, create three issues between counts.
+An N+1 query that runs once per additional issue increases the count by three.
 
 ```ruby
 it "avoids N+1 database queries", :request_store, :use_sql_query_cache do
   visit_some_page # warm-up
 
   control = ActiveRecord::QueryRecorder.new(skip_cached: false) { visit_some_page }
-  create_list(:issue, 5)
+  create_list(:issue, 3)
   expect { visit_some_page }.to issue_same_number_of_queries_as(control)
 end
 ```
@@ -34,7 +35,7 @@ it "avoids N+1 database queries", :request_store, :use_sql_query_cache do
   visit_some_page # warm-up
 
   control = ActiveRecord::QueryRecorder.new(skip_cached: false) { visit_some_page }
-  create_list(:issue, 5)
+  create_list(:issue, 3)
   action = ActiveRecord::QueryRecorder.new(skip_cached: false) { visit_some_page }
 
   expect(action).to issue_same_number_of_queries_as(control)
@@ -42,7 +43,7 @@ end
 ```
 
 In some cases, the query count might change slightly between runs for unrelated reasons.
-In this case you might need to test
+In this case, you might need to test
 `issue_same_number_of_queries_as(control).with_threshold(acceptable_change)`,
 but this should be avoided if possible.
 
@@ -59,7 +60,7 @@ it "avoids N+1 database queries", :request_store, :use_sql_query_cache do
   visit_some_page # warm-up
 
   control = ActiveRecord::QueryRecorder.new(skip_cached: false) { visit_some_page }
-  create_list(:issue, 5)
+  create_list(:issue, 3)
   expect { visit_some_page }.to issue_same_number_of_queries_as(control)
 end
 ```
@@ -68,16 +69,20 @@ Each component serves a specific purpose:
 
 - `:request_store`: Enables `Gitlab::SafeRequestStore`, which caches data in memory for the duration of a request.
   This is enabled in production but disabled by default in tests.
-  Without it, you may get false results.
+  Without it, you might get false results.
 - `:use_sql_query_cache`: Enables the SQL query cache that is already active in production.
 - `skip_cached: false`: Counts ALL queries including cached ones. This catches N+1 queries that might be masked by caching.
 - `issue_same_number_of_queries_as`: Fails if the query count increases OR decreases unexpectedly (bidirectional).
 - `warm-up`: Handles one-time initialization queries that do not repeat on subsequent requests, such as schema loading.
 
+Follow the guidance to [create only the records the test needs](../testing_guide/best_practices.md#create-only-the-records-the-test-needs).
+If you use `with_threshold`, the expected increase from the regression must exceed that threshold.
+Keep the records in the query's filters and page limit so the measured request actually processes them.
+
 ### Why use `issue_same_number_of_queries_as` over `exceed_query_limit`
 
-Prefer `issue_same_number_of_queries_as` over `exceed_query_limit` because it is **bidirectional**;
-it fails if the query count increases OR decreases unexpectedly.
+Prefer `issue_same_number_of_queries_as` over `exceed_query_limit` because it is bidirectional.
+It fails if the query count increases OR decreases unexpectedly.
 This helps catch unintended changes in either direction,
 such as when a refactor accidentally removes necessary queries
 or when dead code is being executed.
@@ -95,7 +100,7 @@ This could lead to false successes where subsequent "requests" could have querie
 ### Never trust a test you haven't seen fail
 
 Before you add a test for N+1 queries, you should first verify that the test fails without your change.
-This is because the test may be broken, or the test may be passing for the wrong reasons.
+This is because the test might be broken, or the test might be passing for the wrong reasons.
 
 To verify your test:
 
@@ -133,7 +138,7 @@ There are multiple ways to find the source of queries.
   To enable this, run the specs with the `QUERY_RECORDER_DEBUG` environment variable set. For example:
 
   ```shell
-  QUERY_RECORDER_DEBUG=1 bundle exec rspec spec/requests/api/projects_spec.rb
+  QUERY_RECORDER_DEBUG=1 bundle exec rspec spec/requests/api/projects/list_spec.rb
   ```
 
   This logs calls to QueryRecorder into the `test.log` file. For example:
@@ -212,7 +217,7 @@ result.min { |a, b| a.second <=> b.second }
 # => ["with preload(:package)", 2]
 ```
 
-This approach allows you to quickly test and compare different query strategies during development, helping you choose the most efficient implementation before writing your tests and code.
+Use this approach to quickly test and compare different query strategies during development. It helps you choose the most efficient implementation before writing your tests and code.
 
 ## See also
 

@@ -3,18 +3,15 @@
 module Geo
   class EventLog < ApplicationRecord
     include Geo::Model
-    include ::EachBatch
 
     EVENT_CLASSES = %w[Geo::CacheInvalidationEvent
       Geo::Event].freeze
 
     belongs_to :cache_invalidation_event,
-      class_name: 'Geo::CacheInvalidationEvent',
-      foreign_key: :cache_invalidation_event_id
+      class_name: 'Geo::CacheInvalidationEvent'
 
     belongs_to :geo_event,
       class_name: 'Geo::Event',
-      foreign_key: :geo_event_id,
       inverse_of: :geo_event_log
 
     def self.latest_event

@@ -1,9 +1,9 @@
-import { GlLink, GlSprintf } from '@gitlab/ui';
 import { DuoChatContextConversation as DuoChatConversation } from '@gitlab/duo-ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import AgentFlowEmptyState from 'ee/ai/duo_agents_platform/components/common/agent_flow_empty_state.vue';
+import AgentFlowNoActivity from 'ee/ai/duo_agents_platform/components/common/agent_flow_no_activity.vue';
 import { AGENT_PLATFORM_SESSION_RETENTION_LENGTH } from 'ee/ai/duo_agents_platform/constants';
-import { mockUser1 } from '../../../mocks';
+import { mockUser1 } from 'ee_jest/ai/mocks';
 
 describe('AgentFlowEmptyState', () => {
   let wrapper;
@@ -19,17 +19,13 @@ describe('AgentFlowEmptyState', () => {
   const createComponent = (props = {}) => {
     wrapper = shallowMountExtended(AgentFlowEmptyState, {
       propsData: { ...defaultProps, ...props },
-      stubs: {
-        GlSprintf,
-      },
     });
   };
 
-  const findRetentionMessage = () => wrapper.find('[data-testid="retention-message-container"]');
-  const findLearnMoreLink = () => wrapper.findComponent(GlLink);
+  const findNoActivity = () => wrapper.findComponent(AgentFlowNoActivity);
   const findChatConversation = () => wrapper.findComponent(DuoChatConversation);
 
-  describe('retention message', () => {
+  describe('when outside the retention period with no logs', () => {
     beforeEach(() => {
       const oldDate = new Date();
       oldDate.setDate(oldDate.getDate() - (AGENT_PLATFORM_SESSION_RETENTION_LENGTH + 1));
@@ -40,18 +36,8 @@ describe('AgentFlowEmptyState', () => {
       });
     });
 
-    it('displays retention message when outside retention period and no logs', () => {
-      const retentionMessage = findRetentionMessage();
-      expect(retentionMessage.exists()).toBe(true);
-      expect(retentionMessage.text()).toContain('Activity deleted after 30 days of inactivity');
-    });
-
-    it('displays learn more link', () => {
-      expect(findRetentionMessage().text()).toContain('Learn more');
-      expect(findLearnMoreLink().attributes()).toMatchObject({
-        href: expect.stringContaining('sessions'),
-        target: '_blank',
-      });
+    it('shows No activity with the retention message', () => {
+      expect(findNoActivity().props('showRetentionMessage')).toBe(true);
     });
 
     it('does not render the chat conversation', () => {
@@ -116,6 +102,30 @@ describe('AgentFlowEmptyState', () => {
           status: 'success',
         });
         expect(messages[0].content).toContain(mockUser1.name);
+      });
+    });
+
+    describe('when the created session item is turned off', () => {
+      it('leaves it out once the session is created', () => {
+        createComponent({ hasLogs: true, status: 'SUCCESS', showCreatedSession: false });
+
+        expect(findChatConversation().exists()).toBe(false);
+        expect(findNoActivity().exists()).toBe(false);
+      });
+
+      describe('when nothing else is left', () => {
+        it('shows a No activity empty state without the retention note', () => {
+          createComponent({ hasLogs: false, status: 'FAILED', showCreatedSession: false });
+
+          expect(findChatConversation().exists()).toBe(false);
+          expect(findNoActivity().props('showRetentionMessage')).toBe(false);
+        });
+      });
+
+      it('keeps the creating session item while the session is created', () => {
+        createComponent({ hasLogs: false, status: '', showCreatedSession: false });
+
+        expect(findChatConversation().props('messages')[0].requestId).toBe('creating-session');
       });
     });
 

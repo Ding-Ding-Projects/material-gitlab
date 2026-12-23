@@ -31,6 +31,16 @@ RSpec.describe Ci::PipelineTriggers::CreateService, feature_category: :continuou
       let(:description) { "My snazzy pipeline trigger token" }
       let(:expires_at) { DateTime.now + 2.weeks }
 
+      context 'when only create_trigger is denied' do
+        before do
+          stub_ability(user, project, create_trigger: false)
+        end
+
+        it 'returns an error' do
+          expect(service.execute).to be_error
+        end
+      end
+
       it 'creates a pipeline trigger token' do
         response = service.execute
 
@@ -40,7 +50,7 @@ RSpec.describe Ci::PipelineTriggers::CreateService, feature_category: :continuou
         expect(trigger).to be_a(Ci::Trigger)
         expect(trigger).to be_persisted
         expect(trigger.description).to eq(description)
-        expect(trigger.expires_at).to eq(expires_at)
+        expect(trigger.expires_at).to be_like_time(expires_at)
         expect(trigger.owner).to eq(user)
         expect(trigger.project).to eq(project)
       end
@@ -57,8 +67,12 @@ RSpec.describe Ci::PipelineTriggers::CreateService, feature_category: :continuou
 
       context 'when trigger exists but has errors' do
         before do
-          trigger_with_errors = instance_double('Ci::Trigger', present?: true, persisted?: false,
-            errors: ['Validation error'])
+          trigger_with_errors = instance_double(
+            Ci::Trigger,
+            present?: true,
+            persisted?: false,
+            errors: ['Validation error']
+          )
           allow(project.triggers).to receive(:create).and_return(trigger_with_errors)
         end
 
@@ -75,15 +89,40 @@ RSpec.describe Ci::PipelineTriggers::CreateService, feature_category: :continuou
       context 'when expiration beyond max expiration date', :freeze_time do
         let(:expires_at) { DateTime.now + 100.years }
 
-        max_expiry_date = Date.current.advance(days: PersonalAccessToken::MAX_PERSONAL_ACCESS_TOKEN_LIFETIME_IN_DAYS)
-        error_text = format(_("must be before %{expiry_date}"), expiry_date: max_expiry_date)
+        it 'fails validation' do
+          max_expiry_date = Date.current.advance(days: PersonalAccessToken::MAX_PERSONAL_ACCESS_TOKEN_LIFETIME_IN_DAYS)
+          error_text = format(_("must be before %{expiry_date}"), expiry_date: max_expiry_date)
 
-        it 'fails validation', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/4969' do
           response = service.execute
 
           expect(response.error?).to be(true)
           expect(Gitlab::Json.parse(response.errors[0])['expires_at'][0]).to eq(error_text)
         end
+      end
+    end
+  end
+
+  context 'with rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+    let(:unauthorized_user) { developer }
+
+    def grant_access(member)
+      project.add_maintainer(member)
+    end
+
+    def execute_service(actor = user, target_project = project)
+      described_class.new(project: target_project, user: actor, description: 'desc').execute
+    end
+
+    it_behaves_like 'a rate limited pipeline trigger management action'
+
+    context 'when the rate limit is reached' do
+      before do
+        stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+        execute_service
+      end
+
+      it 'creates no trigger token' do
+        expect { execute_service }.not_to change { Ci::Trigger.count }
       end
     end
   end

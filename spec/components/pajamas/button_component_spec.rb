@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :design_system do
+RSpec.describe Pajamas::ButtonComponent, feature_category: :design_system do
   subject do
     described_class.new(**options)
   end
@@ -62,7 +62,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
     describe 'disabled' do
       context 'with defaults (false)' do
         it 'does not have disabled styling and behavior' do
-          expect(page).not_to have_css ".disabled[disabled][aria-disabled]"
+          expect(page).to have_no_css ".disabled[disabled][aria-disabled]"
         end
       end
 
@@ -75,14 +75,43 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
       end
     end
 
+    describe 'accessible_disabled' do
+      context 'when set to true' do
+        let(:options) { { disabled: true, accessible_disabled: true } }
+
+        it 'drops the native disabled attribute but stays aria-disabled' do
+          expect(page).to have_css ".disabled[aria-disabled]"
+          expect(page).to have_no_css "[disabled]"
+        end
+      end
+
+      context 'when set to true without disabled' do
+        let(:options) { { accessible_disabled: true } }
+
+        it 'has no disabled state at all' do
+          expect(page).to have_no_css ".disabled"
+          expect(page).to have_no_css "[aria-disabled]"
+        end
+      end
+
+      context 'when set to true while loading' do
+        let(:options) { { loading: true, accessible_disabled: true } }
+
+        it 'drops the native disabled attribute but stays aria-disabled' do
+          expect(page).to have_css ".disabled[aria-disabled]"
+          expect(page).to have_no_css "[disabled]"
+        end
+      end
+    end
+
     describe 'loading' do
       context 'with defaults (false)' do
         it 'is not disabled' do
-          expect(page).not_to have_css ".disabled[disabled]"
+          expect(page).to have_no_css ".disabled[disabled]"
         end
 
         it 'does not render a spinner' do
-          expect(page).not_to have_css('.gl-sr-only', text: 'Loading')
+          expect(page).to have_no_css('.gl-sr-only', text: 'Loading')
         end
       end
 
@@ -102,7 +131,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
     describe 'block' do
       context 'with defaults (false)' do
         it 'is inline' do
-          expect(page).not_to have_css ".btn-block"
+          expect(page).to have_no_css ".btn-block"
         end
       end
 
@@ -118,7 +147,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
     describe 'label' do
       context 'with defaults (false)' do
         it 'does not render a span with "btn-label" CSS class' do
-          expect(page).not_to have_css "span.btn-label"
+          expect(page).to have_no_css "span.btn-label"
         end
       end
 
@@ -126,7 +155,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
         let(:options) { { label: true } }
 
         it 'renders a span with "btn-label" CSS class' do
-          expect(page).not_to have_css "button[type='button']"
+          expect(page).to have_no_css "button[type='button']"
           expect(page).to have_css "span.btn-label"
         end
       end
@@ -135,7 +164,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
     describe 'selected' do
       context 'with defaults (false)' do
         it 'does not have selected styling and behavior' do
-          expect(page).not_to have_css ".selected"
+          expect(page).to have_no_css ".selected"
         end
       end
 
@@ -170,7 +199,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
         with_them do
           it 'renders the button in correct variant && category' do
             expect(page).to have_css(".#{described_class::VARIANT_CLASSES[variant]}")
-            expect(page).not_to have_css(".#{described_class::VARIANT_CLASSES[variant]}-tertiary")
+            expect(page).to have_no_css(".#{described_class::VARIANT_CLASSES[variant]}-tertiary")
           end
         end
       end
@@ -183,7 +212,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
         with_them do
           it 'renders the button in correct variant && category' do
             expect(page).to have_css(".#{described_class::VARIANT_CLASSES[variant]}")
-            expect(page).not_to have_css(".#{described_class::VARIANT_CLASSES[variant]}-primary")
+            expect(page).to have_no_css(".#{described_class::VARIANT_CLASSES[variant]}-primary")
           end
         end
       end
@@ -207,7 +236,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
 
     describe 'icon' do
       it 'has none by default' do
-        expect(page).not_to have_css ".gl-icon"
+        expect(page).to have_no_css ".gl-icon"
       end
 
       context 'with icon' do
@@ -215,7 +244,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
 
         it 'renders an icon with custom CSS class' do
           expect(page).to have_css "svg.gl-icon.gl-button-icon.custom-icon[data-testid='star-o-icon']"
-          expect(page).not_to have_css ".btn-icon"
+          expect(page).to have_no_css ".btn-icon"
         end
       end
 
@@ -233,7 +262,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
         let(:options) { { icon: 'star-o', loading: true } }
 
         it 'renders only a loading icon' do
-          expect(page).not_to have_css "svg.gl-icon.gl-button-icon.custom-icon[data-testid='star-o-icon']"
+          expect(page).to have_no_css "svg.gl-icon.gl-button-icon.custom-icon[data-testid='star-o-icon']"
           expect(page).to have_css('.gl-sr-only', text: 'Loading')
         end
       end
@@ -250,6 +279,24 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
 
   context 'when button component renders a button' do
     include_examples 'basic button behavior'
+
+    describe 'disabled' do
+      let(:options) { { disabled: true } }
+
+      it 'relies on the native attribute and does not set tabindex' do
+        expect(page).to have_css "button[disabled]"
+        expect(page).to have_no_css "button[tabindex]"
+      end
+    end
+
+    describe 'loading' do
+      let(:options) { { loading: true } }
+
+      it 'relies on the native attribute and does not set tabindex' do
+        expect(page).to have_css "button[disabled]"
+        expect(page).to have_no_css "button[tabindex]"
+      end
+    end
 
     describe 'type' do
       context 'with defaults' do
@@ -300,6 +347,17 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
           expect(page).to have_css "input[name='some_param'][value='true']", visible: :hidden
         end
       end
+
+      context 'when disabled' do
+        let(:options) do
+          { href: 'some_post/path', method: :post, form: true, disabled: true }
+        end
+
+        it 'relies on the native attribute and does not set tabindex' do
+          expect(page).to have_css "button[disabled]"
+          expect(page).to have_no_css "button[tabindex]"
+        end
+      end
     end
   end
 
@@ -307,7 +365,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
     let(:options) { { href: 'https://gitlab.com', target: '_self' } }
 
     it 'renders a link instead of the button' do
-      expect(page).not_to have_css "button[type='button']"
+      expect(page).to have_no_css "button[type='button']"
       expect(page).to have_css "a[href='https://gitlab.com'][target='_self']"
     end
 
@@ -341,7 +399,7 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
       let(:options) { { href: 'https://example.com', type: :reset } }
 
       it 'ignores type' do
-        expect(page).not_to have_css "[type]"
+        expect(page).to have_no_css "[type]"
       end
     end
 
@@ -353,6 +411,44 @@ RSpec.describe Pajamas::ButtonComponent, type: :component, feature_category: :de
       with_them do
         it 'has the correct data-method attribute' do
           expect(page).to have_css "a[data-method='#{method}']"
+        end
+      end
+    end
+
+    # `disabled` is not a valid attribute on `<a>`, so tabindex is what actually
+    # keeps the link out of the tab order.
+    describe 'tab order when inactive' do
+      context 'with defaults (not disabled)' do
+        let(:options) { { href: 'https://gitlab.com' } }
+
+        it 'stays in the tab order' do
+          expect(page).to have_no_css "a[tabindex]"
+        end
+      end
+
+      context 'when disabled' do
+        let(:options) { { href: 'https://gitlab.com', disabled: true } }
+
+        it 'is removed from the tab order' do
+          expect(page).to have_css "a[aria-disabled='true'][tabindex='-1']"
+        end
+      end
+
+      context 'when loading' do
+        let(:options) { { href: 'https://gitlab.com', loading: true } }
+
+        it 'is removed from the tab order' do
+          expect(page).to have_css "a[aria-disabled='true'][tabindex='-1']"
+        end
+      end
+
+      context 'when disabled and the caller supplies a tabindex' do
+        let(:options) do
+          { href: 'https://gitlab.com', disabled: true, button_options: { tabindex: '0' } }
+        end
+
+        it 'overrides the given tabindex' do
+          expect(page).to have_css "a[tabindex='-1']"
         end
       end
     end

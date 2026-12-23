@@ -5,9 +5,7 @@ class IssuableSidebarBasicEntity < Grape::Entity
 
   expose :id
   expose :iid
-  expose :type do |issuable|
-    issuable.to_ability_name
-  end
+  expose :type, &:to_ability_name
   expose :author_id
   expose :project_id do |issuable|
     issuable.project.id
@@ -17,7 +15,9 @@ class IssuableSidebarBasicEntity < Grape::Entity
     issuable.to_reference(issuable.project, full: true)
   end
 
-  expose :milestone, using: ::API::Entities::Milestone
+  expose :milestone, using: ::API::Entities::Milestone do |issuable|
+    issuable.milestone if Ability.allowed?(current_user, :read_milestone, issuable.milestone)
+  end
   expose :labels, using: LabelEntity
 
   expose :current_user, if: ->(_issuable) { current_user } do
@@ -26,19 +26,19 @@ class IssuableSidebarBasicEntity < Grape::Entity
     expose :can_edit do |issuable|
       subject = issuable.try(:incident_type_issue?) ? issuable : issuable.project
 
-      can?(current_user, :"admin_#{issuable.to_ability_name}", subject)
+      Ability.allowed?(current_user, :"admin_#{issuable.to_ability_name}", subject)
     end
 
     expose :can_move do |issuable|
       issuable.can_move?(current_user)
     end
 
-    expose :can_admin_label do |issuable|
-      can?(current_user, :admin_label, issuable.project)
+    expose :can_create_label do |issuable|
+      Ability.allowed?(current_user, :create_label, issuable.project)
     end
 
     expose :can_create_timelogs do |issuable|
-      can?(current_user, :create_timelog, issuable)
+      Ability.allowed?(current_user, :create_timelog, issuable)
     end
   end
 

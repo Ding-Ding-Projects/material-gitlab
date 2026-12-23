@@ -53,20 +53,43 @@ RSpec.describe ComplianceManagement::Frameworks::DestroyService, feature_categor
       end
 
       context 'when the framework is referenced by a security policy' do
-        before do
-          create(:compliance_framework_security_policy, framework: framework)
+        def link_policy_to_framework(policy)
+          create(:compliance_framework_security_policy,
+            framework: framework,
+            policy_configuration: policy.security_orchestration_policy_configuration,
+            security_policy: policy,
+            policy_index: policy.policy_index)
         end
 
-        it 'does not destroy the compliance framework and returns an error', :aggregate_failures do
-          response = nil
-          expect { response = subject.execute }.not_to change { ComplianceManagement::Framework.count }
+        context 'with non-archived assigned projects' do
+          before do
+            link_policy_to_framework(create(:security_policy, linked_projects: [create(:project)]))
+          end
 
-          expect(response.success?).to be false
-          expect(response.reason).to eq(:linked_to_security_policy)
-          expect(response.errors).to match_array(
-            ['Cannot delete the compliance framework because it is referenced by a security policy. ' \
-              'Remove it from the policy scope first.']
-          )
+          it 'does not destroy the compliance framework and returns an error', :aggregate_failures do
+            response = nil
+            expect { response = subject.execute }.not_to change { ComplianceManagement::Framework.count }
+
+            expect(response.success?).to be false
+            expect(response.reason).to eq(:linked_to_security_policy)
+            expect(response.errors).to match_array(
+              ['Cannot delete the compliance framework because it is referenced by a security policy. ' \
+                'Remove it from the policy scope first.']
+            )
+          end
+        end
+
+        context 'with only archived assigned projects' do
+          before do
+            link_policy_to_framework(create(:security_policy, linked_projects: [create(:project, :archived)]))
+          end
+
+          it 'destroys the compliance framework', :aggregate_failures do
+            response = nil
+            expect { response = subject.execute }.to change { ComplianceManagement::Framework.count }.by(-1)
+
+            expect(response.success?).to be true
+          end
         end
       end
 

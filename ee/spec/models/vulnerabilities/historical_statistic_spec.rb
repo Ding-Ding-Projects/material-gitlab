@@ -56,6 +56,29 @@ RSpec.describe Vulnerabilities::HistoricalStatistic, feature_category: :vulnerab
     it { is_expected.to match_array([historical_statistic_1]) }
   end
 
+  describe '.latest_on' do
+    let_it_be(:date) { Date.new(2020, 8, 20) }
+    let_it_be(:project) { create(:project) }
+    let_it_be(:other_project) { create(:project) }
+    let_it_be(:project_without_history) { create(:project) }
+
+    before_all do
+      create(:vulnerability_historical_statistic, project: project, date: date - 10, critical: 1)
+      create(:vulnerability_historical_statistic, project: project, date: date - 5, critical: 2)
+      create(:vulnerability_historical_statistic, project: project, date: date + 1, critical: 9)
+      create(:vulnerability_historical_statistic, project: other_project, date: date, critical: 4)
+    end
+
+    it 'returns the latest row of each project on or before the date', :aggregate_failures do
+      ids = [project, other_project, project_without_history].map(&:id)
+
+      expect(described_class.latest_on(date, ids).map { |row| [row.project_id, row.critical] })
+        .to contain_exactly([project.id, 2], [other_project.id, 4])
+      expect(described_class.latest_on(date - 7, ids).map(&:critical)).to eq([1])
+      expect(described_class.latest_on(date, [])).to be_empty
+    end
+  end
+
   describe '.grouped_by_date' do
     subject { described_class.grouped_by_date(:asc).count }
 

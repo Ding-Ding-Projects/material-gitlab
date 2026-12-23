@@ -1,7 +1,6 @@
 <script>
 import { uniqueId } from 'lodash-es';
 import { GlIcon, GlPopover } from '@gitlab/ui';
-import { __ } from '~/locale';
 
 export default {
   name: 'ApprovalSettingsLockedIcon',
@@ -21,9 +20,6 @@ export default {
       return uniqueId('approval-settings-lock-icon-');
     },
   },
-  i18n: {
-    lockIconTitle: __('Setting enforced'),
-  },
 };
 </script>
 
@@ -34,7 +30,7 @@ export default {
       :target="lockIconId"
       container="viewport"
       placement="top"
-      :title="$options.i18n.lockIconTitle"
+      :title="__('Setting enforced')"
       triggers="hover focus"
       :content="lockedText"
     />

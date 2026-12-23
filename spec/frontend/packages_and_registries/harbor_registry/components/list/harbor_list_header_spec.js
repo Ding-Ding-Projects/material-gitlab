@@ -53,19 +53,27 @@ describe('harbor_list_header', () => {
           expect(findImagesMetaDataItem().exists()).toBe(true);
         });
 
-        it('when there is one image', async () => {
-          await mountComponent({ imagesCount: 1 });
+        describe('when there is one image', () => {
+          beforeEach(async () => {
+            await mountComponent({ imagesCount: 1 });
+          });
 
-          expect(findImagesMetaDataItem().props()).toMatchObject({
-            text: '1 Image repository',
-            icon: 'container-image',
+          it('has the correct props', () => {
+            expect(findImagesMetaDataItem().props()).toMatchObject({
+              text: '1 Image repository',
+              icon: 'container-image',
+            });
           });
         });
 
-        it('when there is more than one image', async () => {
-          await mountComponent({ imagesCount: 3 });
+        describe('when there is more than one image', () => {
+          beforeEach(async () => {
+            await mountComponent({ imagesCount: 3 });
+          });
 
-          expect(findImagesMetaDataItem().props('text')).toBe('3 Image repositories');
+          it('has the correct text', () => {
+            expect(findImagesMetaDataItem().props('text')).toBe('3 Image repositories');
+          });
         });
       });
     });

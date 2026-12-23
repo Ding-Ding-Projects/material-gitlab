@@ -30,6 +30,7 @@ module Resolvers
       def resolve(id: nil, ids: nil, search: nil, sort: nil)
         ids = [id] if ids.nil? || id.present?
         model_ids = ids.filter_map { |single_id| single_id&.model_id&.to_i }
+        context.scoped_set!(:compliance_framework_namespace, object)
 
         cache_key = create_cache_key(fetch_namespace_ids)
 

@@ -7,7 +7,7 @@ class ApprovalWrappedAnyApproverRule < ApprovalWrappedRule
   end
 
   def approved_approvers
-    filter_approvers(merge_request.approved_by_users)
+    filter_approvers(approved_by_users_for_rule)
   end
 
   def approved?
@@ -22,5 +22,15 @@ class ApprovalWrappedAnyApproverRule < ApprovalWrappedRule
         merge_request.eligible_for_approval_by?(user)
       end
     end
+  end
+
+  private
+
+  def approved_by_users_for_rule
+    users = merge_request.approved_by_users
+    return users if ::Gitlab::Duo::CodeReview.approval_counts_available?(merge_request.project)
+    return users.reject(&:duo_code_review_bot?) if users.loaded?
+
+    users.without_duo_code_review_bot
   end
 end

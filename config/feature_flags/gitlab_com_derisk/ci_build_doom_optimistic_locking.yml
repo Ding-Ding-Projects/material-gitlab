@@ -1,0 +1,11 @@
+---
+name: ci_build_doom_optimistic_locking
+description: Use optimistic locking when marking CI builds as failed after a data
+  integrity error.
+feature_issue_url:
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284406
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649843
+milestone: '19.8'
+group: group::pipeline execution
+type: gitlab_com_derisk
+default_enabled: false

@@ -12,7 +12,7 @@ module API
     feature_category :system_access
 
     params do
-      requires :id, type: String, desc: 'The ID of a group'
+      requires :id, type: String, desc: 'ID or URL-encoded path of the group.'
     end
     resource :groups do
       %w[saml scim].each do |provider_type|
@@ -20,8 +20,16 @@ module API
           desc "Retrieve #{provider_type.upcase} identities for a group" do
             detail "Retrieves #{provider_type.upcase} identities for a group."
             success ::API::Entities::IdentityDetail
+            is_array true
             tags ['provider_identities']
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :"read_#{provider_type}_identity", boundary_type: :group
           get "/identities" do
             group = find_group(params[:id])
@@ -39,10 +47,16 @@ module API
             detail "Retrieves a specified #{provider_type.upcase} identity."
             success ::API::Entities::IdentityDetail
             tags ['provider_identities']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
           params do
-            requires :uid, type: String, desc: 'External UID of the user'
+            requires :uid, type: String, desc: 'External UID of the user.'
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :"read_#{provider_type}_identity", boundary_type: :group
           get ':uid', requirements: UID_REQUIREMENTS do
             group = find_group(params[:id])
@@ -57,12 +71,19 @@ module API
             detail "Updates the `extern_uid` field for a specified #{provider_type.upcase} identity."
             success ::API::Entities::IdentityDetail
             tags ['provider_identities']
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
 
           params do
-            requires :uid, type: String, desc: "Current external UID of the user"
-            requires :extern_uid, type: String, desc: "Desired/new external UID of the user"
+            requires :uid, type: String, desc: 'External UID of the user.'
+            requires :extern_uid, type: String, desc: 'New external UID of the user.'
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :"update_#{provider_type}_identity", boundary_type: :group
           patch ':uid', requirements: UID_REQUIREMENTS do
             group = find_group(params[:id])
@@ -70,14 +91,7 @@ module API
 
             not_found!('Identity') unless identity
 
-            identity.assign_attributes(extern_uid: params[:extern_uid])
-            identity.trusted_extern_uid = false if provider_type == 'saml' && identity.extern_uid_changed?
-
-            if identity.save
-              if provider_type == 'saml' && identity.user.present? && identity.extern_uid_previously_changed?
-                Notify.saml_extern_uid_changed_email(identity.user, group.name).deliver_later
-              end
-
+            if identity.update(extern_uid: params[:extern_uid])
               present identity, with: ::API::Entities::IdentityDetail
             else
               render_api_error!(identity.errors.full_messages.join(",").to_s, 400)
@@ -86,13 +100,19 @@ module API
 
           desc "Delete a #{provider_type.upcase} identity" do
             detail "Deletes a specified #{provider_type.upcase} identity."
-            success ::API::Entities::IdentityDetail
+            success code: 204, message: 'Identity was deleted'
             tags ['provider_identities']
+            failure [
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
           end
 
           params do
-            requires :uid, type: String, desc: "Current external UID of the user"
+            requires :uid, type: String, desc: 'External UID of the user.'
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :"delete_#{provider_type}_identity", boundary_type: :group
           delete ':uid', requirements: UID_REQUIREMENTS do
             group = find_group(params[:id])

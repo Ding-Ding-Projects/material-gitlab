@@ -42,7 +42,7 @@ module Integrations
           # Implementation from prop_accessor since we don't have a super method at this stage
           self.properties ||= {}
           updated_properties['auto_review_enabled'] = :auto_review_enabled unless auto_review_enabled_changed?
-          self.properties = self.properties.merge('auto_review_enabled' => value)
+          self.properties = properties.merge('auto_review_enabled' => value)
 
           self.merge_requests_events = value
           self.pipeline_events = value
@@ -94,6 +94,7 @@ module Integrations
 
       def execute(data)
         return unless auto_review_enabled
+        return unless duo_features_enabled_for_container?
 
         user = user_from_web_hook_data(data)
         return unless user
@@ -108,6 +109,16 @@ module Integrations
       end
 
       private
+
+      # Rows can lag behind a Duo lock: propagation is async, instance-level propagation can copy the
+      # instance flags back, and a project row with its own settings is never rewritten, so the
+      # container's effective availability is the gate.
+      def duo_features_enabled_for_container?
+        container = project || group
+        return true unless container
+
+        container.duo_features_enabled
+      end
 
       # Project- and group-level integrations derive the organization from
       # their container; instance-level integrations carry their own.

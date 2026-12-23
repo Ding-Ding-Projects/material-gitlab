@@ -45,9 +45,9 @@ module EE
           return false unless service_account_eligible_for_membership?
 
           if member.user&.service_account?
-            current_user.can?(:admin_service_account_member, member.group)
+            Ability.allowed?(current_user, :admin_service_account_member, member.group)
           else
-            current_user.can?(:invite_group_members, member.group)
+            super && Ability.allowed?(current_user, :invite_group_members, member.group)
           end
         end
 

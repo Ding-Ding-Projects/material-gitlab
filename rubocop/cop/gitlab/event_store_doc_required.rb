@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'yaml'
 require_relative '../../../tooling/docs/event_nodoc'
+require_relative '../../../tooling/docs/event_doc_paths'
 
 module RuboCop
   module Cop
@@ -10,6 +11,7 @@ module RuboCop
       # Ensures every EventStore event class has a documentation file, and that
       # the documentation correctly reflects whether the event lives under
       # `ee/app/events/` (via `ee_only: true`) or `app/events/` (no `ee_only`).
+      # Events in domains/<name>/ have their documentation in domains/<name>/data/events/.
       #
       # @example
       #   # bad - data/events/ci/pipeline_created_event.yml is missing
@@ -27,7 +29,7 @@ module RuboCop
 
           Option 1 — Auto-generate (requires glab with Duo CLI):
             scripts/generate_event_doc %<source_path>s
-            (Setup: https://docs.gitlab.com/ee/user/gitlab_duo_cli/)
+            (Setup: https://docs.gitlab.com/user/gitlab_duo_cli/)
 
           Option 2 — Manually:
             cp data/events/templates/example.yml %<doc_path>s
@@ -70,7 +72,7 @@ module RuboCop
           @external_dependency_checksum ||= begin
             root = File.expand_path('../../..', __dir__)
             digest = Digest::SHA256.new
-            Dir.glob(File.join(root, 'data/events/**/*.yml')).each do |path|
+            Docs::EventDocPaths.doc_files(root).each do |path|
               digest.update(path).file(path)
             end
             nodoc = File.join(root, Docs::EventNodoc::NODOC_FILENAME)
@@ -112,8 +114,7 @@ module RuboCop
         end
 
         def corresponding_doc_path
-          relative = source_path.sub(%r{^.+/app/events/}, '').sub(/\.rb$/, '.yml')
-          File.join(gitlab_root, 'data/events', relative)
+          Docs::EventDocPaths.doc_path_for(source_path)
         end
 
         def relative_doc_path(absolute_path)

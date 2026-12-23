@@ -12,7 +12,12 @@ module Gitlab
           file_paths = merge_request.diffs.diff_files.map(&:file_path)
           return [] if file_paths.empty?
 
-          instructions = fetch_all_instructions
+          parser = ::Gitlab::Duo::CodeReview::CustomInstructionsParser.new
+          resolution = ::Gitlab::Duo::TemplateProjectResolver.new(project).resolve(parser)
+
+          parser.log_invalid_files(project, resolution.files)
+
+          instructions = resolution.items
           return [] if instructions.empty?
 
           filter_instructions(instructions, file_paths)
@@ -21,74 +26,6 @@ module Gitlab
         private
 
         attr_reader :project
-
-        def ancestor_duo_template_projects
-          project
-            .group
-            .self_and_ancestors(hierarchy_order: :asc)
-            .with_duo_template_project
-            .map(&:namespace_template_setting)
-            .map(&:duo_template_project)
-        end
-
-        def fetch_all_instructions
-          (fetch_instance_instructions + fetch_ancestor_groups_instructions + fetch_project_instructions)
-            .compact.flatten
-        end
-
-        def fetch_instance_instructions
-          return [] if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
-
-          template_project = ::Gitlab::CurrentSettings.current_application_settings.duo_template_project
-          return [] unless template_project
-
-          parse_repo_instructions(template_project, :instance)
-        end
-
-        def fetch_ancestor_groups_instructions
-          ancestor_duo_template_projects.uniq.filter_map do |duo_template_project|
-            parse_repo_instructions(duo_template_project, :group)
-          end
-        end
-
-        def fetch_project_instructions
-          parse_repo_instructions(project, :project)
-        end
-
-        def parse_repo_instructions(project, type)
-          ref = project.default_branch_or_main
-          raw_instructions = project.repository.code_review_custom_instructions_for(ref)
-
-          return [] unless raw_instructions
-
-          yaml_content = Gitlab::Config::Loader::Yaml.new(raw_instructions).load_raw!
-          instructions = yaml_content['instructions']
-
-          instructions.filter_map do |instruction|
-            excludes, includes = Array(instruction['fileFilters']).partition { |p| p.start_with?('!') }
-            location = ::Gitlab::Routing.url_helpers.project_blob_url(
-              project, File.join(ref, ::Repository::CODE_REVIEW_CUSTOM_INSTRUCTIONS_FILE_PATH)
-            )
-
-            custom_instruction = ::Gitlab::Duo::CodeReview::CustomInstruction.new(
-              name: instruction['name'],
-              instructions: instruction['instructions'],
-              include_patterns: includes,
-              exclude_patterns: excludes.map { |p| p.delete_prefix('!') },
-              location: location
-            )
-
-            custom_instruction if custom_instruction.valid?
-          end
-        rescue StandardError => e
-          Gitlab::ErrorTracking.track_exception(
-            e,
-            project_id: project.id,
-            type: type
-          )
-
-          []
-        end
 
         def filter_instructions(instructions, file_paths)
           result = ::Ai::FileExclusionService.new(project).execute(file_paths)

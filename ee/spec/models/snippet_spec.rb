@@ -4,15 +4,15 @@ require 'spec_helper'
 
 RSpec.describe Snippet, feature_category: :source_code_management do
   describe '#repository_size_checker' do
-    let(:checker) { subject.repository_size_checker }
+    let(:checker) { snippet.repository_size_checker }
     let(:current_size) { 60 }
 
     before do
-      allow(subject.repository).to receive(:size).and_return(current_size)
+      allow(snippet.repository).to receive(:size).and_return(current_size)
     end
 
     context 'when snippet belongs to a project' do
-      subject { build(:project_snippet, project: project) }
+      let(:snippet) { build(:project_snippet, project: project) }
 
       let(:namespace) { build(:namespace) }
       let(:project) { build(:project, namespace: namespace) }
@@ -21,6 +21,8 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     end
 
     context 'when snippet without a project' do
+      let(:snippet) { build(:personal_snippet) }
+
       let(:namespace) { nil }
 
       include_examples 'size checker for snippet'
@@ -28,12 +30,20 @@ RSpec.describe Snippet, feature_category: :source_code_management do
   end
 
   describe '.by_repository_storage' do
-    let_it_be(:snippet_in_default_storage) { create(:project_snippet, :repository) }
+    let_it_be(:snippet_in_default_storage) { create(:project_snippet, :empty_repo) }
     let_it_be(:snippet_without_storage) { create(:project_snippet) }
 
     it 'filters snippet by repository storage name' do
       snippets = described_class.by_repository_storage("default")
       expect(snippets).to eq([snippet_in_default_storage])
+    end
+  end
+
+  describe '.preload_for_indexing' do
+    let_it_be(:personal_snippet) { create(:personal_snippet) }
+
+    it 'loads personal snippets, which have no project' do
+      expect(PersonalSnippet.id_in(personal_snippet.id).preload_for_indexing).to contain_exactly(personal_snippet)
     end
   end
 
@@ -47,10 +57,8 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       create(:project_snippet, project: create(:project, group: valid_group))
     end
 
-    # Group with PostgreSQL CIDR-invalid IP range
-    # This range (1.1.1.1/22) is valid in networking terms and works with inet type,
-    # but PostgreSQL considers it invalid for cidr type because it has bits set to right of mask.
-    # We test this to ensure the inet casting handles it correctly.
+    # Group with a PostgreSQL CIDR-invalid IP range: 1.1.1.1/22 has host bits set,
+    # so it is invalid for `cidr` but valid for `inet`. This checks the inet cast.
     let_it_be(:non_cidr_compliant_group) { create(:group) }
     let_it_be(:non_cidr_compliant_restriction) do
       create(:ip_restriction, group: non_cidr_compliant_group, range: '1.1.1.1/22')

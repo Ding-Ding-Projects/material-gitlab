@@ -1,5 +1,5 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Geo repository synchronization
@@ -67,7 +67,10 @@ the secondary site, picks the event up and schedules a `Geo::EventWorker` job, w
 This service:
 
 - Finds the repository replicator, and runs its `consume(event)` method.
-- Changes registry state to `pending` before attempting sync to avoid race conditions
+- Changes registry state to `pending` before it starts the sync, for mutable repository types only.
+  `Geo::RepositoryReplicatorStrategy#consume_event_updated` does this, so a new repository replicator
+  does not need its own code for it. A sync that is already running cannot then mark the registry
+  `synced` and miss the latest change.
 - Ensures latest changes are replicated quickly to secondary sites
 
 ## Sequence diagram
@@ -140,7 +143,7 @@ When a sync operation begins:
    - The job will be retried later.
 1. If the lease is obtained:
    - The sync operation proceeds.
-   - The lease is released in an `ensure` block after sync completes.
+   - `ExclusiveLeaseGuard#try_obtain_lease` releases the lease after the sync completes, also when the sync raises an error.
 
 ```mermaid
 sequenceDiagram
@@ -148,7 +151,7 @@ participant FRSS as FrameworkRepositorySyncService
 participant Redis as Redis (Lease Store)
 participant Primary as Primary Site
 
-    FRSS->>Redis: Try obtain lease<br/>(geo_sync_ssf_service:type:id, TTL=8h)
+    FRSS->>Redis: Try obtain lease<br/>(geo_sync_ssf_service:type:id, TTL=3h)
 
     alt Lease obtained
         Redis-->>FRSS: Lease granted

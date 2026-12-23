@@ -11,11 +11,13 @@ module API
     helpers Helpers::BulkImports::AuditHelpers
 
     params do
-      requires :id, type: String, desc: 'The ID of a group'
+      requires :id, type: String, desc: 'ID or URL-encoded path of the group.'
     end
     resource :groups, requirements: { id: %r{[^/]+} } do
       desc 'Retrieve a group export download' do
-        detail 'Retrieves the exported archive for a specified group.'
+        detail 'Retrieves the exported archive for a specified group. Time spent on exporting a group might vary ' \
+          'depending on the size of the group. This endpoint returns the exported archive when it is available, ' \
+          'or a `404` message otherwise.'
         tags %w[group_import_and_export]
         produces %w[application/octet-stream application/json]
         success code: 200
@@ -29,11 +31,16 @@ module API
       end
       route_setting :authorization, permissions: :download_group_export, boundary_type: :group
       get ':id/export/download' do
-        check_rate_limit! :group_download_export, scope: [current_user, user_group]
+        check_rate_limit! :group_download_export, scope: { user: current_user, group: user_group }
 
         if user_group.export_file_exists?(current_user)
           if user_group.export_archive_exists?(current_user)
-            present_carrierwave_file!(user_group.export_file(current_user))
+            export_file = user_group.export_file(current_user)
+            present_carrierwave_file!(
+              export_file,
+              content_disposition: 'attachment',
+              content_type: Gitlab::ImportExport.export_download_content_type
+            )
           else
             render_api_error!('The group export file is not available yet', 404)
           end
@@ -56,7 +63,7 @@ module API
       end
       route_setting :authorization, permissions: :start_group_export, boundary_type: :group
       post ':id/export' do
-        check_rate_limit! :group_export, scope: current_user
+        check_rate_limit! :group_export, scope: { user: current_user }
 
         export_service = ::Groups::ImportExport::ExportService.new(
           group: user_group,
@@ -77,22 +84,27 @@ module API
         end
 
         desc 'Schedule a relations export for a group' do
-          detail 'Schedules a relations export for a specified group.'
+          detail 'Schedules a relations export for a specified group. By default, this endpoint has a rate limit of ' \
+            '6 requests per minute for each user and group. On GitLab Self-Managed and GitLab Dedicated, an ' \
+            'administrator can change this limit in the application settings.'
           tags %w[group_import_and_export]
           success code: 202
           failure [
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too many requests' },
             { code: 503, message: 'Service unavailable' }
           ]
         end
         params do
-          optional :batched, type: Boolean, desc: 'Whether to export in batches'
+          optional :batched, type: Boolean, desc: 'If `true`, exports in batches.'
         end
         route_setting :authorization,
           permissions: :create_project_relation_export, boundary_type: :group
         post ':id/export_relations' do
+          check_rate_limit! :group_relations_export, scope: { user: current_user, group: user_group }
+
           response = ::BulkImports::ExportService
             .new(portable: user_group, user: current_user, batched: params[:batched])
             .execute
@@ -112,7 +124,9 @@ module API
         end
 
         desc 'Download a relations export for a group' do
-          detail 'Downloads a group relations export file.'
+          detail 'Downloads a group relations export file. By default, this endpoint has a rate limit of 100 ' \
+            'requests per minute for each user and group. On GitLab Self-Managed and GitLab Dedicated, an ' \
+            'administrator can change this limit in the application settings.'
           produces %w[application/octet-stream application/json]
           tags %w[group_import_and_export]
           success code: 200
@@ -120,19 +134,22 @@ module API
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not found' },
+            { code: 429, message: 'Too many requests' },
             { code: 503, message: 'Service unavailable' }
           ]
         end
         params do
-          requires :relation, type: String, desc: 'Group relation name'
-          optional :batched, type: Boolean, desc: 'Whether to download in batches'
-          optional :batch_number, type: Integer, desc: 'Batch number to download'
+          requires :relation, type: String, desc: 'Name of the group top-level relation to download or view.'
+          optional :batched, type: Boolean, desc: 'If `true`, downloads the export in batches.'
+          optional :batch_number, type: Integer, desc: 'Number of the export batch to download.'
 
           all_or_none_of :batched, :batch_number
         end
         route_setting :authorization,
           permissions: :download_project_relation_export, boundary_type: :group
         get ':id/export_relations/download' do
+          check_rate_limit! :group_relations_export_download, scope: { user: current_user, group: user_group }
+
           export = user_group.bulk_import_exports.for_user_and_relation(current_user, params[:relation])
             .for_offline_export(nil).first
 
@@ -172,10 +189,14 @@ module API
         end
 
         desc 'Retrieve the status of an relations export for a group' do
-          detail 'Retrieves the status of a relations export for a group.'
-          is_array true
+          detail 'Retrieves the status of a relations export for a group. The status is one of `0` (started), ' \
+            '`1` (finished), or `-1` (failed). Without `relation`, returns a list with the status of each ' \
+            'relation. With `relation`, returns the status of that relation as a single object.'
           tags %w[group_import_and_export]
-          success code: 200, model: Entities::BulkImports::ExportStatus
+          success [
+            { code: 200, model: Entities::BulkImports::ExportStatus, is_array: true },
+            { code: 200, model: Entities::BulkImports::ExportStatus, is_array: false }
+          ]
           failure [
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
@@ -184,11 +205,11 @@ module API
           ]
         end
         params do
-          optional :relation, type: String, desc: 'Group relation name'
+          optional :relation, type: String, desc: 'Name of the group top-level relation to download or view.'
         end
         route_setting :authorization,
           permissions: :read_project_relation_export, boundary_type: :group
-        get ':id/export_relations/status' do
+        get ':id/export_relations/status' do # rubocop:disable API/ListEndpointPagination -- one export per relation, a fixed list from code
           if params[:relation]
             export = user_group.bulk_import_exports.for_user_and_relation(current_user, params[:relation])
               .for_offline_export(nil).first

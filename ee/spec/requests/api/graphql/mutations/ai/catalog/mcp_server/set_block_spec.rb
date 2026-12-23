@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Mutations::Ai::Catalog::McpServer::SetBlock, :with_current_organization,
-  feature_category: :workflow_catalog do
+  feature_category: :ai_catalog_curation do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user, owner_of: current_organization) }
@@ -95,6 +95,35 @@ RSpec.describe Mutations::Ai::Catalog::McpServer::SetBlock, :with_current_organi
 
       expect(graphql_data_at(:ai_catalog_mcp_server_set_block, :errors))
         .to include('You have insufficient permissions')
+    end
+  end
+
+  context 'with the AI Catalog unavailable' do
+    let_it_be(:slack_mcp_server) do
+      create(:ai_catalog_mcp_server, :with_oauth, organization: current_organization,
+        url: Ai::Catalog::McpServers::SlackHelper::MCP_URL, oauth_client_id: 'gitlab-slack-app-id')
+    end
+
+    before do
+      allow(::Ai::Catalog).to receive(:mcp_servers_available?).and_return(false)
+      stub_application_setting(slack_app_id: 'gitlab-slack-app-id')
+    end
+
+    context 'when blocking the GitLab for Slack app MCP server' do
+      let(:mcp_server) { slack_mcp_server }
+
+      it 'blocks it, so Owners keep a kill switch', :aggregate_failures do
+        expect { execute }.to change { Ai::Catalog::McpServerBlock.count }.by(1)
+
+        expect(graphql_data_at(:ai_catalog_mcp_server_set_block, :errors)).to be_empty
+        expect(graphql_data_at(:ai_catalog_mcp_server_set_block, :mcp_server, :blockStatus)).to eq('BLOCKED')
+      end
+    end
+
+    context 'when blocking another MCP server' do
+      it 'does not create a record' do
+        expect { execute }.not_to change { Ai::Catalog::McpServerBlock.count }
+      end
     end
   end
 

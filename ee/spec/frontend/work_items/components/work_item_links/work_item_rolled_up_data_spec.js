@@ -45,14 +45,13 @@ describe('WorkItemRolledUpData', () => {
   };
 
   describe('rolled up weight', () => {
-    it.each`
-      rolledUpWeight | rollUpWeightVisible | expected
-      ${0}           | ${true}             | ${'rollup weight is displayed'}
-      ${null}        | ${false}            | ${'rollup weight is not displayed'}
-      ${10}          | ${true}             | ${'rollup weight is displayed'}
-    `(
-      'When the roll up weight is $isRollUp and rolledUpWeight is $rolledUpWeight, $expected',
-      async ({ rollUpWeightVisible, rolledUpWeight }) => {
+    describe.each`
+      rolledUpWeight | rollUpWeightVisible
+      ${0}           | ${true}
+      ${null}        | ${false}
+      ${10}          | ${true}
+    `('when rolledUpWeight is $rolledUpWeight', ({ rollUpWeightVisible, rolledUpWeight }) => {
+      beforeEach(async () => {
         const workItemResponse = workItemByIidResponseFactory({
           canUpdate: true,
           rolledUpWeight,
@@ -62,23 +61,28 @@ describe('WorkItemRolledUpData', () => {
         });
 
         await waitForPromises();
-
-        expect(findRolledUpWeight().exists()).toBe(rollUpWeightVisible);
-      },
-    );
-
-    it('should show the correct value when rolledUpWeight is visible', async () => {
-      const workItemResponse = workItemByIidResponseFactory({
-        canUpdate: true,
-        rolledUpWeight: 10,
       });
-      createComponent({ workItemQueryHandler: jest.fn().mockResolvedValue(workItemResponse) });
 
-      await waitForPromises();
+      it('shows the rolled up weight if it is set', () => {
+        expect(findRolledUpWeight().exists()).toBe(rollUpWeightVisible);
+      });
+    });
 
-      expect(findRolledUpWeight().exists()).toBe(true);
-      expect(findRolledUpWeight().findComponent(GlIcon).props('name')).toBe('weight');
-      expect(findRolledUpWeightValue().text()).toBe('10');
+    describe('when rolledUpWeight is visible', () => {
+      beforeEach(async () => {
+        const workItemResponse = workItemByIidResponseFactory({
+          canUpdate: true,
+          rolledUpWeight: 10,
+        });
+        createComponent({ workItemQueryHandler: jest.fn().mockResolvedValue(workItemResponse) });
+        await waitForPromises();
+      });
+
+      it('should show the correct value', () => {
+        expect(findRolledUpWeight().exists()).toBe(true);
+        expect(findRolledUpWeight().findComponent(GlIcon).props('name')).toBe('weight');
+        expect(findRolledUpWeightValue().text()).toBe('10');
+      });
     });
 
     describe('tooltip text', () => {
@@ -102,32 +106,38 @@ describe('WorkItemRolledUpData', () => {
   });
 
   describe('rolled up progress', () => {
-    it('should not show the rolled up progress when rolled up weight is null', async () => {
-      const workItemResponse = workItemByIidResponseFactory({
-        canUpdate: true,
-        rolledUpWeight: null,
+    describe('when rolled up weight is null', () => {
+      beforeEach(async () => {
+        const workItemResponse = workItemByIidResponseFactory({
+          canUpdate: true,
+          rolledUpWeight: null,
+        });
+        createComponent({ workItemQueryHandler: jest.fn().mockResolvedValue(workItemResponse) });
+        await waitForPromises();
       });
-      createComponent({ workItemQueryHandler: jest.fn().mockResolvedValue(workItemResponse) });
 
-      await waitForPromises();
-
-      expect(findRolledUpProgress().exists()).toBe(false);
-      expect(findRolledUpProgressValue().exists()).toBe(false);
+      it('should not show the rolled up progress', () => {
+        expect(findRolledUpProgress().exists()).toBe(false);
+        expect(findRolledUpProgressValue().exists()).toBe(false);
+      });
     });
 
-    it('should show the correct value when rolledUpWeight and rolledUpCompletedWeight exist', async () => {
-      const workItemResponse = workItemByIidResponseFactory({
-        canUpdate: true,
-        rolledUpWeight: 12,
-        rolledUpCompletedWeight: 5,
+    describe('when rolledUpWeight and rolledUpCompletedWeight exist', () => {
+      beforeEach(async () => {
+        const workItemResponse = workItemByIidResponseFactory({
+          canUpdate: true,
+          rolledUpWeight: 12,
+          rolledUpCompletedWeight: 5,
+        });
+        createComponent({ workItemQueryHandler: jest.fn().mockResolvedValue(workItemResponse) });
+        await waitForPromises();
       });
-      createComponent({ workItemQueryHandler: jest.fn().mockResolvedValue(workItemResponse) });
 
-      await waitForPromises();
-
-      expect(findRolledUpProgress().exists()).toBe(true);
-      expect(findRolledUpProgress().findComponent(GlIcon).props('name')).toBe('progress');
-      expect(findRolledUpProgressValue().text()).toBe('42%');
+      it('should show the correct value', () => {
+        expect(findRolledUpProgress().exists()).toBe(true);
+        expect(findRolledUpProgress().findComponent(GlIcon).props('name')).toBe('progress');
+        expect(findRolledUpProgressValue().text()).toBe('42%');
+      });
     });
   });
 
@@ -139,11 +149,15 @@ describe('WorkItemRolledUpData', () => {
     expect(findWorkItemRolledUpHealthStatus().exists()).toBe(true);
   });
 
-  it('when the query is not successful , and error is emitted', async () => {
-    const errorHandler = jest.fn().mockRejectedValue('Oops');
-    createComponent({ workItemQueryHandler: errorHandler });
-    await waitForPromises();
+  describe('when the query is not successful', () => {
+    beforeEach(async () => {
+      const errorHandler = jest.fn().mockRejectedValue('Oops');
+      createComponent({ workItemQueryHandler: errorHandler });
+      await waitForPromises();
+    });
 
-    expect(wrapper.emitted('error')).toHaveLength(1);
+    it('emits an error', () => {
+      expect(wrapper.emitted('error')).toHaveLength(1);
+    });
   });
 });

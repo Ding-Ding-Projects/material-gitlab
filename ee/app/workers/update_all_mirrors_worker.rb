@@ -5,7 +5,7 @@ class UpdateAllMirrorsWorker # rubocop:disable Scalability/IdempotentWorker
 
   include CronjobQueue
 
-  feature_category :source_code_management
+  feature_category :repository_services
   data_consistency :sticky
 
   LEASE_TIMEOUT = 5.minutes

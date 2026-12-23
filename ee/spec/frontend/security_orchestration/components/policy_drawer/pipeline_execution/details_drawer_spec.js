@@ -15,6 +15,7 @@ import {
   mockProjectPipelineExecutionSchedulePolicy,
   mockSnoozePipelineExecutionSchedulePolicy,
   mockProjectPipelineExecutionWithVariablesOverride,
+  mockProjectPipelineExecutionWithEnforceOnChildPipelines,
 } from 'ee_jest/security_orchestration/mocks/mock_pipeline_execution_policy_data';
 
 const addType = (policy, type = PIPELINE_EXECUTION_POLICY_TYPE_HEADER) => ({
@@ -47,14 +48,15 @@ describe('PipelineExecutionDrawer', () => {
   const findPolicyDrawerLayout = () => wrapper.findComponent(PolicyDrawerLayout);
   const findLink = (parent) => parent.findComponent(GlLink);
   const findConfigurationRow = () => wrapper.findByTestId('policy-configuration');
+  const findEnforceOnChildPipelines = () => wrapper.findByTestId('enforce-on-child-pipelines');
   const findSnoozeSummary = () => wrapper.findByTestId('snooze-summary');
   const findVariablesOverrideConfiguration = () =>
     wrapper.findComponent(VariablesOverrideConfiguration);
 
-  const createComponent = ({ propsData = {}, provide = {} } = {}) => {
+  const createComponent = ({ propsData = {} } = {}) => {
     wrapper = shallowMountExtended(PipelineExecutionDrawer, {
       propsData,
-      provide: { namespaceType: NAMESPACE_TYPES.PROJECT, ...provide },
+      provide: { namespaceType: NAMESPACE_TYPES.PROJECT },
       stubs: {
         PolicyDrawerLayout,
       },
@@ -168,32 +170,71 @@ describe('PipelineExecutionDrawer', () => {
       expect(findConfigurationRow().exists()).toBe(true);
     });
 
-    it('renders configuration row when there is a configuration', () => {
-      createComponent({
-        propsData: { policy: mockWithTypeProjectPipelineExecutionWithConfigurationPolicy },
+    describe('when there is a configuration', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { policy: mockWithTypeProjectPipelineExecutionWithConfigurationPolicy },
+        });
       });
 
-      expect(findConfigurationRow().exists()).toBe(true);
+      it('renders configuration row', () => {
+        expect(findConfigurationRow().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('enforce on child pipelines', () => {
+    describe('when it is absent from the policy', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { policy: mockWithTypeProjectPipelineExecutionPolicy },
+        });
+      });
+
+      it('does not render the setting', () => {
+        expect(findEnforceOnChildPipelines().exists()).toBe(false);
+      });
+    });
+
+    describe('when it is enabled in the policy', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { policy: mockProjectPipelineExecutionWithEnforceOnChildPipelines },
+        });
+      });
+
+      it('renders the setting', () => {
+        expect(findEnforceOnChildPipelines().text()).toBe('Enforced in child pipelines');
+      });
     });
   });
 
   describe('variables override', () => {
-    it('does not render override list when there is no variables_override', () => {
-      createComponent({
-        propsData: { policy: mockProjectPipelineExecutionPolicy },
+    describe('when there is no variables_override', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { policy: mockProjectPipelineExecutionPolicy },
+        });
       });
 
-      expect(findVariablesOverrideConfiguration().exists()).toBe(false);
+      it('does not render override list', () => {
+        expect(findVariablesOverrideConfiguration().exists()).toBe(false);
+      });
     });
 
-    it('renders override list when it is present in the policy', () => {
-      createComponent({
-        propsData: { policy: mockProjectPipelineExecutionWithVariablesOverride },
+    describe('when it is present in the policy', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { policy: mockProjectPipelineExecutionWithVariablesOverride },
+        });
       });
-      expect(findVariablesOverrideConfiguration().exists()).toBe(true);
-      expect(findVariablesOverrideConfiguration().props('variablesOverride')).toEqual({
-        allowed: false,
-        exceptions: ['DAST_BROWSER_DEVTOOLS_LOG', 'DAST_BROWSER_DEVTOOLS'],
+
+      it('renders override list', () => {
+        expect(findVariablesOverrideConfiguration().exists()).toBe(true);
+        expect(findVariablesOverrideConfiguration().props('variablesOverride')).toEqual({
+          allowed: false,
+          exceptions: ['DAST_BROWSER_DEVTOOLS_LOG', 'DAST_BROWSER_DEVTOOLS'],
+        });
       });
     });
   });

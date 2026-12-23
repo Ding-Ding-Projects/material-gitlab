@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::RackAttack, :aggregate_failures, feature_category: :rate_limiting do
   describe '.configure' do
-    let(:fake_rack_attack) { class_double("Rack::Attack") }
+    let(:fake_rack_attack) { class_double(Rack::Attack) }
     let(:fake_rack_attack_request) { class_double(Rack::Attack::Request) }
     let(:fake_cache) { instance_double(Rack::Attack::Cache) }
 
@@ -21,6 +21,7 @@ RSpec.describe Gitlab::RackAttack, :aggregate_failures, feature_category: :rate_
         throttle_unauthenticated_packages_api: Gitlab::Throttle.options(:packages_api, authenticated: false),
         throttle_authenticated_packages_api: Gitlab::Throttle.options(:packages_api, authenticated: true),
         throttle_authenticated_git_lfs: Gitlab::Throttle.throttle_authenticated_git_lfs_options,
+        throttle_authenticated_dependency_proxy: Gitlab::Throttle.throttle_authenticated_dependency_proxy_options,
         throttle_unauthenticated_files_api: Gitlab::Throttle.options(:files_api, authenticated: false),
         throttle_authenticated_files_api: Gitlab::Throttle.options(:files_api, authenticated: true),
         throttle_authenticated_git_http: Gitlab::Throttle.throttle_authenticated_git_http_options
@@ -166,19 +167,69 @@ RSpec.describe Gitlab::RackAttack, :aggregate_failures, feature_category: :rate_
     end
 
     context 'user allowlist' do
-      subject { described_class.user_allowlist }
+      subject(:user_allowlist) { described_class.user_allowlist }
 
       it 'is empty' do
         described_class.configure(fake_rack_attack)
 
-        expect(subject).to be_empty
+        expect(user_allowlist).to be_empty
       end
 
       it 'reflects GITLAB_THROTTLE_USER_ALLOWLIST' do
         stub_env('GITLAB_THROTTLE_USER_ALLOWLIST', '123,456')
         described_class.configure(fake_rack_attack)
 
-        expect(subject).to contain_exactly(123, 456)
+        expect(user_allowlist).to contain_exactly(123, 456)
+      end
+    end
+
+    describe 'throttle_user_allowlist safelist' do
+      let(:req) { instance_double(Rack::Request, env: env) }
+      let(:env) { { Gitlab::Middleware::LabkitRackRateLimit::USER_ALLOWLISTED_ENV_KEY => true } }
+      let(:safelist_names) { [] }
+      let(:safelist_block) do
+        captured_block = nil
+        allow(fake_rack_attack).to receive(:safelist) do |name, &block|
+          safelist_names << name
+          captured_block = block if name == 'throttle_user_allowlist'
+        end
+
+        described_class.configure(fake_rack_attack)
+        captured_block
+      end
+
+      it 'registers before labkit_fully_enforced, which would otherwise match first' do
+        safelist_block
+
+        expect(safelist_names.index('throttle_user_allowlist'))
+          .to be < safelist_names.index('labkit_fully_enforced')
+      end
+
+      it 'does not safelist until Labkit fully enforces' do
+        expect(safelist_block.call(req)).to be(false)
+      end
+
+      context 'when every cohort both shadows and enforces' do
+        before do
+          Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry.cohorts.each do |cohort|
+            stub_feature_flags(
+              "rate_limiter_use_labkit_rack_cohort_#{cohort}": true,
+              "rate_limiter_use_labkit_rack_cohort_#{cohort}_enforce": true
+            )
+          end
+        end
+
+        it 'safelists a request Labkit skipped for the user allowlist' do
+          expect(safelist_block.call(req)).to be(true)
+        end
+
+        context 'when Labkit did not skip the request for the user allowlist' do
+          let(:env) { {} }
+
+          it 'does not safelist' do
+            expect(safelist_block.call(req)).to be(false)
+          end
+        end
       end
     end
 

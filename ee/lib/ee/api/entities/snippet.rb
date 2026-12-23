@@ -8,7 +8,7 @@ module EE
 
         prepended do
           expose :repository_storage,
-            documentation: { type: 'String', example: 'default' },
+            documentation: { type: 'String', example: 'default', desc: 'Repository storage used by the snippet.' },
             if: ->(_, options) {
               Ability.allowed?(options[:current_user], :change_repository_storage)
             } do |snippet|

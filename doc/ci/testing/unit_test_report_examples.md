@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: JUnit XML configuration examples for Ruby, Go, Java, Python, JavaScript, and other languages.
 title: Unit test report examples
 ---
@@ -266,7 +266,7 @@ You can also configure this option using [XML](https://docs.phpunit.de/en/11.0/c
 
 ## Python
 
-Generate JUnit XML reports with Python using [`pytest`](https://pytest.org/):
+Generate JUnit XML reports with Python using [`pytest`](https://docs.pytest.org/en/stable/):
 
 ```yaml
 pytest:

@@ -23,10 +23,14 @@ class Groups::Analytics::ApplicationController < Groups::ApplicationController
     render_403 unless group && group.licensed_feature_available?(feature)
   end
 
-  def load_project
-    return unless group && params['project_id']
+  def project_id_param
+    params.permit(:project_id)[:project_id]
+  end
 
-    @project = find_routable!(group.all_projects, params['project_id'], request.fullpath)
+  def load_project
+    return unless group && project_id_param
+
+    @project = find_routable!(group.all_projects, project_id_param, request.fullpath)
   end
 
   private_class_method :increment_usage_counter

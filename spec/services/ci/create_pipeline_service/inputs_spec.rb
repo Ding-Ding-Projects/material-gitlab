@@ -179,6 +179,91 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
       it_behaves_like 'testing invalid and valid cases'
     end
 
+    context 'when a rule reads an input declared after it' do
+      let(:content) do
+        <<~YAML
+          spec:
+            inputs:
+              region:
+                rules:
+                  - if: $[[ inputs.env ]] == "prod"
+                    options: [us-east-1]
+                    default: us-east-1
+                  - options: [eu-west-1]
+                    default: eu-west-1
+              env:
+                default: prod
+          ---
+          deploy:
+            script: echo "Deploying to $[[ inputs.region ]]"
+        YAML
+      end
+
+      it 'evaluates the rule against the default of the later input' do
+        response = execute
+
+        expect(response).to be_success
+        expect(response.payload.builds.first.options[:script]).to eq(['echo "Deploying to us-east-1"'])
+      end
+
+      context 'when passing the later input' do
+        let(:inputs) { { env: 'staging' } }
+
+        it 'evaluates the rule against the passed value' do
+          response = execute
+
+          expect(response).to be_success
+          expect(response.payload.builds.first.options[:script]).to eq(['echo "Deploying to eu-west-1"'])
+        end
+      end
+    end
+
+    context 'when an input default interpolates another input' do
+      let(:content) do
+        <<~YAML
+          spec:
+            inputs:
+              job_name:
+                default: $[[ inputs.stage ]]-job
+              stage:
+                default: test
+          ---
+          my-job:
+            stage: $[[ inputs.stage ]]
+            script: echo "Running $[[ inputs.job_name ]]"
+        YAML
+      end
+
+      let(:job) { execute.payload.builds.find_by(name: 'my-job') }
+
+      it 'derives the default from the referenced input', :aggregate_failures do
+        expect(execute).to be_success
+        expect(job.stage).to eq('test')
+        expect(job.options[:script]).to eq(['echo "Running test-job"'])
+      end
+
+      context 'when the referenced input is passed' do
+        let(:inputs) { { stage: 'deploy' } }
+
+        it 'derives the default from the passed value', :aggregate_failures do
+          expect(execute).to be_success
+          expect(job.stage).to eq('deploy')
+          expect(job.options[:script]).to eq(['echo "Running deploy-job"'])
+        end
+      end
+
+      context 'when ci_inputs_default_interpolation is disabled' do
+        before do
+          stub_feature_flags(ci_inputs_default_interpolation: false)
+        end
+
+        it 'keeps the default uninterpolated', :aggregate_failures do
+          expect(execute).to be_success
+          expect(job.options[:script]).to eq(['echo "Running $[[ inputs.stage ]]-job"'])
+        end
+      end
+    end
+
     context 'when the CI config does not have spec:inputs' do
       let(:content) do
         <<~YAML

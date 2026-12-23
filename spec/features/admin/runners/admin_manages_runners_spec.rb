@@ -38,7 +38,7 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
 
       it 'shows an instance badge' do
         within_runner_row(instance_runner.id) do
-          expect(page).to have_selector '.badge', text: 'Instance'
+          expect(page).to have_css '.badge', text: 'Instance'
         end
       end
     end
@@ -113,7 +113,7 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
         expect(page).to have_link('Instance 1')
 
         expect(page).to have_content("runner foo")
-        expect(page).not_to have_content("runner bar")
+        expect(page).to have_no_content("runner bar")
       end
 
       context 'when description does not match' do
@@ -152,7 +152,7 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
 
         expect(page).to have_link('All 1')
 
-        expect(page).not_to have_content 'runner-active'
+        expect(page).to have_no_content 'runner-active'
         expect(page).to have_content 'runner-paused'
       end
 
@@ -162,7 +162,7 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
         expect(page).to have_link('All 1')
 
         expect(page).to have_content 'runner-active'
-        expect(page).not_to have_content 'runner-paused'
+        expect(page).to have_no_content 'runner-paused'
       end
     end
 
@@ -171,8 +171,8 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
         runner_v15 = create(:ci_runner, :instance, description: 'runner-v15')
         runner_v14 = create(:ci_runner, :instance, description: 'runner-v14')
 
-        create(:ci_runner_machine, runner: runner_v15, version: '15.0.0')
-        create(:ci_runner_machine, runner: runner_v14, version: '14.0.0')
+        create(:ci_runner_manager, runner: runner_v15, version: '15.0.0')
+        create(:ci_runner_manager, runner: runner_v14, version: '14.0.0')
       end
 
       before do
@@ -187,7 +187,7 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
         input_filtered_search_filter_is_only('Version starts with', '15.0')
 
         expect(page).to have_link('All 1')
-        expect(page).not_to have_content 'runner-v14'
+        expect(page).to have_no_content 'runner-v14'
         expect(page).to have_content 'runner-v15'
       end
     end
@@ -211,7 +211,7 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
 
         expect(page).to have_link('All 1')
         expect(page).to have_content 'runner-creator-admin'
-        expect(page).not_to have_content 'runner-creator-user'
+        expect(page).to have_no_content 'runner-creator-user'
       end
 
       it 'shows filtered search suggestions' do
@@ -260,8 +260,8 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
 
         expect(page).to have_content 'runner-1'
         expect(page).to have_content 'runner-2'
-        expect(page).not_to have_content 'runner-offline'
-        expect(page).not_to have_content 'runner-never-contacted'
+        expect(page).to have_no_content 'runner-offline'
+        expect(page).to have_no_content 'runner-never-contacted'
       end
 
       it 'shows correct runner when status is selected and search term is entered' do
@@ -271,9 +271,9 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
         expect(page).to have_link('All 1')
 
         expect(page).to have_content 'runner-1'
-        expect(page).not_to have_content 'runner-2'
-        expect(page).not_to have_content 'runner-offline'
-        expect(page).not_to have_content 'runner-never-contacted'
+        expect(page).to have_no_content 'runner-2'
+        expect(page).to have_no_content 'runner-offline'
+        expect(page).to have_no_content 'runner-never-contacted'
       end
 
       it 'shows correct runner when status filter is entered' do
@@ -282,13 +282,13 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
 
         expect(page).to have_link('All 1')
 
-        expect(page).not_to have_content 'runner-1'
-        expect(page).not_to have_content 'runner-2'
-        expect(page).not_to have_content 'runner-paused'
+        expect(page).to have_no_content 'runner-1'
+        expect(page).to have_no_content 'runner-2'
+        expect(page).to have_no_content 'runner-paused'
         expect(page).to have_content 'runner-never-contacted'
 
         within_runner_row(never_contacted.id) do
-          expect(page).to have_selector '.badge', text: 'Never contacted'
+          expect(page).to have_css '.badge', text: 'Never contacted'
         end
       end
 
@@ -332,7 +332,29 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
         end
 
         expect(page).to have_content 'runner-project'
-        expect(page).not_to have_content 'runner-group'
+        expect(page).to have_no_content 'runner-group'
+      end
+
+      it 'selects the tab of the runner type when the user goes back' do
+        visit admin_runners_path
+
+        within_testid('runner-type-tabs') do
+          click_on 'Group'
+          expect(page).to have_link('Group', class: 'active')
+
+          click_on 'Project'
+          expect(page).to have_link('Project', class: 'active')
+        end
+
+        page.go_back
+
+        expect(page).to have_current_path(/GROUP_TYPE/)
+        within_testid('runner-type-tabs') do
+          expect(page).to have_link('Group', class: 'active')
+          expect(page).to have_no_link('All', class: 'active')
+        end
+        expect(page).to have_content 'runner-group'
+        expect(page).to have_no_content 'runner-project'
       end
 
       it 'shows correct runner when type is selected and search term is entered' do
@@ -346,13 +368,13 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
 
         expect(page).to have_content 'runner-project'
         expect(page).to have_content 'runner-2-project'
-        expect(page).not_to have_content 'runner-group'
+        expect(page).to have_no_content 'runner-group'
 
         input_filtered_search_keys('runner-project')
 
         expect(page).to have_content 'runner-project'
-        expect(page).not_to have_content 'runner-2-project'
-        expect(page).not_to have_content 'runner-group'
+        expect(page).to have_no_content 'runner-2-project'
+        expect(page).to have_no_content 'runner-group'
       end
 
       it 'maintains the same filter when switching between runner types' do
@@ -364,15 +386,15 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
 
         expect(page).to have_content 'runner-project'
         expect(page).to have_content 'runner-group'
-        expect(page).not_to have_content 'runner-paused-project'
+        expect(page).to have_no_content 'runner-paused-project'
 
         within_testid('runner-type-tabs') do
           click_on 'Project'
         end
 
         expect(page).to have_content 'runner-project'
-        expect(page).not_to have_content 'runner-group'
-        expect(page).not_to have_content 'runner-paused-project'
+        expect(page).to have_no_content 'runner-group'
+        expect(page).to have_no_content 'runner-paused-project'
       end
 
       context 'when type does not match' do
@@ -428,13 +450,13 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
 
         expect(page).to have_content 'runner-blue'
         expect(page).to have_content 'runner-2-blue'
-        expect(page).not_to have_content 'runner-red'
+        expect(page).to have_no_content 'runner-red'
 
         input_filtered_search_keys('runner-2-blue')
 
         expect(page).to have_content 'runner-2-blue'
-        expect(page).not_to have_content 'runner-blue'
-        expect(page).not_to have_content 'runner-red'
+        expect(page).to have_no_content 'runner-blue'
+        expect(page).to have_no_content 'runner-red'
       end
     end
 

@@ -18,13 +18,13 @@ RSpec.describe Captcha::CaptchaVerificationService, feature_category: :team_plan
 
     let(:service) { described_class.new(spam_params: spam_params) }
 
-    subject { service.execute }
+    subject(:verification_result) { service.execute }
 
     context 'when there is no captcha_response' do
       let(:captcha_response) { nil }
 
       it 'returns false' do
-        expect(subject).to be(false)
+        expect(verification_result).to be(false)
       end
     end
 
@@ -34,13 +34,13 @@ RSpec.describe Captcha::CaptchaVerificationService, feature_category: :team_plan
       end
 
       it 'returns false' do
-        expect(service).to receive(:verify_recaptcha).with(response: captcha_response) { true }
+        expect(service).to receive(:verify_recaptcha).with(response: captcha_response).and_return(true)
 
-        expect(subject).to be(true)
+        expect(verification_result).to be(true)
       end
 
       it 'has a request method which returns an object with the ip address #remote_ip' do
-        subject
+        verification_result
 
         request_struct = service.send(:request)
         expect(request_struct).to respond_to(:remote_ip)

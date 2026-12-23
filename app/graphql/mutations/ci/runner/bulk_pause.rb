@@ -6,6 +6,11 @@ module Mutations
       class BulkPause < BaseMutation
         graphql_name 'RunnerBulkPause'
 
+        include BulkRunnerTargets
+
+        authorize_granular_token permissions: :update_runner, per_target: true,
+          boundaries: [{ boundary_type: :project }, { boundary_type: :group }]
+
         RunnerID = ::Types::GlobalIDType[::Ci::Runner]
 
         argument :ids, [RunnerID],
@@ -22,7 +27,7 @@ module Mutations
           description: 'Number of records effectively updated. ' \
             'Only present if operation was performed synchronously.'
 
-        field :updated_runners, # rubocop:disable GraphQL/ExtractType -- Same as bulk_delete
+        field :updated_runners,
           [Types::Ci::RunnerType],
           null: true,
           description: 'Runners after mutation.'
@@ -31,7 +36,8 @@ module Mutations
           response = { updated_count: 0, updated_runners: [], errors: [] }
           ids = runner_attrs[:ids]
           runner_ids = model_ids_of(ids)
-          runners = find_all_runners_by_ids(runner_ids)
+          runners = find_checked_runners_by_ids(runner_ids, ::Ci::Runners::BulkPauseRunnersService::RUNNER_LIMIT)
+
           if runners.any?
             result = ::Ci::Runners::BulkPauseRunnersService
               .new(runners: runners, current_user: current_user, paused: runner_attrs[:paused])
@@ -46,13 +52,6 @@ module Mutations
 
         def model_ids_of(global_ids)
           global_ids.filter_map { |gid| gid.model_id.to_i }
-        end
-
-        def find_all_runners_by_ids(ids)
-          return ::Ci::Runner.none if ids.blank?
-
-          limit = ::Ci::Runners::BulkPauseRunnersService::RUNNER_LIMIT
-          ::Ci::Runner.id_in(ids).limit(limit + 1)
         end
       end
     end

@@ -51,6 +51,9 @@ module ProtectedBranchHelpers
 
     # In CE, the dropdown is closed automatically when an element is selected.
     # Enhanced select is used in EE, therefore we escape to close the dropdown.
-    send_keys :escape if select_input['aria-expanded'] == 'true'
+    return unless select_input['aria-expanded'] == 'true'
+
+    send_keys :escape
+    expect(page).to have_no_css('.dropdown-menu.show')
   end
 end

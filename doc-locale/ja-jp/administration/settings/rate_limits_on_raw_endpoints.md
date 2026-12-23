@@ -1,7 +1,7 @@
 ---
 stage: Production Engineering
 group: Networking and Incident Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: rawエンドポイントのレート制限
 ---
 
@@ -20,7 +20,7 @@ title: rawエンドポイントのレート制限
 
 前提条件: 
 
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 rawエンドポイントへのアクセスを制御する2つのレート制限設定があります:
 

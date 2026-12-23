@@ -162,7 +162,7 @@ export default {
             <code>{{ content }}</code>
           </template>
         </gl-sprintf>
-        {{ ' ' + s__('Webhooks|Signing tokens are more secure.') }}
+        {{ s__('Webhooks|Signing tokens are more secure.') }}
       </template>
       <gl-form-input
         id="webhook-secret-token"

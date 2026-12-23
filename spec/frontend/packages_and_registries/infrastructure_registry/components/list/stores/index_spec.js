@@ -1,9 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import Api from '~/api';
 import { createAlert, VARIANT_SUCCESS } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import {
   DELETE_PACKAGE_SUCCESS_MESSAGE,
   FETCH_PACKAGES_LIST_ERROR_MESSAGE,
@@ -95,22 +95,25 @@ describe('~/packages_and_registries/infrastructure_registry/list/stores', () => 
       expect(store.isLoading).toBe(true);
     });
 
-    it('fetches group packages when isGroupPage is true', async () => {
-      store.$patch({ sorting: { sort: 'asc', orderBy: 'version' }, filter: [] });
-
-      await store.requestPackagesList({ isGroupPage: true, resourceId: 2 });
-
-      expect(Api.groupPackages).toHaveBeenCalledWith(2, {
-        params: {
-          page: 1,
-          per_page: 20,
-          sort: 'asc',
-          order_by: 'version',
-          package_type: 'terraform_module',
-        },
+    describe('when isGroupPage is true', () => {
+      beforeEach(async () => {
+        store.$patch({ sorting: { sort: 'asc', orderBy: 'version' }, filter: [] });
+        await store.requestPackagesList({ isGroupPage: true, resourceId: 2 });
       });
-      expect(store.packages).toBe('baz');
-      expect(store.isLoading).toBe(false);
+
+      it('fetches group packages', () => {
+        expect(Api.groupPackages).toHaveBeenCalledWith(2, {
+          params: {
+            page: 1,
+            per_page: 20,
+            sort: 'asc',
+            order_by: 'version',
+            package_type: 'terraform_module',
+          },
+        });
+        expect(store.packages).toBe('baz');
+        expect(store.isLoading).toBe(false);
+      });
     });
 
     it('fetches project packages with type terraform_module', async () => {
@@ -160,16 +163,20 @@ describe('~/packages_and_registries/infrastructure_registry/list/stores', () => 
       });
     });
 
-    it('omits package_name when the filter is empty', async () => {
-      store.$patch({
-        sorting: { sort: 'asc', orderBy: 'version' },
-        filter: [],
+    describe('when the filter is empty', () => {
+      beforeEach(async () => {
+        store.$patch({
+          sorting: { sort: 'asc', orderBy: 'version' },
+          filter: [],
+        });
+
+        await store.requestPackagesList({ isGroupPage: false, resourceId: 1 });
       });
 
-      await store.requestPackagesList({ isGroupPage: false, resourceId: 1 });
-
-      const [, config] = Api.projectPackages.mock.calls[0];
-      expect(config.params.package_name).toBeUndefined();
+      it('omits package_name', () => {
+        const [, config] = Api.projectPackages.mock.calls[0];
+        expect(config.params.package_name).toBeUndefined();
+      });
     });
   });
 
@@ -247,21 +254,20 @@ describe('~/packages_and_registries/infrastructure_registry/list/stores', () => 
       });
     });
 
-    it.each`
+    describe.each`
       property             | actionPayload
       ${'_links'}          | ${{}}
       ${'delete_api_path'} | ${{ _links: {} }}
-    `(
-      'rejects with MISSING_DELETE_PATH_ERROR and creates an alert when $property is missing',
-      async ({ actionPayload }) => {
+    `('when $property is missing', ({ actionPayload }) => {
+      it('rejects with MISSING_DELETE_PATH_ERROR and creates an alert', async () => {
         await expect(store.requestDeletePackage(actionPayload)).rejects.toThrow(
           MISSING_DELETE_PATH_ERROR,
         );
         expect(createAlert).toHaveBeenCalledWith({ message: DELETE_PACKAGE_ERROR_MESSAGE });
         expect(store.isLoading).toBe(false);
         expect(axiosMock.history.delete).toHaveLength(0);
-      },
-    );
+      });
+    });
   });
 
   describe('getList', () => {

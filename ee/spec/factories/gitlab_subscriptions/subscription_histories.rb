@@ -2,7 +2,13 @@
 
 FactoryBot.define do
   factory :gitlab_subscription_history, class: 'GitlabSubscriptions::SubscriptionHistory' do
+    transient do
+      # Takes a Plan record or a GitlabSubscriptions::SystemDefined::Plan
+      hosted_plan { nil }
+    end
+
     association :namespace, factory: :group_with_plan, plan: :premium_plan
+    hosted_plan_name_uid { hosted_plan&.plan_name_uid_before_type_cast }
 
     after(:build) do |history|
       gitlab_subscription = history.namespace.gitlab_subscription

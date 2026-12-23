@@ -13,7 +13,7 @@ RSpec.describe 'shared/projects/_actions.html.haml', feature_category: :groups_a
     it 'does not render a Restore button' do
       render 'shared/projects/actions', project: project
 
-      expect(rendered).not_to have_content('Restore')
+      expect(rendered).to have_no_content('Restore')
     end
   end
 

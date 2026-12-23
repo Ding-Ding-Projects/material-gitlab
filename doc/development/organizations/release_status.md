@@ -13,7 +13,8 @@ The stage determines who can use a flag and whether it can be disabled.
 | Stage | Audience | Description |
 |-------|----------|-------------|
 | Experimental | Organizations team and selected peers | In flux. Being designed and built. No stability contract. |
-| Beta | GitLab Team Members and opted-in customers | Ready for real world use. No SLA. May change. |
+| Internal | GitLab team members | Used internally by GitLab team members. May change. |
+| Beta | Opted-in customers | Ready for real world use. No SLA. May change. |
 | LA (25%) | Customers, 25% rollout | Trusted as working. Rolled out to 25% of GitLab.com. |
 | LA (50%) | Customers, 50% rollout | Trusted as working. Rolled out to 50% of GitLab.com. |
 | LA (75%) | Customers, 75% rollout | Trusted as working. Rolled out to 75% of GitLab.com. |
@@ -24,6 +25,13 @@ The stage determines who can use a flag and whether it can be disabled.
 
 | Flag | Stage | Description |
 |------|-------|-------------|
-| `create_org_from_group_settings` | Experimental | Create organization from group settings. |
-| `org_admin_area` | Experimental | Organization admin area for organization owners. |
+| `can_create_org_instance_admin_setting` | Experimental | The instance admin setting that allows disabling the ability to create an organization. |
+| `org_reference_in_member_access_granted_emails` | Experimental | Reference to the owning organization in the email sent when a member is granted access to a group or project. |
 | `org_switcher` | Experimental | The organization switcher dropdown component. |
+| `org_creation` | Internal | Create an organization from global pages or public APIs. |
+| `create_linked_org_from_group_settings` | Beta | Create an organization linked to a top-level group in the default organization from the group settings. |
+| `create_org_from_group_settings` | Beta | Create an organization for a top-level group from the group settings. |
+| `org_linked_group` | LA (100%) | Link a top-level group from the default organization so its members become users of the organization. |
+| `org_admin_area` | GA | Organization admin area for organization owners. |
+| `org_pages` | GA | Organization pages that extend `Organizations::ApplicationController`. |
+| `your_work_sidebar_org_menu_item` | GA | Shows `Organizations` menu item in the `Your work` sidebar. |

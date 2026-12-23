@@ -5,16 +5,19 @@ import {
   GlTooltipDirective as GlTooltip,
   GlButton,
 } from '@gitlab/ui';
-import { __ } from '~/locale';
+import { __, s__ } from '~/locale';
 import Alert from '../../extensions/alert';
 import EditorStateObserver from '../editor_state_observer.vue';
-import { ALERT_TYPES, DEFAULT_ALERT_TITLES } from '../../constants/alert_types';
+import { ALERT_TYPES } from '../../constants/alert_types';
 import BubbleMenu from './bubble_menu.vue';
 
-const alertTypes = Object.values(ALERT_TYPES).map((type) => ({
-  text: DEFAULT_ALERT_TITLES[type],
-  value: type,
-}));
+const alertTypes = [
+  { text: s__('ContentEditor|Note'), value: ALERT_TYPES.NOTE },
+  { text: s__('ContentEditor|Tip'), value: ALERT_TYPES.TIP },
+  { text: s__('ContentEditor|Important'), value: ALERT_TYPES.IMPORTANT },
+  { text: s__('ContentEditor|Caution'), value: ALERT_TYPES.CAUTION },
+  { text: s__('ContentEditor|Warning'), value: ALERT_TYPES.WARNING },
+];
 
 export default {
   name: 'AlertBubbleMenu',
@@ -72,7 +75,6 @@ export default {
     },
   },
   i18n: {
-    alertType: __('Alert type:'),
     removeLabel: __('Remove alert'),
   },
   alertTypes,
@@ -88,7 +90,7 @@ export default {
     >
       <gl-button-group class="gl-flex gl-items-center">
         <span class="gl-whitespace-nowrap gl-px-3 gl-py-2 gl-text-subtle">
-          {{ $options.i18n.alertType }}
+          {{ __('Alert type:') }}
         </span>
         <gl-collapsible-listbox
           category="tertiary"

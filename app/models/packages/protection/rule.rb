@@ -21,7 +21,7 @@ module Packages
       }.freeze
 
       enum :package_type, Packages::Package.package_types.slice(
-        :cargo, :conan, :generic, :helm, :maven, :npm, :nuget, :pypi, :terraform_module
+        :cargo, :conan, :generic, :helm, :maven, :npm, :nuget, :pypi, :rubygems, :terraform_module
       )
       enum :minimum_access_level_for_delete, Gitlab::Access.sym_options_with_admin.slice(:owner, :admin),
         prefix: :minimum_access_level_for_delete
@@ -101,11 +101,6 @@ module Packages
       end
 
       scope :for_package_type, ->(package_type) { where(package_type: package_type) }
-
-      def self.for_delete_exists?(access_level:, package_name:, package_type:)
-        for_action_exists?(action: :delete, access_level: access_level, package_name: package_name,
-          package_type: package_type)
-      end
 
       def self.for_action_exists?(action:, access_level:, package_name:, package_type:)
         return false if [access_level, package_name, package_type].any?(&:blank?)

@@ -146,10 +146,14 @@ describe('SyncAllButton component', () => {
       expect(findButtonTooltip().value).toBe('');
     });
 
-    it('dismisses alert when button is clicked again', () => {
-      clickButton();
+    describe('when button is clicked again', () => {
+      beforeEach(() => {
+        clickButton();
+      });
 
-      expect(mockAlertDismiss).toHaveBeenCalledTimes(1);
+      it('dismisses alert', () => {
+        expect(mockAlertDismiss).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });

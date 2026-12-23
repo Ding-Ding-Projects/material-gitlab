@@ -1,11 +1,13 @@
 import Clipboard from 'clipboard';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { __ } from '~/locale';
 import { fixTitle, add, show, hide, once } from '~/tooltips';
 
 const CLIPBOARD_SUCCESS_EVENT = 'clipboard-success';
 const CLIPBOARD_ERROR_EVENT = 'clipboard-error';
 const I18N_ERROR_MESSAGE = __('Copy failed. Please manually copy the value.');
+// How long copy buttons show the result as icon.
+const FEEDBACK_DURATION_MS = 2000;
 
 function showTooltip(target, title) {
   const { originalTitle } = target.dataset;
@@ -120,4 +122,4 @@ export function clickCopyToClipboardButton(btnElement) {
   btnElement.click();
 }
 
-export { CLIPBOARD_SUCCESS_EVENT, CLIPBOARD_ERROR_EVENT, I18N_ERROR_MESSAGE };
+export { CLIPBOARD_SUCCESS_EVENT, CLIPBOARD_ERROR_EVENT, I18N_ERROR_MESSAGE, FEEDBACK_DURATION_MS };

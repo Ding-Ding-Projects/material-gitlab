@@ -18,7 +18,7 @@ endif
 GO_BUILD_GENERIC_LDFLAGS := -X main.Version=$(VERSION_STRING) -X main.BuildTime=$(BUILD_TIME)
 GITALY  := tmp/tests/gitaly/_build/bin/gitaly
 GITALY_PID_FILE := gitaly.pid
-EXE_ALL := gitlab-resize-image gitlab-zip-cat gitlab-zip-metadata gitlab-workhorse
+EXE_ALL := gitlab-exif-strip gitlab-resize-image gitlab-zip-cat gitlab-zip-metadata gitlab-workhorse
 INSTALL := install
 BUILD_TAGS := tracer_static tracer_static_jaeger continuous_profiler_stackdriver
 
@@ -27,7 +27,7 @@ ARCH ?= $(shell uname -m | sed -e 's/x86_64/amd64/' | sed -e 's/aarch64/arm64/')
 
 LABKIT_VALIDATE_VERSION := v2.3.0
 
-GOLANGCI_LINT_VERSION := 2.11.4
+GOLANGCI_LINT_VERSION := 2.16.0
 GOLANGCI_LINT_ARCH ?= ${ARCH}
 GOLANGCI_LINT_FILE := _support/bin/golangci-lint-${GOLANGCI_LINT_VERSION}
 
@@ -53,7 +53,6 @@ endif
 
 export GOBIN := $(TARGET_DIR)/bin
 export PATH := $(GOBIN):$(PATH)
-export GOPROXY ?= https://proxy.golang.org
 export GO111MODULE=on
 
 define message
@@ -65,8 +64,8 @@ endef
 .PHONY:	all
 all:	clean-build $(EXE_ALL)
 
-.PHONY: gitlab-resize-image gitlab-zip-cat gitlab-zip-metadata gitlab-workhorse
-gitlab-resize-image gitlab-zip-cat gitlab-zip-metadata gitlab-workhorse:
+.PHONY: gitlab-exif-strip gitlab-resize-image gitlab-zip-cat gitlab-zip-metadata gitlab-workhorse
+gitlab-exif-strip gitlab-resize-image gitlab-zip-cat gitlab-zip-metadata gitlab-workhorse:
 	$(call message,Building $@)
 	go build -ldflags "$(GO_BUILD_GENERIC_LDFLAGS) -B gobuildid" -tags "$(BUILD_TAGS)" -o $(BUILD_DIR)/$@ $(PKG)/cmd/$@
 
@@ -132,17 +131,7 @@ $(GITALY_PID_FILE): gitaly.toml
 	$(call message, "Starting gitaly")
 	cd ..; GITALY_TESTING_NO_GIT_HOOKS=1 GITALY_PID_FILE=workhorse/$(GITALY_PID_FILE) scripts/gitaly-test-spawn workhorse/gitaly.toml
 
-GITALY_CONFIGURATION_SOURCE_BASE = ../tmp/tests/gitaly/config.toml
-ifeq ($(GITALY_TRANSACTIONS_ENABLED),true)
-	GITALY_CONFIGURATION_SOURCE = ${GITALY_CONFIGURATION_SOURCE_BASE}.transactions
-else
-	GITALY_CONFIGURATION_SOURCE = ${GITALY_CONFIGURATION_SOURCE_BASE}
-endif
-
-# Mark the target phony so the configuration is always refreshed in case the `GITALY_TRANSACTIONS_ENABLED`
-# environment variable has been changed.
-.PHONY: gitaly.toml
-gitaly.toml: ${GITALY_CONFIGURATION_SOURCE}
+gitaly.toml: ../tmp/tests/gitaly/config.toml
 	sed -e 's/^socket_path.*$$/listen_addr = "0.0.0.0:8075"/;s/^\[auth\]$$//;s/^token.*$$//;s/^internal_socket_dir.*$$//' \
 		$< > $@
 
@@ -194,10 +183,16 @@ check-formatting: install-goimports
 # Additionally, megacheck will not return failure exit codes unless explicitly told to via the
 # `-simple.exit-non-zero` `-unused.exit-non-zero` and `-staticcheck.exit-non-zero` flags
 .PHONY: staticcheck
-staticcheck:
+staticcheck: install-staticcheck
 	$(call message,Verify: $@)
-	go install honnef.co/go/tools/cmd/staticcheck@2026.1
 	@ $(GOBIN)/staticcheck ./...
+
+# v0.8.2 is staticcheck 2026.2.2. Pinning the module version rather than the
+# release name lets `go install` resolve it from a module cache without a proxy.
+.PHONY: install-staticcheck
+install-staticcheck:
+	$(call message,$@)
+	go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
 # In addition to fixing imports, goimports also formats your code in the same style as gofmt
 # so it can be used as a replacement.

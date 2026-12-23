@@ -15,7 +15,6 @@ const initLegacyIssuePage = async () => {
 
   const UserCallout = userCalloutModule.default;
 
-  new UserCallout({ className: 'js-epics-sidebar-callout' }); // eslint-disable-line no-new
   new UserCallout({ className: 'js-weight-sidebar-callout' }); // eslint-disable-line no-new
 };
 

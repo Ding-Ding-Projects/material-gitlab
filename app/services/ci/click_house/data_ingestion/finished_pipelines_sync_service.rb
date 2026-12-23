@@ -28,8 +28,11 @@ module Ci
           **PIPELINE_META_FIELD_NAMES.index_with { |n| n }
         }.freeze
 
+        # NULL timestamps are written to the CSV as `0.0`, which the `best_effort` parser
+        # (the server default since ClickHouse 26.5) rejects.
         INSERT_FINISHED_PIPELINES_QUERY = <<~SQL.squish
           INSERT INTO ci_finished_pipelines (#{CSV_MAPPING.keys.join(',')})
+          SETTINGS date_time_input_format = 'basic'
           FORMAT CSV
         SQL
 

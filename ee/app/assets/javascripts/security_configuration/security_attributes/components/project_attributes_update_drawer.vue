@@ -6,7 +6,7 @@ import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { createAlert } from '~/alert';
 import { DRAWER_FLASH_CONTAINER_CLASS } from '../../components/security_attributes/constants';
-import getSecurityCategoriesAndAttributes from '../../graphql/group_security_categories_and_attributes.query.graphql';
+import getProjectSecurityCategoriesAndAttributes from '../../graphql/project_security_categories_and_attributes.query.graphql';
 import ProjectSecurityAttributesUpdateMutation from '../../graphql/project_security_attributes_update.mutation.graphql';
 import ProjectAttributesUpdateForm from './project_attributes_update_form.vue';
 
@@ -28,9 +28,12 @@ export default {
     GlSkeletonLoader,
   },
   mixins: [GlToastMixin],
-  inject: ['groupFullPath'],
   props: {
     projectId: {
+      type: String,
+      required: true,
+    },
+    projectFullPath: {
       type: String,
       required: true,
     },
@@ -43,7 +46,7 @@ export default {
   emits: ['saved'],
   data() {
     return {
-      group: {
+      project: {
         securityCategories: [],
       },
       isDrawerOpen: false,
@@ -51,11 +54,11 @@ export default {
     };
   },
   apollo: {
-    group: {
-      query: getSecurityCategoriesAndAttributes,
+    project: {
+      query: getProjectSecurityCategoriesAndAttributes,
       variables() {
         return {
-          fullPath: this.groupFullPath,
+          fullPath: this.projectFullPath,
         };
       },
     },
@@ -78,10 +81,10 @@ export default {
       return addAttributeIds.length > 0 || removeAttributeIds.length > 0;
     },
     filteredCategories() {
-      if (this.group.securityCategories === null) {
+      if (this.project.securityCategories === null) {
         return [];
       }
-      return this.group.securityCategories.filter(
+      return this.project.securityCategories.filter(
         (category) => category.securityAttributes?.length > 0,
       );
     },
@@ -156,14 +159,14 @@ export default {
     @close="closeDrawer"
   >
     <template #title>
-      <h4 class="gl-my-0 gl-mr-3 gl-text-size-h2">
+      <h2 class="gl-heading-scale-500 gl-my-0 gl-mr-3">
         {{ s__('SecurityAttributes|Edit project security attributes') }}
-      </h4>
+      </h2>
     </template>
 
     <project-attributes-update-form
-      v-if="!$apollo.queries.group.loading"
-      :categories="group.securityCategories"
+      v-if="!$apollo.queries.project.loading"
+      :categories="project.securityCategories"
       :filtered-categories="filteredCategories"
       :selected-attributes="selectedAttributes"
       @update="handleUpdate"

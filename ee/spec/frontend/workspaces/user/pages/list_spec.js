@@ -2,6 +2,8 @@ import { mount, shallowMount } from '@vue/test-utils';
 import VueRouter from 'vue-router';
 import VueApollo from 'vue-apollo';
 import Vue, { nextTick } from 'vue';
+import { cloneDeep } from 'lodash-es';
+import Visibility from 'visibilityjs';
 import { GlAlert, GlButton, GlLink, GlTabs } from '@gitlab/ui';
 import { logError } from '~/lib/logger';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -28,6 +30,11 @@ import {
 } from '../../mock_data';
 
 jest.mock('~/lib/logger');
+jest.mock('visibilityjs', () => ({
+  hidden: jest.fn().mockReturnValue(false),
+  change: jest.fn().mockReturnValue('visibility-change-id'),
+  unbind: jest.fn(),
+}));
 
 Vue.use(VueApollo);
 Vue.use(VueRouter);
@@ -96,11 +103,11 @@ describe('workspaces/user/pages/list.vue', () => {
       await waitForPromises();
     });
 
-    it('renders empty state when no workspaces are available', () => {
+    it('renders empty state', () => {
       expect(wrapper.findComponent(WorkspaceEmptyState).exists()).toBe(true);
     });
 
-    it('renders only one confirm button when empty state is present', () => {
+    it('renders only one confirm button', () => {
       expect(findAllConfirmButtons()).toHaveLength(1);
     });
 
@@ -109,9 +116,14 @@ describe('workspaces/user/pages/list.vue', () => {
     });
   });
 
-  it('shows loading state when workspaces are being fetched', () => {
-    createWrapper();
-    expect(findBaseWorkspacesList().props('loading')).toBe(true);
+  describe('when workspaces are being fetched', () => {
+    beforeEach(() => {
+      createWrapper();
+    });
+
+    it('shows loading state', () => {
+      expect(findBaseWorkspacesList().props('loading')).toBe(true);
+    });
   });
 
   describe('default (with nodes)', () => {
@@ -141,11 +153,200 @@ describe('workspaces/user/pages/list.vue', () => {
       expect(findAlert(wrapper).exists()).toBe(false);
     });
 
-    it('calls trackEvent method when clicked on "New Workspace" button', () => {
-      const { triggerEvent, trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      triggerEvent('[data-testid="list-new-workspace-button"]');
+    describe('when clicked on "New Workspace" button', () => {
+      let trackEventSpy;
 
-      expect(trackEventSpy).toHaveBeenCalledWith('click_new_workspace_button', {});
+      beforeEach(() => {
+        let triggerEvent;
+        ({ triggerEvent, trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        triggerEvent('[data-testid="list-new-workspace-button"]');
+      });
+
+      it('calls trackEvent method', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('click_new_workspace_button', {});
+      });
+    });
+  });
+
+  describe('polling', () => {
+    const buildResult = (states) => {
+      const result = cloneDeep(USER_WORKSPACES_TAB_LIST_QUERY_RESULT);
+      const { activeWorkspaces, terminatedWorkspaces } = result.data.currentUser;
+      activeWorkspaces.nodes = activeWorkspaces.nodes.map((workspace, i) => ({
+        ...workspace,
+        desiredState: states[i][0],
+        actualState: states[i][1],
+      }));
+      terminatedWorkspaces.nodes = terminatedWorkspaces.nodes.map((workspace) => ({
+        ...workspace,
+        desiredState: 'Terminated',
+        actualState: 'Terminated',
+      }));
+      return result;
+    };
+    const CHANGING_RESULT = buildResult([
+      ['Stopped', 'Running'],
+      ['Running', 'Running'],
+    ]);
+    const SETTLED_RESULT = buildResult([
+      ['Stopped', 'Stopped'],
+      ['Running', 'Running'],
+    ]);
+    const advancePollInterval = async () => {
+      jest.advanceTimersByTime(3000);
+      await waitForPromises();
+    };
+    const advanceSettledPollInterval = async () => {
+      jest.advanceTimersByTime(15000);
+      await waitForPromises();
+    };
+    const setPageHidden = async (hidden) => {
+      Visibility.hidden.mockReturnValue(hidden);
+      Visibility.change.mock.calls.at(-1)[0]();
+      await waitForPromises();
+    };
+
+    afterEach(() => {
+      Visibility.hidden.mockReturnValue(false);
+    });
+
+    describe('when a workspace has not reached its desired state', () => {
+      beforeEach(async () => {
+        userWorkspacesTabListQueryHandler.mockResolvedValue(CHANGING_RESULT);
+        createWrapper();
+        await waitForPromises();
+      });
+
+      it('polls the workspaces list', async () => {
+        await advancePollInterval();
+
+        expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(2);
+      });
+
+      describe('when the page is hidden', () => {
+        beforeEach(async () => {
+          await setPageHidden(true);
+        });
+
+        it('stops polling', async () => {
+          await advancePollInterval();
+
+          expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(1);
+        });
+
+        describe('when the page is visible again', () => {
+          beforeEach(async () => {
+            await setPageHidden(false);
+          });
+
+          it('refetches the workspaces list', () => {
+            expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(2);
+          });
+
+          it('resumes polling', async () => {
+            await advancePollInterval();
+
+            expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(3);
+          });
+        });
+      });
+    });
+
+    describe('when every workspace has reached its desired state', () => {
+      beforeEach(async () => {
+        userWorkspacesTabListQueryHandler.mockResolvedValue(SETTLED_RESULT);
+        createWrapper();
+        await waitForPromises();
+      });
+
+      it('does not poll at the changing-state interval', async () => {
+        await advancePollInterval();
+
+        expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(1);
+      });
+
+      it('polls the workspaces list at the settled interval', async () => {
+        await advanceSettledPollInterval();
+
+        expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(2);
+      });
+
+      describe('when the user goes to another page', () => {
+        beforeEach(async () => {
+          findTabs()
+            .at(0)
+            .vm.$emit('on-pagination-input', {
+              tab: 'active',
+              paginationVariables: { after: 'end', first: 10 },
+            });
+          await waitForPromises();
+        });
+
+        it('keeps polling at the settled interval', async () => {
+          jest.advanceTimersByTime(100);
+          await waitForPromises();
+
+          expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(2);
+
+          await advanceSettledPollInterval();
+
+          expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(3);
+        });
+      });
+
+      describe('when the server changes a workspace state', () => {
+        beforeEach(async () => {
+          userWorkspacesTabListQueryHandler.mockResolvedValue(CHANGING_RESULT);
+          await advanceSettledPollInterval();
+        });
+
+        it('switches to the changing-state interval', async () => {
+          await advancePollInterval();
+
+          expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(3);
+        });
+      });
+
+      describe('when the page is hidden', () => {
+        beforeEach(async () => {
+          await setPageHidden(true);
+        });
+
+        it('stops polling', async () => {
+          await advanceSettledPollInterval();
+
+          expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe('when the page becomes visible after being hidden', () => {
+        beforeEach(async () => {
+          await setPageHidden(true);
+          await setPageHidden(false);
+        });
+
+        it('refetches the workspaces list', () => {
+          expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(2);
+        });
+
+        it('resumes polling at the settled interval', async () => {
+          await advanceSettledPollInterval();
+
+          expect(userWorkspacesTabListQueryHandler).toHaveBeenCalledTimes(3);
+        });
+      });
+    });
+
+    describe('when the component is destroyed', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await waitForPromises();
+        wrapper.destroy();
+      });
+
+      it('removes the visibility listener', () => {
+        expect(Visibility.unbind).toHaveBeenCalledWith('visibility-change-id');
+      });
     });
   });
 
@@ -255,12 +456,16 @@ describe('workspaces/user/pages/list.vue', () => {
       );
     });
 
-    it('hides error when alert is dismissed', async () => {
-      findAlert().vm.$emit('dismiss');
+    describe('when alert is dismissed', () => {
+      beforeEach(async () => {
+        findAlert().vm.$emit('dismiss');
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(findAlert().exists()).toBe(false);
+      it('hides error', () => {
+        expect(findAlert().exists()).toBe(false);
+      });
     });
   });
 

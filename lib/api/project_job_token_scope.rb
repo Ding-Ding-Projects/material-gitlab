@@ -21,7 +21,7 @@ module API
         tags %w[projects_job_token_scope]
       end
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
       route_setting :authorization, permissions: :read_job_token_scope, boundary_type: :project
       get ':id/job_token_scope' do
@@ -31,7 +31,9 @@ module API
       end
 
       desc 'Update the CI/CD job token access settings for a project' do
-        detail 'Updates the **Authorized groups and projects** setting (job token scope) of a specified project.'
+        detail 'Updates the **Authorized groups and projects** setting (job token scope) of a specified project. ' \
+          'If the **Enforce job token allowlist** instance setting is enabled, setting `enabled` to `false` ' \
+          'returns `400 Bad Request` with an error message.'
         failure [
           { code: 400, message: 'Bad Request' },
           { code: 401, message: 'Unauthorized' },
@@ -42,12 +44,14 @@ module API
         tags %w[projects_job_token_scope]
       end
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
         requires :enabled,
           type: Boolean,
           as: :ci_inbound_job_token_scope_enabled,
           allow_blank: false,
-          desc: "Indicates CI/CD job tokens generated in other projects have restricted access to this project."
+          desc: "Indicates CI/CD job tokens generated in other projects have restricted access to this project. " \
+            "Set to `false` to allow access from all projects. The **Enforce job token allowlist** instance " \
+            "setting can override this parameter."
       end
 
       route_setting :authorization, permissions: :update_job_token_scope, boundary_type: :project
@@ -70,10 +74,11 @@ module API
           { code: 404, message: 'Not found' }
         ]
         success status: 200, model: Entities::BasicProjectDetails
+        is_array true
         tags %w[projects_job_token_scope]
       end
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_job_token_scope_allowlist, boundary_type: :project
@@ -82,7 +87,7 @@ module API
 
         inbound_projects = ::Ci::JobToken::Scope.new(user_project).inbound_projects
 
-        present paginate(inbound_projects), with: Entities::BasicProjectDetails
+        present paginate(inbound_projects), with: Entities::BasicProjectDetails, topic_reader: current_user
       end
 
       desc 'List all groups in a CI/CD job token allowlist' do
@@ -92,11 +97,12 @@ module API
           { code: 403, message: 'Forbidden' },
           { code: 404, message: 'Not found' }
         ]
-        success status: 200, model: Entities::BasicProjectDetails
+        success status: 200, model: Entities::BasicGroupDetails
+        is_array true
         tags %w[projects_job_token_scope]
       end
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
         use :pagination
       end
       route_setting :authorization, permissions: :read_job_token_scope_allowlist, boundary_type: :project
@@ -117,19 +123,19 @@ module API
           { code: 404, message: 'Not found' },
           { code: 422, message: 'Unprocessable entity' }
         ]
-        success status: 201, model: Entities::BasicProjectDetails
+        success status: 201, model: Entities::ProjectScopeLink
         tags %w[projects_job_token_scope]
       end
       params do
         requires :id,
           allow_blank: false,
-          desc: 'ID of user project',
+          desc: 'ID of the project.',
           documentation: { example: 1 },
           type: Integer
 
         requires :target_project_id,
           allow_blank: false,
-          desc: 'ID of target project',
+          desc: 'ID of the project to add to the CI/CD job token inbound allowlist.',
           documentation: { example: 2 },
           type: Integer
       end
@@ -159,19 +165,19 @@ module API
           { code: 404, message: 'Not found' },
           { code: 422, message: 'Unprocessable entity' }
         ]
-        success status: 201, model: Entities::BasicGroupDetails
+        success status: 201, model: Entities::GroupScopeLink
         tags %w[projects_job_token_scope]
       end
       params do
         requires :id,
           allow_blank: false,
-          desc: 'ID of user project',
+          desc: 'ID of the project.',
           documentation: { example: 1 },
           type: Integer
 
         requires :target_group_id,
           allow_blank: false,
-          desc: 'ID of target group',
+          desc: 'ID of the group to add to the CI/CD job token groups allowlist.',
           documentation: { example: 2 },
           type: Integer
       end
@@ -206,13 +212,13 @@ module API
       params do
         requires :id,
           allow_blank: false,
-          desc: 'ID of user project',
+          desc: 'ID of the project.',
           documentation: { example: 1 },
           type: Integer
 
         requires :target_group_id,
           allow_blank: false,
-          desc: 'ID of the group to be removed from the allowlist',
+          desc: 'ID of the group to remove from the CI/CD job token groups allowlist.',
           documentation: { example: 2 },
           type: Integer
       end
@@ -249,13 +255,13 @@ module API
       params do
         requires :id,
           allow_blank: false,
-          desc: 'ID of user project',
+          desc: 'ID of the project.',
           documentation: { example: 1 },
           type: Integer
 
         requires :target_project_id,
           allow_blank: false,
-          desc: 'ID of the project to be removed from the allowlist',
+          desc: 'ID of the project to remove from the CI/CD job token inbound allowlist.',
           documentation: { example: 2 },
           type: Integer
       end

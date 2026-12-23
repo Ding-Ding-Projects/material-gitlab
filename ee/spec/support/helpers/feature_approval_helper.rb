@@ -4,9 +4,7 @@ module FeatureApprovalHelper
   def open_modal(text: 'Edit', expand: true)
     page.execute_script "document.querySelector('#{config_selector}').scrollIntoView()"
 
-    if expand
-      click_button 'Approval rules'
-    end
+    click_button 'Approval rules' if expand
 
     within(config_selector) do
       click_on(text)

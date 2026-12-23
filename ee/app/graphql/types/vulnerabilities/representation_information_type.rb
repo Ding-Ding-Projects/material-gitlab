@@ -6,7 +6,8 @@ module Types
       graphql_name 'VulnerabilityRepresentationInformation'
       description 'Represents vulnerability information'
 
-      authorize :read_vulnerability_representation_information
+      authorize :read_vulnerability
+      authorize_granular_token parent_authorizes: :read_vulnerability
 
       field :resolved_in_commit_sha, GraphQL::Types::String, null: true,
         description: 'SHA of the commit where the vulnerability was resolved.'

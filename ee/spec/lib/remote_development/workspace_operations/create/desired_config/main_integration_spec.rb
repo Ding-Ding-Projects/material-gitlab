@@ -55,10 +55,8 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Create::DesiredConfig::Ma
       default_runtime_class: "standard",
       default_resources_per_workspace_container:
         { requests: { cpu: "0.5", memory: "512Mi" }, limits: { cpu: "1", memory: "1Gi" } },
-      # NOTE: This input version of max_resources_per_workspace is deeply UNSORTED, to verify the legacy behavior
-      # that the "workspaces.gitlab.com/max-resources-per-workspace-sha256" annotation should be calculated
-      # from the OpenSSL::Digest::SHA256.hexdigest of the #to_s of the SHALLOW sorted version of the hash. In other
-      # words, the hash is calculated with limits and requests in alphabetical order, but not memory and cpu.
+      # NOTE: This input is deeply UNSORTED to verify that the "max-resources-per-workspace-sha256" annotation
+      # is the SHA256 of the deep-sorted hash serialized with Gitlab::Json.dump, so key order does not matter.
       max_resources_per_workspace: { requests: { memory: "1Gi", cpu: "1" }, limits: { memory: "4Gi", cpu: "2" } },
       annotations: { environment: "production", team: "engineering" },
       labels: { app: "workspace", tier: "development" },

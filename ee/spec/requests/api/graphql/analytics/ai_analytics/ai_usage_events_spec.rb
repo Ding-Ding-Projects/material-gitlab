@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe '(Group|Project).aiUsageData.all', feature_category: :code_suggestions do
   include GraphqlHelpers
+  using RSpec::Parameterized::TableSyntax
 
   let_it_be(:group) { create(:group, name: 'my-group') }
   let_it_be(:subgroup) { create(:group, parent: group, name: 'my-subgroup') }
@@ -181,6 +182,104 @@ RSpec.describe '(Group|Project).aiUsageData.all', feature_category: :code_sugges
     end
 
     it_behaves_like 'ai usage events endpoint tests'
+
+    describe 'sorting and pagination' do
+      let_it_be(:paged_group) { create(:group) }
+      let_it_be(:paged_project) { create(:project, group: paged_group) }
+      let_it_be(:tied_timestamp) { 2.days.ago.change(usec: 0) }
+
+      # Created newest first, so the id order is the reverse of the timestamp order.
+      let_it_be(:paged_events) do
+        [
+          [1.hour.ago, :code_suggestion_shown_in_ide],
+          [1.day.ago, :code_suggestion_shown_in_ide],
+          [tied_timestamp, :code_suggestion_shown_in_ide],
+          [tied_timestamp, :code_suggestion_accepted_in_ide],
+          [3.days.ago, :code_suggestion_shown_in_ide]
+        ].map do |timestamp, event|
+          create(:ai_usage_event, event: event, user: user_1, timestamp: timestamp,
+            namespace: paged_project.reload.project_namespace)
+        end
+      end
+
+      let(:first_param) { 3 }
+      let(:all_records) { paged_events.values_at(0, 1, 3, 2, 4).map { |event| event_identifier(event) } }
+
+      before_all do
+        paged_group.add_reporter(current_user)
+      end
+
+      def pagination_results_data(nodes)
+        extract_event_identifiers(nodes)
+      end
+
+      where(:parent_type, :parent) do
+        :group   | ref(:paged_group)
+        :project | ref(:paged_project)
+      end
+
+      with_them do
+        let(:data_path) { [parent_type, :ai_usage_data, :all] }
+
+        def pagination_query(params)
+          graphql_query_for(parent_type, { full_path: parent.full_path },
+            query_graphql_field(:aiUsageData, {},
+              query_nodes(:all, 'timestamp event user { id }', args: params, include_pagination_info: true)))
+        end
+
+        it_behaves_like 'sorted paginated query', is_reversible: true do
+          include_context 'no sort argument'
+        end
+      end
+    end
+
+    describe 'granular token authorization' do
+      let(:user) { current_user }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:ai_usage_data_fields) do
+        query_graphql_field(:aiUsageData, {}, query_graphql_field(:all, filter_params, 'nodes { event timestamp }'))
+      end
+
+      before_all do
+        group.add_reporter(current_user)
+      end
+
+      context 'for group' do
+        let(:query) { graphql_query_for(:group, { fullPath: group.full_path }, ai_usage_data_fields) }
+        let(:boundary_object) { group }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL',
+          [:read_enterprise_ai_analytics, :read_group]
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_enterprise_ai_analytics, :read_group] do
+          let(:skipped_data_path) { %i[group ai_usage_data all nodes event] }
+        end
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+          let(:parent_data_path) { %i[group] }
+          let(:field_data_path) { %i[group ai_usage_data] }
+        end
+      end
+
+      context 'for project' do
+        let(:query) { graphql_query_for(:project, { fullPath: subgroup_project.full_path }, ai_usage_data_fields) }
+        let(:boundary_object) { subgroup_project }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL',
+          [:read_enterprise_ai_analytics, :read_project]
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_enterprise_ai_analytics, :read_project] do
+          let(:skipped_data_path) { %i[project ai_usage_data all nodes event] }
+        end
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+          let(:parent_data_path) { %i[project] }
+          let(:field_data_path) { %i[project ai_usage_data] }
+        end
+      end
+    end
   end
 
   context 'when using ClickHouse data source', :click_house do
@@ -211,24 +310,25 @@ RSpec.describe '(Group|Project).aiUsageData.all', feature_category: :code_sugges
       before do
         allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
 
-        # Create duplicate entries with the same grouping key (user_id, namespace_path, event, timestamp)
+        # Create duplicate entries with the same grouping key
+        # (user_id, traversal_path, event, timestamp)
         # to test that deduplication via GROUP BY works correctly
         clickhouse_fixture(:ai_usage_events, [
           {
             user_id: user_1.id,
-            namespace_path: group_project.project_namespace.traversal_path(with_organization: false),
+            traversal_path: group_project.project_namespace.traversal_path(with_organization: true),
             event: ::Ai::UsageEvent.events[:code_suggestion_shown_in_ide],
             timestamp: duplicate_event.timestamp.utc.strftime('%Y-%m-%d %H:%M:%S.%6N')
           },
           {
             user_id: user_1.id,
-            namespace_path: group_project.project_namespace.traversal_path(with_organization: false),
+            traversal_path: group_project.project_namespace.traversal_path(with_organization: true),
             event: ::Ai::UsageEvent.events[:code_suggestion_shown_in_ide],
             timestamp: duplicate_event.timestamp.utc.strftime('%Y-%m-%d %H:%M:%S.%6N')
           },
           {
             user_id: user_1.id,
-            namespace_path: group_project.project_namespace.traversal_path(with_organization: false),
+            traversal_path: group_project.project_namespace.traversal_path(with_organization: true),
             event: ::Ai::UsageEvent.events[:code_suggestion_shown_in_ide],
             timestamp: duplicate_event.timestamp.utc.strftime('%Y-%m-%d %H:%M:%S.%6N')
           }

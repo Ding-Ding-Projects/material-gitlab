@@ -25,14 +25,14 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
     it 'sends an audit event' do
       expect(::Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(audit_context)).once
 
-      subject.execute(link)
+      service.execute(link)
     end
 
     context 'when destroyed by an automated process (no current_user)' do
       subject(:service) { described_class.new(shared_group, nil) }
 
       it 'creates an audit event with a system author' do
-        subject.execute(link, skip_authorization: true)
+        service.execute(link, skip_authorization: true)
 
         event = AuditEventReader.last
         expect(AuditEventReader.count).to eq(1)
@@ -42,7 +42,7 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
     end
 
     context 'for refresh user addon assignments' do
-      let(:sub_group_shared) { create(:group, :private, parent: shared_group) }
+      let_it_be_with_reload(:sub_group_shared) { create(:group, :private, parent: shared_group) }
       let!(:link) { create(:group_group_link, shared_group: sub_group_shared, shared_with_group: group) }
       let(:worker) { GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker }
 
@@ -54,7 +54,7 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
         it 'does not enqueue RefreshUserAssignmentsWorker' do
           expect(worker).not_to receive(:perform_async)
 
-          subject.execute(link)
+          service.execute(link)
         end
       end
 
@@ -62,7 +62,7 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
         it 'enqueues RefreshUserAssignmentsWorker with correct arguments' do
           expect(worker).to receive(:perform_async).with(sub_group_shared.root_ancestor.id)
 
-          subject.execute(link)
+          service.execute(link)
         end
       end
     end
@@ -107,7 +107,7 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
         hash_including({ name: 'group_share_with_group_link_removed' })
       ).exactly(links.size).times
 
-      subject.execute(links)
+      service.execute(links)
     end
 
     context 'with add-on seat assignments' do
@@ -118,7 +118,7 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
               expect(arg).to eq(shared_group.id).or eq(another_shared_group.id)
             end
 
-          subject.execute(links)
+          service.execute(links)
         end
       end
 
@@ -126,7 +126,7 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
         it 'does not enqueue RefreshUserAssignmentsWorker' do
           expect(GitlabSubscriptions::AddOnPurchases::RefreshUserAssignmentsWorker).not_to receive(:perform_async)
 
-          subject.execute(links)
+          service.execute(links)
         end
       end
     end

@@ -10,6 +10,7 @@ module Ai
           NAME_VERSION_REGEX = /^(?<name>[^\s=]+)(?:\s=\s"(?<version>[^"]+)")?/
           LONG_FORM_NAME_VERSION_REGEX = /^(?<name>[^\s=]+).*?\sversion\s=\s"(?<version>[^"]+)"/
           COMMENT_ONLY_REGEX = /^#/
+          LIB_REGEX = Regexp.union(LONG_FORM_NAME_VERSION_REGEX, NAME_VERSION_REGEX)
 
           def self.file_name_glob
             'pyproject.toml'
@@ -41,7 +42,7 @@ module Ai
             # nodes at unknown depths, which could be more costly than parsing line-by-line.
             in_deps_section = false
 
-            content.each_line.filter_map do |line|
+            libs = content.each_line.lazy.filter_map do |line|
               line.strip!
               next if line.blank? || COMMENT_ONLY_REGEX.match?(line)
 
@@ -52,10 +53,12 @@ module Ai
 
               parse_lib(line) if in_deps_section
             end
+
+            libs.first(::Projects::XrayReport::MAX_LIBS)
           end
 
           def parse_lib(line)
-            match = Regexp.union(LONG_FORM_NAME_VERSION_REGEX, NAME_VERSION_REGEX).match(line)
+            match = LIB_REGEX.match(line)
 
             Lib.new(name: match[:name], version: match[:version]) if match
           end

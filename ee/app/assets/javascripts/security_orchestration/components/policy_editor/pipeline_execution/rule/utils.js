@@ -22,17 +22,6 @@ export const updateScheduleCadence = ({ schedule, cadence }) => {
 };
 
 /**
- * Generate options for monthly day selection
- * @returns {Array} Array of day options
- */
-export const getMonthlyDayOptions = () => {
-  return Array.from({ length: 31 }, (_, i) => {
-    const day = i + 1;
-    return { value: day, text: day };
-  });
-};
-
-/**
  * Validates a cadence value to ensure it's one of the supported options
  * @param {string} cadence
  * @returns {Boolean}

@@ -22,7 +22,7 @@ module WorkItems
 
           iteration = IterationsFinder.new(current_user, iteration_finder_params).execute.first
 
-          return unless iteration && current_user.can?(:read_iteration, iteration)
+          return unless iteration && Ability.allowed?(current_user, :read_iteration, iteration)
 
           iteration
         end

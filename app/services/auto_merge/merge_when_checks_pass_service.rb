@@ -16,7 +16,10 @@ module AutoMerge
     def process(merge_request)
       logger.info("Processing Automerge - MWCP")
 
-      return unless merge_request.mergeable?(use_cache: false)
+      # Neither state can merge on this run: the conflict check fails at the end of the suite,
+      # and a queued MergeWorker means a second one would only overwrite its merge_jid.
+      return if merge_request.cannot_be_merged? || merge_request.merge_ongoing?
+      return unless merge_request.mergeable?(use_cache: false, check_order: :likely_to_fail_first)
 
       logger.info("Merge request mergeable - MWCP")
 
@@ -32,9 +35,17 @@ module AutoMerge
 
     override :abort
     def abort(merge_request, reason)
-      super do
-        SystemNoteService.abort_auto_merge(merge_request, project, current_user, reason)
+      note = nil
+
+      response = super do
+        note = SystemNoteService.abort_auto_merge(
+          merge_request, project, current_user, reason, action: params[:note_action]
+        )
       end
+
+      return response unless response[:status] == :success
+
+      response.merge(payload: { note: note })
     end
 
     # availability_details are responsible for validating whether the service is available_for a merge request and sets
@@ -62,13 +73,6 @@ module AutoMerge
         current_user,
         merge_request.merge_params.symbolize_keys[:sha]
       )
-    end
-
-    def notify(merge_request)
-      return unless merge_request.saved_change_to_auto_merge_enabled?
-
-      notification_service.async.merge_when_pipeline_succeeds(merge_request,
-        current_user)
     end
   end
 end

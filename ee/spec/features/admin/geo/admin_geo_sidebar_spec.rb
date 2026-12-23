@@ -20,7 +20,6 @@ RSpec.describe 'admin Geo Sidebar', :js, :geo, feature_category: :geo_replicatio
   shared_examples 'active sidebar link' do |link_name|
     before do
       visit path
-      wait_for_requests
     end
 
     it 'has active class' do

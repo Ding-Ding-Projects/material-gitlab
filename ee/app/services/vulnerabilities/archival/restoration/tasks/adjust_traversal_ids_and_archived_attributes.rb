@@ -67,7 +67,7 @@ module Vulnerabilities
               [
                 backup.original_record_identifier,
                 serialize_traversal_ids(project.namespace.traversal_ids),
-                project.archived
+                project.self_or_ancestors_archived?
               ]
             end
           end
@@ -77,7 +77,8 @@ module Vulnerabilities
           end
 
           def projects
-            Project.id_in(project_ids).with_namespace
+            relation = Project.id_in(project_ids).with_namespace
+            Namespaces::Preloaders::ProjectArchivedAncestorsPreloader.new(relation).execute
           end
 
           def project_ids
@@ -89,11 +90,7 @@ module Vulnerabilities
           end
 
           def array_type_caster
-            @array_type_caster ||= connection.lookup_cast_type_from_column(traversal_ids_column)
-          end
-
-          def traversal_ids_column
-            Vulnerabilities::Read.columns_hash['traversal_ids']
+            @array_type_caster ||= Vulnerabilities::Read.type_for_attribute('traversal_ids')
           end
 
           # In this service class, we are naively trying to set the up-to-date values for `traversal_ids` and
@@ -144,12 +141,12 @@ module Vulnerabilities
             projects_after_update.select do |project_after_update|
               project_before_update = indexed_projects[project_after_update.id]
 
-              project_before_update.archived != project_after_update.archived
+              project_before_update.self_or_ancestors_archived? != project_after_update.self_or_ancestors_archived?
             end
           end
 
           def projects_after_update
-            @projects_after_update ||= projects.to_a
+            @projects_after_update ||= projects
           end
         end
       end

@@ -154,4 +154,73 @@ describe('transformLicense', () => {
       supportingText: '',
     });
   });
+
+  describe('when the classification has a fallback reason', () => {
+    const reason = 'license_types_unknown_fallback';
+
+    it('adds a supportingText note for an allowed classification', () => {
+      const license = createLicense({
+        classification: { approval_status: 'allowed', reason },
+      });
+
+      expect(transformLicense(license, fullReportPath)).toMatchObject({
+        status: license.classification.approval_status,
+        supportingText:
+          'Classified as unknown under a license_types policy, and allowed under that name.',
+        actions: [{ text: 'Used by 1 package', href: fullReportPath }],
+      });
+    });
+
+    it('combines the note with the dependency list for a denied classification', () => {
+      const license = createLicense({
+        dependencies: [{ name: 'some-gpl-package' }],
+        classification: { approval_status: 'denied', reason },
+      });
+
+      expect(transformLicense(license, fullReportPath)).toMatchObject({
+        status: license.classification.approval_status,
+        supportingText:
+          'Classified as unknown under a license_types policy, and denied under that name. Used by some-gpl-package.',
+      });
+    });
+
+    it('omits the dependency list for a denied classification with no dependencies', () => {
+      const license = createLicense({
+        dependencies: [],
+        classification: { approval_status: 'denied', reason },
+      });
+
+      expect(transformLicense(license, fullReportPath)).toMatchObject({
+        status: license.classification.approval_status,
+        supportingText:
+          'Classified as unknown under a license_types policy, and denied under that name.',
+      });
+    });
+
+    it('omits the note for an unclassified classification', () => {
+      const license = createLicense({
+        classification: { approval_status: 'unclassified', reason },
+      });
+
+      expect(transformLicense(license, fullReportPath)).toMatchObject({
+        status: license.classification.approval_status,
+        supportingText: undefined,
+        actions: [{ text: 'Used by 1 package', href: fullReportPath }],
+      });
+    });
+  });
+
+  describe('when there is no fallback reason', () => {
+    let license;
+
+    beforeEach(() => {
+      license = createLicense({
+        classification: { approval_status: 'allowed' },
+      });
+    });
+
+    it('does not add a supportingText note', () => {
+      expect(transformLicense(license, fullReportPath).supportingText).toBeUndefined();
+    });
+  });
 });

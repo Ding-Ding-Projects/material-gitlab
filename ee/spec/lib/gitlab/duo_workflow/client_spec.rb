@@ -40,6 +40,124 @@ RSpec.describe Gitlab::DuoWorkflow::Client, feature_category: :duo_agent_platfor
         expect(url).to eq(cloud_connector_url)
       end
     end
+
+    context 'with an offline cloud license' do
+      before do
+        license = build_stubbed(:license)
+        allow(license).to receive(:offline_cloud_license?).and_return(true)
+        allow(License).to receive(:current).and_return(license)
+      end
+
+      context 'when feature setting is nil' do
+        let(:feature_setting) { nil }
+
+        it 'returns no URL' do
+          expect(url).to be_nil
+        end
+
+        it 'does not resolve the cloud connector URL' do
+          url
+
+          expect(described_class).not_to have_received(:cloud_connected_url)
+        end
+
+        context 'when the configuration file sets a service' do
+          before do
+            stub_config(duo_workflow: { service_url: 'configured-service:50052' })
+          end
+
+          it 'returns the cloud connector URL' do
+            expect(url).to eq(cloud_connector_url)
+          end
+        end
+      end
+
+      context 'when feature setting is vendored' do
+        let_it_be(:feature_setting) { create(:ai_feature_setting, :duo_agent_platform, provider: :vendored) }
+
+        it 'returns no URL' do
+          expect(url).to be_nil
+        end
+      end
+
+      context 'when feature setting is disabled' do
+        let(:feature_setting) { build_stubbed(:ai_feature_setting, :duo_agent_platform, provider: :disabled) }
+
+        it 'reports the service as unavailable' do
+          expect(described_class.service_unavailable_for?(feature_setting)).to be(true)
+        end
+      end
+
+      context 'when feature setting is self-hosted' do
+        let_it_be(:model) { create(:ai_self_hosted_model, model: :claude_3, identifier: 'claude-3-7-sonnet-20250219') }
+        let_it_be(:feature_setting) { create(:ai_feature_setting, :duo_agent_platform, self_hosted_model: model) }
+
+        it 'returns the self-hosted URL' do
+          expect(url).to eq(self_hosted_url)
+        end
+      end
+    end
+  end
+
+  describe '.service_unavailable_for?' do
+    context 'when feature setting is disabled without an offline cloud license' do
+      let(:feature_setting) { build_stubbed(:ai_feature_setting, :duo_agent_platform, provider: :disabled) }
+
+      before do
+        license = build_stubbed(:license)
+        allow(license).to receive(:offline_cloud_license?).and_return(false)
+        allow(License).to receive(:current).and_return(license)
+      end
+
+      it 'reports the service as unavailable' do
+        expect(described_class.service_unavailable_for?(feature_setting)).to be(true)
+      end
+
+      it 'returns no URL' do
+        expect(described_class.url_for(feature_setting: feature_setting, user: user)).to be_nil
+      end
+    end
+
+    context 'when there is no license' do
+      let(:feature_setting) { nil }
+
+      before do
+        allow(License).to receive(:current).and_return(nil)
+      end
+
+      it 'reports the service as available' do
+        expect(described_class.service_unavailable_for?(feature_setting)).to be(false)
+      end
+    end
+  end
+
+  describe '.cloud_service_unavailable_message' do
+    it 'names the feature by its title' do
+      expect(described_class.cloud_service_unavailable_message(:duo_developer)).to include('"Duo Developer"')
+    end
+
+    it 'falls back to the feature name when it has no title' do
+      expect(described_class.cloud_service_unavailable_message(:unknown_feature)).to include('"unknown_feature"')
+    end
+
+    it 'says the feature is not set up when the feature setting is not disabled', :aggregate_failures do
+      feature_setting = build_stubbed(:ai_feature_setting, :duo_agent_platform, provider: :vendored)
+      message = described_class.cloud_service_unavailable_message(:duo_developer, feature_setting)
+
+      expect(message).to include('The "Duo Developer" feature is not set up for the instance')
+      expect(message).to include('To set up this feature, contact your GitLab administrator.')
+    end
+
+    context 'when the feature setting is disabled' do
+      let(:feature_setting) { build_stubbed(:ai_feature_setting, :duo_agent_platform, provider: :disabled) }
+
+      it 'says the feature is not turned on', :aggregate_failures do
+        message = described_class.cloud_service_unavailable_message(:duo_developer, feature_setting)
+
+        expect(message).to include('The "Duo Developer" feature is not turned on for the instance')
+        expect(message).to include('To turn on this feature, contact your GitLab administrator.')
+      end
+    end
   end
 
   describe '.url' do
@@ -184,7 +302,9 @@ RSpec.describe Gitlab::DuoWorkflow::Client, feature_category: :duo_agent_platfor
         'x-gitlab-enabled-feature-flags' => '',
         'x-gitlab-feature-enablement-type' => '',
         'x-gitlab-subject-type' => 'human',
-        'x-gitlab-unit-primitive' => 'duo_workflow_execute_workflow'
+        'x-gitlab-billing-subject-id' => user.id.to_s,
+        'x-gitlab-billing-subject-global-user-id' => Gitlab::GlobalAnonymousId.user_id(user),
+        'x-gitlab-unit-primitive' => 'duo_agent_platform'
       }
 
       expect(described_class.cloud_connector_headers(user: user)).to eq(expected_headers)
@@ -205,7 +325,9 @@ RSpec.describe Gitlab::DuoWorkflow::Client, feature_category: :duo_agent_platfor
           user,
           feature_setting: duo_agent_platform_feature_setting,
           root_namespace_id: nil,
-          extra_claims: { tool_access_policies: '{}' }
+          enablement_type: 'self_hosted_usage_billing',
+          extra_claims: { tool_access_policies: '{}', binds_workflow: true, gitlab_paid_credit_models_allowed: true },
+          subject: user
         ).and_return(token)
 
         described_class.cloud_connector_headers(user: user, feature_setting: duo_agent_platform_feature_setting)
@@ -220,24 +342,218 @@ RSpec.describe Gitlab::DuoWorkflow::Client, feature_category: :duo_agent_platfor
           user,
           feature_setting: nil,
           root_namespace_id: nil,
-          extra_claims: { tool_access_policies: tools.to_json }
+          enablement_type: '',
+          extra_claims: { tool_access_policies: tools.to_json, binds_workflow: true,
+                          gitlab_paid_credit_models_allowed: true },
+          subject: user
         ).and_return(token)
 
         described_class.cloud_connector_headers(user: user, tool_access_policies: tools)
+      end
+
+      it 'threads an approval_mode through to AiGateway.cloud_connector_token' do
+        policies = { allow: [], ask: [], deny: [], approval_mode: 'dont_ask' }
+        expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
+          :duo_agent_platform,
+          user,
+          feature_setting: nil,
+          root_namespace_id: nil,
+          enablement_type: '',
+          extra_claims: { tool_access_policies: policies.to_json, binds_workflow: true,
+                          gitlab_paid_credit_models_allowed: true },
+          subject: user
+        ).and_return(token)
+
+        described_class.cloud_connector_headers(user: user, tool_access_policies: policies)
+      end
+    end
+
+    context 'when a workflow_id is provided' do
+      it 'signs it alongside the tool policies' do
+        expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
+          :duo_agent_platform,
+          user,
+          feature_setting: nil,
+          root_namespace_id: nil,
+          enablement_type: '',
+          extra_claims: { tool_access_policies: '{}', binds_workflow: true, workflow_id: '42',
+                          gitlab_paid_credit_models_allowed: true },
+          subject: user
+        ).and_return(token)
+
+        described_class.cloud_connector_headers(user: user, workflow_id: 42)
+      end
+    end
+
+    context 'when a flow_config_id is provided' do
+      it 'signs it alongside the tool policies' do
+        expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
+          :duo_agent_platform,
+          user,
+          feature_setting: nil,
+          root_namespace_id: nil,
+          enablement_type: '',
+          extra_claims: {
+            tool_access_policies: '{}', binds_workflow: true, workflow_id: '42', flow_config_id: 'bl_security',
+            gitlab_paid_credit_models_allowed: true
+          },
+          subject: user
+        ).and_return(token)
+
+        described_class.cloud_connector_headers(user: user, workflow_id: 42, flow_config_id: 'bl_security')
+      end
+    end
+
+    context 'when the flow_config_id is an empty string' do
+      it 'does not sign it' do
+        expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
+          :duo_agent_platform,
+          user,
+          feature_setting: nil,
+          root_namespace_id: nil,
+          enablement_type: '',
+          extra_claims: { tool_access_policies: '{}', binds_workflow: true, workflow_id: '42',
+                          gitlab_paid_credit_models_allowed: true },
+          subject: user
+        ).and_return(token)
+
+        described_class.cloud_connector_headers(user: user, workflow_id: 42, flow_config_id: '')
+      end
+    end
+
+    context 'when the flow version and schema version are provided' do
+      it 'signs them with the flow config id' do
+        expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
+          :duo_agent_platform,
+          user,
+          hash_including(
+            extra_claims: hash_including(
+              flow_config_id: 'developer', flow_version: '^3.0.0', flow_config_schema_version: 'v1'
+            )
+          )
+        ).and_return(token)
+
+        described_class.cloud_connector_headers(
+          user: user, workflow_id: 42, flow_config_id: 'developer', flow_version: '^3.0.0',
+          flow_config_schema_version: 'v1'
+        )
+      end
+
+      it 'does not sign blank values' do
+        expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
+          :duo_agent_platform,
+          user,
+          hash_including(
+            extra_claims: hash_excluding(:flow_version, :flow_config_schema_version)
+          )
+        ).and_return(token)
+
+        described_class.cloud_connector_headers(
+          user: user, workflow_id: 42, flow_config_id: 'developer', flow_version: '', flow_config_schema_version: nil
+        )
+      end
+    end
+
+    context 'when a flow_config_id is provided with a feature setting' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:provider) { %i[vendored self_hosted] }
+
+      with_them do
+        let(:feature_setting) { create(:ai_feature_setting, :duo_agent_platform, provider: provider) }
+
+        it 'signs it' do
+          expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
+            :duo_agent_platform,
+            user,
+            hash_including(
+              feature_setting: feature_setting,
+              extra_claims: hash_including(workflow_id: '42', flow_config_id: 'bl_security')
+            )
+          ).and_return(token)
+
+          described_class.cloud_connector_headers(
+            user: user, feature_setting: feature_setting, workflow_id: 42, flow_config_id: 'bl_security'
+          )
+        end
+      end
+    end
+
+    context 'when a flow_config_digest is provided' do
+      it 'signs it alongside the tool policies' do
+        expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
+          :duo_agent_platform,
+          user,
+          feature_setting: nil,
+          root_namespace_id: nil,
+          enablement_type: '',
+          extra_claims: {
+            tool_access_policies: '{}', binds_workflow: true, workflow_id: '42', flow_config_digest: 'abc123',
+            gitlab_paid_credit_models_allowed: true
+          },
+          subject: user
+        ).and_return(token)
+
+        described_class.cloud_connector_headers(user: user, workflow_id: 42, flow_config_digest: 'abc123')
+      end
+    end
+
+    context 'when the user has an enablement type' do
+      let(:auth_response) do
+        instance_double(Ai::UserAuthorizable::Response, namespace_ids: [], enablement_type: 'duo_pro')
+      end
+
+      it 'signs the same value it puts in the header', :aggregate_failures do
+        allow(user).to receive(:allowed_to_use)
+          .with(:duo_workflow, unit_primitive_name: :duo_agent_platform, feature_setting: nil, root_namespace: nil)
+          .and_return(auth_response)
+
+        expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
+          :duo_agent_platform,
+          user,
+          feature_setting: nil,
+          root_namespace_id: nil,
+          enablement_type: 'duo_pro',
+          extra_claims: { tool_access_policies: '{}', binds_workflow: true, gitlab_paid_credit_models_allowed: true },
+          subject: user
+        ).and_return(token)
+
+        headers = described_class.cloud_connector_headers(user: user)
+
+        expect(headers['x-gitlab-feature-enablement-type']).to eq('duo_pro')
+      end
+    end
+
+    context 'when a governing namespace is provided' do
+      let_it_be(:governing_group) { create(:group) }
+
+      let(:auth_response) do
+        instance_double(Ai::UserAuthorizable::Response, namespace_ids: [], enablement_type: 'dap_group_membership')
+      end
+
+      it 'checks access against the governing namespace' do
+        expect(user).to receive(:allowed_to_use)
+          .with(:duo_workflow, unit_primitive_name: :duo_agent_platform, feature_setting: nil,
+            root_namespace: governing_group)
+          .and_return(auth_response)
+
+        described_class.cloud_connector_headers(user: user, governing_namespace_id: governing_group.id)
       end
     end
 
     context 'when a subject is provided' do
       let_it_be(:service_account) { create(:user, :service_account) }
 
-      it 'derives x-gitlab-subject-type from the subject while keeping the token keyed to the user',
-        :aggregate_failures do
+      it 'derives x-gitlab-subject-type from the subject and passes it to the token while keeping the token keyed ' \
+        'to the user', :aggregate_failures do
         expect(Gitlab::AiGateway).to receive(:cloud_connector_token).with(
           :duo_agent_platform,
           user,
           feature_setting: nil,
           root_namespace_id: nil,
-          extra_claims: { tool_access_policies: '{}' }
+          enablement_type: '',
+          extra_claims: { tool_access_policies: '{}', binds_workflow: true, gitlab_paid_credit_models_allowed: true },
+          subject: service_account
         ).and_return(token)
 
         headers = described_class.cloud_connector_headers(user: user, subject: service_account)
@@ -245,6 +561,200 @@ RSpec.describe Gitlab::DuoWorkflow::Client, feature_category: :duo_agent_platfor
         expect(headers['x-gitlab-subject-type']).to eq('service_account')
         expect(headers['x-gitlab-user-id']).to eq(user.id.to_s)
       end
+    end
+  end
+
+  describe 'x-gitlab-restricted-flow-proof header' do
+    let_it_be(:cloud_connector_key) { create(:cloud_connector_keys) }
+    let(:feature_setting) { nil }
+    let(:flow_config_id) { 'bl_security' }
+    let(:workflow_id) { 42 }
+
+    subject(:proof) do
+      described_class.cloud_connector_headers(
+        user: user, feature_setting: feature_setting, workflow_id: workflow_id, flow_config_id: flow_config_id,
+        restricted_flow_config_id: flow_config_id
+      )['x-gitlab-restricted-flow-proof']
+    end
+
+    before do
+      allow(Gitlab::AiGateway).to receive(:cloud_connector_token).and_return('main-token')
+      allow(::CloudConnector::CachingKeyLoader).to receive(:private_jwk).and_return(cloud_connector_key.to_jwk)
+    end
+
+    context 'on GitLab Dedicated' do
+      before do
+        stub_application_setting(gitlab_dedicated_instance: true)
+      end
+
+      it 'is a proof signed with the instance key for the flow and workflow', :aggregate_failures do
+        claims, header = cloud_connector_key.decode_token(proof)
+
+        expect(claims).to be_a(Hash)
+        expect(header).to include('alg' => 'RS256', 'kid' => cloud_connector_key.to_jwk.kid)
+        expect(claims).to include(
+          'aud' => ['gitlab-duo-workflow-service'],
+          'typ' => 'restricted_flow_proof',
+          'flow_config_id' => 'bl_security',
+          'workflow_id' => '42',
+          'iss' => Doorkeeper::OpenidConnect.configuration.issuer,
+          'sub' => Gitlab::CurrentSettings.uuid
+        )
+        expect(claims['exp'] - claims['iat']).to eq(1.hour.to_i)
+        expect(claims['nbf']).to be <= claims['iat']
+        expect(claims['jti']).to be_present
+      end
+
+      it 'leaves the main token unchanged' do
+        headers = described_class.cloud_connector_headers(
+          user: user, workflow_id: workflow_id, flow_config_id: flow_config_id,
+          restricted_flow_config_id: flow_config_id
+        )
+
+        expect(headers['authorization']).to eq('Bearer main-token')
+      end
+
+      it 'is not sent for a flow claim alone' do
+        headers = described_class.cloud_connector_headers(
+          user: user, workflow_id: workflow_id, flow_config_id: 'developer'
+        )
+
+        expect(headers['x-gitlab-restricted-flow-proof']).to be_nil
+      end
+
+      context 'with a vendored feature setting' do
+        let_it_be(:feature_setting) { create(:ai_feature_setting, :duo_agent_platform, provider: :vendored) }
+
+        it 'is sent' do
+          expect(proof).to be_present
+        end
+      end
+
+      context 'with a self-hosted feature setting' do
+        let_it_be(:feature_setting) { create(:ai_feature_setting, :duo_agent_platform, provider: :self_hosted) }
+
+        it 'is not sent' do
+          expect(proof).to be_nil
+        end
+      end
+
+      context 'without a restricted flow' do
+        let(:flow_config_id) { nil }
+
+        it 'is not sent' do
+          expect(proof).to be_nil
+        end
+      end
+
+      context 'with an empty flow_config_id' do
+        let(:flow_config_id) { '' }
+
+        it 'is not sent' do
+          expect(proof).to be_nil
+        end
+      end
+
+      context 'without a workflow_id' do
+        let(:workflow_id) { nil }
+
+        it 'is not sent' do
+          expect(proof).to be_nil
+        end
+      end
+
+      context 'without a signing key' do
+        before do
+          allow(::CloudConnector::Keys).to receive(:current).and_return(nil)
+        end
+
+        it 'is not sent and logs why', :aggregate_failures do
+          allow(::Gitlab::AppLogger).to receive(:info)
+          expect(::Gitlab::AppLogger).to receive(:info).with(
+            hash_including(message: 'Cloud Connector: no signing key, so no restricted-flow proof is sent')
+          )
+
+          expect(proof).to be_nil
+        end
+      end
+    end
+
+    context 'on a self-managed instance' do
+      it 'is not sent' do
+        expect(proof).to be_nil
+      end
+    end
+
+    context 'on GitLab.com', :saas do
+      it 'is not sent' do
+        expect(proof).to be_nil
+      end
+    end
+  end
+
+  describe '.self_managed_service?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject { described_class.self_managed_service?(feature_setting) }
+
+    where(:self_hosted, :configured_url, :expected) do
+      nil   | nil             | false
+      false | nil             | false
+      true  | nil             | true
+      false | 'dws.test:50052' | true
+      nil   | 'dws.test:50052' | true
+    end
+
+    with_them do
+      let(:feature_setting) do
+        instance_double(::Ai::FeatureSetting, self_hosted?: self_hosted) unless self_hosted.nil?
+      end
+
+      before do
+        allow(Gitlab.config.duo_workflow).to receive(:service_url).and_return(configured_url)
+      end
+
+      it { is_expected.to eq(expected) }
+    end
+  end
+
+  describe '.fetches_flow_config?' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:feature_setting) { instance_double(::Ai::FeatureSetting) }
+
+    subject { described_class.fetches_flow_config?(feature_setting, capabilities) }
+
+    where(:self_managed_service, :capabilities, :expected) do
+      false | nil                                      | true
+      false | []                                       | true
+      true  | nil                                      | false
+      true  | %w[inline_flow_config_binding]           | false
+      true  | %w[tool_call_approval fetch_flow_config] | true
+    end
+
+    with_them do
+      before do
+        allow(described_class).to receive(:self_managed_service?)
+          .with(feature_setting).and_return(self_managed_service)
+      end
+
+      it { is_expected.to eq(expected) }
+    end
+  end
+
+  describe '.fetches_ai_catalog_items?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject { described_class.fetches_ai_catalog_items?(capabilities) }
+
+    where(:capabilities, :expected) do
+      nil                                          | false
+      %w[fetch_flow_config]                        | false
+      %w[fetch_flow_config fetch_ai_catalog_items] | true
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
     end
   end
 
@@ -432,12 +942,8 @@ RSpec.describe Gitlab::DuoWorkflow::Client, feature_category: :duo_agent_platfor
       end
     end
 
-    context 'for tool_approval_for_session_enabled' do
+    context 'for tool_approval_for_session_enabled', :saas_gitlab_com_subscriptions do
       let_it_be_with_reload(:namespace) { create(:group) }
-
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
 
       context 'when namespace is provided and setting is enabled' do
         before do
@@ -502,6 +1008,73 @@ RSpec.describe Gitlab::DuoWorkflow::Client, feature_category: :duo_agent_platfor
 
         it 'returns false' do
           expect(described_class.metadata(user)[:extended_logging]).to be(false)
+        end
+      end
+    end
+  end
+
+  describe '.cloud_connector_headers paid credits claim' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group) }
+
+    subject(:claims) do
+      captured = nil
+      allow(::CloudConnector::Tokens).to receive(:get) do |args|
+        captured = args[:extra_claims]
+        'token'
+      end
+      described_class.cloud_connector_headers(user: user, governing_namespace_id: group.id)
+      captured
+    end
+
+    context 'when on SaaS', :saas do
+      it 'mints the claim as a JSON boolean true for an entitled namespace' do
+        expect(claims[:gitlab_paid_credit_models_allowed]).to be(true)
+      end
+
+      context 'when the namespace is a trial without purchased credits' do
+        before do
+          allow_next_instance_of(::Ai::ModelSelection::CreditGate) do |gate|
+            allow(gate).to receive(:applies?).and_return(true)
+          end
+        end
+
+        it 'mints the claim as a JSON boolean false' do
+          expect(claims[:gitlab_paid_credit_models_allowed]).to be(false)
+        end
+      end
+
+      context 'when the namespace cannot be found' do
+        subject(:claims) do
+          captured = nil
+          allow(::CloudConnector::Tokens).to receive(:get) do |args|
+            captured = args[:extra_claims]
+            'token'
+          end
+          described_class.cloud_connector_headers(user: user, governing_namespace_id: non_existing_record_id)
+          captured
+        end
+
+        it 'allows paid models rather than denying an entitlement it could not establish' do
+          expect(claims[:gitlab_paid_credit_models_allowed]).to be(true)
+        end
+      end
+    end
+
+    context 'when self-managed' do
+      it 'still sends the claim, since GitLab-managed models are billed to GitLab here too' do
+        expect(claims[:gitlab_paid_credit_models_allowed]).to be(true)
+      end
+
+      context 'when the instance licence is a trial without credits' do
+        before do
+          allow_next_instance_of(::Ai::ModelSelection::CreditGate) do |gate|
+            allow(gate).to receive(:applies?).and_return(true)
+          end
+        end
+
+        it 'mints the claim as a JSON boolean false' do
+          expect(claims[:gitlab_paid_credit_models_allowed]).to be(false)
         end
       end
     end

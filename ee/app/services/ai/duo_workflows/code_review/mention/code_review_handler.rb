@@ -13,24 +13,17 @@ module Ai
               return
             end
 
-            if merge_request.reviewer_ids.include?(duo_code_review_bot.id)
-              ::MergeRequests::RequestReviewService.new(
-                project: merge_request.project,
-                current_user: note.author
-              ).execute(merge_request, duo_code_review_bot)
-            else
-              ::MergeRequests::UpdateReviewersService.new(
-                project: merge_request.project,
-                current_user: note.author,
-                params: { reviewer_ids: merge_request.reviewer_ids | [duo_code_review_bot.id] }
-              ).execute(merge_request)
-            end
+            RequestReviewFromBot.new(
+              merge_request: merge_request,
+              current_user: note.author,
+              bot: duo_code_review_bot
+            ).execute
           end
 
           private
 
           def review_in_progress_note
-            s_("DuoCodeReview|I'm already reviewing this merge request. I'll post my feedback when I'm done.")
+            ::Gitlab::Duo::CodeReview::Messages.review_in_progress
           end
         end
       end

@@ -9,7 +9,7 @@ import { isLoggedIn } from '~/lib/utils/common_utils';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 
 import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { isOtherToneOfSameEmoji } from '~/emoji/skin_tone';
 import projectWorkItemAwardEmojiQuery from '../graphql/award_emoji.query.graphql';
 import updateAwardEmojiMutation from '../graphql/update_award_emoji.mutation.graphql';
 import { DEFAULT_PAGE_SIZE_EMOJIS } from '../constants';
@@ -21,7 +21,6 @@ export default {
   components: {
     AwardsList,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     workItemArchived: {
       type: Boolean,
@@ -50,6 +49,7 @@ export default {
   emits: ['emoji-updated', 'error'],
   data() {
     return {
+      awardEmoji: undefined,
       newCustomEmojiPath: '',
       isLoading: false,
     };
@@ -91,7 +91,6 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     awardEmoji: {
       query: projectWorkItemAwardEmojiQuery,
       variables() {
@@ -100,7 +99,6 @@ export default {
           fullPath: this.workItemFullpath,
           after: this.after,
           pageSize: DEFAULT_PAGE_SIZE_EMOJIS,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       update(data) {
@@ -169,8 +167,14 @@ export default {
           return this.awardEmoji.nodes;
         }
 
-        // else make a copy of immutable list and return the list after adding the new emoji
-        const awardEmojiNodes = [...this.awardEmoji.nodes];
+        // The server keeps one tone per user and emoji, so the other tones leave with the add.
+        const awardEmojiNodes = this.awardEmoji.nodes.filter(
+          (emoji) =>
+            !(
+              getIdFromGraphQLId(emoji.user.id) === this.currentUserId &&
+              isOtherToneOfSameEmoji(name, emoji.name)
+            ),
+        );
         awardEmojiNodes.push({
           name,
           __typename: 'AwardEmoji',
@@ -197,11 +201,15 @@ export default {
           fullPath: this.workItemFullpath,
           iid: this.workItemIid,
           pageSize: DEFAULT_PAGE_SIZE_EMOJIS,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         },
       };
 
       const sourceData = cache.readQuery(query);
+
+      // The query is not cached until the list has loaded; the refetch covers that case.
+      if (!sourceData) {
+        return;
+      }
 
       const newData = produce(sourceData, (draftState) => {
         const widgetAwardEmoji = findAwardEmojiWidget(draftState.namespace?.workItem);

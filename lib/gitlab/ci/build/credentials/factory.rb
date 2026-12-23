@@ -20,10 +20,12 @@ module Gitlab
           end
 
           def providers
-            [Registry::GitlabRegistry, Registry::DependencyProxy]
+            [Registry::GitlabRegistry, Registry::DependencyProxy, Registry::DependencyProxyWithoutPort]
           end
         end
       end
     end
   end
 end
+
+Gitlab::Ci::Build::Credentials::Factory.prepend_mod

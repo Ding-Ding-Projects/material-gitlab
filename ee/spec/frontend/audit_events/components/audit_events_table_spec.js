@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import EmptyResult from '~/vue_shared/components/empty_result.vue';
 import AuditEventsTable from 'ee/audit_events/components/audit_events_table.vue';
+import AuditEventDetailsDrawer from 'ee/audit_events/components/audit_event_details_drawer.vue';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { visitUrl } from '~/lib/utils/url_utility';
 import createEvents from '../mock_data';
@@ -13,18 +14,22 @@ jest.mock('~/lib/utils/url_utility', () => ({
   visitUrl: jest.fn(),
 }));
 
-const EVENTS = createEvents();
+const EVENTS = createEvents().map((event, index) => ({
+  ...event,
+  details: { custom_message: `Test message ${index}`, target_id: index },
+}));
 
 describe('AuditEventsTable component', () => {
   let wrapper;
 
-  const createComponent = (props = {}) => {
+  const createComponent = (props = {}, mountOptions = {}) => {
     return mount(AuditEventsTable, {
       propsData: {
         events: EVENTS,
         isLastPage: false,
         ...props,
       },
+      ...mountOptions,
     });
   };
 
@@ -39,10 +44,20 @@ describe('AuditEventsTable component', () => {
   });
 
   describe('Empty behaviour', () => {
-    it('should show the empty state if there is no data', async () => {
-      wrapper.setProps({ events: [] });
-      await nextTick();
-      expect(wrapper.findComponent(EmptyResult).exists()).toBe(true);
+    it('shows the date range message by default', () => {
+      wrapper = createComponent({ events: [] });
+
+      expect(wrapper.findComponent(EmptyResult).text()).toContain(
+        'No records found in this date range.',
+      );
+    });
+
+    it('shows a personal message for viewers limited to their own events', () => {
+      wrapper = createComponent({ events: [] }, { provide: { viewOnlyOwnEvents: true } });
+
+      expect(wrapper.findComponent(EmptyResult).text()).toContain(
+        'No records found for you in this date range.',
+      );
     });
   });
 
@@ -51,10 +66,43 @@ describe('AuditEventsTable component', () => {
       expect(getCell(1, 0).text()).toBe('User');
     });
 
+    it('renders the column headers in order', () => {
+      expect(
+        wrapper
+          .findComponent(GlTable)
+          .findAll('thead th')
+          .wrappers.map((th) => th.text()),
+      ).toEqual(['Author', 'Action', 'Entity', 'Target', 'IP Address', 'Date']);
+    });
+
     it('applies a fixed table layout so long cell content cannot expand the table width', () => {
       expect(wrapper.findComponent(GlTable).find('table').classes()).toContain(
         'gl-table-layout-fixed',
       );
+    });
+
+    it('marks only the date cell as the row header', () => {
+      const rowHeaders = wrapper.findComponent(GlTable).findAll('tbody tr').at(0).findAll('th');
+
+      expect(rowHeaders).toHaveLength(1);
+      expect(rowHeaders.at(0).attributes('scope')).toBe('row');
+      expect(rowHeaders.at(0).attributes('data-label')).toBe('Date');
+    });
+
+    describe.each`
+      removed  | name                | expected
+      ${false} | ${'(System)'}       | ${'(System)'}
+      ${true}  | ${'A deleted user'} | ${'A deleted user (removed)'}
+    `('when the author has no url and removed=$removed', ({ removed, name, expected }) => {
+      beforeEach(() => {
+        wrapper = createComponent({
+          events: [{ ...EVENTS[0], author: { name, url: null, removed } }],
+        });
+      });
+
+      it(`renders an author without a url as "${expected}"`, () => {
+        expect(getCell(1, 0).text()).toBe(expected);
+      });
     });
   });
 
@@ -97,22 +145,127 @@ describe('AuditEventsTable component', () => {
     });
 
     describe('navigation', () => {
-      it('should call visitUrl with correct page when prev is emitted', () => {
-        setWindowLocation('?page=2');
-        wrapper = createComponent();
+      describe('when prev is emitted', () => {
+        beforeEach(() => {
+          setWindowLocation('?page=2');
+          wrapper = createComponent();
 
-        wrapper.findComponent(GlKeysetPagination).vm.$emit('prev');
+          wrapper.findComponent(GlKeysetPagination).vm.$emit('prev');
+        });
 
-        expect(visitUrl).toHaveBeenCalledWith('https://localhost/?page=1');
+        it('should call visitUrl with correct page', () => {
+          expect(visitUrl).toHaveBeenCalledWith('https://localhost/?page=1');
+        });
       });
 
-      it('should call visitUrl with correct page when next is emitted', () => {
-        setWindowLocation('?page=1');
-        wrapper = createComponent();
+      describe('when next is emitted', () => {
+        beforeEach(() => {
+          setWindowLocation('?page=1');
+          wrapper = createComponent();
 
-        wrapper.findComponent(GlKeysetPagination).vm.$emit('next');
+          wrapper.findComponent(GlKeysetPagination).vm.$emit('next');
+        });
 
-        expect(visitUrl).toHaveBeenCalledWith('https://localhost/?page=2');
+        it('should call visitUrl with correct page', () => {
+          expect(visitUrl).toHaveBeenCalledWith('https://localhost/?page=2');
+        });
+      });
+    });
+  });
+
+  describe('Drawer behaviour', () => {
+    const findDrawer = () => wrapper.findComponent(AuditEventDetailsDrawer);
+    const findTable = () => wrapper.findComponent(GlTable);
+
+    it('renders the details drawer', () => {
+      expect(findDrawer().exists()).toBe(true);
+    });
+
+    it('drawer is closed by default', () => {
+      expect(findDrawer().props('open')).toBe(false);
+    });
+
+    it('drawer has no selected event by default', () => {
+      expect(findDrawer().props('event')).toBeNull();
+    });
+
+    describe('when a row is clicked', () => {
+      beforeEach(async () => {
+        findTable().vm.$emit('row-clicked', EVENTS[0]);
+        await nextTick();
+      });
+
+      it('opens the drawer', () => {
+        expect(findDrawer().props('open')).toBe(true);
+      });
+
+      it('passes the clicked event to the drawer', () => {
+        expect(findDrawer().props('event')).toEqual(EVENTS[0]);
+      });
+    });
+
+    describe('when drawer emits close', () => {
+      beforeEach(async () => {
+        findTable().vm.$emit('row-clicked', EVENTS[0]);
+        await nextTick();
+        findDrawer().vm.$emit('close');
+        await nextTick();
+      });
+
+      it('closes the drawer', () => {
+        expect(findDrawer().props('open')).toBe(false);
+      });
+
+      it('clears the selected event', () => {
+        expect(findDrawer().props('event')).toBeNull();
+      });
+    });
+
+    describe('row semantics', () => {
+      const findBodyRows = () => findTable().findAll('tbody tr');
+
+      it('keeps body rows as table rows', () => {
+        expect(findBodyRows().wrappers.map((row) => row.attributes('role'))).toEqual(
+          EVENTS.map(() => 'row'),
+        );
+      });
+
+      it('describes each row as showing the event details', () => {
+        const hintIds = findBodyRows().wrappers.map((row) => row.attributes('aria-describedby'));
+
+        expect(new Set(hintIds).size).toBe(1);
+        expect(wrapper.find(`#${hintIds[0]}`).text()).toBe('Show event details');
+      });
+
+      describe('when text inside a cell is clicked', () => {
+        beforeEach(async () => {
+          await getCell(1, 1).find('span').trigger('click');
+        });
+
+        it('opens the drawer', () => {
+          expect(findDrawer().props('open')).toBe(true);
+          expect(findDrawer().props('event')).toEqual(EVENTS[0]);
+        });
+      });
+
+      it('makes each row focusable', () => {
+        expect(findBodyRows().wrappers.map((row) => row.attributes('tabindex'))).toEqual(
+          EVENTS.map(() => '0'),
+        );
+      });
+
+      describe.each(['enter', 'space'])('when %s is pressed on a focused row', (key) => {
+        beforeEach(async () => {
+          wrapper = createComponent({}, { attachTo: document.body });
+          const row = findBodyRows().at(1);
+          row.element.focus();
+          await row.trigger(`keydown.${key}`);
+        });
+
+        it('opens the drawer', () => {
+          expect(findDrawer().props('open')).toBe(true);
+          expect(findDrawer().props('event')).toEqual(EVENTS[1]);
+        });
       });
     });
   });

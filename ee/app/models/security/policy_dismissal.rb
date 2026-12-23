@@ -10,6 +10,10 @@ module Security
       other: 3
     }.freeze
 
+    def self.dismissal_type_name(type_value)
+      DISMISSAL_TYPES.key(type_value)
+    end
+
     belongs_to :project, class_name: 'Project', optional: false
     belongs_to :merge_request, class_name: 'MergeRequest', optional: false
     belongs_to :security_policy, class_name: 'Security::Policy', optional: true
@@ -42,6 +46,22 @@ module Security
 
     def self.pluck_license_occurrence_uuid(limit = MAX_PLUCK)
       limit(limit).pluck(Arel.sql('DISTINCT unnest(license_occurrence_uuids)'))
+    end
+
+    # A dismissal matches on one overlapping uuid but can carry 1000, so
+    # .pluck_license_occurrence_uuid's MAX_PLUCK cap can drop uuids the caller asked about.
+    # Intersecting in Postgres instead bounds the result by the size of the argument.
+    def self.dismissed_license_occurrence_uuids(uuids)
+      return [] if uuids.blank?
+
+      for_license_occurrence_uuids(uuids)
+        .joins('CROSS JOIN LATERAL unnest(security_policy_dismissals.license_occurrence_uuids) AS dismissed(uuid)')
+        .where('dismissed.uuid = ANY (ARRAY[?]::text[])', uuids)
+        .distinct
+        # Cannot fire: DISTINCT over rows already filtered to `uuids` yields at most
+        # uuids.uniq.size. Present to satisfy Database/AvoidUsingPluckWithoutLimit.
+        .limit(uuids.size)
+        .pluck(Arel.sql('dismissed.uuid'))
     end
 
     def preserve!

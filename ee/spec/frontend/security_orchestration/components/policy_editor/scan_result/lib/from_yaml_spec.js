@@ -42,6 +42,20 @@ describe('createPolicyObject', () => {
 });
 
 describe('validatePolicy', () => {
+  const codeOwnerRemovalSettingManifest = `type: approval_policy
+name: Remove Code Owner approvals
+enabled: true
+rules:
+  - type: any_merge_request
+    branch_type: protected
+    commits: any
+actions:
+  - type: require_approval
+    approvals_required: 1
+approval_settings:
+  remove_code_owner_approvals_with_new_commit: true
+`;
+
   it.each`
     title                                                                                    | input                                                         | output
     ${'returns empty object when there are no errors'}                                       | ${DEFAULT_SCAN_RESULT_POLICY}                                 | ${{}}
@@ -52,6 +66,7 @@ describe('validatePolicy', () => {
     ${'returns error objects for invalid rules'}                                             | ${mockInvalidRulesScanResultManifest}                         | ${{ rules: true }}
     ${'returns error objects for invalid settings'}                                          | ${mockInvalidApprovalSettingScanResultManifest}               | ${{ settings: true }}
     ${'returns error objects for invalid setting structure'}                                 | ${mockInvalidGroupApprovalSettingStructureScanResultManifest} | ${{ settings: true }}
+    ${'returns error objects for the Code Owner removal setting, unsupported in rule mode'}  | ${codeOwnerRemovalSettingManifest}                            | ${{ settings: true }}
   `('$title', ({ input, output }) => {
     expect(
       validatePolicy(
@@ -125,120 +140,162 @@ describe('hasEnabledProjectSettings', () => {
 });
 
 describe('getSettingAlertConfig', () => {
-  it('returns show: false when there are non-action parsing errors', () => {
-    const policy = { rules: [], actions: [] };
-    const parsingError = { rules: true };
-    expect(getSettingAlertConfig(policy, parsingError)).toEqual({ show: false, config: null });
+  describe('when there are non-action parsing errors', () => {
+    it('returns show: false', () => {
+      const policy = { rules: [], actions: [] };
+      const parsingError = { rules: true };
+      expect(getSettingAlertConfig(policy, parsingError)).toEqual({ show: false, config: null });
+    });
   });
 
-  it('still shows alert when only actions have parsing errors', () => {
-    const policy = { rules: [], actions: [] };
-    const parsingError = { actions: true };
-    const result = getSettingAlertConfig(policy, parsingError);
-    expect(result.show).toBe(true);
+  describe('when only actions have parsing errors', () => {
+    it('still shows alert', () => {
+      const policy = { rules: [], actions: [] };
+      const parsingError = { actions: true };
+      const result = getSettingAlertConfig(policy, parsingError);
+      expect(result.show).toBe(true);
+    });
   });
 
-  it('returns show: false when policy has rules and require_approval action', () => {
-    const policy = {
-      rules: [{ type: 'scan_finding' }],
-      actions: [{ type: 'require_approval' }],
-    };
-    expect(getSettingAlertConfig(policy, {})).toEqual({ show: false, config: null });
+  describe('when policy has rules and require_approval action', () => {
+    it('returns show: false', () => {
+      const policy = {
+        rules: [{ type: 'scan_finding' }],
+        actions: [{ type: 'require_approval' }],
+      };
+      expect(getSettingAlertConfig(policy, {})).toEqual({ show: false, config: null });
+    });
   });
 
-  it('returns danger when no rules, no actions, no project settings', () => {
-    const policy = { rules: [], actions: [] };
-    const result = getSettingAlertConfig(policy, {});
-    expect(result.show).toBe(true);
-    expect(result.config.variant).toBe('danger');
+  describe('when there are no rules, no actions and no project settings', () => {
+    let result;
+
+    beforeEach(() => {
+      const policy = { rules: [], actions: [] };
+      result = getSettingAlertConfig(policy, {});
+    });
+
+    it('returns danger', () => {
+      expect(result.show).toBe(true);
+      expect(result.config.variant).toBe('danger');
+    });
   });
 
-  it('returns warning when no rules, no actions, but has project settings', () => {
-    const policy = {
-      rules: [],
-      actions: [],
-      approval_settings: { prevent_approval_by_author: true },
-    };
-    const result = getSettingAlertConfig(policy, {});
-    expect(result.show).toBe(true);
-    expect(result.config.variant).toBe('warning');
+  describe('when there are no rules and no actions but there are project settings', () => {
+    let result;
+
+    beforeEach(() => {
+      const policy = {
+        rules: [],
+        actions: [],
+        approval_settings: { prevent_approval_by_author: true },
+      };
+      result = getSettingAlertConfig(policy, {});
+    });
+
+    it('returns warning', () => {
+      expect(result.show).toBe(true);
+      expect(result.config.variant).toBe('warning');
+    });
   });
 
-  it('returns danger when has rules, no require_approval action, no settings', () => {
-    const policy = {
-      rules: [{ type: 'scan_finding' }],
-      actions: [{ type: 'send_bot_message' }],
-    };
-    const result = getSettingAlertConfig(policy, {});
-    expect(result.show).toBe(true);
-    expect(result.config.variant).toBe('danger');
+  describe('when there are rules, no require_approval action and no settings', () => {
+    let result;
+
+    beforeEach(() => {
+      const policy = {
+        rules: [{ type: 'scan_finding' }],
+        actions: [{ type: 'send_bot_message' }],
+      };
+      result = getSettingAlertConfig(policy, {});
+    });
+
+    it('returns danger', () => {
+      expect(result.show).toBe(true);
+      expect(result.config.variant).toBe('danger');
+    });
   });
 
-  it('returns warning when has rules, no require_approval action, but has settings', () => {
-    const policy = {
-      rules: [{ type: 'scan_finding' }],
-      actions: [{ type: 'send_bot_message' }],
-      approval_settings: { prevent_approval_by_author: true },
-    };
-    const result = getSettingAlertConfig(policy, {});
-    expect(result.show).toBe(true);
-    expect(result.config.variant).toBe('warning');
+  describe('when there are rules and settings but no require_approval action', () => {
+    let policy;
+
+    beforeEach(() => {
+      policy = {
+        rules: [{ type: 'scan_finding' }],
+        actions: [{ type: 'send_bot_message' }],
+        approval_settings: { prevent_approval_by_author: true },
+      };
+    });
+
+    it('returns warning', () => {
+      const result = getSettingAlertConfig(policy, {});
+      expect(result.show).toBe(true);
+      expect(result.config.variant).toBe('warning');
+    });
+
+    describe('and the policy is not in warn mode', () => {
+      let result;
+
+      beforeEach(() => {
+        result = getSettingAlertConfig({ ...policy, enforcement_type: 'enforce' }, {});
+      });
+
+      it('returns enforced description', () => {
+        expect(result.show).toBe(true);
+        expect(result.config.variant).toBe('warning');
+        expect(result.config.description).toContain('no approvals are required');
+      });
+    });
+
+    describe('and the policy is in warn mode', () => {
+      let result;
+
+      beforeEach(() => {
+        result = getSettingAlertConfig({ ...policy, enforcement_type: 'warn' }, {});
+      });
+
+      it('returns warn mode description', () => {
+        expect(result.show).toBe(true);
+        expect(result.config.variant).toBe('warning');
+        expect(result.config.description).toContain('warn mode');
+      });
+    });
   });
 
-  it('returns enforced description when has rules, settings, no require_approval action, and not in warn mode', () => {
-    const policy = {
-      rules: [{ type: 'scan_finding' }],
-      actions: [{ type: 'send_bot_message' }],
-      approval_settings: { prevent_approval_by_author: true },
-      enforcement_type: 'enforce',
-    };
-    const result = getSettingAlertConfig(policy, {});
-    expect(result.show).toBe(true);
-    expect(result.config.variant).toBe('warning');
-    expect(result.config.description).toContain('no approvals are required');
+  describe('when called without parsingError parameter', () => {
+    it('returns show: false', () => {
+      const policy = {
+        rules: [{ type: 'scan_finding' }],
+        actions: [{ type: 'require_approval' }],
+      };
+      expect(getSettingAlertConfig(policy)).toEqual({ show: false, config: null });
+    });
   });
 
-  it('returns warn mode description when has rules, settings, no require_approval action, and in warn mode', () => {
-    const policy = {
-      rules: [{ type: 'scan_finding' }],
-      actions: [{ type: 'send_bot_message' }],
-      approval_settings: { prevent_approval_by_author: true },
-      enforcement_type: 'warn',
-    };
-    const result = getSettingAlertConfig(policy, {});
-    expect(result.show).toBe(true);
-    expect(result.config.variant).toBe('warning');
-    expect(result.config.description).toContain('warn mode');
+  describe('when no rules but has require_approval action and no project settings', () => {
+    it('returns danger', () => {
+      const policy = {
+        rules: [],
+        actions: [{ type: 'require_approval' }],
+      };
+      const result = getSettingAlertConfig(policy, {});
+      expect(result.show).toBe(true);
+      expect(result.config.variant).toBe('danger');
+      expect(result.config.title).toContain('no effect');
+    });
   });
 
-  it('returns show: false when called without parsingError parameter', () => {
-    const policy = {
-      rules: [{ type: 'scan_finding' }],
-      actions: [{ type: 'require_approval' }],
-    };
-    expect(getSettingAlertConfig(policy)).toEqual({ show: false, config: null });
-  });
-
-  it('returns danger when no rules but has require_approval action and no project settings', () => {
-    const policy = {
-      rules: [],
-      actions: [{ type: 'require_approval' }],
-    };
-    const result = getSettingAlertConfig(policy, {});
-    expect(result.show).toBe(true);
-    expect(result.config.variant).toBe('danger');
-    expect(result.config.title).toContain('no effect');
-  });
-
-  it('returns warning when no rules but has require_approval action and has project settings', () => {
-    const policy = {
-      rules: [],
-      actions: [{ type: 'require_approval' }],
-      approval_settings: { prevent_approval_by_author: true },
-    };
-    const result = getSettingAlertConfig(policy, {});
-    expect(result.show).toBe(true);
-    expect(result.config.variant).toBe('warning');
-    expect(result.config.title).toContain('project approval settings');
+  describe('when no rules but has require_approval action and has project settings', () => {
+    it('returns warning', () => {
+      const policy = {
+        rules: [],
+        actions: [{ type: 'require_approval' }],
+        approval_settings: { prevent_approval_by_author: true },
+      };
+      const result = getSettingAlertConfig(policy, {});
+      expect(result.show).toBe(true);
+      expect(result.config.variant).toBe('warning');
+      expect(result.config.title).toContain('project approval settings');
+    });
   });
 });

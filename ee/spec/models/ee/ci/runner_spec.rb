@@ -13,13 +13,13 @@ RSpec.describe Ci::Runner, feature_category: :hosted_runners do
     allow(::Gitlab::CurrentSettings).to receive(:shared_runners_minutes) { shared_runners_minutes }
   end
 
-  it do
+  it 'has many instance runner monthly usages' do
     is_expected.to have_many(:instance_runner_monthly_usages)
     .class_name('Ci::Minutes::InstanceRunnerMonthlyUsage')
     .inverse_of(:runner)
   end
 
-  it do
+  it 'has many hosted runner monthly usages' do
     is_expected.to have_many(:hosted_runner_monthly_usages)
     .class_name('Ci::Minutes::GitlabHostedRunnerMonthlyUsage')
     .inverse_of(:runner)
@@ -82,6 +82,47 @@ RSpec.describe Ci::Runner, feature_category: :hosted_runners do
       it 'returns false regardless of user' do
         expect(runner.dedicated_gitlab_hosted?).to be_falsey
       end
+    end
+  end
+
+  describe '#gitlab_operated_hosted_runner?' do
+    subject { runner.gitlab_operated_hosted_runner? }
+
+    context 'with an instance runner that has a hosted registration' do
+      let(:runner) { create(:ci_runner, :instance) }
+
+      before do
+        create(:ci_hosted_runner, runner: runner)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'with an instance runner without a hosted registration' do
+      let(:runner) { create(:ci_runner, :instance) }
+
+      it { is_expected.to be(false) }
+    end
+
+    # The model only accepts hosted registrations for instance runners, so these stub one.
+    context 'with a group runner' do
+      let(:runner) { create(:ci_runner, :group, groups: [namespace]) }
+
+      before do
+        allow(runner).to receive(:hosted_registration).and_return(build(:ci_hosted_runner))
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'with a project runner' do
+      let(:runner) { create(:ci_runner, :project, projects: [project]) }
+
+      before do
+        allow(runner).to receive(:hosted_registration).and_return(build(:ci_hosted_runner))
+      end
+
+      it { is_expected.to be(false) }
     end
   end
 
@@ -234,6 +275,39 @@ RSpec.describe Ci::Runner, feature_category: :hosted_runners do
         end
       end
     end
+
+    context 'with request store', :request_store do
+      let_it_be(:public_project) { create(:project, :public, namespace: namespace) }
+      let_it_be(:private_project) { create(:project, :private, namespace: namespace) }
+
+      before_all do
+        create(
+          :ci_runner, :instance,
+          public_projects_minutes_cost_factor: 0.0,
+          private_projects_minutes_cost_factor: 1.0
+        )
+      end
+
+      def cost_factor_query_count(&block)
+        recorder = ActiveRecord::QueryRecorder.new(skip_cached: false, &block)
+
+        recorder.log.count { |query| query.include?('minutes_cost_factor > 0') }
+      end
+
+      it 'runs the query once per project visibility' do
+        expect(cost_factor_query_count do
+          2.times { described_class.any_shared_runners_with_enabled_cost_factor?(private_project) }
+          2.times { described_class.any_shared_runners_with_enabled_cost_factor?(public_project) }
+        end).to eq(2)
+      end
+
+      it 'returns the memoized value for each project visibility' do
+        expect(described_class.any_shared_runners_with_enabled_cost_factor?(private_project)).to be(true)
+        expect(described_class.any_shared_runners_with_enabled_cost_factor?(public_project)).to be(false)
+        expect(described_class.any_shared_runners_with_enabled_cost_factor?(private_project)).to be(true)
+        expect(described_class.any_shared_runners_with_enabled_cost_factor?(public_project)).to be(false)
+      end
+    end
   end
 
   describe '.order_most_active_desc' do
@@ -363,12 +437,6 @@ RSpec.describe Ci::Runner, feature_category: :hosted_runners do
         runner.save!
 
         expect(runner.reload.allowed_plan_name_uids).to eq([])
-      end
-
-      it 'does not populate allowed_plan_ids' do
-        runner.allowed_plans = %w[free premium]
-        runner.save!
-        expect(runner.reload.allowed_plan_ids).to be_empty
       end
     end
 

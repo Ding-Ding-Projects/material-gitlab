@@ -12,7 +12,7 @@ resources :issues, concerns: :awardable, constraints: { id: /\d+/ } do
     get :can_create_branch
     get :realtime_changes
     post :create_merge_request
-    get :discussions, format: :json
+    get :discussions
     get '/designs(/*vueroute)', to: 'issues#designs', as: :designs, format: false
     get '/:incident_tab',
       action: :show,
@@ -23,7 +23,6 @@ resources :issues, concerns: :awardable, constraints: { id: /\d+/ } do
   collection do
     get :service_desk
     post :bulk_update
-    post :import_csv
     post :export_csv
 
     scope :incident do

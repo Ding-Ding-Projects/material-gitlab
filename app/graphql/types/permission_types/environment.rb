@@ -4,8 +4,18 @@ module Types
   module PermissionTypes
     class Environment < BasePermissionType
       graphql_name 'EnvironmentPermissions'
+      feature_category :environment_management
 
-      abilities :update_environment, :destroy_environment, :stop_environment
+      authorize_granular_token parent_authorizes: :read_environment
+
+      abilities :update_environment, :stop_environment
+
+      # Keeps the public destroyEnvironment field; the permission behind it is delete_environment.
+      permission_field :destroy_environment, resolver_method: :can_delete_environment?
+
+      def can_delete_environment?
+        Ability.allowed?(context[:current_user], :delete_environment, object)
+      end
     end
   end
 end

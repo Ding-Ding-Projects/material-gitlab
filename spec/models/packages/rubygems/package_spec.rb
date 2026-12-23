@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Rubygems::Package, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Rubygems::Package, feature_category: :package_registry do
   let_it_be(:rubygems_package) { build_stubbed(:rubygems_package) }
 
   describe 'associations' do
@@ -22,11 +22,16 @@ RSpec.describe Packages::Rubygems::Package, type: :model, feature_category: :pac
   describe '.installable_for_project' do
     let_it_be(:project) { create(:project) }
     let_it_be(:other_project) { create(:project) }
-    let_it_be(:installable_package) { create(:rubygems_package, project: project) }
-    let_it_be(:other_project_package) { create(:rubygems_package, project: other_project) }
-    let_it_be(:error_package) { create(:rubygems_package, :error, project: project) }
-    let_it_be(:processing_package) { create(:rubygems_package, :processing, project: project) }
-    let_it_be(:versionless_package) { create(:rubygems_package, project: project, version: nil) }
+    let_it_be(:installable_package) { create(:rubygems_package, project: project, without_package_files: true) }
+    let_it_be(:other_project_package) { create(:rubygems_package, project: other_project, without_package_files: true) }
+    let_it_be(:error_package) { create(:rubygems_package, :error, project: project, without_package_files: true) }
+    let_it_be(:processing_package) do
+      create(:rubygems_package, :processing, project: project, without_package_files: true)
+    end
+
+    let_it_be(:versionless_package) do
+      create(:rubygems_package, project: project, version: nil, without_package_files: true)
+    end
 
     subject { described_class.installable_for_project(project) }
 

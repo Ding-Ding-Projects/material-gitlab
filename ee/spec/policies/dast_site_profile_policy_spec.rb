@@ -60,5 +60,34 @@ RSpec.describe DastSiteProfilePolicy, feature_category: :dynamic_application_sec
         it { expect_allowed(*policies) }
       end
     end
+
+    context 'when the secret variables are preloaded' do
+      let(:preloaded_profile) { DastSiteProfile.preload(:secret_variables).find(dast_site_profile.id) }
+
+      subject(:policy) { described_class.new(user, preloaded_profile) }
+
+      before_all do
+        project.add_developer(user)
+      end
+
+      it 'allows a developer without querying them when there are none', :aggregate_failures do
+        policy
+
+        expect { policy.allowed?(*policies) }.not_to make_queries_matching(/dast_site_profile_secret_variables/)
+        expect_allowed(*policies)
+      end
+
+      it 'prevents a developer without querying them when there are some', :aggregate_failures do
+        create(:dast_site_profile_secret_variable, :password, dast_site_profile: dast_site_profile)
+        policy
+
+        expect { policy.allowed?(*policies) }.not_to make_queries_matching(/dast_site_profile_secret_variables/)
+        expect_disallowed(*policies)
+      end
+    end
+  end
+
+  it 'delegates to the project policy' do
+    expect(described_class.new(build_stubbed(:user), build_stubbed(:dast_site_profile))).to delegate_to(ProjectPolicy)
   end
 end

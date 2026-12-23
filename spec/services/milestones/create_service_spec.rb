@@ -84,7 +84,7 @@ RSpec.describe Milestones::CreateService, feature_category: :team_planning do
     it 'checks for spam' do
       milestone = build(:milestone)
       expect(milestone).to receive(:check_for_spam).with(user: user, action: :create)
-      subject.send(:before_create, milestone)
+      service.send(:before_create, milestone)
     end
   end
 end

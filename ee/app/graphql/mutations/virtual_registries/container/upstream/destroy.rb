@@ -7,6 +7,9 @@ module Mutations
         class Destroy < ::Mutations::VirtualRegistries::Upstream::Destroy
           graphql_name 'ContainerUpstreamDelete'
 
+          authorize_granular_token permissions: :delete_container_virtual_registry_upstream,
+            boundary_argument: :id, boundary: :group, boundary_type: :group
+
           argument :id, ::Types::GlobalIDType[::VirtualRegistries::Container::Upstream],
             required: true,
             description: 'ID of the upstream to be deleted.'

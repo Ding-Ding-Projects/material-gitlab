@@ -9,6 +9,7 @@ import { s__ } from '~/locale';
 import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 
 export default {
+  name: 'ProjectHeader',
   components: {
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,

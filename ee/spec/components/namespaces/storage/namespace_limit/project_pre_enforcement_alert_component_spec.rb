@@ -15,8 +15,6 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::ProjectPreEnforcementAlertCo
     stub_ee_application_setting(should_check_namespace_plan: true, automatic_purchased_storage_allocation: true)
     set_dashboard_limit(group, megabytes: 5_120, enabled: false)
     set_notification_limit(group, megabytes: 500)
-
-    project.add_guest(user)
   end
 
   shared_examples 'dismissible alert' do
@@ -28,7 +26,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::ProjectPreEnforcementAlertCo
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_text "A namespace storage limit of 5 GiB  will soon be enforced"
+        expect(page).to have_no_text "A namespace storage limit of 5 GiB  will soon be enforced"
       end
     end
 
@@ -59,10 +57,10 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::ProjectPreEnforcementAlertCo
   end
 
   context 'with project in a group' do
-    let_it_be_with_refind(:project) { create(:project, group: group) }
+    let_it_be_with_refind(:project) { create(:project, group: group, guests: user) }
     let(:context) { group }
 
-    before do
+    before_all do
       group.root_storage_statistics.update!(
         storage_size: 5.gigabytes
       )
@@ -84,7 +82,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::ProjectPreEnforcementAlertCo
   end
 
   context 'with project belonging to user' do
-    let_it_be_with_refind(:project) { create(:project) }
+    let_it_be_with_refind(:project) { create(:project, guests: user) }
     let(:context) { project }
 
     before do

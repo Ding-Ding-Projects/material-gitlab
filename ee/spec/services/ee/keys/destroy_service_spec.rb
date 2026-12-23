@@ -5,16 +5,16 @@ require 'spec_helper'
 RSpec.describe Keys::DestroyService, feature_category: :user_profile do
   let_it_be(:user) { create(:user) }
 
-  subject { described_class.new(user) }
+  subject(:destroy_service) { described_class.new(user) }
 
   it 'does not destroy LDAP key' do
     key = create(:ldap_key)
 
-    expect { subject.execute(key) }.not_to change { Key.count }
+    expect { destroy_service.execute(key) }.not_to change { Key.count }
     expect(key).not_to be_destroyed
   end
 
-  context 'audit events' do
+  context 'with audit events' do
     context 'when licensed' do
       before do
         stub_licensed_features(admin_audit_log: true, audit_events: true, extended_audit_events: true)
@@ -23,7 +23,7 @@ RSpec.describe Keys::DestroyService, feature_category: :user_profile do
       it 'creates an audit event', :aggregate_failures do
         key = create(:personal_key)
 
-        expect { subject.execute(key) }.to change { AuditEventReader.count }.by(1)
+        expect { destroy_service.execute(key) }.to change { AuditEventReader.count }.by(1)
 
         expect(AuditEventReader.last).to have_attributes(
           author: user,
@@ -44,7 +44,7 @@ RSpec.describe Keys::DestroyService, feature_category: :user_profile do
 
           it 'creates a group audit event' do
             key = create(:personal_key, user: user)
-            expect { subject.execute(key) }.to change { AuditEventReader.count }.by(1)
+            expect { destroy_service.execute(key) }.to change { AuditEventReader.count }.by(1)
 
             expect(AuditEventReader.last).to have_attributes(
               author: user,
@@ -68,7 +68,7 @@ RSpec.describe Keys::DestroyService, feature_category: :user_profile do
       it 'does not track audit event' do
         key = create(:personal_key)
 
-        expect { subject.execute(key) }.not_to change { AuditEventReader.count }
+        expect { destroy_service.execute(key) }.not_to change { AuditEventReader.count }
       end
     end
   end
@@ -77,7 +77,7 @@ RSpec.describe Keys::DestroyService, feature_category: :user_profile do
     key = build(:personal_key)
     allow(key).to receive(:destroy).and_return(true)
 
-    expect(subject.execute(key)).to eq(true)
+    expect(destroy_service.execute(key)).to be(true)
   end
 
   context 'when destroy operation fails' do
@@ -88,11 +88,11 @@ RSpec.describe Keys::DestroyService, feature_category: :user_profile do
     end
 
     it 'does not create an audit event' do
-      expect { subject.execute(key) }.not_to change { AuditEventReader.count }
+      expect { destroy_service.execute(key) }.not_to change { AuditEventReader.count }
     end
 
     it 'returns the correct value' do
-      expect(subject.execute(key)).to eq(false)
+      expect(destroy_service.execute(key)).to be(false)
     end
   end
 end

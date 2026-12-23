@@ -120,17 +120,25 @@ describe('RoadmapApp', () => {
   );
 
   describe('roadmap view', () => {
-    it('disables search when epicIid is present', () => {
-      createComponent({ epicIid: '1' });
+    describe('when epicIid is present', () => {
+      beforeEach(() => {
+        createComponent({ epicIid: '1' });
+      });
 
-      expect(findRoadmapFilters().exists()).toBe(true);
-      expect(findRoadmapFilters().props('viewOnly')).toBe(true);
+      it('disables search', () => {
+        expect(findRoadmapFilters().exists()).toBe(true);
+        expect(findRoadmapFilters().props('viewOnly')).toBe(true);
+      });
     });
 
-    it('shows roadmap filters UI when epicIid is not present', () => {
-      createComponent({ filterParams: { groupPath: 'test-group' } });
+    describe('when epicIid is not present', () => {
+      beforeEach(() => {
+        createComponent({ filterParams: { groupPath: 'test-group' } });
+      });
 
-      expect(findRoadmapFilters().exists()).toBe(true);
+      it('shows roadmap filters UI', () => {
+        expect(findRoadmapFilters().exists()).toBe(true);
+      });
     });
 
     it('shows roadmap-shell component', async () => {
@@ -178,58 +186,68 @@ describe('RoadmapApp', () => {
     );
   });
 
-  it('calls child epics query with correct variables when epicIid is present', async () => {
-    const epicIid = '1';
-    createComponent({ epicIid });
-    await waitForPromises();
+  describe('when epicIid is present', () => {
+    let epicIid;
 
-    expect(childEpicsQueryHandler).toHaveBeenCalledWith(
-      expect.objectContaining({
-        iid: epicIid,
-        fullPath: 'gitlab-org',
-      }),
-    );
+    beforeEach(async () => {
+      epicIid = '1';
+      createComponent({ epicIid });
+      await waitForPromises();
+    });
 
-    expect(groupEpicsWithColorQueryHandler).not.toHaveBeenCalled();
+    it('calls child epics query with correct variables', () => {
+      expect(childEpicsQueryHandler).toHaveBeenCalledWith(
+        expect.objectContaining({
+          iid: epicIid,
+          fullPath: 'gitlab-org',
+        }),
+      );
+
+      expect(groupEpicsWithColorQueryHandler).not.toHaveBeenCalled();
+    });
   });
 
-  it('calls group epic query with or filter parameter when provided', async () => {
-    const filterParams = {
-      'or[labelName]': ['bug', 'feature'],
-    };
+  describe('when or filter parameter is provided', () => {
+    beforeEach(async () => {
+      createComponent({ filterParams: { 'or[labelName]': ['bug', 'feature'] } });
+      await waitForPromises();
+    });
 
-    createComponent({ filterParams });
-    await waitForPromises();
+    it('calls group epic query with or filter parameter', () => {
+      expect(groupEpicsWithColorQueryHandler).toHaveBeenCalledWith(
+        expect.objectContaining({
+          or: {
+            labelName: ['bug', 'feature'],
+          },
+        }),
+      );
+    });
+  });
 
-    expect(groupEpicsWithColorQueryHandler).toHaveBeenCalledWith(
-      expect.objectContaining({
-        or: {
-          labelName: ['bug', 'feature'],
+  describe('when multiple or filter parameters are provided', () => {
+    beforeEach(async () => {
+      createComponent({
+        filterParams: {
+          'or[labelName]': ['bug', 'feature'],
+          'or[authorUsername]': ['user1', 'user2'],
         },
-      }),
-    );
+      });
+      await waitForPromises();
+    });
+
+    it('calls group epic query with multiple or filter parameters', () => {
+      expect(groupEpicsWithColorQueryHandler).toHaveBeenCalledWith(
+        expect.objectContaining({
+          or: {
+            labelName: ['bug', 'feature'],
+            authorUsername: ['user1', 'user2'],
+          },
+        }),
+      );
+    });
   });
 
-  it('calls group epic query with multiple or filter parameters when provided', async () => {
-    const filterParams = {
-      'or[labelName]': ['bug', 'feature'],
-      'or[authorUsername]': ['user1', 'user2'],
-    };
-
-    createComponent({ filterParams });
-    await waitForPromises();
-
-    expect(groupEpicsWithColorQueryHandler).toHaveBeenCalledWith(
-      expect.objectContaining({
-        or: {
-          labelName: ['bug', 'feature'],
-          authorUsername: ['user1', 'user2'],
-        },
-      }),
-    );
-  });
-
-  it('fetches next page when there is next page and epics list is scrolled to bottom', async () => {
+  it('fetches next page if there is one and epics list is scrolled to bottom', async () => {
     createComponent();
     await waitForPromises();
     expect(groupEpicsWithColorQueryHandler).toHaveBeenCalledTimes(1);

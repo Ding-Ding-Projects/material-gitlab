@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 環境
 description: 環境、変数、ダッシュボード、レビューアプリ。
 ---
@@ -26,7 +26,7 @@ GitLab環境は、開発、ステージ、本番環境など、アプリケー�
 
 ## 環境とデプロイを表示する {#view-environments-and-deployments}
 
-前提要件:
+前提条件:
 
 - 非公開プロジェクトでは、レポーターロール以上が必要です。[環境の権限](#environment-permissions)を参照してください。
 
@@ -112,7 +112,7 @@ UIまたは`.gitlab-ci.yml`ファイルで静的環境を作成できます。
 
 ### UIの場合 {#in-the-ui}
 
-前提要件:
+前提条件:
 
 - デベロッパーロール以上が必要です。
 
@@ -126,7 +126,7 @@ UIで静的環境を作成するには、次のようにします:
 
 ### `.gitlab-ci.yml`ファイルの場合 {#in-your-gitlab-ciyml-file}
 
-前提要件:
+前提条件:
 
 - デベロッパーロール以上が必要です。
 
@@ -157,7 +157,7 @@ deploy_staging:
 
 動的環境を作成するには、各パイプラインに一意の[CI/CD変数](#cicd-variables)を使用します。
 
-前提要件:
+前提条件:
 
 - デベロッパーロール以上が必要です。
 
@@ -529,7 +529,7 @@ UIで環境の有効期限をオーバーライドするには、次のように
 
 プロジェクト内の古い環境を停止する場合は、古い環境をクリーンアップします。
 
-前提要件:
+前提条件:
 
 - メンテナーロール以上が必要です。
 
@@ -556,7 +556,7 @@ UIで環境の有効期限をオーバーライドするには、次のように
 
 環境を停止すると、最新の完了したパイプラインに含まれる完了したデプロイに対応する停止ジョブが実行されます。デプロイまたはパイプラインは、ステータスが成功、キャンセル、または失敗になったときに完了となります。
 
-前提要件:
+前提条件:
 
 - デプロイジョブと停止ジョブの両方に、同じルールまたは「次のみ」/「次を除く」の設定が必要です。
 - 停止ジョブでは、次のキーワードを定義する必要があります:
@@ -655,7 +655,7 @@ teardown-cloud-b:
 
 環境とそのすべてのデプロイを削除する場合は、環境を削除します。
 
-前提要件:
+前提条件:
 
 - デベロッパーロール以上が必要です。
 - 削除する前に、環境を[停止](#stopping-an-environment)する必要があります。

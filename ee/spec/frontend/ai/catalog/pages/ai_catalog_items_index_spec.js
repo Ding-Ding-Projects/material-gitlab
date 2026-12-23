@@ -16,7 +16,9 @@ import {
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
   AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+  AI_CATALOG_TYPE_SKILL,
   VERIFICATION_LEVEL_GITLAB_MAINTAINED,
+  VISIBILITY_LEVEL_PUBLIC,
   TRACK_EVENT_VIEW_AI_CATALOG_ITEM_INDEX,
   TRACK_EVENT_TYPE_AGENT,
   TRACK_EVENT_TYPE_FLOW,
@@ -28,6 +30,7 @@ import {
   mockCatalogFlowsResponse,
   mockCatalogCustomAndFoundationalItemsResponse,
   mockPageInfo,
+  withoutAuthorAvatar,
 } from '../mock_data';
 
 jest.mock('~/sentry/sentry_browser_wrapper');
@@ -38,7 +41,6 @@ Vue.use(VueApollo);
 const ITEM_TYPE_SCENARIOS = [
   {
     itemType: AI_CATALOG_TYPE_AGENT,
-    query: aiCatalogItemsQuery,
     mockItems: mockAgents,
     mockResponse: mockCatalogItemsResponse,
     trackLabel: TRACK_EVENT_TYPE_AGENT,
@@ -47,7 +49,6 @@ const ITEM_TYPE_SCENARIOS = [
   },
   {
     itemType: AI_CATALOG_TYPE_FLOW,
-    query: aiCatalogItemsQuery,
     mockItems: mockFlows,
     mockResponse: mockCatalogFlowsResponse,
     trackLabel: TRACK_EVENT_TYPE_FLOW,
@@ -57,44 +58,53 @@ const ITEM_TYPE_SCENARIOS = [
 ];
 
 describe('AiCatalogItemsIndex', () => {
+  let wrapper;
+  let mockRouter;
+  let mockRoute;
+  let mockCatalogItemsQueryHandler;
+  let mockCustomAndFoundationalItemsQueryHandler;
+
+  const { bindInternalEventDocument } = useMockInternalEventsTracking();
+
+  const createComponent = ({ itemType, glFeatures = {}, routeQuery = {} }) => {
+    mockRoute.query = routeQuery;
+
+    wrapper = shallowMountExtended(AiCatalogItemsIndex, {
+      apolloProvider: createMockApollo([
+        [aiCatalogItemsQuery, mockCatalogItemsQueryHandler],
+        [aiCatalogCustomAndFoundationalItemsQuery, mockCustomAndFoundationalItemsQueryHandler],
+      ]),
+      propsData: { itemType },
+      mocks: { $router: mockRouter, $route: mockRoute },
+      provide: { glFeatures },
+    });
+  };
+
+  const findListWrapper = () => wrapper.findComponent(AiCatalogListWrapper);
+
+  beforeEach(() => {
+    isLoggedIn.mockReturnValue(true);
+    mockRouter = { push: jest.fn(), replace: jest.fn() };
+    mockRoute = { query: {} };
+    mockCatalogItemsQueryHandler = jest.fn().mockResolvedValue(mockCatalogItemsResponse);
+    mockCustomAndFoundationalItemsQueryHandler = jest
+      .fn()
+      .mockResolvedValue(mockCatalogCustomAndFoundationalItemsResponse);
+  });
+
   describe.each(ITEM_TYPE_SCENARIOS)(
     'when itemType is $itemType',
-    ({ itemType, query, mockItems, mockResponse, trackLabel, glFeatures, resolvedItemTypes }) => {
-      let wrapper;
-      let mockApollo;
-      let mockRouter;
-      let mockRoute;
-      let mockCatalogItemsQueryHandler;
-
-      const { bindInternalEventDocument } = useMockInternalEventsTracking();
+    ({ itemType, mockItems, mockResponse, trackLabel, glFeatures, resolvedItemTypes }) => {
+      const createScenarioComponent = ({ routeQuery } = {}) =>
+        createComponent({ itemType, glFeatures, routeQuery });
 
       beforeEach(() => {
-        mockRouter = { push: jest.fn(), replace: jest.fn() };
-        mockRoute = { query: {} };
-        mockCatalogItemsQueryHandler = jest.fn().mockResolvedValue(mockResponse);
+        mockCatalogItemsQueryHandler.mockResolvedValue(mockResponse);
       });
-
-      const createComponent = ({ provide = {}, routeQuery = {} } = {}) => {
-        isLoggedIn.mockReturnValue(true);
-        mockApollo = createMockApollo([[query, mockCatalogItemsQueryHandler]]);
-        mockRoute.query = routeQuery;
-
-        wrapper = shallowMountExtended(AiCatalogItemsIndex, {
-          apolloProvider: mockApollo,
-          propsData: { itemType },
-          mocks: { $router: mockRouter, $route: mockRoute },
-          provide: {
-            glFeatures,
-            ...provide,
-          },
-        });
-      };
-
-      const findListWrapper = () => wrapper.findComponent(AiCatalogListWrapper);
 
       describe('component rendering', () => {
         beforeEach(() => {
-          createComponent();
+          createScenarioComponent();
         });
 
         it('renders AiCatalogListHeader', () => {
@@ -112,14 +122,16 @@ describe('AiCatalogItemsIndex', () => {
         it('passes items and isLoading=false after data loads', async () => {
           await waitForPromises();
 
-          expect(findListWrapper().props('items')).toEqual(mockItems);
+          expect(findListWrapper().props('items')).toEqual(
+            mockItems.map((item) => withoutAuthorAvatar(item)),
+          );
           expect(findListWrapper().props('isLoading')).toBe(false);
         });
       });
 
       describe('Apollo query', () => {
         it('fetches with correct itemTypes by default', () => {
-          createComponent();
+          createScenarioComponent();
 
           expect(mockCatalogItemsQueryHandler).toHaveBeenCalledWith(
             expect.objectContaining({ itemTypes: resolvedItemTypes }),
@@ -127,7 +139,7 @@ describe('AiCatalogItemsIndex', () => {
         });
 
         it('fetches with default sort by default', () => {
-          createComponent();
+          createScenarioComponent();
 
           expect(mockCatalogItemsQueryHandler).toHaveBeenCalledWith(
             expect.objectContaining({ sort: null }),
@@ -136,17 +148,16 @@ describe('AiCatalogItemsIndex', () => {
       });
 
       describe('pagination', () => {
-        it('passes pageInfo to list component', async () => {
-          createComponent();
+        beforeEach(async () => {
+          createScenarioComponent();
           await waitForPromises();
+        });
 
+        it('passes pageInfo to list component', () => {
           expect(findListWrapper().props('pageInfo')).toMatchObject(mockPageInfo);
         });
 
-        it('refetches query with correct variables when paging forward', async () => {
-          createComponent();
-          await waitForPromises();
-
+        it('refetches query with correct variables on paging forward', async () => {
           findListWrapper().vm.$emit('next-page');
           await waitForPromises();
 
@@ -160,10 +171,7 @@ describe('AiCatalogItemsIndex', () => {
           );
         });
 
-        it('refetches query with correct variables when paging backward', async () => {
-          createComponent();
-          await waitForPromises();
-
+        it('refetches query with correct variables on paging backward', async () => {
           findListWrapper().vm.$emit('prev-page');
           await waitForPromises();
 
@@ -181,7 +189,7 @@ describe('AiCatalogItemsIndex', () => {
       describe('search', () => {
         describe('default', () => {
           beforeEach(() => {
-            createComponent();
+            createScenarioComponent();
           });
 
           it('passes search param to query on filter', async () => {
@@ -193,7 +201,7 @@ describe('AiCatalogItemsIndex', () => {
             );
           });
 
-          it('updates URL query param when filtering', async () => {
+          it('updates URL query param on filter', async () => {
             findListWrapper().vm.$emit('filter', { search: 'foo' });
             await waitForPromises();
 
@@ -202,7 +210,7 @@ describe('AiCatalogItemsIndex', () => {
             );
           });
 
-          it('clears search param when filter is emitted with empty search', async () => {
+          it('clears search param after filter is emitted with empty search', async () => {
             findListWrapper().vm.$emit('filter', { search: 'foo' });
             await waitForPromises();
 
@@ -214,18 +222,22 @@ describe('AiCatalogItemsIndex', () => {
             );
           });
 
-          it('does not update URL when search term has not changed', async () => {
-            mockRoute.query = { search: 'foo' };
+          describe('when the search term is unchanged', () => {
+            beforeEach(async () => {
+              mockRoute.query = { search: 'foo' };
 
-            findListWrapper().vm.$emit('filter', { search: 'foo' });
-            await waitForPromises();
+              findListWrapper().vm.$emit('filter', { search: 'foo' });
+              await waitForPromises();
+            });
 
-            expect(mockRouter.replace).not.toHaveBeenCalled();
+            it('does not update URL', () => {
+              expect(mockRouter.replace).not.toHaveBeenCalled();
+            });
           });
         });
 
         it('initializes search term from URL query param', async () => {
-          await createComponent({ routeQuery: { search: 'initial' } });
+          createScenarioComponent({ routeQuery: { search: 'initial' } });
           await waitForPromises();
 
           expect(findListWrapper().props('searchTerm')).toBe('initial');
@@ -237,7 +249,7 @@ describe('AiCatalogItemsIndex', () => {
 
       describe('sort', () => {
         it('passes sort: null to Apollo query by default (backend uses catalog priority)', () => {
-          createComponent();
+          createScenarioComponent();
 
           // DEFAULT_SORT is CATALOG_PRIORITY but sortGraphQLValue returns null for it,
           // letting the backend resolver apply catalog priority ordering.
@@ -246,8 +258,8 @@ describe('AiCatalogItemsIndex', () => {
           );
         });
 
-        it('emits USAGE_COUNT_DESC to Apollo when sort emits USAGE_COUNT_DESC', async () => {
-          createComponent();
+        it('emits USAGE_COUNT_DESC to Apollo after sort emits USAGE_COUNT_DESC', async () => {
+          createScenarioComponent();
           await waitForPromises();
 
           findListWrapper().vm.$emit('sort', 'USAGE_COUNT_DESC');
@@ -258,8 +270,8 @@ describe('AiCatalogItemsIndex', () => {
           );
         });
 
-        it('emits USAGE_COUNT_ASC to Apollo when sort emits USAGE_COUNT_ASC', async () => {
-          createComponent();
+        it('emits USAGE_COUNT_ASC to Apollo after sort emits USAGE_COUNT_ASC', async () => {
+          createScenarioComponent();
           await waitForPromises();
 
           findListWrapper().vm.$emit('sort', 'USAGE_COUNT_ASC');
@@ -270,8 +282,8 @@ describe('AiCatalogItemsIndex', () => {
           );
         });
 
-        it('persists sort in URL query string when sort is emitted', async () => {
-          createComponent();
+        it('persists sort in URL query string after sort is emitted', async () => {
+          createScenarioComponent();
           await waitForPromises();
 
           findListWrapper().vm.$emit('sort', 'USAGE_COUNT_DESC');
@@ -285,7 +297,7 @@ describe('AiCatalogItemsIndex', () => {
         });
 
         it('restores sort from URL query param on mount', async () => {
-          createComponent({ routeQuery: { sort: 'USAGE_COUNT_DESC' } });
+          createScenarioComponent({ routeQuery: { sort: 'USAGE_COUNT_DESC' } });
           await waitForPromises();
 
           expect(mockCatalogItemsQueryHandler).toHaveBeenCalledWith(
@@ -294,20 +306,20 @@ describe('AiCatalogItemsIndex', () => {
         });
 
         it('passes initialSortBy as empty string for default sort', () => {
-          createComponent();
+          createScenarioComponent();
 
           expect(findListWrapper().props('initialSortBy')).toBe('');
         });
 
         it('passes initialSortBy from URL sort param', async () => {
-          createComponent({ routeQuery: { sort: 'USAGE_COUNT_ASC' } });
+          createScenarioComponent({ routeQuery: { sort: 'USAGE_COUNT_ASC' } });
           await waitForPromises();
 
           expect(findListWrapper().props('initialSortBy')).toBe('USAGE_COUNT_ASC');
         });
 
-        it('resets sort and removes URL param when sort emits CATALOG_PRIORITY', async () => {
-          createComponent({ routeQuery: { sort: 'USAGE_COUNT_DESC' } });
+        it('resets sort and removes URL param after sort emits CATALOG_PRIORITY', async () => {
+          createScenarioComponent({ routeQuery: { sort: 'USAGE_COUNT_DESC' } });
           await waitForPromises();
 
           mockRouter.replace.mockClear();
@@ -323,8 +335,8 @@ describe('AiCatalogItemsIndex', () => {
           expect(mockRouter.replace).toHaveBeenCalledWith({ query: {} });
         });
 
-        it('passes updated initialSortBy when sort changes from one directional sort to another', async () => {
-          createComponent({ routeQuery: { sort: 'STAR_COUNT_DESC' } });
+        it('passes updated initialSortBy after sort changes from one directional sort to another', async () => {
+          createScenarioComponent({ routeQuery: { sort: 'STAR_COUNT_DESC' } });
           await waitForPromises();
 
           expect(findListWrapper().props('initialSortBy')).toBe('STAR_COUNT_DESC');
@@ -338,8 +350,8 @@ describe('AiCatalogItemsIndex', () => {
           );
         });
 
-        it('resets pagination when sort changes', async () => {
-          createComponent({ routeQuery: { sort: 'STAR_COUNT_DESC' } });
+        it('resets pagination after sort changes', async () => {
+          createScenarioComponent({ routeQuery: { sort: 'STAR_COUNT_DESC' } });
           await waitForPromises();
 
           // Simulate being on page 2.
@@ -367,7 +379,7 @@ describe('AiCatalogItemsIndex', () => {
       describe('tracking events', () => {
         describe('when component is mounted', () => {
           beforeEach(() => {
-            createComponent();
+            createScenarioComponent();
           });
 
           it(`tracks ${TRACK_EVENT_VIEW_AI_CATALOG_ITEM_INDEX} event with correct label`, () => {
@@ -386,7 +398,7 @@ describe('AiCatalogItemsIndex', () => {
         it('reports error to Sentry', async () => {
           const error = new Error('GraphQL error');
           mockCatalogItemsQueryHandler.mockRejectedValue(error);
-          createComponent();
+          createScenarioComponent();
           await waitForPromises();
 
           expect(Sentry.captureException).toHaveBeenCalledWith(error);
@@ -397,60 +409,32 @@ describe('AiCatalogItemsIndex', () => {
 
   describe('when itemType is AGENT and aiCatalogThirdPartyFlows feature flag is off', () => {
     it('fetches without third-party flow types', () => {
-      const handler = jest.fn().mockResolvedValue(mockCatalogItemsResponse);
-      isLoggedIn.mockReturnValue(true);
-      const mockApollo = createMockApollo([[aiCatalogItemsQuery, handler]]);
-
-      shallowMountExtended(AiCatalogItemsIndex, {
-        apolloProvider: mockApollo,
-        propsData: { itemType: AI_CATALOG_TYPE_AGENT },
-        mocks: { $router: { replace: jest.fn() }, $route: { query: {} } },
-        provide: { glFeatures: { aiCatalogThirdPartyFlows: false } },
+      createComponent({
+        itemType: AI_CATALOG_TYPE_AGENT,
+        glFeatures: { aiCatalogThirdPartyFlows: false },
       });
 
-      expect(handler).toHaveBeenCalledWith(
+      expect(mockCatalogItemsQueryHandler).toHaveBeenCalledWith(
         expect.objectContaining({ itemTypes: [AI_CATALOG_TYPE_AGENT] }),
       );
     });
   });
 
   describe('when itemType is AGENT and aiCatalogSyntheticFoundationalItems feature flag is on', () => {
-    let wrapper;
-    let itemsHandler;
-    let foundationalHandler;
-
-    const createComponent = () => {
-      isLoggedIn.mockReturnValue(true);
-      itemsHandler = jest.fn().mockResolvedValue(mockCatalogItemsResponse);
-      foundationalHandler = jest
-        .fn()
-        .mockResolvedValue(mockCatalogCustomAndFoundationalItemsResponse);
-      const mockApollo = createMockApollo([
-        [aiCatalogItemsQuery, itemsHandler],
-        [aiCatalogCustomAndFoundationalItemsQuery, foundationalHandler],
-      ]);
-
-      wrapper = shallowMountExtended(AiCatalogItemsIndex, {
-        apolloProvider: mockApollo,
-        propsData: { itemType: AI_CATALOG_TYPE_AGENT },
-        mocks: { $router: { replace: jest.fn() }, $route: { query: {} } },
-        provide: { glFeatures: { aiCatalogSyntheticFoundationalItems: true } },
+    beforeEach(() => {
+      createComponent({
+        itemType: AI_CATALOG_TYPE_AGENT,
+        glFeatures: { aiCatalogSyntheticFoundationalItems: true },
       });
-    };
-
-    const findListWrapper = () => wrapper.findComponent(AiCatalogListWrapper);
+    });
 
     it('queries the custom and foundational items query', () => {
-      createComponent();
-
-      expect(foundationalHandler).toHaveBeenCalled();
-      expect(itemsHandler).not.toHaveBeenCalled();
+      expect(mockCustomAndFoundationalItemsQueryHandler).toHaveBeenCalled();
+      expect(mockCatalogItemsQueryHandler).not.toHaveBeenCalled();
     });
 
     it('requests foundational agent item type alongside agents', () => {
-      createComponent();
-
-      expect(foundationalHandler).toHaveBeenCalledWith(
+      expect(mockCustomAndFoundationalItemsQueryHandler).toHaveBeenCalledWith(
         expect.objectContaining({
           itemTypes: expect.arrayContaining([
             AI_CATALOG_TYPE_AGENT,
@@ -461,7 +445,6 @@ describe('AiCatalogItemsIndex', () => {
     });
 
     it('normalizes foundational agent nodes into list items', async () => {
-      createComponent();
       await waitForPromises();
 
       const items = findListWrapper().props('items');
@@ -472,7 +455,7 @@ describe('AiCatalogItemsIndex', () => {
       expect(foundationalItem).toMatchObject({
         itemType: AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
         foundational: true,
-        public: true,
+        visibility: VISIBILITY_LEVEL_PUBLIC,
         verificationLevel: VERIFICATION_LEVEL_GITLAB_MAINTAINED,
         starCount: 0,
         starred: false,
@@ -481,7 +464,6 @@ describe('AiCatalogItemsIndex', () => {
     });
 
     it('passes pageInfo from the custom and foundational items response', async () => {
-      createComponent();
       await waitForPromises();
 
       expect(findListWrapper().props('pageInfo')).toMatchObject(mockPageInfo);
@@ -490,27 +472,48 @@ describe('AiCatalogItemsIndex', () => {
 
   describe('when itemType is FLOW and aiCatalogSyntheticFoundationalItems feature flag is on', () => {
     it('uses the regular items query and does not include foundational items', () => {
-      isLoggedIn.mockReturnValue(true);
-      const itemsHandler = jest.fn().mockResolvedValue(mockCatalogFlowsResponse);
-      const foundationalHandler = jest
-        .fn()
-        .mockResolvedValue(mockCatalogCustomAndFoundationalItemsResponse);
-      const mockApollo = createMockApollo([
-        [aiCatalogItemsQuery, itemsHandler],
-        [aiCatalogCustomAndFoundationalItemsQuery, foundationalHandler],
-      ]);
-
-      shallowMountExtended(AiCatalogItemsIndex, {
-        apolloProvider: mockApollo,
-        propsData: { itemType: AI_CATALOG_TYPE_FLOW },
-        mocks: { $router: { replace: jest.fn() }, $route: { query: {} } },
-        provide: { glFeatures: { aiCatalogSyntheticFoundationalItems: true } },
+      createComponent({
+        itemType: AI_CATALOG_TYPE_FLOW,
+        glFeatures: { aiCatalogSyntheticFoundationalItems: true },
       });
 
-      expect(itemsHandler).toHaveBeenCalledWith(
+      expect(mockCatalogItemsQueryHandler).toHaveBeenCalledWith(
         expect.objectContaining({ itemTypes: [AI_CATALOG_TYPE_FLOW] }),
       );
-      expect(foundationalHandler).not.toHaveBeenCalled();
+      expect(mockCustomAndFoundationalItemsQueryHandler).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('empty state', () => {
+    describe('when itemType is SKILL', () => {
+      beforeEach(() => {
+        createComponent({ itemType: AI_CATALOG_TYPE_SKILL });
+      });
+
+      it('passes the skill empty state', () => {
+        expect(findListWrapper().props('emptyState')).toEqual({
+          title: 'Give agents expertise for specific tasks',
+          description:
+            'A skill includes the knowledge and workflow for a specific task, like reviewing Terraform plans or writing release notes.',
+          buttonHref: '/help/user/duo_agent_platform/customize/agent_skills#create-skills',
+          buttonText: 'Learn how to add a skill',
+        });
+      });
+    });
+
+    describe('when itemType is FLOW', () => {
+      beforeEach(() => {
+        createComponent({ itemType: AI_CATALOG_TYPE_FLOW });
+      });
+
+      it('leaves the empty state to the list wrapper defaults', () => {
+        expect(findListWrapper().props('emptyState')).toStrictEqual({
+          title: undefined,
+          description: undefined,
+          buttonHref: undefined,
+          buttonText: undefined,
+        });
+      });
     });
   });
 });

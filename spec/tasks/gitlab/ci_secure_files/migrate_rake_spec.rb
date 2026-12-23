@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'gitlab:ci_secure_files', feature_category: :mobile_devops do
-  let!(:local_file) { create(:ci_secure_file) }
+  let(:local_file) { build_stubbed(:ci_secure_file) }
 
   let(:logger) { instance_double(Logger) }
   let(:helper) { double }

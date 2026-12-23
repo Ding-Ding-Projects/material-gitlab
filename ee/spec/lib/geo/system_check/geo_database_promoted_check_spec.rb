@@ -57,5 +57,17 @@ RSpec.describe Geo::SystemCheck::GeoDatabasePromotedCheck, feature_category: :ge
 
       geo_database_promoted_check.show_error
     end
+
+    it 'links to the step that removes the tracking database' do
+      allow(geo_database_promoted_check).to receive(:try_fixing_it)
+
+      expect(geo_database_promoted_check).to receive(:for_more_information).with(
+        a_string_ending_with(
+          'administration/geo/disaster_recovery/_index.md#step-3-removing-the-former-secondarys-tracking-database'
+        )
+      )
+
+      geo_database_promoted_check.show_error
+    end
   end
 end

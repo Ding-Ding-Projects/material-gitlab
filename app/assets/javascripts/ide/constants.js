@@ -31,23 +31,3 @@ export const diffViewerModes = Object.freeze({
   text: 'text',
   image: 'image',
 });
-
-export const diffViewerErrors = Object.freeze({
-  too_large: 'too_large',
-  stored_externally: 'server_side_but_stored_externally',
-});
-
-export const commitItemIconMap = {
-  addition: {
-    icon: 'file-addition',
-    class: 'file-addition ide-file-addition',
-  },
-  modified: {
-    icon: 'file-modified',
-    class: 'file-modified ide-file-modified',
-  },
-  deleted: {
-    icon: 'file-deletion',
-    class: 'file-deletion ide-file-deletion',
-  },
-};

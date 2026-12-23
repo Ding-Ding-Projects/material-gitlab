@@ -30,7 +30,7 @@ module Ci
       def authorize
         return ServiceResponse.success if Ability.allowed?(user, :unassign_runner, @runner_project)
 
-        unless Ability.allowed?(user, :admin_runners, project)
+        unless Ability.allowed?(user, :unassign_runner, project)
           return ServiceResponse.error(message: "User not allowed to manage project's runners")
         end
 

@@ -33,17 +33,15 @@ module Security
         end
 
         delay = calculate_recalculation_delay(project_count)
-        AnalyzerNamespaceStatuses::RecalculateWorker.perform_in(delay, namespace_id)
+        AnalyzerNamespaceStatuses::RecalculateWorker.perform_in(
+          delay, namespace_id, AnalyzerNamespaceStatuses::RecalculateWorker::GROUP_ARCHIVED_TRIGGER
+        )
       end
 
       private
 
       def bulk_schedule_project_statuses_worker(projects)
-        UpdateArchivedAnalyzerStatusWorker.bulk_perform_async_with_contexts(
-          projects,
-          arguments_proc: ->(project) { project.id },
-          context_proc: ->(project) { { project: project } }
-        )
+        UpdateArchivedAnalyzerStatusWorker.perform_async(projects.map(&:id))
       end
 
       def calculate_recalculation_delay(project_count)

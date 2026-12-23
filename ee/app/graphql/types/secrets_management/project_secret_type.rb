@@ -6,6 +6,8 @@ module Types
       graphql_name 'ProjectSecret'
       description 'Representation of a project secret.'
 
+      authorize_granular_token permissions: :read_secret, boundary: :project, boundary_type: :project
+
       authorize :read_project_secrets
 
       field :project,
@@ -25,13 +27,13 @@ module Types
 
       field :environment,
         type: GraphQL::Types::String,
-        null: false,
-        description: 'Environments that can access the secret.'
+        null: true,
+        description: "Environments that can access the secret. Null if the secret's metadata was never written."
 
       field :branch,
         type: GraphQL::Types::String,
-        null: false,
-        description: 'Branches that can access the secret.'
+        null: true,
+        description: "Branches that can access the secret. Null if the secret's metadata was never written."
 
       field :rotation_info,
         type: SecretRotationInfoType,

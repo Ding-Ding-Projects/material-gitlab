@@ -14,8 +14,17 @@ module AuditEvents
 
       validates :name, uniqueness: { scope: [:category] }
 
-      has_many :event_type_filters, class_name: 'AuditEvents::Instance::EventTypeFilter'
+      has_many :event_type_filters, -> { allowlist }, class_name: 'AuditEvents::Instance::EventTypeFilter',
+        inverse_of: :external_streaming_destination
+      has_many :event_type_denylist_filters, -> { denylist }, class_name: 'AuditEvents::Instance::EventTypeFilter',
+        inverse_of: :external_streaming_destination
       has_many :namespace_filters, class_name: 'AuditEvents::Instance::NamespaceFilter'
+
+      # Lets the Sidekiq streamers and the batched consumer evaluate
+      # allowed_to_stream? filters from memory instead of a query per destination.
+      scope :preload_filters, -> {
+        preload(:event_type_filters, :event_type_denylist_filters, namespace_filters: :namespace)
+      }
     end
   end
 end

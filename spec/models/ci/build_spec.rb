@@ -33,34 +33,101 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
   it { is_expected.to belong_to(:runner) }
   it { is_expected.to belong_to(:erased_by) }
-  it { is_expected.to belong_to(:pipeline).inverse_of(:builds) }
 
-  it { is_expected.to have_many(:needs).with_foreign_key(:build_id) }
+  it 'belongs to the pipeline through composite keys, inverse of its builds' do
+    is_expected.to belong_to(:pipeline).class_name('Ci::Pipeline').inverse_of(:builds)
+      .with_query_constraints([:commit_id, :partition_id]).with_primary_key([:id, :partition_id])
+  end
+
+  it 'has many needs through composite keys' do
+    is_expected.to have_many(:needs).class_name('Ci::BuildNeed').inverse_of(:build)
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id])
+  end
 
   it 'has many sourced pipelines' do
     is_expected.to have_many(:sourced_pipelines).class_name('Ci::Sources::Pipeline').with_foreign_key(:source_job_id)
       .inverse_of(:build)
   end
 
-  it { is_expected.to have_many(:inputs).with_foreign_key(:job_id) }
-  it { is_expected.to have_many(:job_variables).with_foreign_key(:job_id) }
-  it { is_expected.to have_many(:report_results).with_foreign_key(:build_id) }
+  it 'has many inputs with composite keys' do
+    is_expected.to have_many(:inputs).class_name('Ci::JobInput')
+      .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:job)
+  end
+
   it { is_expected.to have_many(:pages_deployments).with_foreign_key(:ci_build_id) }
 
   it { is_expected.to have_one(:runner_manager).through(:runner_manager_build) }
-  it { is_expected.to have_one(:runner_session).with_foreign_key(:build_id) }
-  it { is_expected.to have_one(:trace_metadata).with_foreign_key(:build_id) }
-  it { is_expected.to have_one(:runtime_metadata).with_foreign_key(:build_id) }
-  it { is_expected.to have_one(:pending_state).with_foreign_key(:build_id).inverse_of(:build) }
   it { is_expected.to have_one(:supply_chain_attestation).with_foreign_key(:build_id).inverse_of(:build) }
 
-  it 'has one queuing entry' do
-    is_expected.to have_one(:queuing_entry).class_name('Ci::PendingBuild').with_foreign_key(:build_id).inverse_of(:build)
+  it 'has one pending state with composite keys' do
+    is_expected.to have_one(:pending_state).class_name('Ci::BuildPendingState')
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
   end
 
-  it 'has one runtime metadata as running build' do
-    is_expected.to have_one(:runtime_metadata).class_name('Ci::RunningBuild').with_foreign_key(:build_id)
-      .inverse_of(:build)
+  it 'has one trace metadata with composite keys' do
+    is_expected.to have_one(:trace_metadata).class_name('Ci::BuildTraceMetadata')
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
+  end
+
+  it 'has one queuing entry with composite keys' do
+    is_expected.to have_one(:queuing_entry).class_name('Ci::PendingBuild')
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
+  end
+
+  it 'has one runtime metadata as running build with composite keys' do
+    is_expected.to have_one(:runtime_metadata).class_name('Ci::RunningBuild')
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
+  end
+
+  it 'has many job artifacts with composite keys' do
+    is_expected.to have_many(:job_artifacts).class_name('Ci::JobArtifact')
+      .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:job)
+      .dependent(:destroy)
+  end
+
+  it 'has one job artifact per file type with composite keys' do
+    is_expected.to have_one(:job_artifacts_archive).class_name('Ci::JobArtifact')
+      .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:job)
+  end
+
+  it 'has many job variables with composite keys' do
+    is_expected.to have_many(:job_variables).class_name('Ci::JobVariable')
+      .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:job)
+  end
+
+  it 'has one runner session with composite keys' do
+    is_expected.to have_one(:runner_session).class_name('Ci::BuildRunnerSession')
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
+  end
+
+  it 'has many report results with composite keys' do
+    is_expected.to have_many(:report_results).class_name('Ci::BuildReportResult')
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
+  end
+
+  it 'has many job annotations with composite keys' do
+    is_expected.to have_many(:job_annotations).class_name('Ci::JobAnnotation')
+      .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:job)
+  end
+
+  it 'has one runner manager build with composite keys' do
+    is_expected.to have_one(:runner_manager_build).class_name('Ci::RunnerManagerBuild')
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
+  end
+
+  it 'has one job runtime environment with composite keys' do
+    is_expected.to have_one(:job_runtime_environment).class_name('Ci::JobRuntimeEnvironment')
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
+  end
+
+  it 'has many trace chunks with composite keys' do
+    is_expected.to have_many(:trace_chunks).class_name('Ci::BuildTraceChunk')
+      .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
+  end
+
+  it 'has one intervention with composite keys' do
+    is_expected.to have_one(:intervention).class_name('Ci::JobIntervention')
+      .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id]).inverse_of(:build)
   end
 
   it { is_expected.to have_many(:terraform_state_versions).inverse_of(:build).with_foreign_key(:ci_build_id) }
@@ -77,21 +144,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
   it_behaves_like 'having unique enum values'
 
-  describe 'partition query' do
-    subject { build.reload }
-
-    it_behaves_like 'including partition key for relation', :inputs
-    it_behaves_like 'including partition key for relation', :trace_chunks
-    it_behaves_like 'including partition key for relation', :job_source
-    it_behaves_like 'including partition key for relation', :job_artifacts
-    it_behaves_like 'including partition key for relation', :job_annotations
-    it_behaves_like 'including partition key for relation', :runner_manager_build
-
-    Ci::JobArtifact.file_types.each_key do |key|
-      it_behaves_like 'including partition key for relation', :"job_artifacts_#{key}"
-    end
-  end
-
   describe 'associations' do
     it { is_expected.to belong_to(:project_mirror).with_foreign_key('project_id') }
 
@@ -107,9 +159,8 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   end
 
   describe 'scopes' do
-    let_it_be(:old_project) { create(:project) }
     let_it_be(:new_project) { create(:project) }
-    let_it_be_with_reload(:old_build) { create(:ci_build, created_at: 1.week.ago, updated_at: 1.week.ago, project: old_project) }
+    let_it_be_with_reload(:old_build) { create(:ci_build, created_at: 1.week.ago, updated_at: 1.week.ago) }
     let_it_be(:new_build) { create(:ci_build, created_at: 1.minute.ago, updated_at: 1.minute.ago, project: new_project) }
 
     describe 'created_after' do
@@ -157,11 +208,22 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
           created_at: timed_out_build.timeout.seconds.ago)
       end
 
+      let!(:completed_running_builds) do
+        described_class.completed_statuses.map do |status|
+          create(:ci_running_build, build: create(:ci_build, status, timeout: 600))
+        end
+      end
+
       let(:build) { create(:ci_build, :running, timeout: 600) }
       let(:timed_out_build) { create(:ci_build, :running, timeout: 300) }
 
       it 'only fetches the timed out builds' do
         expect(described_class.not_timed_out_running_builds.pluck(:id)).to contain_exactly(build.id)
+      end
+
+      it 'excludes completed builds that still have a running build entry' do
+        expect(described_class.not_timed_out_running_builds.pluck(:id))
+          .not_to include(*completed_running_builds.map(&:build_id))
       end
     end
 
@@ -184,7 +246,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
 
     describe 'with_secure_reports_from_config_options' do
-      let_it_be(:pipeline) { create(:ci_empty_pipeline) }
+      let_it_be(:pipeline) { create(:ci_pipeline) }
       let!(:build) { create(:ci_build, pipeline: pipeline, options: {}) }
       let(:job_types) { %w[sast secret_detection] }
 
@@ -252,50 +314,22 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       end
     end
 
-    describe '.with_erasable_artifacts' do
-      subject { described_class.with_erasable_artifacts }
+    describe '.with_any_artifacts_lateral' do
+      subject { described_class.where(project: project).with_any_artifacts_lateral }
 
-      context 'when job does not have any artifacts' do
-        let!(:job) { create(:ci_build, pipeline: pipeline) }
+      context 'with jobs with and without artifacts' do
+        let!(:job_without_artifacts) { create(:ci_build, project: project) }
+        let!(:job_with_artifact) { create(:ci_build, project: project) }
+        let!(:job_with_artifacts) { create(:ci_build, project: project) }
 
-        it 'does not return the job' do
-          is_expected.not_to include(job)
+        before do
+          create(:ci_job_artifact, job: job_with_artifact)
+          create(:ci_job_artifact, :archive, job: job_with_artifacts)
+          create(:ci_job_artifact, :trace, job: job_with_artifacts)
         end
-      end
 
-      ::Ci::JobArtifact.erasable_file_types.each do |type|
-        context "when job has a #{type} artifact" do
-          it 'returns the job' do
-            job = create(:ci_build, pipeline: pipeline)
-            create(
-              :ci_job_artifact,
-              file_format: ::Enums::Ci::JobArtifact.type_and_format_pairs[type.to_sym],
-              file_type: type,
-              job: job
-            )
-
-            is_expected.to include(job)
-          end
-        end
-      end
-
-      context 'when job has a non-erasable artifact' do
-        let!(:job) { create(:ci_build, :trace_artifact, pipeline: pipeline) }
-
-        it 'does not return the job' do
-          is_expected.not_to include(job)
-        end
-      end
-    end
-
-    describe '.with_any_artifacts' do
-      subject { described_class.with_any_artifacts }
-
-      context 'when job does not have any artifacts' do
-        it 'does not return the job' do
-          job = create(:ci_build, project: project)
-
-          is_expected.not_to include(job)
+        it 'returns each job with artifacts once' do
+          is_expected.to contain_exactly(job_with_artifact, job_with_artifacts)
         end
       end
 
@@ -361,6 +395,25 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         it 'does not select the build' do
           is_expected.to be_empty
         end
+      end
+    end
+
+    describe '.stale_with_keys' do
+      let!(:stale_build) { create(:ci_build, :success, finished_at: 1.day.ago, pipeline: pipeline) }
+      let!(:recent_build) { create(:ci_build, :success, finished_at: 1.hour.ago, pipeline: pipeline) }
+      let!(:other_stale_build) { create(:ci_build, :success, finished_at: 1.day.ago, pipeline: pipeline) }
+
+      def keys(*builds)
+        builds.map { |build| [build.id, build.partition_id] }
+      end
+
+      it 'returns the stale builds among the keys, ordered by id' do
+        expect(described_class.stale_with_keys(keys(other_stale_build, recent_build, stale_build)))
+          .to eq([stale_build, other_stale_build])
+      end
+
+      it 'does not return a build when the partition does not match' do
+        expect(described_class.stale_with_keys([[stale_build.id, stale_build.partition_id + 1]])).to be_empty
       end
     end
 
@@ -432,14 +485,14 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       let_it_be(:build_b) { create(:ci_build, :success) }
 
       context 'with runner_manager of runner associated with build' do
-        let!(:runner_manager) { create(:ci_runner_machine, runner: runner) }
-        let!(:runner_manager_build) { create(:ci_runner_machine_build, build: build, runner_manager: runner_manager) }
+        let!(:runner_manager) { create(:ci_runner_manager, runner: runner) }
+        let!(:runner_manager_build) { create(:ci_runner_manager_build, build: build, runner_manager: runner_manager) }
 
         it { is_expected.to contain_exactly(build) }
       end
 
       context 'with runner_manager of runner not associated with build' do
-        let!(:runner_manager) { create(:ci_runner_machine, runner: instance_runner) }
+        let!(:runner_manager) { create(:ci_runner_manager, runner: instance_runner) }
         let!(:instance_runner) { create(:ci_runner, :with_runner_manager) }
 
         it { is_expected.to be_empty }
@@ -520,25 +573,22 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       context 'with rate limiting enabled' do
         before do
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-                                                     .with(:ci_job_processed_subscription, scope: build.project)
+                                                     .with(:ci_job_processed_subscription, scope: { project: build.project.id.to_s })
                                                      .and_return(true)
         end
 
-        %w[cancel! drop! run! skip! success!].each do |action|
-          shared_examples "when build receives #{action} event" do
-            it 'does not trigger GraphQL subscription ciJobProcessed' do
-              expect(GraphqlTriggers).not_to receive(:ci_job_processed).with(build)
+        it 'drops and counts the GraphQL subscription ciJobProcessed events' do
+          expect(Gitlab::Graphql::Subscriptions::DroppedEvents).to receive(:count)
+            .with(:ci_job_processed, :rate_limited).twice
 
-              build.public_send(action)
-            end
-          end
+          build.drop!
         end
       end
 
       context 'without rate limiting enabled' do
         before do
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-                                                     .with(:ci_job_processed_subscription, scope: build.project)
+                                                     .with(:ci_job_processed_subscription, scope: { project: build.project.id.to_s })
                                                      .and_return(false)
         end
 
@@ -553,22 +603,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
             end
 
             it_behaves_like "when build receives #{action} event"
-          end
-        end
-
-        context 'with ci_job_created_subscription feature flag turned off' do
-          before do
-            stub_feature_flags(ci_job_created_subscription: false)
-          end
-
-          %w[cancel! drop! run! skip! success!].each do |action|
-            shared_examples "when build receives #{action} event" do
-              it 'does not trigger GraphQL subscription ciJobProcessed' do
-                expect(GraphqlTriggers).not_to receive(:ci_job_processed).with(build)
-
-                build.public_send(action)
-              end
-            end
           end
         end
       end
@@ -588,24 +622,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         end
 
         it_behaves_like "when build receives #{action} event"
-      end
-
-      context 'with ci_stage_subscription feature flag disabled' do
-        before do
-          stub_feature_flags(ci_stage_subscription: false)
-        end
-
-        %w[cancel! drop! run! skip! success!].each do |action|
-          shared_examples "when build receives #{action} event" do
-            it 'does not trigger GraphQL subscription ciStageUpdated' do
-              expect(GraphqlTriggers).not_to receive(:ci_stage_updated).with(build_with_stage)
-
-              build_with_stage.public_send(action)
-            end
-          end
-
-          it_behaves_like "when build receives #{action} event"
-        end
       end
     end
   end
@@ -834,6 +850,21 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
         build.drop!
         expect(build.reload.runtime_metadata).not_to be_present
+      end
+    end
+
+    context 'when the runner is deleted while the build is running' do
+      let(:build) { create(:ci_build, :pending, pipeline: pipeline) }
+      let(:runner) { create(:ci_runner, :instance_type) }
+
+      it 'removes runtime tracking entry' do
+        build.runner = runner
+        build.run!
+        runner.destroy!
+
+        build.reset.drop!
+
+        expect(Ci::RunningBuild.where(build_id: build.id)).to be_empty
       end
     end
 
@@ -1129,7 +1160,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       let_it_be(:pipeline) { create(:ci_pipeline, locked: :unlocked) }
 
       context 'artifacts archive does not exist' do
-        let(:build) { create(:ci_build, pipeline: pipeline) }
+        let(:build) { build_stubbed(:ci_build, pipeline: pipeline) }
 
         it { is_expected.to be_falsy }
       end
@@ -1486,11 +1517,21 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         context 'when pipeline is on a protected ref' do
           before do
             allow(build.pipeline).to receive(:protected_ref?).and_return(true)
-            allow(build).to receive(:uses_protected_cache?).and_return(false)
+            allow(build).to receive_messages(uses_protected_cache?: false, protected?: true)
           end
 
           it 'uses protected cache even for non-maintainer users' do
             is_expected.to all(a_hash_including(key: a_string_matching(/-protected$/)))
+          end
+
+          context 'when the build was created before the ref was protected #security' do
+            before do
+              allow(build).to receive(:protected?).and_return(false)
+            end
+
+            it 'does not use protected cache' do
+              is_expected.to all(a_hash_including(key: a_string_matching(/-non_protected$/)))
+            end
           end
 
           context 'and the caches have fallback keys' do
@@ -1621,6 +1662,38 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
   end
 
+  describe '#protected_ref? #security' do
+    let(:build) { build_stubbed(:ci_build, pipeline: pipeline, protected: build_protected) }
+
+    subject { build.protected_ref? }
+
+    where(:build_protected, :pipeline_protected_ref, :expected) do
+      true  | true  | true
+      true  | false | false
+      false | true  | false
+      false | false | false
+      nil   | true  | false
+    end
+
+    with_them do
+      before do
+        allow(pipeline).to receive(:protected_ref?).and_return(pipeline_protected_ref)
+      end
+
+      it { is_expected.to eq(expected) }
+    end
+
+    context 'without a pipeline' do
+      let(:build_protected) { true }
+
+      before do
+        allow(build).to receive(:pipeline).and_return(nil)
+      end
+
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe '#uses_protected_cache?' do
     let_it_be(:cache_user) { create(:user) }
 
@@ -1683,7 +1756,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
         context 'when developer triggers pipeline on protected branch' do
           let(:test_build) do
-            create(:ci_build, pipeline: protected_pipeline, user: developer_user, options: { cache: [{ key: 'test-cache' }] })
+            create(:ci_build, :protected, pipeline: protected_pipeline, user: developer_user, options: { cache: [{ key: 'test-cache' }] })
           end
 
           it 'uses protected cache due to branch protection' do
@@ -1854,6 +1927,78 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         expect(build.coverage).to eq(98.29)
       end
     end
+
+    context 'when coverage_regex is blank' do
+      before do
+        build.coverage_regex = nil
+        build.trace.set('Coverage 1033 / 1051 LOC (98.29%) covered')
+      end
+
+      it 'does not read the trace' do
+        expect(build).not_to receive(:trace)
+
+        expect(build.update_coverage).to be_nil
+        expect(build.coverage).to be_nil
+      end
+    end
+
+    context 'when the regex does not match the archived trace' do
+      let(:build) do
+        create(:ci_build, :success, :trace_with_coverage, pipeline: pipeline, coverage_regex: 'Total: (\d+)')
+      end
+
+      it 'records the miss without exposing it as coverage', :aggregate_failures do
+        build.update_coverage
+
+        expect(build.reload[:coverage]).to eq(described_class::COVERAGE_NOT_FOUND)
+        expect(build.coverage).to be_nil
+      end
+
+      it 'preserves coverage saved by another worker during extraction' do
+        described_class.in_partition(build).find(build.id).update!(coverage: 0.0)
+
+        build.update_coverage
+
+        expect(build.reload.coverage).to eq(0.0)
+      end
+
+      context 'when ci_record_coverage_not_found is disabled' do
+        before do
+          stub_feature_flags(ci_record_coverage_not_found: false)
+        end
+
+        it 'leaves coverage unset' do
+          build.update_coverage
+
+          expect(build.reload[:coverage]).to be_nil
+        end
+      end
+    end
+
+    it 'allows a later scan to find coverage missing from a live trace' do
+      build.coverage_regex = 'Total: (\d+)'
+      build.trace.set('Still running')
+
+      build.update_coverage
+
+      expect(build.reload[:coverage]).to be_nil
+    end
+
+    it 'leaves coverage unset when there is no trace' do
+      build.coverage_regex = 'Total: (\d+)'
+
+      build.update_coverage
+
+      expect(build.reload[:coverage]).to be_nil
+    end
+
+    it 'leaves coverage unset when the regex cannot be compiled' do
+      build = create(:ci_build, :success, :trace_with_coverage, pipeline: pipeline, coverage_regex: '(a)\1')
+
+      build.update_coverage
+
+      expect(build.reload[:coverage]).to be_nil
+    end
   end
 
   describe '#trace' do
@@ -1900,11 +2045,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   end
 
   describe '#test_report_readable_by?' do
-    let_it_be(:artifact_project) { create(:project, :private) }
-    let_it_be(:maintainer) { create(:user, maintainer_of: artifact_project) }
-    let_it_be(:guest) { create(:user, guest_of: artifact_project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+    let_it_be(:guest) { create(:user, guest_of: project) }
 
-    let(:build) { create(:ci_build, :success, pipeline: create(:ci_pipeline, project: artifact_project)) }
+    let(:build) { create(:ci_build, :success, pipeline: pipeline) }
 
     context 'when the build has a maintainer-only JUnit report and no archive' do
       before do
@@ -1933,11 +2077,88 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         expect(build.test_report_readable_by?(maintainer)).to be(false)
       end
     end
+
+    context 'when the build is a duo_workflow job with a public JUnit report' do
+      let_it_be(:public_guest) { create(:user, guest_of: public_project) }
+      let_it_be(:public_developer) { create(:user, developer_of: public_project) }
+
+      let(:build) do
+        create(:ci_build, :success, pipeline: create(:ci_pipeline, project: public_project, source: :duo_workflow))
+      end
+
+      let(:push_build) do
+        create(:ci_build, :success, pipeline: create(:ci_pipeline, project: public_project, source: :push))
+      end
+
+      before do
+        create(:ci_job_artifact, :junit, job: build)
+        create(:ci_job_artifact, :junit, job: push_build)
+      end
+
+      it 'is readable only by developers', :aggregate_failures do
+        expect(build.test_report_readable_by?(public_developer)).to be(true)
+        expect(build.test_report_readable_by?(public_guest)).to be(false)
+        expect(build.test_report_readable_by?(nil)).to be(false)
+        expect(push_build.test_report_readable_by?(nil)).to be(true)
+      end
+    end
+  end
+
+  describe '#ordered_inputs_spec' do
+    let(:build) { create(:ci_build, pipeline: pipeline, options: options) }
+    let(:inputs) do
+      {
+        a: { default: 'a' },
+        environment_name: { default: 'production' },
+        region_identifier_long: { default: 'us' }
+      }
+    end
+
+    subject(:ordered_inputs_spec) { build.ordered_inputs_spec }
+
+    context 'when `inputs_order` is present' do
+      # Neither alphabetical nor length order, so the assertion fails if `inputs_order` is ignored.
+      let(:options) { { inputs: inputs, inputs_order: %w[environment_name a region_identifier_long] } }
+
+      it 'returns the inputs in the given order' do
+        expect(ordered_inputs_spec.keys).to eq(%i[environment_name a region_identifier_long])
+      end
+
+      it 'keeps the input definitions' do
+        expect(ordered_inputs_spec).to eq(inputs)
+      end
+    end
+
+    context 'when `inputs_order` omits an input' do
+      let(:options) { { inputs: inputs, inputs_order: %w[region_identifier_long] } }
+
+      it 'appends the unlisted inputs in their original relative order' do
+        expect(ordered_inputs_spec.keys).to eq(%i[region_identifier_long a environment_name])
+      end
+    end
+
+    context 'when `inputs_order` contains an input that no longer exists' do
+      let(:options) { { inputs: inputs, inputs_order: %w[environment_name removed a region_identifier_long] } }
+
+      it 'ignores the unknown input' do
+        expect(ordered_inputs_spec.keys).to eq(%i[environment_name a region_identifier_long])
+      end
+    end
+
+    context 'when `inputs_order` is absent' do
+      let(:options) { { inputs: inputs } }
+
+      it 'returns the inputs unchanged' do
+        expect(ordered_inputs_spec).to eq(inputs)
+        expect(ordered_inputs_spec.keys).to eq(inputs.keys)
+      end
+    end
   end
 
   describe '#hide_secrets' do
     let(:metrics) { spy('metrics') }
-    let(:subject) { build.hide_secrets(data) }
+
+    subject { build.hide_secrets(data) }
 
     context 'hide runners token' do
       let(:data) { "new #{project.runners_token} data" }
@@ -2059,7 +2280,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       describe '#erasable?' do
         subject { build.erasable? }
 
-        it { is_expected.to eq false }
+        it { is_expected.to be false }
       end
     end
 
@@ -2198,9 +2419,8 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
   describe '#runner_manager' do
     let_it_be(:runner) { create(:ci_runner) }
-    let_it_be(:runner_manager) { create(:ci_runner_machine, runner: runner) }
-    let_it_be(:ci_stage) { create(:ci_stage) }
-    let_it_be(:build) { create(:ci_build, runner_manager: runner_manager, ci_stage: ci_stage) }
+    let_it_be(:runner_manager) { create(:ci_runner_manager, runner: runner) }
+    let_it_be(:build) { create(:ci_build, runner_manager: runner_manager) }
 
     subject(:build_runner_manager) { described_class.find(build.id).runner_manager }
 
@@ -2299,6 +2519,14 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
   end
 
+  describe '.supported_keyset_orderings' do
+    subject(:supported_keyset_orderings) { described_class.supported_keyset_orderings }
+
+    it 'supports ordering by id in both directions' do
+      expect(supported_keyset_orderings).to eq(id: [:asc, :desc])
+    end
+  end
+
   describe 'build auto retry feature' do
     context 'with deployment job' do
       let(:build) do
@@ -2314,7 +2542,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
       before do
         project.add_developer(user) # -- Does not work in before_all
-        allow(build).to receive(:auto_retry_allowed?) { true }
+        allow(build).to receive(:auto_retry_allowed?).and_return(true)
       end
 
       it 'creates a deployment when a build is dropped' do
@@ -2452,10 +2680,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     it { is_expected.to eq(archive) }
   end
 
-  describe '#merge_request' do
+  describe '#oldest_merge_request_for_commit' do
     let_it_be(:merge_request) { create(:merge_request, source_project: project) }
 
-    subject { pipeline.builds.take.merge_request }
+    subject { pipeline.builds.take.oldest_merge_request_for_commit }
 
     context 'on a branch pipeline' do
       let!(:pipeline) { create(:ci_pipeline, :with_job, project: project, ref: 'fix') }
@@ -2602,6 +2830,12 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       expect(result).to be_success
       expect(result.payload[:job]).to be_pending
     end
+
+    it 'passes rate_limit through to the play service' do
+      expect(Ci::PlayBuildService).to receive(:new).with(hash_including(rate_limit: false)).and_call_original
+
+      build.play(user, rate_limit: false)
+    end
   end
 
   describe '#playable?' do
@@ -2688,8 +2922,8 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       '1-foo'              | '1-foo'
       'fix/1-foo'          | 'fix-1-foo'
       'fix-1-foo'          | 'fix-1-foo'
-      ('a' * 63)             | ('a' * 63)
-      ('a' * 64)             | ('a' * 63)
+      ('a' * 63) | ('a' * 63)
+      ('a' * 64) | ('a' * 63)
       'FOO' | 'foo'
       ('-' + ('a' * 61) + '-') | ('a' * 61)
       ('-' + ('a' * 62) + '-') | ('a' * 62)
@@ -2785,7 +3019,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
 
     context 'when one build has a missing project and another has a valid project' do
-      let(:other_pipeline) { create(:ci_pipeline, project: create(:project)) }
+      let(:other_pipeline) { create(:ci_pipeline, project: public_project) }
       let(:build_with_missing_project) { create(:ci_build, :pending, pipeline: pipeline) }
       let(:build_with_valid_project) { create(:ci_build, :pending, pipeline: other_pipeline) }
       let(:pending_builds) { [build_with_valid_project, build_with_missing_project] }
@@ -2833,7 +3067,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     subject { build.has_expired_locked_archive_artifacts? }
 
     context 'when build does not have artifacts' do
-      it { is_expected.to eq(nil) }
+      it { is_expected.to be_nil }
     end
 
     context 'when build has artifacts' do
@@ -2846,7 +3080,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
           build.pipeline.unlocked!
         end
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
 
       context 'when artifacts are locked' do
@@ -2863,7 +3097,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
             build.update!(artifacts_expire_at: 1.day.from_now)
           end
 
-          it { is_expected.to eq(false) }
+          it { is_expected.to be(false) }
         end
 
         context 'when artifacts expired in the past' do
@@ -2871,7 +3105,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
             build.update!(artifacts_expire_at: 1.day.ago)
           end
 
-          it { is_expected.to eq(true) }
+          it { is_expected.to be(true) }
         end
       end
     end
@@ -3015,7 +3249,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
           { key: 'CI_COMMIT_AUTHOR', value: pipeline.git_author_full_text, public: true, masked: false },
           { key: 'CI_COMMIT_USER_LOGIN', value: pipeline.git_author_login.to_s, public: true, masked: false },
           { key: 'CI_TRACEPARENT',
-            value: Gitlab::Ci::TraceContext.build_traceparent(pipeline.id, build.id),
+            value: Gitlab::Ci::TraceContext.build_traceparent(pipeline.id, build.id, :export),
             public: true, masked: false },
           { key: 'CI_TRACESTATE',
             value: "gitlab=pipeline:#{pipeline.id};job:#{build.id}",
@@ -3080,7 +3314,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
             end
 
             stub_ci_job_definition(build, yaml_variables: [build_yaml_var.except(:masked)])
-            allow(build).to receive(:persisted_variables) { [] }
+            allow(build).to receive(:persisted_variables).and_return([])
             allow(build).to receive(:job_jwt_variables) { [job_jwt_var] }
             allow(build).to receive(:dependency_variables) { [job_dependency_var] }
             allow(build).to receive(:dependency_proxy_variables) { [dependency_proxy_var] }
@@ -3099,7 +3333,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
                 project_pre_var,
                 pipeline_pre_var,
                 { key: 'CI_TRACEPARENT',
-                  value: Gitlab::Ci::TraceContext.build_traceparent(pipeline.id, build.id),
+                  value: Gitlab::Ci::TraceContext.build_traceparent(pipeline.id, build.id, :export),
                   public: true, masked: false },
                 { key: 'CI_TRACESTATE',
                   value: "gitlab=pipeline:#{pipeline.id};job:#{build.id}",
@@ -3457,17 +3691,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         create(:ci_variable, :protected, protected_variable.slice(:key, :value).merge(project: project))
       end
 
-      context 'when the branch is protected' do
+      context 'when the ref is protected' do
         before do
           allow(build.pipeline.project).to receive(:protected_for?).with(ref).and_return(true)
-        end
-
-        it { is_expected.to include(protected_variable) }
-      end
-
-      context 'when the tag is protected' do
-        before do
-          allow(build.pipeline.project).to receive(:protected_for?).with(ref).and_return(true)
+          allow(build).to receive(:protected?).and_return(true)
         end
 
         it { is_expected.to include(protected_variable) }
@@ -3501,17 +3728,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         create(:ci_group_variable, :protected, protected_variable.slice(:key, :value).merge(group: group))
       end
 
-      context 'when the branch is protected' do
+      context 'when the ref is protected' do
         before do
           allow(build.pipeline.project).to receive(:protected_for?).with(ref).and_return(true)
-        end
-
-        it { is_expected.to include(protected_variable) }
-      end
-
-      context 'when the tag is protected' do
-        before do
-          allow(build.pipeline.project).to receive(:protected_for?).with(ref).and_return(true)
+          allow(build).to receive(:protected?).and_return(true)
         end
 
         it { is_expected.to include(protected_variable) }
@@ -3551,14 +3771,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
 
     context 'when container registry is enabled' do
-      let_it_be_with_reload(:project) { create(:project, :public, :repository, group: group) }
-
-      let_it_be_with_reload(:pipeline) do
-        create(:ci_pipeline, project: project, sha: project.commit.id, ref: project.default_branch, status: 'success')
-      end
-
-      let_it_be_with_refind(:build) { create(:ci_build, pipeline: pipeline) }
-
       let(:container_registry_enabled) { true }
       let(:ci_registry) do
         { key: 'CI_REGISTRY', value: 'registry.example.com', public: true, masked: false }
@@ -3641,7 +3853,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
     context 'when pipeline variable overrides build variable' do
       let(:build) do
-        create(:ci_build, pipeline: pipeline, ci_stage: pipeline.stages.first, yaml_variables: [{ key: 'MYVAR', value: 'myvar', public: true }])
+        create(:ci_build, pipeline: pipeline, yaml_variables: [{ key: 'MYVAR', value: 'myvar', public: true }])
       end
 
       before do
@@ -3718,7 +3930,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       end
 
       context 'when parallel is nil' do
-        let(:config) {}
+        let(:config) { nil }
 
         it_behaves_like 'parallelized jobs config' do
           let(:total) { 1 }
@@ -3730,7 +3942,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       let(:build) do
         FactoryBot.build(:ci_build,
           name: 'rspec',
-          ci_stage: pipeline.stages.first,
           ref: 'feature',
           project: project,
           pipeline: pipeline,
@@ -3831,7 +4042,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     context 'for the apple_app_store integration' do
       before do
         allow(build.pipeline).to receive(:protected_ref?).and_return(pipeline_protected_ref)
+        allow(build).to receive(:protected?).and_return(build_protected)
       end
+
+      let(:build_protected) { pipeline_protected_ref }
 
       let(:apple_app_store_variables) do
         [
@@ -3871,6 +4085,13 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
           context 'when a build is not protected' do
             let(:pipeline_protected_ref) { false }
+
+            include_examples 'does not include the apple_app_store variables'
+          end
+
+          context 'when the build was created before the ref was protected #security' do
+            let(:pipeline_protected_ref) { true }
+            let(:build_protected) { false }
 
             include_examples 'does not include the apple_app_store variables'
           end
@@ -3941,7 +4162,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     context 'for the google_play integration' do
       before do
         allow(build.pipeline).to receive(:protected_ref?).and_return(pipeline_protected_ref)
+        allow(build).to receive(:protected?).and_return(build_protected)
       end
+
+      let(:build_protected) { pipeline_protected_ref }
 
       let(:google_play_variables) do
         [
@@ -3977,6 +4201,13 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
           context 'when a build is not protected' do
             let(:pipeline_protected_ref) { false }
+
+            include_examples 'does not include the google_play_variables'
+          end
+
+          context 'when the build was created before the ref was protected #security' do
+            let(:pipeline_protected_ref) { true }
+            let(:build_protected) { false }
 
             include_examples 'does not include the google_play_variables'
           end
@@ -4137,6 +4368,34 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       end
     end
 
+    context 'when ID tokens are defined with a target audience' do
+      before do
+        rsa_key = OpenSSL::PKey::RSA.generate(3072).to_s
+        stub_application_setting(ci_jwt_signing_key: rsa_key)
+        stub_ci_job_definition(build, id_tokens: {
+          'ID_TOKEN_1' => { 'aud' => 'https://exchange.test', 'target_audience' => 'registry' },
+          'ID_TOKEN_2' => { 'aud' => 'https://exchange.test', 'target_audience' => '$CI_SERVER_HOST' },
+          'ID_TOKEN_3' => { 'aud' => 'https://exchange.test' }
+        })
+        build.runner = build_stubbed(:ci_runner)
+      end
+
+      subject(:runner_vars) { build.variables.to_runner_variables }
+
+      def id_token_claims(key)
+        JWT.decode(runner_vars.find { |var| var[:key] == key }[:value], nil, false).first
+      end
+
+      it 'sets the target_audience claim only on the tokens that define it', :aggregate_failures do
+        expect(id_token_claims('ID_TOKEN_1')).to include('aud' => 'https://exchange.test', 'target_audience' => 'registry')
+        expect(id_token_claims('ID_TOKEN_3')).not_to have_key('target_audience')
+      end
+
+      it 'does not expand variables in the target audience' do
+        expect(id_token_claims('ID_TOKEN_2')['target_audience']).to eq('$CI_SERVER_HOST')
+      end
+    end
+
     context 'when ID tokens are defined with variables of an environment' do
       let!(:envprod) do
         create(:environment, project: build.project, name: 'production')
@@ -4175,6 +4434,42 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
   end
 
+  describe '#id_token_target_audience_not_allowed?' do
+    let(:job) { create(:ci_build, pipeline: pipeline, id_tokens: id_tokens) }
+
+    subject { job.id_token_target_audience_not_allowed? }
+
+    where(:aud, :target_audience, :result) do
+      '$CI_SERVER_URL/api/v4/token_exchange'                          | 'gitlab-artifact-registry' | false
+      ['$CI_SERVER_URL/api/v4/token_exchange']                        | 'gitlab-artifact-registry' | false
+      ['$CI_SERVER_URL/api/v4/token_exchange', 'https://example.com'] | 'gitlab-artifact-registry' | true
+      'https://auth.gcp.gitlab.com'                                   | 'pool-provider'            | true
+      'https://example.com'                                           | 'gitlab-artifact-registry' | true
+      'https://example.com'                                           | ' '                        | true
+      'https://example.com'                                           | nil                        | false
+    end
+
+    with_them do
+      let(:id_tokens) { { 'ID_TOKEN' => { 'aud' => aud, 'target_audience' => target_audience }.compact } }
+
+      it { is_expected.to eq(result) }
+    end
+
+    context 'when aud is the literal token exchange URL' do
+      let(:id_tokens) do
+        { 'ID_TOKEN' => { 'aud' => "#{Gitlab.config.gitlab.url}/api/v4/token_exchange", 'target_audience' => 'registry' } }
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'without ID tokens' do
+      let(:id_tokens) { nil }
+
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe '#scoped_variables' do
     it 'records a prometheus metric' do
       histogram = double(:histogram)
@@ -4189,12 +4484,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
     shared_examples 'calculates scoped_variables' do
       context 'when build has not been persisted yet' do
-        let(:ci_stage) { create(:ci_stage) }
         let(:build) do
           FactoryBot.build(
             :ci_build,
             name: 'rspec',
-            ci_stage: ci_stage,
             ref: 'feature',
             project: project,
             pipeline: pipeline,
@@ -4476,6 +4769,52 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
   end
 
+  describe '#start!', :clean_gitlab_redis_shared_state, :clean_gitlab_redis_queues do
+    let(:build) { create(:ci_build, :pending, pipeline: pipeline) }
+    let(:worker) { Ci::RedundantPipelines::ProtectPipelineWorker }
+
+    def candidate_cache
+      Gitlab::Ci::RedundantPipelines::CandidateCache.for(project_id: project.id, ref: pipeline.ref)
+    end
+
+    def pipeline_key
+      Gitlab::Ci::RedundantPipelines::PipelineKey.of(pipeline)
+    end
+
+    it 'runs the build and protects the pipeline in the cache and then in the database' do
+      expect(build.start!).to be(true)
+      worker.drain
+
+      expect(build).to be_running
+      expect(candidate_cache).to be_protected(pipeline_key)
+      expect(pipeline.reload).to be_interruptible_protected
+    end
+
+    it 'protects the pipeline in the cache before the build runs' do
+      protected_before_run = nil
+
+      allow(build).to receive(:run!).and_wrap_original do |run|
+        protected_before_run = candidate_cache.protected?(pipeline_key)
+        run.call
+      end
+
+      build.start!
+
+      expect(protected_before_run).to be(true)
+    end
+
+    it 'protects the pipeline in the database when another build added the cache protection first' do
+      running = create(:ci_build, :running, pipeline: pipeline)
+
+      expect { running.start! }.to raise_error(StateMachines::InvalidTransition)
+
+      build.start!
+      worker.drain
+
+      expect(pipeline.reload).to be_interruptible_protected
+    end
+  end
+
   describe 'state transition: any => [:pending]' do
     let(:build) { create(:ci_build, :created, pipeline: pipeline) }
 
@@ -4502,6 +4841,79 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
       it 'assigns the token' do
         expect { build.enqueue }.to change { build.token }.from(nil).to(an_instance_of(String))
+      end
+
+      context 'when a stopped build with an undecryptable token restarts' do
+        where(:status, :event) do
+          :skipped   | :enqueue
+          :manual    | :enqueue
+          :scheduled | :enqueue
+          :skipped   | :process
+          :manual    | :process
+        end
+
+        with_them do
+          let(:build) { create(:ci_build, status, pipeline: pipeline) }
+
+          before do
+            build.update_column(:token_encrypted, 'encrypted-with-a-retired-key')
+          end
+
+          it 'replaces the token without decrypting it' do
+            build.public_send(event)
+            build.enqueue if event == :process
+
+            expect(build.reload).to be_pending
+            expect(build.token).to start_with('glcbt-')
+          end
+        end
+
+        context 'when it restarts through waiting_for_resource' do
+          where(:status) { %i[manual scheduled] }
+
+          with_them do
+            let(:resource_group) { create(:ci_resource_group, project: project) }
+            let(:build) { create(:ci_build, status, pipeline: pipeline, resource_group: resource_group) }
+
+            before do
+              build.update_column(:token_encrypted, 'encrypted-with-a-retired-key')
+            end
+
+            it 'replaces the token without decrypting it' do
+              build.enqueue
+              expect(build).to be_waiting_for_resource
+
+              build.enqueue_waiting_for_resource
+
+              expect(build.reload).to be_pending
+              expect(build.token).to start_with('glcbt-')
+            end
+          end
+        end
+
+        context 'when it restarts through preparing' do
+          where(:status) { %i[skipped manual scheduled] }
+
+          with_them do
+            let(:build) { create(:ci_build, status, pipeline: pipeline) }
+
+            before do
+              build.update_column(:token_encrypted, 'encrypted-with-a-retired-key')
+            end
+
+            it 'replaces the token without decrypting it' do
+              allow(build).to receive(:any_unmet_prerequisites?).and_return(true)
+              build.enqueue
+              expect(build).to be_preparing
+
+              allow(build).to receive(:any_unmet_prerequisites?).and_return(false)
+              build.enqueue_preparing
+
+              expect(build.reload).to be_pending
+              expect(build.token).to start_with('glcbt-')
+            end
+          end
+        end
       end
     end
 
@@ -4543,6 +4955,9 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
 
     context 'for pipeline ref existence' do
+      # The ref lives in Gitaly and is not rolled back, so a shared pipeline would already have one.
+      let(:pipeline) { create(:ci_pipeline, project: project) }
+
       context 'when stop_ci_persistent_ref_creation feature flag is enabled for the project' do
         before do
           stub_feature_flags(stop_ci_persistent_ref_creation_override: false)
@@ -4658,6 +5073,102 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       end
 
       it_behaves_like 'saves data on transition'
+    end
+
+    context 'runner_machine_id audit write on job_runtime_environment' do
+      context 'when the build has a job_runtime_environment' do
+        let!(:job_runtime_environment) { create(:ci_job_runtime_environment, build: job) }
+
+        it 'sets runner_machine_id to the assigned runner_manager id' do
+          job.reload
+
+          run!
+
+          expect(job_runtime_environment.reload.runner_machine_id).to eq(runner_manager.id)
+        end
+      end
+
+      context 'when the feature flag is disabled for the project' do
+        let!(:job_runtime_environment) { create(:ci_job_runtime_environment, build: job) }
+
+        before do
+          stub_feature_flags(ci_suspendable_environment_runner_routing: false)
+        end
+
+        it 'does not touch job_runtime_environment' do
+          expect(job).not_to receive(:job_runtime_environment)
+
+          run!
+        end
+
+        it 'leaves runner_machine_id unset' do
+          run!
+
+          expect(job_runtime_environment.reload.runner_machine_id).to be_nil
+        end
+      end
+
+      context 'when the build has no job_runtime_environment (the common case)' do
+        it 'succeeds without error' do
+          expect { run! }.to change { job.reload.status }.to('running')
+        end
+      end
+
+      context 'when persisting runner_machine_id fails' do
+        let!(:job_runtime_environment) { create(:ci_job_runtime_environment, build: job) }
+        let(:db_error) { ActiveRecord::ActiveRecordError.new('deadlock detected') }
+
+        before do
+          allow(job).to receive(:job_runtime_environment).and_return(job_runtime_environment)
+          allow(job_runtime_environment).to receive(:update!).and_raise(db_error)
+          allow(Gitlab::ErrorTracking).to receive(:track_exception)
+        end
+
+        it 'still completes the running transition' do
+          expect { run! }.to change { job.reload.status }.to('running')
+        end
+
+        it 'tracks the exception' do
+          run!
+
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(
+            db_error, build_id: job.id, runner_machine_id: runner_manager.id
+          )
+        end
+      end
+
+      context 'when there is no runner_manager on the transition' do
+        let(:runner_manager) { nil }
+
+        it 'does not attempt to touch job_runtime_environment' do
+          expect(job).not_to receive(:job_runtime_environment)
+
+          run_job_without_exception
+        end
+      end
+
+      it 'does not check the routing feature flag when the transition is not to running' do
+        job
+
+        allow(Feature).to receive(:enabled?).and_call_original
+        expect(Feature).not_to receive(:enabled?)
+          .with(:ci_suspendable_environment_runner_routing, any_args)
+
+        job.drop!
+      end
+
+      it 'checks the feature flag outside the transaction' do
+        allow(Feature).to receive(:enabled?).and_call_original
+        expect(Feature).to receive(:enabled?)
+          .with(:ci_suspendable_environment_runner_routing, job.project, type: :gitlab_com_derisk)
+          .and_wrap_original do |method, *args, **kwargs|
+          expect(Ci::ApplicationRecord).not_to be_inside_transaction
+
+          method.call(*args, **kwargs)
+        end
+
+        run!
+      end
     end
   end
 
@@ -5002,104 +5513,49 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   end
 
   describe 'state transition when build fails' do
-    let(:service) { ::MergeRequests::AddTodoWhenBuildFailsService.new(project: project, current_user: user) }
-
-    before do
-      allow(::MergeRequests::AddTodoWhenBuildFailsService).to receive(:new).and_return(service)
-      allow(service).to receive(:close)
-    end
-
     context 'when build is configured to be retried' do
-      subject { create(:ci_build, :running, options: { script: ["ls -al"], retry: 3 }, pipeline: pipeline, user: user) }
+      let(:retry_service) { instance_double(::Ci::RetryJobService) }
 
-      it 'retries build and assigns the same user to it' do
-        expect_next_instance_of(::Ci::RetryJobService) do |service|
-          expect(service).to receive(:execute).with(subject)
-        end
-
-        subject.drop!
+      let(:job) do
+        create(:ci_build, :running, options: { script: ["ls -al"], retry: 3 }, pipeline: pipeline, user: user)
       end
 
-      it 'does not try to create a todo' do
-        project.add_developer(user)
+      it 'retries the build as the same user, marking the retry as automatic' do
+        expect(::Ci::RetryJobService).to receive(:new)
+          .with(job.project, user, rate_limit: false, auto_retry: true)
+          .and_return(retry_service)
+        expect(retry_service).to receive(:execute).with(job)
 
-        expect(service).not_to receive(:pipeline_merge_requests)
-
-        subject.drop!
+        job.drop!
       end
 
       context 'when retry service raises Gitlab::Access::AccessDeniedError exception' do
-        let(:retry_service) { Ci::RetryJobService.new(subject.project, subject.user) }
-
         before do
-          allow_any_instance_of(Ci::RetryJobService)
-            .to receive(:execute)
-            .with(subject)
-            .and_raise(Gitlab::Access::AccessDeniedError)
+          allow(::Ci::RetryJobService).to receive(:new).and_return(retry_service)
+          allow(retry_service).to receive(:execute).with(job).and_raise(Gitlab::Access::AccessDeniedError)
           allow(Gitlab::AppLogger).to receive(:error)
         end
 
-        it 'handles raised exception' do
-          expect { subject.drop! }.not_to raise_error
-        end
+        it 'fails the job and logs the error', :aggregate_failures do
+          expect { job.drop! }.not_to raise_error
 
-        it 'logs the error' do
-          subject.drop!
-
+          expect(job).to be_failed
           expect(Gitlab::AppLogger)
             .to have_received(:error)
-            .with(a_string_matching("Unable to auto-retry job #{subject.id}"))
-        end
-
-        it 'fails the job' do
-          subject.drop!
-          expect(subject.failed?).to be_truthy
+            .with(a_string_matching("Unable to auto-retry job #{job.id}"))
         end
       end
     end
 
     context 'when build is not configured to be retried' do
-      subject { create(:ci_build, :running, pipeline: pipeline, user: user) }
+      let(:job) { create(:ci_build, :running, pipeline: pipeline, user: user) }
 
-      let(:pipeline) do
-        create(:ci_pipeline,
-          project: project,
-          ref: 'feature',
-          sha: merge_request.diff_head_sha,
-          merge_requests_as_head_pipeline: [merge_request])
-      end
+      it 'fails the job without retrying it', :aggregate_failures do
+        expect(::Ci::RetryJobService).not_to receive(:new)
 
-      let(:merge_request) do
-        create(:merge_request, :opened,
-          source_branch: 'feature',
-          source_project: project,
-          target_branch: 'master',
-          target_project: project)
-      end
+        job.drop!
 
-      it 'does not retry build' do
-        expect(described_class).not_to receive(:retry)
-
-        subject.drop!
-      end
-
-      it 'does not count retries when not necessary' do
-        expect(described_class).not_to receive(:retry)
-        expect_any_instance_of(described_class)
-          .not_to receive(:retries_count)
-
-        subject.drop!
-      end
-
-      it 'creates a todo async', :sidekiq_inline do
-        project.add_developer(user)
-
-        expect_next_instance_of(TodoService) do |todo_service|
-          expect(todo_service)
-            .to receive(:merge_request_build_failed).with(merge_request)
-        end
-
-        subject.drop!
+        expect(job).to be_failed
       end
     end
 
@@ -5198,6 +5654,31 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
           expect(PagesWorker).to receive(:perform_async).with(:deploy, build.id)
 
           build.success!
+        end
+      end
+
+      context 'and the project has pages disabled' do
+        before do
+          project.project_feature.update!(pages_access_level: ProjectFeature::DISABLED)
+          build.clear_memoization(:variables)
+        end
+
+        it "does not include the pages url variable" do
+          expect(build.variables.to_runner_variables.pluck(:key)).not_to include('CI_PAGES_URL')
+        end
+
+        context 'when the feature flag is disabled' do
+          before do
+            stub_feature_flags(fail_pages_deploy_when_pages_disabled: false)
+          end
+
+          it 'includes the pages URL variable' do
+            expected_url = "http://#{project.namespace.path}.example.com/#{project.path}"
+
+            expect(build.variables.to_runner_variables).to include(
+              { key: 'CI_PAGES_URL', value: expected_url, public: true, masked: false }
+            )
+          end
         end
       end
 
@@ -5414,7 +5895,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         it 'parses blobs and add the results to the terraform report' do
           expect { build.collect_terraform_reports!(terraform_reports) }.not_to raise_error
 
-          terraform_reports.plans.each do |key, hash_value|
+          terraform_reports.plans.each_value do |hash_value|
             expect(hash_value.keys).to match_array(%w[create delete job_id job_name job_path update])
           end
 
@@ -5439,7 +5920,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         it 'adds invalid plan report' do
           expect { build.collect_terraform_reports!(terraform_reports) }.not_to raise_error
 
-          terraform_reports.plans.each do |key, hash_value|
+          terraform_reports.plans.each_value do |hash_value|
             expect(hash_value.keys).to match_array(%w[job_id job_name job_path tf_report_error])
           end
 
@@ -5504,7 +5985,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   end
 
   describe '#artifacts_metadata_entry' do
-    let_it_be(:build) { create(:ci_build, pipeline: pipeline) }
+    let_it_be_with_refind(:build) { create(:ci_build, pipeline: pipeline) }
 
     let(:path) { 'other_artifacts_0.1.2/another-subdirectory/banana_sample.gif' }
 
@@ -5641,9 +6122,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
     context 'when `upload_multiple_artifacts` feature is required by build' do
       before do
-        expect(build).to receive(:runner_required_feature_names) do
-          [:upload_multiple_artifacts]
-        end
+        expect(build).to receive(:runner_required_feature_names).and_return([:upload_multiple_artifacts])
       end
 
       context 'when runner provides given feature' do
@@ -5665,7 +6144,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
     context 'when `refspecs` feature is required by build' do
       before do
-        allow(build).to receive(:merge_request_ref?) { true }
+        allow(build).to receive(:merge_request_ref?).and_return(true)
       end
 
       context 'when runner provides given feature' do
@@ -5683,9 +6162,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
     context 'when `multi_build_steps` feature is required by build' do
       before do
-        expect(build).to receive(:runner_required_feature_names) do
-          [:multi_build_steps]
-        end
+        expect(build).to receive(:runner_required_feature_names).and_return([:multi_build_steps])
       end
 
       context 'when runner provides given feature' do
@@ -5768,27 +6245,29 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   end
 
   describe '#execute_hooks' do
-    before do
-      build.clear_memoization(:build_data)
-    end
-
     context 'when project hooks exists' do
-      let(:build_data) { double(:BuildData) }
-
       before do
         create(:project_hook, project: project, job_events: true)
         allow(Ci::ExecuteBuildHooksWorker).to receive(:perform_async)
       end
 
-      it 'enqueues ExecuteBuildHooksWorker' do
-        expect(::Gitlab::DataBuilder::Build)
-            .to receive(:build).with(build).and_return(build_data)
-
+      it 'enqueues ExecuteBuildHooksWorker with the build id and a state snapshot' do
         build.execute_hooks
 
         expect(Ci::ExecuteBuildHooksWorker)
           .to have_received(:perform_async)
-          .with(project.id, build_data)
+          .with(project.id, build.id, hash_including(
+            build_status: build.status,
+            build_started_at: build.started_at,
+            build_finished_at: build.finished_at,
+            build_duration: build.duration
+          ))
+      end
+
+      it 'does not build the webhook payload when enqueuing' do
+        expect(::Gitlab::DataBuilder::Build).not_to receive(:build)
+
+        build.execute_hooks
       end
 
       context 'with blocked users' do
@@ -5800,6 +6279,31 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
           build.execute_hooks
 
           expect(Ci::ExecuteBuildHooksWorker).not_to receive(:perform_async)
+        end
+      end
+    end
+
+    context 'when Jira is the only integration and there are no job webhooks' do
+      before do
+        create(:jira_integration, project: project, job_events: true)
+        allow(Ci::ExecuteBuildHooksWorker).to receive(:perform_async)
+      end
+
+      it 'does not enqueue ExecuteBuildHooksWorker' do
+        build.execute_hooks
+
+        expect(Ci::ExecuteBuildHooksWorker).not_to have_received(:perform_async)
+      end
+
+      context 'when skip_unneeded_ci_job_hooks is disabled' do
+        before do
+          stub_feature_flags(skip_unneeded_ci_job_hooks: false)
+        end
+
+        it 'enqueues ExecuteBuildHooksWorker' do
+          build.execute_hooks
+
+          expect(Ci::ExecuteBuildHooksWorker).to have_received(:perform_async).with(project.id, build.id, anything)
         end
       end
     end
@@ -5873,93 +6377,23 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   describe '#debug_mode?' do
     subject { build.debug_mode? }
 
-    it { is_expected.to eq(false) }
+    it { is_expected.to be(false) }
 
     context 'when debug_trace_enabled? is true' do
       before do
         allow(build).to receive(:debug_trace_enabled?).and_return(true)
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
-    context 'when CI_DEBUG_TRACE=true is in variables' do
-      ['true', 1, 'y'].each do |value|
-        it 'reflects instance variables' do
-          create(:ci_instance_variable, key: 'CI_DEBUG_TRACE', value: value)
-
-          is_expected.to eq true
+    %w[CI_DEBUG_TRACE CI_DEBUG_SERVICES].each do |key|
+      context "when #{key}=true is in variables" do
+        before do
+          stub_ci_job_definition(build, yaml_variables: [{ key: key, value: 'true' }])
         end
 
-        it 'reflects group variables' do
-          create(:ci_group_variable, key: 'CI_DEBUG_TRACE', value: value, group: project.group)
-
-          is_expected.to eq true
-        end
-
-        it 'reflects pipeline variables' do
-          create_or_replace_pipeline_variables(pipeline, { key: 'CI_DEBUG_TRACE', value: value })
-
-          is_expected.to eq true
-        end
-
-        it 'reflects project variables' do
-          create(:ci_variable, key: 'CI_DEBUG_TRACE', value: value, project: project)
-
-          is_expected.to eq true
-        end
-
-        it 'reflects job variables' do
-          create(:ci_job_variable, key: 'CI_DEBUG_TRACE', value: value, job: build)
-
-          is_expected.to eq true
-        end
-
-        it 'when in yaml variables' do
-          stub_ci_job_definition(build, yaml_variables: [{ key: 'CI_DEBUG_TRACE', value: value.to_s }])
-
-          is_expected.to eq true
-        end
-      end
-    end
-
-    context 'when CI_DEBUG_SERVICES=true is in variables' do
-      ['true', 1, 'y'].each do |value|
-        it 'reflects instance variables' do
-          create(:ci_instance_variable, key: 'CI_DEBUG_SERVICES', value: value)
-
-          is_expected.to eq true
-        end
-
-        it 'reflects group variables' do
-          create(:ci_group_variable, key: 'CI_DEBUG_SERVICES', value: value, group: project.group)
-
-          is_expected.to eq true
-        end
-
-        it 'reflects pipeline variables' do
-          create_or_replace_pipeline_variables(pipeline, { key: 'CI_DEBUG_SERVICES', value: value })
-
-          is_expected.to eq true
-        end
-
-        it 'reflects project variables' do
-          create(:ci_variable, key: 'CI_DEBUG_SERVICES', value: value, project: project)
-
-          is_expected.to eq true
-        end
-
-        it 'reflects job variables' do
-          create(:ci_job_variable, key: 'CI_DEBUG_SERVICES', value: value, job: build)
-
-          is_expected.to eq true
-        end
-
-        it 'when in yaml variables' do
-          stub_ci_job_definition(build, yaml_variables: [{ key: 'CI_DEBUG_SERVICES', value: value.to_s }])
-
-          is_expected.to eq true
-        end
+        it { is_expected.to be(true) }
       end
     end
   end
@@ -6040,29 +6474,9 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       end
 
       context 'when exit_code is nil' do
-        let(:exit_code) {}
+        let(:exit_code) { nil }
 
         it_behaves_like 'drops the build without changing allow_failure'
-      end
-    end
-
-    context 'when build is configured to be retried' do
-      let(:options) { { retry: 3 } }
-
-      context 'when there is an MR attached to the pipeline and a failed job todo for that MR' do
-        let!(:merge_request) { create(:merge_request, source_project: project, author: user, head_pipeline: pipeline) }
-        let!(:todo) { create(:todo, :build_failed, user: user, project: project, author: user, target: merge_request) }
-
-        before do
-          build.update!(user: user)
-          project.add_developer(user) # -- Does not work in before_all
-        end
-
-        it 'resolves the todo for the old failed build' do
-          expect do
-            drop_with_exit_code
-          end.to change { todo.reload.state }.from('pending').to('done')
-        end
       end
     end
 
@@ -6296,6 +6710,18 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
   end
 
+  describe '.with_coverage' do
+    let_it_be(:build_with_coverage) { create(:ci_build, pipeline: pipeline, coverage: 0.0) }
+
+    before_all do
+      create(:ci_build, pipeline: pipeline, coverage: described_class::COVERAGE_NOT_FOUND)
+    end
+
+    it 'returns only builds with a usable coverage value' do
+      expect(described_class.with_coverage).to contain_exactly(build_with_coverage)
+    end
+  end
+
   describe '.with_coverage_regex' do
     let_it_be(:build_with_coverage_regex) { create(:ci_build, pipeline: pipeline, coverage_regex: '\d') }
 
@@ -6309,8 +6735,27 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       expect(Ci::BuildTraceMetadata)
         .to receive(:find_or_upsert_for!)
         .with(build.id, build.partition_id, build.project_id)
+        .and_call_original
 
       build.ensure_trace_metadata!
+    end
+
+    it 'returns a record whose build association is this build' do
+      metadata = build.ensure_trace_metadata!
+
+      expect(metadata.association(:build)).to be_loaded
+      expect(metadata.build).to be(build)
+    end
+
+    it 'does not query the build again when the metadata is updated' do
+      trace_artifact = create(:ci_job_artifact)
+      metadata = build.ensure_trace_metadata!
+
+      recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        metadata.track_archival!(trace_artifact.id, SecureRandom.hex)
+      end
+
+      expect(recorder.log).not_to include(a_string_matching(/FROM "p_ci_builds"/))
     end
   end
 
@@ -6339,6 +6784,70 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       expect(build.finished_at).to eq(new_timestamp)
       expect(build.status).to eq("failed")
       expect(build.failure_reason).to eq("data_integrity_failure")
+    end
+
+    it 'invalidates other copies of the build and preserves existing pending changes', :aggregate_failures do
+      other = described_class.find(build.id)
+      version = build.lock_version
+      build.name = 'unsaved job name'
+
+      expect { doom! }.not_to change { build.changes }
+
+      expect(build.lock_version).to eq(version + 1)
+      expect { other.success! }.to raise_error(ActiveRecord::StaleObjectError)
+      expect(build.reload).to be_data_integrity_failure
+      expect(build.name).to eq(other.name)
+    end
+
+    it 'preserves the queue entry if another worker enqueued the build', :aggregate_failures do
+      job = create(:ci_build, :created, pipeline: pipeline)
+      described_class.find(job.id).enqueue!
+
+      expect(job.doom!).to be(false)
+      expect(job.reload).to be_pending
+      expect(job.queuing_entry).to be_present
+    end
+
+    it 'leaves a newly running build and its tracking entry alone', :aggregate_failures do
+      other = described_class.find(build.id)
+      other.runner = create(:ci_runner)
+      other.run!
+
+      expect(::Gitlab::Ci::Pipeline::Metrics.job_failure_reason_counter).not_to receive(:increment)
+      expect(Gitlab::AppLogger).not_to receive(:info).with(hash_including(message: 'Build doomed'))
+      expect(Gitlab::AppLogger).to receive(:info).with(a_hash_including(
+        message: 'Build doom skipped',
+        class: build.class.name,
+        build_id: build.id,
+        pipeline_id: build.pipeline_id,
+        project_id: build.project_id
+      )).and_call_original
+
+      expect(doom!).to be(false)
+      expect(build).not_to be_failed
+      expect(build.reload).to be_running
+      expect(build.runtime_metadata).to be_present
+    end
+
+    it 'preserves a completed build even after reloading its lock version', :aggregate_failures do
+      described_class.find(build.id).success!
+      build.reload
+
+      expect(doom!).to be(false)
+      expect(build.reload).to be_success
+      expect(build).not_to be_data_integrity_failure
+    end
+
+    context 'when ci_build_doom_optimistic_locking is disabled' do
+      before do
+        stub_feature_flags(ci_build_doom_optimistic_locking: false)
+      end
+
+      it 'fails the build without changing the lock version', :aggregate_failures do
+        expect { doom! }.not_to change { build.reload.lock_version }
+        expect(build).to be_failed
+        expect(build).to be_data_integrity_failure
+      end
     end
 
     it 'logs a message and increments the job failure counter', :aggregate_failures do
@@ -6380,6 +6889,14 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         doom!
 
         expect(build.deployment.reload.status).to eq("failed")
+      end
+
+      it 'skips deployment synchronization if the build has already succeeded', :aggregate_failures do
+        described_class.find(build.id).success!
+
+        expect(build.deployment).not_to receive(:sync_status_with)
+        expect(doom!).to be(false)
+        expect(build.reload).to be_success
       end
     end
 
@@ -6444,7 +6961,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
   describe 'loose foreign keys' do
     it_behaves_like 'it has loose foreign keys' do
-      let(:worker_class) { LooseForeignKeys::CiPipelinesBuildsCleanupCronWorker }
       let(:factory_name) { :ci_build }
     end
 
@@ -6499,6 +7015,22 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       it 'uses the job name for the test suite' do
         expect(matrix_build.test_suite_name).to eq(matrix_build.name)
       end
+    end
+  end
+
+  describe '#node_total' do
+    subject { build.node_total }
+
+    context 'when the job is parallelized' do
+      let(:build) { create(:ci_build, pipeline: pipeline, options: { parallel: { total: 5 } }) }
+
+      it { is_expected.to eq(5) }
+    end
+
+    context 'when the job is not parallelized' do
+      let(:build) { create(:ci_build, pipeline: pipeline, options: {}) }
+
+      it { is_expected.to eq(1) }
     end
   end
 
@@ -6588,7 +7120,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   end
 
   describe 'id_tokens with ci_cd_settings integration' do
-    let_it_be_with_refind(:project) { create(:project) }
     let_it_be(:user) { create(:user) }
     let_it_be(:pipeline) { create(:ci_pipeline, project: project, ref: 'main') }
     let_it_be(:environment) { create(:environment, name: 'production', project: project) }
@@ -6634,7 +7165,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   end
 
   describe 'job artifact associations' do
-    Ci::JobArtifact.file_types.each do |type, _|
+    Ci::JobArtifact.file_types.each_key do |type|
       method = "job_artifacts_#{type}"
 
       describe "##{method}" do
@@ -6731,6 +7262,82 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     with_them do
       it { is_expected.to eq(expected_token) }
     end
+
+    context 'when the build is stopped' do
+      let(:composite_identity?) { false }
+      let(:jwt_enabled?) { false }
+
+      where(:status) { Ci::HasStatus::STOPPED_STATUSES }
+
+      with_them do
+        before do
+          build.status = status
+        end
+
+        it 'returns nil without decrypting the stored token' do
+          expect(Authn::TokenField::EncryptionHelper).not_to receive(:decrypt_token)
+
+          expect(token).to be_nil
+        end
+
+        context 'with the JWT enabled' do
+          let(:jwt_enabled?) { true }
+
+          it { is_expected.to eq(jwt_token) }
+        end
+      end
+    end
+
+    context 'when the build is alive and its token is encrypted with a removed key' do
+      include DbKeyBaseHelpers
+
+      let(:composite_identity?) { false }
+      let(:jwt_enabled?) { false }
+      let(:old_key) { 'a' * 32 }
+      let(:new_key) { 'b' * 32 }
+
+      where(:status) { Ci::HasStatus::ALIVE_STATUSES }
+
+      with_them do
+        before do
+          create_with_key(old_key) { build.set_token(database_token) }
+          build.status = status
+        end
+
+        it 'returns the token while the old key is still configured' do
+          stub_db_key_base_keys(old_key, new_key)
+
+          expect(token).to eq(database_token)
+        end
+
+        it 'returns nil and tracks the error once the old key is removed' do
+          stub_db_key_base_keys(new_key)
+
+          expect(Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(an_instance_of(OpenSSL::Cipher::CipherError), build_id: build.id, build_status: status)
+
+          expect(token).to be_nil
+        end
+
+        it 'builds the job variables without the token once the old key is removed' do
+          stub_db_key_base_keys(new_key)
+
+          variables = build.persisted_variables.to_hash
+
+          expect(variables).to include('CI_JOB_TOKEN' => '', 'CI_REGISTRY_PASSWORD' => '', 'CI_REPOSITORY_URL' => '')
+        end
+
+        context 'with the JWT enabled' do
+          let(:jwt_enabled?) { true }
+
+          it 'returns the JWT once the old key is removed' do
+            stub_db_key_base_keys(new_key)
+
+            expect(token).to eq(jwt_token)
+          end
+        end
+      end
+    end
   end
 
   describe '#project_integrations' do
@@ -6761,7 +7368,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
 
     it 'returns the value for normalized attribute' do
-      expect(job.send(:read_job_definition_attribute, :interruptible)).to eq(false)
+      expect(job.send(:read_job_definition_attribute, :interruptible)).to be(false)
     end
 
     it 'returns the value for non-normalized attribute' do
@@ -6774,7 +7381,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       end
 
       it 'returns the value for normalized attribute from temp_job_definition' do
-        expect(job.send(:read_job_definition_attribute, :interruptible)).to eq(true)
+        expect(job.send(:read_job_definition_attribute, :interruptible)).to be(true)
       end
 
       it 'returns the value for non-normalized attribute from temp_job_definition' do
@@ -6787,11 +7394,11 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         end
 
         it 'returns nil' do
-          expect(job.send(:read_job_definition_attribute, :interruptible)).to eq(nil)
+          expect(job.send(:read_job_definition_attribute, :interruptible)).to be_nil
         end
 
         it 'returns nil' do
-          expect(job.send(:read_job_definition_attribute, :tag_list)).to eq(nil)
+          expect(job.send(:read_job_definition_attribute, :tag_list)).to be_nil
         end
       end
     end
@@ -6843,8 +7450,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
 
     describe 'for persisting record' do
-      let_it_be(:project) { create(:project) }
-      let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
       let(:job) { FactoryBot.build(:ci_build, pipeline: pipeline, status: :running) }
 
       it 'uses partition_id filter in query' do
@@ -6858,8 +7463,6 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
   end
 
   describe '.with_pipeline_iid' do
-    let_it_be(:project) { create(:project, :repository) }
-
     let_it_be(:pipeline) do
       create(:ci_pipeline,
         project: project,

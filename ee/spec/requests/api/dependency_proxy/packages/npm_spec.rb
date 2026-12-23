@@ -241,6 +241,16 @@ RSpec.describe API::DependencyProxy::Packages::Npm, :aggregate_failures, feature
         end
       end
 
+      # Reporter+ members and deploy/job tokens get their package abilities from role and token rules,
+      # which don't depend on project visibility or package registry public access.
+      context 'with a private project' do
+        before do
+          project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+        end
+
+        it_behaves_like 'a user pulling files'
+      end
+
       [true, false].each do |package_registry_public_access|
         context "with package registry public access set to #{package_registry_public_access}" do
           before do
@@ -256,7 +266,6 @@ RSpec.describe API::DependencyProxy::Packages::Npm, :aggregate_failures, feature
                 [:guest,     true,  :ok],
                 [:guest,     false, :unauthorized]
               ]
-            it_behaves_like 'a user pulling files'
           end
 
           context 'with an internal project' do
@@ -270,7 +279,6 @@ RSpec.describe API::DependencyProxy::Packages::Npm, :aggregate_failures, feature
                 [:guest,     true,  :ok],
                 [:guest,     false, :unauthorized]
               ]
-            it_behaves_like 'a user pulling files'
           end
 
           context 'with a private project' do
@@ -286,7 +294,6 @@ RSpec.describe API::DependencyProxy::Packages::Npm, :aggregate_failures, feature
                 [:reporter,  true,  :ok],
                 [:reporter,  false, :unauthorized]
               ]
-            it_behaves_like 'a user pulling files'
           end
         end
       end

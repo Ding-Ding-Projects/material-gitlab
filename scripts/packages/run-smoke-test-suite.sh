@@ -118,8 +118,8 @@ function run_rspec_fast {
 function run_jest {
   trap onexit_err ERR
 
-  printf "\n\n${BBlue}Running 'yarn check --integrity' and 'yarn install' if needed${Color_Off}\n\n"
-  yarn check --integrity || yarn install
+  printf "\n\n${BBlue}Running 'yarn install'${Color_Off}\n\n"
+  yarn install
 
   printf "\n\n${BBlue}Running Packages frontend Jest specs${Color_Off}\n\n"
   yarn jest spec/frontend/packages_and_registries ee/spec/frontend/packages

@@ -8,7 +8,6 @@ module Gitlab
       SUCCEEDED = 'Succeeded'
       FAILED    = 'Failed'
       UNKNOWN   = 'Unknown'
-      PHASES    = [PENDING, RUNNING, SUCCEEDED, FAILED, UNKNOWN].freeze
 
       STABLE_TRACK_VALUE = 'stable'
 

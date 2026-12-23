@@ -4,13 +4,19 @@ module Mutations
   module SecurityPolicy
     class AssignSecurityPolicyProject < BaseMutation
       graphql_name 'SecurityPolicyProjectAssign'
-      description 'Assigns the specified project(`security_policy_project_id`) as security policy project '\
-      'for the given project(`full_path`). If the project already has a security policy project, '\
-      'this reassigns the project\'s security policy project with the given `security_policy_project_id`'
+      description 'Assigns the specified project(`security_policy_project_id`) as security policy project ' \
+        'for the given project(`full_path`). If the project already has a security policy project, ' \
+        'this reassigns the project\'s security policy project with the given `security_policy_project_id`'
 
       include FindsProjectOrGroupForSecurityPolicies
 
       authorize :update_security_orchestration_policy_project
+
+      authorize_granular_token permissions: :update_security_policy,
+        boundaries: [
+          { boundary_argument: :full_path, boundary_type: :project },
+          { boundary_argument: :full_path, boundary_type: :group }
+        ]
 
       argument :full_path, GraphQL::Types::String,
         required: false,

@@ -19,6 +19,14 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
       )
     end
 
+    it 'does not include show_new_labels, which is only for the HTML data attributes' do
+      expect(result).not_to have_key(:show_new_labels)
+    end
+
+    it 'does not include can_improve_scan_coverage_with_agent, which is only for the HTML data attributes' do
+      expect(result).not_to have_key(:can_improve_scan_coverage_with_agent)
+    end
+
     it 'reports security_training_enabled' do
       allow(project).to receive(:security_training_available?).and_return(true)
 
@@ -97,12 +105,8 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
       end
 
       context 'on GitLab.com without security_dashboard license', :saas do
-        let_it_be(:root_namespace) { create(:group) }
-        let_it_be(:project) { create(:project, namespace: root_namespace, maintainers: current_user) }
-
-        before_all do
-          root_namespace.add_owner(current_user)
-        end
+        let_it_be(:root_namespace) { create(:group, owners: current_user) }
+        let_it_be(:project) { create(:project, namespace: root_namespace) }
 
         before do
           stub_licensed_features(security_dashboard: false)
@@ -111,13 +115,22 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
         it 'returns the project security discover path' do
           expect(result[:upgrade_path]).to eq(project_security_discover_path(project))
         end
+
+        context 'when the user does not own the root namespace' do
+          let_it_be(:root_namespace) { create(:group, maintainers: current_user) }
+          let_it_be(:project) { create(:project, namespace: root_namespace) }
+
+          it 'includes the promo pricing url' do
+            expect(result[:upgrade_path]).to eq(promo_pricing_url)
+          end
+        end
       end
     end
 
     describe 'group_manage_attributes_path' do
       context 'when project has root group' do
-        let_it_be(:parent) { create(:group) }
-        let_it_be(:project) { create(:project, namespace: parent) }
+        let(:parent) { build_stubbed(:group) }
+        let(:project) { build_stubbed(:project, namespace: parent) }
 
         it 'returns the group security configuration path deep-linked to the attributes tab' do
           expect(result[:group_manage_attributes_path]).to eq(
@@ -127,8 +140,8 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
       end
 
       context 'when project is under a user namespace' do
-        let_it_be(:parent) { create(:user_namespace) }
-        let_it_be(:project) { create(:project, namespace: parent) }
+        let(:parent) { build_stubbed(:user_namespace) }
+        let(:project) { build_stubbed(:project, namespace: parent) }
 
         it 'returns nil' do
           expect(result[:group_manage_attributes_path]).to be_nil
@@ -157,6 +170,67 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
 
   describe '#to_html_data_attribute' do
     subject(:html_data) { presenter.to_html_data_attribute }
+
+    it 'sends show_new_labels as a string, because Haml drops the value of a boolean data attribute' do
+      allow(::Security::NavIndicator).to receive(:show_new_labels?).and_return(true)
+
+      expect(html_data[:show_new_labels]).to eq('true')
+    end
+
+    it 'sends "false" once the New labels have expired' do
+      allow(::Security::NavIndicator).to receive(:show_new_labels?).and_return(false)
+
+      expect(html_data[:show_new_labels]).to eq('false')
+    end
+
+    describe 'can_improve_scan_coverage_with_agent' do
+      let_it_be(:group_project) { create(:project, group: create(:group)) }
+
+      let(:presenter) { described_class.new(group_project, current_user: current_user) }
+      let(:authorizer) { instance_double(::Ai::UserAuthorizer) }
+
+      before do
+        stub_ability(current_user, group_project, apply_security_scan_profiles: true)
+        allow(::Ai::UserAuthorizer).to receive(:for).with(current_user).and_return(authorizer)
+        allow(authorizer).to receive(:foundational_agent_available?)
+          .with('security_analyst_agent', group_project).and_return(true)
+      end
+
+      it 'is "true" when the user can apply profiles and the Security Analyst agent is available' do
+        expect(html_data[:can_improve_scan_coverage_with_agent]).to eq('true')
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(security_analyst_scan_coverage_button: false)
+        end
+
+        it 'is "false"' do
+          expect(html_data[:can_improve_scan_coverage_with_agent]).to eq('false')
+        end
+      end
+
+      context 'when the user cannot apply scan profiles' do
+        before do
+          stub_ability(current_user, group_project, apply_security_scan_profiles: false)
+        end
+
+        it 'is "false"' do
+          expect(html_data[:can_improve_scan_coverage_with_agent]).to eq('false')
+        end
+      end
+
+      context 'when the Security Analyst agent is not available' do
+        before do
+          allow(authorizer).to receive(:foundational_agent_available?)
+            .with('security_analyst_agent', group_project).and_return(false)
+        end
+
+        it 'is "false"' do
+          expect(html_data[:can_improve_scan_coverage_with_agent]).to eq('false')
+        end
+      end
+    end
 
     context 'with container_scanning_for_registry licensed' do
       before do
@@ -245,6 +319,28 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
           else
             expect(types).not_to include('license_scanning_for_cyclonedx')
           end
+        end
+      end
+    end
+
+    context 'with attributes permissions' do
+      context 'with a project-scoped custom role granting only read_security_attribute' do
+        let_it_be(:parent) { create(:group) }
+        let_it_be(:project) { create(:project, namespace: parent) }
+        let_it_be(:current_user) { create(:user) }
+        let_it_be(:role) { create(:member_role, :reporter, :read_security_attribute, namespace: parent) }
+
+        let_it_be(:membership) do
+          create(:project_member, :reporter, member_role: role, user: current_user, source: project)
+        end
+
+        before do
+          stub_licensed_features(security_attributes: true, custom_roles: true)
+        end
+
+        it 'reflects the project-scoped grant' do
+          expect(html_data[:can_read_attributes]).to be true
+          expect(html_data[:can_manage_attributes]).to be false
         end
       end
     end

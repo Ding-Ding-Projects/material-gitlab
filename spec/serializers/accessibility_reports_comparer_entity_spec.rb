@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AccessibilityReportsComparerEntity do
+RSpec.describe AccessibilityReportsComparerEntity, feature_category: :code_testing do
   let(:entity) { described_class.new(comparer) }
   let(:comparer) { Gitlab::Ci::Reports::AccessibilityReportsComparer.new(base_report, head_report) }
   let(:base_report) { Gitlab::Ci::Reports::AccessibilityReports.new }
@@ -39,7 +39,7 @@ RSpec.describe AccessibilityReportsComparerEntity do
   end
 
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     context 'when base report has error and head has a different error' do
       before do
@@ -48,11 +48,11 @@ RSpec.describe AccessibilityReportsComparerEntity do
       end
 
       it 'contains correct compared accessibility report details', :aggregate_failures do
-        expect(subject[:status]).to eq(Gitlab::Ci::Reports::AccessibilityReportsComparer::STATUS_FAILED)
-        expect(subject[:resolved_errors].first).to include(:code, :type, :type_code, :message, :context, :selector, :runner, :runner_extras)
-        expect(subject[:new_errors].first).to include(:code, :type, :type_code, :message, :context, :selector, :runner, :runner_extras)
-        expect(subject[:existing_errors]).to be_empty
-        expect(subject[:summary]).to include(total: 1, resolved: 1, errored: 1)
+        expect(json[:status]).to eq(Gitlab::Ci::Reports::AccessibilityReportsComparer::STATUS_FAILED)
+        expect(json[:resolved_errors].first).to include(:code, :type, :type_code, :message, :context, :selector, :runner, :runner_extras)
+        expect(json[:new_errors].first).to include(:code, :type, :type_code, :message, :context, :selector, :runner, :runner_extras)
+        expect(json[:existing_errors]).to be_empty
+        expect(json[:summary]).to include(total: 1, resolved: 1, errored: 1)
       end
     end
 
@@ -63,11 +63,11 @@ RSpec.describe AccessibilityReportsComparerEntity do
       end
 
       it 'contains correct compared accessibility report details', :aggregate_failures do
-        expect(subject[:status]).to eq(Gitlab::Ci::Reports::AccessibilityReportsComparer::STATUS_FAILED)
-        expect(subject[:new_errors]).to be_empty
-        expect(subject[:resolved_errors]).to be_empty
-        expect(subject[:existing_errors].first).to include(:code, :type, :type_code, :message, :context, :selector, :runner, :runner_extras)
-        expect(subject[:summary]).to include(total: 1, resolved: 0, errored: 1)
+        expect(json[:status]).to eq(Gitlab::Ci::Reports::AccessibilityReportsComparer::STATUS_FAILED)
+        expect(json[:new_errors]).to be_empty
+        expect(json[:resolved_errors]).to be_empty
+        expect(json[:existing_errors].first).to include(:code, :type, :type_code, :message, :context, :selector, :runner, :runner_extras)
+        expect(json[:summary]).to include(total: 1, resolved: 0, errored: 1)
       end
     end
 
@@ -77,11 +77,11 @@ RSpec.describe AccessibilityReportsComparerEntity do
       end
 
       it 'contains correct compared accessibility report details', :aggregate_failures do
-        expect(subject[:status]).to eq(Gitlab::Ci::Reports::AccessibilityReportsComparer::STATUS_FAILED)
-        expect(subject[:resolved_errors]).to be_empty
-        expect(subject[:existing_errors]).to be_empty
-        expect(subject[:new_errors].first).to include(:code, :type, :type_code, :message, :context, :selector, :runner, :runner_extras)
-        expect(subject[:summary]).to include(total: 1, resolved: 0, errored: 1)
+        expect(json[:status]).to eq(Gitlab::Ci::Reports::AccessibilityReportsComparer::STATUS_FAILED)
+        expect(json[:resolved_errors]).to be_empty
+        expect(json[:existing_errors]).to be_empty
+        expect(json[:new_errors].first).to include(:code, :type, :type_code, :message, :context, :selector, :runner, :runner_extras)
+        expect(json[:summary]).to include(total: 1, resolved: 0, errored: 1)
       end
     end
   end

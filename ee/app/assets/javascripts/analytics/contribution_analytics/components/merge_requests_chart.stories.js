@@ -25,3 +25,16 @@ const args = {
 
 export const Default = Template.bind({});
 Default.args = args;
+
+export const NoData = Template.bind({});
+NoData.args = { mergeRequests: [] };
+
+export const WithDataZoom = Template.bind({});
+WithDataZoom.args = {
+  mergeRequests: Array.from({ length: 60 }, (_, i) => ({
+    user: `User ${i + 1}`,
+    created: ((i * 37) % 150) + 1,
+    closed: ((i * 53) % 120) + 1,
+    merged: ((i * 29) % 140) + 1,
+  })),
+};

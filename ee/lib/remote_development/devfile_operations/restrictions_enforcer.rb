@@ -278,7 +278,8 @@ module RemoteDevelopment
           )
         end
 
-        return unless override_command == true && (container[:command].present? || container[:args].present?)
+        return unless override_command == true
+        return unless container[:command].present? || container[:args].present?
 
         append_err(
           format(

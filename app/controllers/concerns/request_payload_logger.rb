@@ -24,11 +24,23 @@ module RequestPayloadLogger
       payload[:user_id] = logged_user.try(:id)
       payload[:username] = logged_user.try(:username)
       payload[:user_is_bot] = logged_user.try(:bot?)
+      append_token_info_to_payload(payload, logged_user)
     end
 
     payload[:queue_duration_s] = request.env[::Gitlab::Middleware::RailsQueueDuration::GITLAB_RAILS_QUEUE_DURATION_KEY]
 
     store_cloudflare_headers!(payload, request)
     store_json_metadata_headers!(payload, request)
+  end
+
+  private
+
+  def append_token_info_to_payload(payload, user)
+    token_info = ::Current.token_info
+    return if token_info.blank?
+    return unless Feature.enabled?(:log_token_request_context, user)
+
+    payload.merge!(token_info.slice(:token_type, :token_id, :token_application_id, :token_granularity, :token_scopes))
+    payload[:token_has_mcp_scope] = Array(token_info[:token_scopes]).include?(::Gitlab::Auth::MCP_SCOPE)
   end
 end

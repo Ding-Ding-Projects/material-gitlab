@@ -4,6 +4,7 @@ module Projects
   class ImportService < BaseService
     Error = Class.new(StandardError)
     PermissionError = Class.new(StandardError)
+    ImportSourceDisabledError = Class.new(Error)
 
     # Returns true if this importer is supposed to perform its work in the
     # background.
@@ -16,6 +17,8 @@ module Projects
     end
 
     def execute
+      validate_import_source_enabled!
+
       track_start_import
 
       preallocate_iids
@@ -41,22 +44,11 @@ module Projects
 
       message = Projects::ImportErrorFilter.filter_message(e.message)
       error(
-        s_(
+        format(s_(
           "ImportProjects|Error importing repository %{project_safe_import_url} into %{project_full_path} - %{message}"
-        ) % { project_safe_import_url: project.safe_import_url, project_full_path: project.full_path, message: message }
+        ), project_safe_import_url: project.safe_import_url, project_full_path: project.full_path, message: message),
+        pass_back: { import_source_disabled: e.is_a?(ImportSourceDisabledError) }
       )
-    end
-
-    protected
-
-    def extra_attributes_for_measurement
-      {
-        current_user: current_user&.name,
-        Labkit::Fields::GL_ORGANIZATION_ID => project&.organization_id,
-        project_full_path: project&.full_path,
-        import_type: project&.import_type,
-        file_path: project&.import_source
-      }
     end
 
     private
@@ -69,6 +61,17 @@ module Projects
 
     def after_execute_hook
       # Defined in EE::Projects::ImportService
+    end
+
+    def validate_import_source_enabled!
+      return if Gitlab::ImportSources.pull_mirror?(project)
+
+      # A mirror that's unlicensed, unavailable, or on CE after a downgrade still clones its import_url
+      import_type = Gitlab::ImportSources.effective_import_type(project) || ('git' if project[:mirror])
+      return if Gitlab::ImportSources.enabled?(import_type)
+
+      raise ImportSourceDisabledError,
+        format(s_('ImportProjects|%{import_type} import source is disabled'), import_type: import_type)
     end
 
     def track_start_import
@@ -90,7 +93,7 @@ module Projects
         begin
           @resolved_address = get_resolved_address
         rescue Gitlab::HTTP_V2::UrlBlocker::BlockedUrlError => e
-          raise e, s_("ImportProjects|Blocked import URL: %{message}") % { message: e.message }
+          raise e, format(s_("ImportProjects|Blocked import URL: %{message}"), message: e.message)
         end
       end
 
@@ -107,9 +110,7 @@ module Projects
     end
 
     def create_repository
-      unless project.create_repository
-        raise Error, s_('ImportProjects|The repository could not be created.')
-      end
+      raise Error, s_('ImportProjects|The repository could not be created.') unless project.create_repository
     end
 
     def import_repository
@@ -117,7 +118,7 @@ module Projects
       import_url = project.unsafe_import_url
 
       if refmap
-        project.ensure_repository
+        project.ensure_repository(object_format: project.import_data&.data&.dig('repository_object_format'))
         project.repository.fetch_as_mirror(import_url, refmap: refmap, resolved_address: resolved_address)
       else
         project.repository.import_repository(import_url, resolved_address: resolved_address)
@@ -145,7 +146,11 @@ module Projects
       if result[:status] == :error
         # To avoid aborting the importing process, we silently fail
         # if any exception raises.
-        Gitlab::AppLogger.error("The Lfs import process failed. #{result[:message]}")
+        Gitlab::AppLogger.error(
+          message: "The Lfs import process failed",
+          Labkit::Fields::GL_PROJECT_ID => project.id,
+          error_message: result[:message]
+        )
       end
     end
 
@@ -154,9 +159,7 @@ module Projects
 
       project.repository.expire_content_cache unless project.gitlab_project_import?
 
-      unless importer.execute
-        raise Error, s_('ImportProjects|The remote data could not be imported.')
-      end
+      raise Error, s_('ImportProjects|The remote data could not be imported.') unless importer.execute
     end
 
     def importer_class
@@ -191,7 +194,7 @@ module Projects
           deny_all_requests_except_allowed: Gitlab::CurrentSettings.deny_all_requests_except_allowed?,
           outbound_local_requests_allowlist: Gitlab::CurrentSettings.outbound_local_requests_whitelist) # rubocop:disable Naming/InclusiveLanguage -- existing setting
         .then do |(import_url, resolved_host)|
-          next '' if resolved_host.nil? || !import_url.scheme.in?(%w[http https])
+          next '' if resolved_host.nil? || !import_url.scheme.in?(%w[http https git])
 
           import_url.hostname.to_s
         end

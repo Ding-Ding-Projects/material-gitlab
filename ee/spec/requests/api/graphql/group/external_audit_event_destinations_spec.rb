@@ -27,9 +27,12 @@ RSpec.describe 'getting a list of external audit event destinations for a group'
   end
 
   context 'when authenticated as the group owner' do
+    before_all do
+      group.add_owner(current_user)
+    end
+
     before do
       stub_licensed_features(external_audit_events: true)
-      group.add_owner(current_user)
     end
 
     it 'returns the groups external audit event destinations' do

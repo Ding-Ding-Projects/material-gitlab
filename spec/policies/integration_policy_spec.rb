@@ -3,25 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe IntegrationPolicy, :models do
-  let_it_be(:user) { create(:user) }
+  let(:user) { build_stubbed(:user) }
+  let(:integration) { build_stubbed(:confluence_integration) }
 
-  let(:project) { integration.project }
+  subject(:policy) { described_class.new(user, integration) }
 
-  subject(:policy) { Ability.policy_for(user, integration) }
-
-  context 'when the integration is a confluence_integration' do
-    let(:integration) { create(:confluence_integration) }
-
-    describe 'rules' do
-      it { is_expected.to be_disallowed :admin_project }
-
-      context 'when maintainer' do
-        before do
-          project.add_maintainer(user)
-        end
-
-        it { is_expected.to be_allowed :admin_project }
-      end
-    end
-  end
+  it { is_expected.to delegate_to(ProjectPolicy) }
 end

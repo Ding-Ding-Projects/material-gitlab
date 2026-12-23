@@ -56,7 +56,7 @@ module BulkImports
       end
 
       event :cancel do
-        transition any => :canceled
+        transition [:created, :started] => :canceled
       end
     end
   end

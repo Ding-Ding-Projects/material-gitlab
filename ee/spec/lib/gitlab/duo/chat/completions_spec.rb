@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Chat::Completions, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Chat::Completions, feature_category: :chat_engine do
   let_it_be(:organization) { create(:organization) }
   let(:current_user) { create(:user, organizations: [organization]) }
   let(:request_id) { 'uuid' }
@@ -46,8 +46,7 @@ RSpec.describe Gitlab::Duo::Chat::Completions, feature_category: :duo_chat do
   end
 
   subject(:chat_completions) do
-    described_class.new(current_user, organization: organization,
-      resource: resource).execute(safe_params: completions_params)
+    described_class.new(current_user, resource: resource).execute(safe_params: completions_params)
   end
 
   before do
@@ -160,7 +159,7 @@ RSpec.describe Gitlab::Duo::Chat::Completions, feature_category: :duo_chat do
     let_it_be(:project) { create(:project, organization: org) }
     let_it_be(:group) { create(:group, organization: org) }
 
-    let(:instance) { described_class.new(user, organization: org, resource: resource) }
+    let(:instance) { described_class.new(user, resource: resource) }
 
     before do
       # Stub the heavy LLM pipeline so we never invoke the real completion path;

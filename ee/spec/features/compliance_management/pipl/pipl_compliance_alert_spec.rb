@@ -55,9 +55,9 @@ RSpec.describe 'user is pipl compliant alert', :saas, :js, feature_category: :co
     it 'shows the dismissible alert on the project page' do
       visit project_path(project)
 
-      expect(page).to have_content("located in Mainland China, Macao, and Hong Kong")
+      expect(page).to have_text("located in Mainland China, Macao, and Hong Kong")
       expect(page)
-        .to have_content(
+        .to have_text(
           "You have 40 days to complete the transition"
         )
 
@@ -73,6 +73,6 @@ RSpec.describe 'user is pipl compliant alert', :saas, :js, feature_category: :co
   end
 
   def expect_alert_to_be_hidden
-    expect(page).not_to have_content("located in Mainland China, Macao, and Hong Kong")
+    expect(page).to have_no_text("located in Mainland China, Macao, and Hong Kong")
   end
 end

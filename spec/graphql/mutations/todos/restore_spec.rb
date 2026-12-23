@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Todos::Restore do
+RSpec.describe Mutations::Todos::Restore, feature_category: :notifications do
   include GraphqlHelpers
 
   let_it_be(:project) { create(:project) }

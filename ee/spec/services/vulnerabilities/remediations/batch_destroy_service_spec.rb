@@ -13,7 +13,7 @@ RSpec.describe Vulnerabilities::Remediations::BatchDestroyService, '#execute',
   end
 
   it 'deletes remediations and returns a count for number of rows deleted' do
-    expect(response.success?).to eq true
+    expect(response.success?).to be true
     expect(response.payload).to eq(rows_deleted: 2)
     expect(Vulnerabilities::Remediation.count).to eq(0)
     expect(Upload.count).to eq(0)
@@ -23,7 +23,7 @@ RSpec.describe Vulnerabilities::Remediations::BatchDestroyService, '#execute',
     let(:remediations) { Vulnerabilities::Remediation.all.limit(1) }
 
     it 'does not delete them' do
-      expect(response.success?).to eq true
+      expect(response.success?).to be true
       expect(response.payload).to eq(rows_deleted: 1)
       expect(Vulnerabilities::Remediation.count).to eq(1)
       expect(Upload.count).to eq(1)
@@ -34,7 +34,7 @@ RSpec.describe Vulnerabilities::Remediations::BatchDestroyService, '#execute',
     subject(:response) { described_class.new(remediations: nil).execute }
 
     it 'returns a success response' do
-      expect(response.success?).to eq true
+      expect(response.success?).to be true
       expect(response.payload).to eq(rows_deleted: 0)
     end
   end
@@ -43,7 +43,7 @@ RSpec.describe Vulnerabilities::Remediations::BatchDestroyService, '#execute',
     let(:remediations) { Vulnerabilities::Remediation.where(id: non_existing_record_id) }
 
     it 'returns a success response' do
-      expect(response.success?).to eq true
+      expect(response.success?).to be true
       expect(response.payload).to eq(rows_deleted: 0)
     end
   end

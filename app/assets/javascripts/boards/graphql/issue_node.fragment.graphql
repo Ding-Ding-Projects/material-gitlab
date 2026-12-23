@@ -14,22 +14,16 @@ fragment IssueNode on Issue {
   closedAt
   dueDate
   timeEstimate
-  totalTimeSpent
-  humanTimeEstimate
-  humanTotalTimeSpent
-  emailsDisabled
   confidential
   hidden
   webPath
   webUrl
-  relativePosition
   type
-  workItemType @gl_introduced(version: "18.10.0-pre") {
+  workItemType {
     id
     name
     iconName
   }
-  severity
   milestone {
     ...MilestoneFragment
   }

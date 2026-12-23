@@ -10,8 +10,6 @@ RSpec.describe Okrs::CheckinReminderEmailsCronWorker, feature_category: :team_pl
       allow(cron).to receive(:frequencies).and_return(['weekly'])
     end
 
-    let(:mail_instance) { instance_double(ActionMailer::MessageDelivery, deliver_later: true) }
-
     let_it_be(:user1) { create(:user) }
     let_it_be(:user2) { create(:user) }
     let_it_be(:project) { create(:project) }

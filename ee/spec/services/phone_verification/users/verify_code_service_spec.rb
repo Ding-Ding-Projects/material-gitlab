@@ -17,7 +17,7 @@ RSpec.describe PhoneVerification::Users::VerifyCodeService, feature_category: :s
       end
 
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(:phone_verification_verify_code, scope: user).and_return(false)
+        .with(:phone_verification_verify_code, scope: { user: user }).and_return(false)
     end
 
     context 'when params are invalid' do
@@ -36,7 +36,7 @@ RSpec.describe PhoneVerification::Users::VerifyCodeService, feature_category: :s
     context 'when user has reached max verification attempts' do
       before do
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(:phone_verification_verify_code, scope: user).and_return(true)
+        .with(:phone_verification_verify_code, scope: { user: user }).and_return(true)
       end
 
       it 'returns an error', :aggregate_failures do

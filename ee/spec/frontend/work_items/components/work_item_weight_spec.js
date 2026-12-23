@@ -29,13 +29,9 @@ describe('WorkItemWeight component', () => {
     isEditing = false,
     weight = null,
     mutationHandler = jest.fn().mockResolvedValue(updateWorkItemMutationResponse),
-    glFeatures = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemWeight, {
       apolloProvider: createMockApollo([[updateWorkItemMutation, mutationHandler]]),
-      provide: {
-        glFeatures,
-      },
       propsData: {
         canUpdate,
         widget: {
@@ -55,17 +51,25 @@ describe('WorkItemWeight component', () => {
   };
 
   describe('value', () => {
-    it('shows None when no weight is set', () => {
-      createComponent();
+    describe('when no weight is set', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(wrapper.text()).toContain('None');
+      it('shows None', () => {
+        expect(wrapper.text()).toContain('None');
+      });
     });
 
-    it('shows weight when weight is set', () => {
-      createComponent({ weight: 4 });
+    describe('when weight is set', () => {
+      beforeEach(() => {
+        createComponent({ weight: 4 });
+      });
 
-      expect(wrapper.text()).not.toContain('None');
-      expect(wrapper.text()).toContain('4');
+      it('shows weight', () => {
+        expect(wrapper.text()).not.toContain('None');
+        expect(wrapper.text()).toContain('4');
+      });
     });
   });
 
@@ -77,13 +81,17 @@ describe('WorkItemWeight component', () => {
       expect(findInput().exists()).toBe(false);
     });
 
-    it('renders when editing', async () => {
-      createComponent({ isEditing: true });
-      await nextTick();
+    describe('when editing', () => {
+      beforeEach(async () => {
+        createComponent({ isEditing: true });
+        await nextTick();
+      });
 
-      expect(findInput().attributes()).toMatchObject({
-        min: '0',
-        type: 'number',
+      it('renders', () => {
+        expect(findInput().attributes()).toMatchObject({
+          min: '0',
+          type: 'number',
+        });
       });
     });
 
@@ -107,75 +115,58 @@ describe('WorkItemWeight component', () => {
             weight: null,
           },
         },
-        useWorkItemFeatures: false,
       });
     });
 
-    it('calls a mutation to update the weight when the input value is different', async () => {
-      const mutationSpy = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
-      createComponent({
-        isEditing: true,
-        weight: 0,
-        mutationHandler: mutationSpy,
-        canUpdate: true,
+    describe('when the input value is different', () => {
+      let mutationSpy;
+
+      beforeEach(async () => {
+        mutationSpy = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
+        createComponent({
+          isEditing: true,
+          weight: 0,
+          mutationHandler: mutationSpy,
+          canUpdate: true,
+        });
+        await nextTick();
+        findInput().vm.$emit('input', '1');
+        findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
       });
-      await nextTick();
 
-      findInput().vm.$emit('input', '1');
-      findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-
-      expect(mutationSpy).toHaveBeenCalledWith({
-        input: {
-          id: workItemId,
-          weightWidget: {
-            weight: 1,
+      it('calls a mutation to update the weight', () => {
+        expect(mutationSpy).toHaveBeenCalledWith({
+          input: {
+            id: workItemId,
+            weightWidget: {
+              weight: 1,
+            },
           },
-        },
-        useWorkItemFeatures: false,
+        });
       });
     });
 
-    it('passes useWorkItemFeatures as true to mutation when workItemFeaturesField feature flag is enabled', async () => {
-      const mutationSpy = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
-      createComponent({
-        isEditing: true,
-        weight: 0,
-        mutationHandler: mutationSpy,
-        canUpdate: true,
-        glFeatures: { workItemFeaturesField: true },
+    describe('when the input value is the same', () => {
+      let mutationSpy;
+
+      beforeEach(async () => {
+        mutationSpy = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
+        createComponent({
+          isEditing: true,
+          weight: 0,
+          mutationHandler: mutationSpy,
+          canUpdate: true,
+        });
+        await nextTick();
+        findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
       });
-      await nextTick();
 
-      findInput().vm.$emit('input', '1');
-      findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-
-      expect(mutationSpy).toHaveBeenCalledWith({
-        input: {
-          id: workItemId,
-          weightWidget: {
-            weight: 1,
-          },
-        },
-        useWorkItemFeatures: true,
+      it('does not call a mutation to update the weight', () => {
+        expect(mutationSpy).not.toHaveBeenCalled();
       });
     });
 
-    it('does not call a mutation to update the weight when the input value is the same', async () => {
-      const mutationSpy = jest.fn().mockResolvedValue(updateWorkItemMutationResponse);
-      createComponent({
-        isEditing: true,
-        weight: 0,
-        mutationHandler: mutationSpy,
-        canUpdate: true,
-      });
-      await nextTick();
-
-      findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-
-      expect(mutationSpy).not.toHaveBeenCalled();
-    });
-
-    it('resets the weight value when pressing Escape key', async () => {
+    it('resets the weight value on pressing Escape key', async () => {
       createComponent({ canUpdate: true, isEditing: true, weight: 11 });
       await nextTick();
 
@@ -191,46 +182,52 @@ describe('WorkItemWeight component', () => {
       expect(wrapper.text()).not.toContain('22');
     });
 
-    it('emits an error when there is a GraphQL error', async () => {
-      const response = {
-        data: {
-          workItemUpdate: {
-            errors: ['Error!'],
-            workItem: {},
+    describe('when there is a GraphQL error', () => {
+      beforeEach(async () => {
+        const response = {
+          data: {
+            workItemUpdate: {
+              errors: ['Error!'],
+              workItem: {},
+            },
           },
-        },
-      };
-      createComponent({
-        isEditing: true,
-        mutationHandler: jest.fn().mockResolvedValue(response),
-        canUpdate: true,
+        };
+        createComponent({
+          isEditing: true,
+          mutationHandler: jest.fn().mockResolvedValue(response),
+          canUpdate: true,
+        });
+        await nextTick();
+        findInput().vm.$emit('input', '1');
+        findApplyButton().vm.$emit('click');
+        await waitForPromises();
       });
-      await nextTick();
 
-      findInput().vm.$emit('input', '1');
-      findApplyButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Task. Please try again.'],
-      ]);
+      it('emits an error', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Task. Please try again.'],
+        ]);
+      });
     });
 
-    it('emits an error when there is a network error', async () => {
-      createComponent({
-        isEditing: true,
-        mutationHandler: jest.fn().mockRejectedValue(new Error()),
-        canUpdate: true,
+    describe('when there is a network error', () => {
+      beforeEach(async () => {
+        createComponent({
+          isEditing: true,
+          mutationHandler: jest.fn().mockRejectedValue(new Error()),
+          canUpdate: true,
+        });
+        await nextTick();
+        findInput().vm.$emit('input', '1');
+        findApplyButton().vm.$emit('click');
+        await waitForPromises();
       });
-      await nextTick();
 
-      findInput().vm.$emit('input', '1');
-      findApplyButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Task. Please try again.'],
-      ]);
+      it('emits an error', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Task. Please try again.'],
+        ]);
+      });
     });
 
     it('tracks updating the weight', async () => {

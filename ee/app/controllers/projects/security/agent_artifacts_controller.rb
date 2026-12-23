@@ -13,13 +13,17 @@ module Projects
         ::Ai::DuoWorkflows::Workflow.find_in_project(project, id)
       end
 
+      def ai_governance_sessions_namespace
+        project.project_namespace
+      end
+
+      def ai_governance_container
+        project
+      end
+
       def authorize_view_agent_artifacts!
         render_404 unless project.licensed_feature_available?(:project_level_compliance_dashboard) &&
           can?(current_user, :read_agent_artifacts, project)
-      end
-
-      def check_agent_artifacts_enabled!
-        render_404 unless Feature.enabled?(:agent_artifacts_page, project.root_ancestor)
       end
     end
   end

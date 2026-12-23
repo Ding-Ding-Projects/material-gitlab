@@ -10,14 +10,14 @@ module EE
       'epic_issue_added' => 'work-item-issue',
       'epic_issue_removed' => 'work-item-issue',
       'epic_issue_moved' => 'work-item-issue',
-      'issue_added_to_epic' => 'epic',
-      'issue_removed_from_epic' => 'epic',
-      'issue_changed_epic' => 'epic',
+      'issue_added_to_epic' => 'work-item-epic',
+      'issue_removed_from_epic' => 'work-item-epic',
+      'issue_changed_epic' => 'work-item-epic',
       'epic_date_changed' => 'calendar',
       'iteration' => 'iteration',
       'weight' => 'weight',
-      'relate_epic' => 'epic',
-      'unrelate_epic' => 'epic',
+      'relate_epic' => 'work-item-epic',
+      'unrelate_epic' => 'work-item-epic',
       'vulnerability_detected' => 'search-dot',
       'vulnerability_confirmed' => 'shield',
       'vulnerability_dismissed' => 'cancel',
@@ -27,7 +27,9 @@ module EE
       'paging_started' => 'mobile',
       'progress' => 'progress',
       'checkin_reminder' => 'clock',
-      'notify_service' => 'comment'
+      'notify_service' => 'comment',
+      'workplan' => 'planning',
+      'merge_train' => 'mr-system-note-empty'
     }.freeze
 
     override :system_note_icon_name

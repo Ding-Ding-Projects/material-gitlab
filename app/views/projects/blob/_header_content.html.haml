@@ -1,6 +1,4 @@
 .file-header-content
-  - if Gitlab::MarkupHelper.markup?(blob.path)
-    .js-table-contents
   = blob_icon blob.mode, blob.name
 
   %strong.file-title-name.gl-text-strong.gl-break-all{ data: { testid: 'file-name-content' } }

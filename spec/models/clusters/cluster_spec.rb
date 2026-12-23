@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
+RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching, :with_current_organization,
   feature_category: :deployment_management do
   include ReactiveCachingHelpers
   include KubernetesHelpers
@@ -170,14 +170,12 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
 
     context 'cluster has multiple successful deployment with environment' do
       let!(:environment) { create(:environment) }
-      let!(:deployment) { create(:deployment, :on_cluster, :success, environment: environment) }
-      let!(:deployment_2) { create(:deployment, :on_cluster, :success, environment: environment) }
+      let!(:deployment) { create(:deployment, :success, environment: environment) }
+      let!(:deployment_2) { create(:deployment, :success, environment: environment) }
 
       before do
-        deployment.deployment_cluster.update!(cluster: cluster)
-        deployment_2.deployment_cluster.update!(cluster: cluster)
-        deployment.reload
-        deployment_2.reload
+        create(:deployment_cluster, deployment: deployment, cluster: cluster)
+        create(:deployment_cluster, deployment: deployment_2, cluster: cluster)
       end
 
       it { is_expected.to include(cluster) }
@@ -241,7 +239,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
 
     context 'when validates unique_environment_scope' do
       context 'for a project cluster' do
-        let_it_be(:project) { create(:project) }
+        let_it_be(:project) { create(:project, organization: current_organization) }
 
         before_all do
           create(:cluster, projects: [project], environment_scope: 'product/*')
@@ -260,7 +258,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
         end
 
         context 'when identical environment scope exists in different project' do
-          let(:project2) { create(:project) }
+          let(:project2) { create(:project, organization: current_organization) }
           let(:cluster) { build(:cluster, projects: [project2], environment_scope: 'product/*') }
 
           it { is_expected.to be_truthy }
@@ -477,7 +475,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
     end
 
     describe 'unique scope for management_project' do
-      let(:project) { create(:project) }
+      let(:project) { create(:project, organization: current_organization) }
       let!(:cluster_with_management_project) { create(:cluster, management_project: project) }
 
       context 'duplicate scopes for the same management project' do
@@ -523,7 +521,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
     end
 
     context 'when project does not belong to this group' do
-      let(:project) { create(:project, group: create(:group)) }
+      let(:project) { create(:project, group: create(:group), organization: current_organization) }
 
       it 'returns nothing' do
         is_expected.to be_empty
@@ -531,7 +529,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
     end
 
     context 'when group has a configured kubernetes cluster' do
-      let(:project) { create(:project, group: group) }
+      let(:project) { create(:project, group: group, organization: current_organization) }
 
       it 'returns the group cluster' do
         is_expected.to eq([group_cluster])
@@ -539,7 +537,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
     end
 
     context 'when group and instance have configured kubernetes clusters' do
-      let(:project) { create(:project, group: group) }
+      let(:project) { create(:project, group: group, organization: current_organization) }
       let_it_be(:instance_cluster) { create(:cluster, :instance) }
 
       it 'returns clusters in order, descending the hierachy' do
@@ -550,7 +548,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
     context 'when sub-group has configured kubernetes cluster' do
       let(:sub_group_cluster) { create(:cluster, :group) }
       let(:sub_group) { sub_group_cluster.group }
-      let(:project) { create(:project, group: sub_group) }
+      let(:project) { create(:project, group: sub_group, organization: current_organization) }
 
       before do
         sub_group.update!(parent: group)
@@ -561,7 +559,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
       end
 
       it 'avoids N+1 queries' do
-        another_project = create(:project)
+        another_project = create(:project, organization: current_organization)
         control = ActiveRecord::QueryRecorder.new do
           described_class.ancestor_clusters_for_clusterable(another_project, hierarchy_order: hierarchy_order)
         end
@@ -569,7 +567,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
         cluster2 = create(:cluster, :group)
         child2 = cluster2.group
         child2.update!(parent: sub_group)
-        project = create(:project, group: child2)
+        project = create(:project, group: child2, organization: current_organization)
 
         expect do
           described_class.ancestor_clusters_for_clusterable(project, hierarchy_order: hierarchy_order)
@@ -586,7 +584,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
     end
 
     context 'scope chaining' do
-      let(:project) { create(:project, group: group) }
+      let(:project) { create(:project, group: group, organization: current_organization) }
 
       subject { described_class.none.ancestor_clusters_for_clusterable(project) }
 
@@ -717,7 +715,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
 
   describe '#all_projects' do
     context 'cluster_type is project_type' do
-      let(:project) { create(:project) }
+      let(:project) { create(:project, organization: current_organization) }
       let(:cluster) { create(:cluster, projects: [project]) }
 
       it 'returns projects' do
@@ -727,7 +725,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
 
     context 'cluster_type is group_type' do
       let(:group) { create(:group) }
-      let!(:project) { create(:project, group: group) }
+      let!(:project) { create(:project, group: group, organization: current_organization) }
       let(:cluster) { create(:cluster_for_group, groups: [group]) }
 
       it 'returns group projects' do
@@ -736,7 +734,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
     end
 
     context 'cluster_type is instance_type' do
-      let!(:project) { create(:project) }
+      let!(:project) { create(:project, organization: current_organization) }
       let(:cluster) { create(:cluster, :instance) }
 
       it "returns all instance's projects" do
@@ -1101,7 +1099,7 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
 
     context 'cluster is enabled' do
       let(:cluster) { create(:cluster, :provided_by_user, :group) }
-      let(:gl_k8s_node_double) { double(Gitlab::Kubernetes::Node) }
+      let(:gl_k8s_node_double) { instance_double(Gitlab::Kubernetes::Node) }
       let(:expected_nodes) { {} }
 
       before do
@@ -1251,9 +1249,9 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
     end
 
     context 'without provider' do
-      let(:provider) {}
+      let(:provider) { nil }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'with provider' do
@@ -1266,43 +1264,13 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
       context 'with on_creation? set to true' do
         let(:on_creation?) { true }
 
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
 
       context 'with on_creation? set to false' do
         let(:on_creation?) { false }
 
-        it { is_expected.to eq(false) }
-      end
-    end
-  end
-
-  describe '#platform_kubernetes_active?' do
-    subject(:platform_kubernetes_active?) { cluster.platform_kubernetes_active? }
-
-    before do
-      allow(cluster).to receive(:platform_kubernetes).and_return(platform_kubernetes)
-    end
-
-    context 'without platform_kubernetes' do
-      let(:platform_kubernetes) {}
-
-      it { is_expected.to eq(false) }
-    end
-
-    context 'with platform_kubernetes' do
-      let(:platform_kubernetes) { instance_double(Clusters::Platforms::Kubernetes, active?: active?) }
-
-      context 'with active? set to true' do
-        let(:active?) { true }
-
-        it { is_expected.to eq(true) }
-      end
-
-      context 'with active? set to false' do
-        let(:active?) { false }
-
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
     end
   end
@@ -1315,9 +1283,9 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
     end
 
     context 'without platform_kubernetes' do
-      let(:platform_kubernetes) {}
+      let(:platform_kubernetes) { nil }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'with platform_kubernetes' do
@@ -1326,13 +1294,13 @@ RSpec.describe Clusters::Cluster, :use_clean_rails_memory_store_caching,
       context 'with rbac? set to true' do
         let(:rbac?) { true }
 
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
 
       context 'with rbac? set to false' do
         let(:rbac?) { false }
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
     end
   end

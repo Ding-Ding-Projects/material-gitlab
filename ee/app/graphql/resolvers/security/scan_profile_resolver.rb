@@ -15,12 +15,13 @@ module Resolvers
 
       def resolve(id:)
         model_id = id.model_id
-        security_profile_types = Enums::Security.security_profile_types
-        return find_default_profile(model_id) if model_id && security_profile_types.key?(model_id.to_sym)
+        return find_default_profile(model_id) if ::Security::DefaultScanProfiles.virtual_identifier?(model_id)
 
         profile = preload_trigger_configurations(authorized_find!(id: id))
         # Global ID resolution is unscoped, so a soft-deleted profile still loads; hide it.
         raise_resource_not_available_error! if profile.deleted?
+        raise_resource_not_available_error! if profile.business_logic? && !business_logic_enabled?(profile.namespace)
+        raise_resource_not_available_error! if profile.skillguard? && !skillguard_enabled?(profile.namespace)
 
         profile
       end
@@ -28,9 +29,19 @@ module Resolvers
       private
 
       def find_default_profile(model_id)
-        profile = ::Security::DefaultScanProfiles.find_by_scan_type(model_id)
+        profile = ::Security::DefaultScanProfiles.find_by_preset_key(model_id)
         raise_resource_not_available_error! unless profile
         profile
+      end
+
+      # Presets have no namespace to check, so they stay readable here like the triage presets;
+      # the list resolver hides them and FindOrCreateService refuses them while the flag is off.
+      def business_logic_enabled?(namespace)
+        ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition.scan_profiles_enabled_for?(namespace.root_ancestor)
+      end
+
+      def skillguard_enabled?(namespace)
+        ::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition.scan_profiles_enabled_for?(namespace)
       end
 
       # Preload triggers and their configurations so ScanProfileType#trigger_settings and

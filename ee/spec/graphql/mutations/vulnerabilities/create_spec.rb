@@ -7,7 +7,7 @@ RSpec.describe Mutations::Vulnerabilities::Create, feature_category: :vulnerabil
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:user) { create(:user, maintainer_of: project) }
 
-  let(:mutated_vulnerability) { subject[:vulnerability] }
+  let(:mutated_vulnerability) { mutation_result[:vulnerability] }
   let(:project_gid) { GitlabSchema.id_from_object(project) }
 
   let(:current_user) { user }
@@ -53,7 +53,7 @@ RSpec.describe Mutations::Vulnerabilities::Create, feature_category: :vulnerabil
   end
 
   describe '#resolve' do
-    subject { resolve(described_class, args: attributes, ctx: query_context) }
+    subject(:mutation_result) { resolve(described_class, args: attributes, ctx: query_context) }
 
     shared_examples 'successfully created vulnerability' do
       it 'returns the created vulnerability' do
@@ -62,7 +62,7 @@ RSpec.describe Mutations::Vulnerabilities::Create, feature_category: :vulnerabil
         expect(mutated_vulnerability.finding_description).to eq(attributes[:description])
         expect(mutated_vulnerability.solution).to eq(attributes[:solution])
 
-        expect(subject[:errors]).to be_empty
+        expect(mutation_result[:errors]).to be_empty
       end
     end
 
@@ -91,7 +91,7 @@ RSpec.describe Mutations::Vulnerabilities::Create, feature_category: :vulnerabil
     end
 
     context 'with valid parameters' do
-      subject { resolve(described_class, args: attributes, ctx: query_context) }
+      subject(:mutation_result) { resolve(described_class, args: attributes, ctx: query_context) }
 
       let(:project_gid) { GitlabSchema.id_from_object(project) }
 
@@ -140,7 +140,7 @@ RSpec.describe Mutations::Vulnerabilities::Create, feature_category: :vulnerabil
             expect(mutated_vulnerability.dismissed_at).to eq(dismissed_at)
             expect(mutated_vulnerability.dismissed_by).to eq(dismissed_by)
 
-            expect(subject[:errors]).to be_empty
+            expect(mutation_result[:errors]).to be_empty
           end
         end
 
@@ -149,7 +149,7 @@ RSpec.describe Mutations::Vulnerabilities::Create, feature_category: :vulnerabil
 
           it 'raises an error' do
             expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-              subject
+              mutation_result
             end
           end
 
@@ -188,6 +188,7 @@ RSpec.describe Mutations::Vulnerabilities::Create, feature_category: :vulnerabil
       let(:event) { 'manually_create_vulnerability' }
       let(:category) { described_class.name }
       let(:additional_properties) { { label: 'graphql' } }
+
       subject(:service_action) { resolve(described_class, args: attributes, ctx: query_context) }
     end
   end

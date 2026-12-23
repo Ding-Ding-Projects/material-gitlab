@@ -16,7 +16,7 @@ RSpec.describe 'Dashboard > User sorts todos', :js, feature_category: :notificat
     project.add_developer(user)
   end
 
-  context 'sort options' do
+  context 'with sort options' do
     let_it_be(:issue_1) { create(:issue, title: 'issue_1', project: project) }
     let_it_be(:issue_2) { create(:issue, title: 'issue_2', project: project) }
     let_it_be(:issue_3) { create(:issue, title: 'issue_3', project: project) }
@@ -45,39 +45,39 @@ RSpec.describe 'Dashboard > User sorts todos', :js, feature_category: :notificat
     it 'updates sort order and direction' do
       # Default order is created_at DESC
       results_list = page.find('ol[data-testid="todo-item-list"]')
-      expect(results_list.all('[data-testid=todo-title]')[0]).to have_content('merge_request_1')
-      expect(results_list.all('[data-testid=todo-title]')[1]).to have_content('issue_1')
-      expect(results_list.all('[data-testid=todo-title]')[2]).to have_content('issue_3')
-      expect(results_list.all('[data-testid=todo-title]')[3]).to have_content('issue_2')
-      expect(results_list.all('[data-testid=todo-title]')[4]).to have_content('issue_4')
+      expect(results_list.first('[data-testid=todo-title]')).to have_text('merge_request_1')
+      expect(results_list.all('[data-testid=todo-title]')[1]).to have_text('issue_1')
+      expect(results_list.all('[data-testid=todo-title]')[2]).to have_text('issue_3')
+      expect(results_list.all('[data-testid=todo-title]')[3]).to have_text('issue_2')
+      expect(results_list.all('[data-testid=todo-title]')[4]).to have_text('issue_4')
 
       # Switch order to created_at ASC
       click_on_sort_direction
       results_list = page.find('ol[data-testid="todo-item-list"]')
-      expect(results_list.all('[data-testid=todo-title]')[0]).to have_content('issue_4')
-      expect(results_list.all('[data-testid=todo-title]')[1]).to have_content('issue_2')
-      expect(results_list.all('[data-testid=todo-title]')[2]).to have_content('issue_3')
-      expect(results_list.all('[data-testid=todo-title]')[3]).to have_content('issue_1')
-      expect(results_list.all('[data-testid=todo-title]')[4]).to have_content('merge_request_1')
+      expect(results_list.first('[data-testid=todo-title]')).to have_text('issue_4')
+      expect(results_list.all('[data-testid=todo-title]')[1]).to have_text('issue_2')
+      expect(results_list.all('[data-testid=todo-title]')[2]).to have_text('issue_3')
+      expect(results_list.all('[data-testid=todo-title]')[3]).to have_text('issue_1')
+      expect(results_list.all('[data-testid=todo-title]')[4]).to have_text('merge_request_1')
 
       # Change direction to 'Label priority' ASC
       click_on_sort_order 'Label priority'
       results_list = page.find('ol[data-testid="todo-item-list"]')
-      expect(results_list.all('[data-testid=todo-title]')[0]).to have_content('issue_3')
-      expect(results_list.all('[data-testid=todo-title]')[1]).to have_content('merge_request_1')
-      expect(results_list.all('[data-testid=todo-title]')[2]).to have_content('issue_1')
-      expect(results_list.all('[data-testid=todo-title]')[3]).to have_content('issue_2')
-      expect(results_list.all('[data-testid=todo-title]')[4]).to have_content('issue_4')
+      expect(results_list.first('[data-testid=todo-title]')).to have_text('issue_3')
+      expect(results_list.all('[data-testid=todo-title]')[1]).to have_text('merge_request_1')
+      expect(results_list.all('[data-testid=todo-title]')[2]).to have_text('issue_1')
+      expect(results_list.all('[data-testid=todo-title]')[3]).to have_text('issue_2')
+      expect(results_list.all('[data-testid=todo-title]')[4]).to have_text('issue_4')
 
       # Change direction to updated_at DESC
       click_on_sort_order 'Updated'
       click_on_sort_direction
       results_list = page.find('ol[data-testid="todo-item-list"]')
-      expect(results_list.all('[data-testid=todo-title]')[0]).to have_content('issue_3')
-      expect(results_list.all('[data-testid=todo-title]')[1]).to have_content('merge_request_1')
-      expect(results_list.all('[data-testid=todo-title]')[2]).to have_content('issue_1')
-      expect(results_list.all('[data-testid=todo-title]')[3]).to have_content('issue_2')
-      expect(results_list.all('[data-testid=todo-title]')[4]).to have_content('issue_4')
+      expect(results_list.first('[data-testid=todo-title]')).to have_text('issue_3')
+      expect(results_list.all('[data-testid=todo-title]')[1]).to have_text('merge_request_1')
+      expect(results_list.all('[data-testid=todo-title]')[2]).to have_text('issue_1')
+      expect(results_list.all('[data-testid=todo-title]')[3]).to have_text('issue_2')
+      expect(results_list.all('[data-testid=todo-title]')[4]).to have_text('issue_4')
     end
 
     def click_on_sort_order(text)
@@ -90,7 +90,7 @@ RSpec.describe 'Dashboard > User sorts todos', :js, feature_category: :notificat
     end
   end
 
-  context 'issues and merge requests' do
+  context 'with issues and merge requests' do
     let(:issue_1) { create(:issue, id: 10000, title: 'issue_1', project: project) }
     let(:issue_2) { create(:issue, id: 10001, title: 'issue_2', project: project) }
     let(:merge_request_1) { create(:merge_request, id: 10000, title: 'merge_request_1', source_project: project) }
@@ -109,9 +109,9 @@ RSpec.describe 'Dashboard > User sorts todos', :js, feature_category: :notificat
 
     it "doesn't mix issues and merge requests label priorities" do
       results_list = page.find('ol[data-testid="todo-item-list"]')
-      expect(results_list.all('[data-testid=todo-title]')[0]).to have_content('issue_1')
-      expect(results_list.all('[data-testid=todo-title]')[1]).to have_content('issue_2')
-      expect(results_list.all('[data-testid=todo-title]')[2]).to have_content('merge_request_1')
+      expect(results_list.first('[data-testid=todo-title]')).to have_text('issue_1')
+      expect(results_list.all('[data-testid=todo-title]')[1]).to have_text('issue_2')
+      expect(results_list.all('[data-testid=todo-title]')[2]).to have_text('merge_request_1')
     end
   end
 end

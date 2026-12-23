@@ -3,34 +3,19 @@
 require 'spec_helper'
 
 RSpec.describe ProtectedBranchPolicy, feature_category: :source_code_management do
-  let(:user) { create(:user) }
-  let(:name) { 'feature' }
-  let(:protected_branch) { create(:protected_branch, name: name) }
-  let(:project) { protected_branch.project }
+  let(:user) { build_stubbed(:user) }
 
-  subject { described_class.new(user, protected_branch) }
+  subject(:policy) { described_class.new(user, protected_branch) }
 
-  context 'as a maintainer' do
-    before do
-      project.add_maintainer(user)
-    end
+  context 'when the protected branch belongs to a project' do
+    let(:protected_branch) { build_stubbed(:protected_branch) }
 
-    it_behaves_like 'allows protected branch crud'
+    it { is_expected.to delegate_to(ProjectPolicy) }
   end
 
-  context 'as a developer' do
-    before do
-      project.add_developer(user)
-    end
+  context 'when the protected branch belongs to a group' do
+    let(:protected_branch) { build_stubbed(:protected_branch, project: nil, group: build_stubbed(:group)) }
 
-    it_behaves_like 'disallows protected branch crud'
-  end
-
-  context 'as a guest' do
-    before do
-      project.add_guest(user)
-    end
-
-    it_behaves_like 'disallows protected branch crud'
+    it { is_expected.to delegate_to(GroupPolicy) }
   end
 end

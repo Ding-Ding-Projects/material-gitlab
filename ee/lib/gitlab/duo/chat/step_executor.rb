@@ -4,7 +4,6 @@ module Gitlab
   module Duo
     module Chat
       class StepExecutor
-        include Gitlab::Utils::StrongMemoize
         include Langsmith::RunHelpers
         include ::Gitlab::Llm::Concerns::Logger
 
@@ -88,13 +87,17 @@ module Gitlab
 
         # This could happen by Cloud Run ingress timeout or when the LLM hits its output-length limit.
         def add_cut_off_warning_event_if_response_cut_off(events, &block)
-          return unless final_answer_streaming_cut_off?(events.last)
+          # Metadata arrives after the answer stream, so reading it as the end of the answer
+          # would suppress the warning on every cut-off response.
+          answer_events = events.reject(&:metadata?)
+
+          return unless final_answer_streaming_cut_off?(answer_events.last)
 
           log_error(message: "Final answer streaming wasn't completed.",
             event_name: 'error_returned',
             ai_component: 'duo_chat')
 
-          warning_text = cut_off_warning_for(events.last)
+          warning_text = cut_off_warning_for(answer_events.last)
           warning_event = AgentEvents::FinalAnswerDelta.new({ "text" => warning_text })
           block&.call(warning_event)
           events.append(warning_event)
@@ -109,13 +112,14 @@ module Gitlab
         end
 
         def final_answer_streaming_cut_off?(event)
-          return false unless Feature.enabled?(:duo_non_agentic_chat_ai_message_cut_off_warning, user)
           return false unless event.instance_of?(AgentEvents::FinalAnswerDelta)
 
           event.finish_reason.blank? || event.finish_reason.in?(MAX_TOKENS_FINISH_REASONS)
         end
 
         def perform_agent_request(params)
+          url = "#{base_url}#{CHAT_V2_ENDPOINT}"
+
           log_conditional_info(user, message: "Request to v2/chat/agent",
             event_name: 'performing_request',
             ai_component: 'duo_chat',
@@ -127,16 +131,18 @@ module Gitlab
           # it will yield incomplete event data.
           # Ref: https://github.com/ruby/net-protocol/blob/master/lib/net/protocol.rb#L214
           buffer = ""
+          governing_namespace = ::Ai::UserAuthorizer.for(user).governing_namespace
 
           response = Gitlab::HTTP.post(
-            "#{base_url}#{CHAT_V2_ENDPOINT}",
+            url,
             headers: Gitlab::AiGateway.headers(user: user,
               unit_primitive_name: chat_unit_primitive_name,
               ai_feature_name: :chat,
-              organization_id: user.governing_namespace&.organization_id,
+              feature_setting: feature_setting,
+              organization_id: governing_namespace&.organization_id,
               namespace_id: namespace_id,
               project_id: project_id,
-              governing_namespace_id: governing_namespace_id || user.governing_namespace&.id),
+              governing_namespace_id: governing_namespace_id || governing_namespace&.id),
             body: params.to_json,
             timeout: Gitlab::AiGateway.timeout,
             allow_local_requests: true,
@@ -177,6 +183,7 @@ module Gitlab
 
           # TODO: Improve error handling
           raise Gitlab::AiGateway::ForbiddenError if response.forbidden?
+          raise Gitlab::AiGateway::RequestTooLargeError if response.code == 413
           raise Gitlab::AiGateway::ClientError if response.code >= 400 && response.code < 500
           raise Gitlab::AiGateway::ServerError if response.code >= 500
 
@@ -188,7 +195,7 @@ module Gitlab
         end
 
         def base_url
-          feature_setting&.base_url || Gitlab::AiGateway.url
+          Gitlab::AiGateway.request_url!(feature_setting, unit_primitive: chat_unit_primitive_name)
         end
       end
     end

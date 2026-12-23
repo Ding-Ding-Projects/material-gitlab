@@ -10,7 +10,7 @@ module WorkItems
 
         return unless namespace
 
-        return unless user&.can?(:create_custom_emoji, namespace)
+        return unless Ability.allowed?(user, :create_custom_emoji, namespace)
 
         Gitlab::Routing.url_helpers.new_group_custom_emoji_path(namespace)
       end

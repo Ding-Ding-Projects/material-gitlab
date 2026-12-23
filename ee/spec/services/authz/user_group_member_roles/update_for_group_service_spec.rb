@@ -38,9 +38,7 @@ RSpec.describe Authz::UserGroupMemberRoles::UpdateForGroupService, feature_categ
     user.user_group_member_roles.where(group: group, member_role: member_role)
   end
 
-  shared_examples 'logs event data' do
-    |upserted_for_group_count: 0, deleted_for_group_count: 0, upserted_for_project_count: 0,
-     deleted_for_project_count: 0|
+  shared_examples 'logs event data' do |upserted_for_group_count: 0, deleted_for_group_count: 0|
     it 'logs event data' do
       expect(Gitlab::AppJsonLogger).to receive(:info).with(
         hash_including(
@@ -48,9 +46,7 @@ RSpec.describe Authz::UserGroupMemberRoles::UpdateForGroupService, feature_categ
           group_id: group.id,
           'update_user_group_member_roles.event': 'member created/updated',
           'update_user_group_member_roles.upserted_count': upserted_for_group_count,
-          'update_user_group_member_roles.deleted_count': deleted_for_group_count,
-          'update_user_project_member_roles.upserted_count': upserted_for_project_count,
-          'update_user_project_member_roles.deleted_count': deleted_for_project_count
+          'update_user_group_member_roles.deleted_count': deleted_for_group_count
         )
       )
 
@@ -162,90 +158,6 @@ RSpec.describe Authz::UserGroupMemberRoles::UpdateForGroupService, feature_categ
         end
 
         it_behaves_like 'logs event data', deleted_for_group_count: 2
-      end
-    end
-  end
-
-  context 'when there are projects shared to the group' do
-    let_it_be(:shared_project) { create(:project) }
-
-    before do
-      # Set group_access to DEVELOPER (> member.access_level i.e. GUEST) so we can
-      # assert created/updated user_group_member_role.member_role == member.role
-      create(:project_group_link, :developer, project: shared_project, group: group)
-    end
-
-    it 'creates UserProjectMemberRole records for the user in the shared project' do
-      expect { execute }.to change {
-        user.user_project_member_roles.where(project: shared_project, shared_with_group: group,
-          member_role: role).exists?
-      }.from(false).to(true)
-    end
-
-    it_behaves_like 'logs event data', upserted_for_group_count: 1, upserted_for_project_count: 1
-
-    context 'when cache_user_project_member_roles feature flag is disabled' do
-      before do
-        stub_feature_flags(cache_user_project_member_roles: false)
-      end
-
-      it 'does not create UserProjectMemberRole records for the user' do
-        expect { execute }.not_to change { user.user_project_member_roles.count }.from(0)
-      end
-    end
-
-    context 'with existing UserGroupMemberRole records' do
-      let_it_be(:old_role) { create(:member_role, :guest, namespace: group) }
-
-      before do
-        attrs = { user: user, project: shared_project, shared_with_group: group, member_role: old_role }
-        create(:user_project_member_role, attrs)
-      end
-
-      it 'updates member_role_id of the existing records' do
-        expect { execute }.to change {
-          Authz::UserProjectMemberRole
-            .where(user: user, project: shared_project, shared_with_group: group).first
-            .member_role_id
-        }.from(old_role.id).to(role.id)
-
-        expect(user.user_project_member_roles.count).to eq(1)
-      end
-
-      context 'when cache_user_project_member_roles feature flag is disabled' do
-        before do
-          stub_feature_flags(cache_user_project_member_roles: false)
-        end
-
-        it 'does not update the existing records' do
-          expect { execute }.not_to change {
-            Authz::UserProjectMemberRole
-              .where(user: user, project: shared_project, shared_with_group: group).first
-              .member_role_id
-          }.from(old_role.id)
-        end
-      end
-
-      context 'when member role is removed' do
-        before do
-          member.update!(member_role: nil)
-        end
-
-        it 'deletes the existing records' do
-          expect { execute }.to change { user.user_project_member_roles.count }.from(1).to(0)
-        end
-
-        it_behaves_like 'logs event data', deleted_for_project_count: 1
-
-        context 'when cache_user_project_member_roles feature flag is disabled' do
-          before do
-            stub_feature_flags(cache_user_project_member_roles: false)
-          end
-
-          it 'does not delete the existing records' do
-            expect { execute }.not_to change { user.user_project_member_roles.count }
-          end
-        end
       end
     end
   end

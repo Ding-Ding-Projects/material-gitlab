@@ -30,7 +30,7 @@ namespace :gitlab do
       raise 'This task cannot be run in production' if Rails.env.production?
 
       # rubocop:disable Rake/TopLevelMethodDefinition -- Instance methods within task scope do not leak
-      def create_checkpoint_data(workflow_goal, workflow_status, step = 0)
+      def create_checkpoint_data(workflow_goal, workflow_status, step = 0, parent_ts = nil)
         # rubocop:enable Rake/TopLevelMethodDefinition
         timestamp = Time.current.iso8601(6)
 
@@ -193,11 +193,28 @@ namespace :gitlab do
         }
 
         {
-          parent_ts: step > 0 ? Gitlab::Utils.uuid_v7 : nil,
+          parent_ts: parent_ts,
           thread_ts: Gitlab::Utils.uuid_v7,
           checkpoint: checkpoint_data,
           metadata: metadata
         }
+      end
+
+      # Incremental checkpoint blobs for one checkpoint, in the shape the gateway
+      # posts them: zlib-compressed JSON, base64 encoded. A seeded checkpoint holds a
+      # full snapshot of every channel, so step_action replaces instead of appends.
+      # rubocop:disable Rake/TopLevelMethodDefinition -- Instance methods within task scope do not leak
+      def build_channel_blobs(checkpoint)
+        # rubocop:enable Rake/TopLevelMethodDefinition
+        checkpoint.fetch("channel_values", {}).map do |channel, value|
+          {
+            channel: channel,
+            version: (checkpoint.dig("channel_versions", channel) || 1).to_s,
+            write_type: "json",
+            step_action: "compaction",
+            data: Base64.strict_encode64(Zlib::Deflate.deflate(Gitlab::Json.dump(value)))
+          }
+        end
       end
 
       # Parse and validate total_count argument
@@ -402,7 +419,8 @@ namespace :gitlab do
               agent_privileges: agent_privileges,
               pre_approved_agent_privileges: pre_approved_privileges,
               allow_agent_to_request_user: [true, false].sample,
-              environment: environment_type
+              environment: environment_type,
+              incremental_checkpoints_enabled: true
             )
 
             # Create a fake pipeline and workload for the workflow to provide lastExecutorLogsUrl
@@ -424,8 +442,7 @@ namespace :gitlab do
               project: target_project,
               name: 'test',
               position: 0,
-              status: 'success',
-              partition_id: pipeline.partition_id
+              status: 'success'
             )
 
             Ci::Build.create!(
@@ -436,8 +453,7 @@ namespace :gitlab do
               name: 'duo-workflow-executor',
               ci_stage: ci_stage,
               status: 'success',
-              scheduling_type: 'stage',
-              partition_id: pipeline.partition_id
+              scheduling_type: 'stage'
             )
 
             Ai::DuoWorkflows::WorkflowsWorkload.create!(
@@ -481,19 +497,33 @@ namespace :gitlab do
                                ]
                              end
 
-        # Create workflow checkpoints
+        # Create workflow checkpoints. Each one parents the next, so the seeded
+        # thread_ts chain walks like a real session (see Workflow#ancestor_thread_ts).
+        parent_ts = nil
+
         checkpoint_configs.each_with_index do |config, checkpoint_index|
-          checkpoint_data = create_checkpoint_data(goal, config[:workflow_status], checkpoint_index)
+          checkpoint_data = create_checkpoint_data(goal, config[:workflow_status], checkpoint_index, parent_ts)
 
-          Ai::DuoWorkflows::Checkpoint.create!(
+          # The production write path, so seeded sessions get checkpoint headers and
+          # blobs instead of the legacy full row alone.
+          result = Ai::DuoWorkflows::CreateCheckpointService.new(
             workflow: workflow,
-            project: target_project,
-            thread_ts: checkpoint_data[:thread_ts],
-            parent_ts: checkpoint_data[:parent_ts],
-            checkpoint: checkpoint_data[:checkpoint],
-            metadata: checkpoint_data[:metadata]
-          )
+            params: {
+              thread_ts: checkpoint_data[:thread_ts],
+              parent_ts: checkpoint_data[:parent_ts],
+              checkpoint: checkpoint_data[:checkpoint],
+              metadata: checkpoint_data[:metadata],
+              current_thread: 0,
+              channel_blobs: build_channel_blobs(checkpoint_data[:checkpoint])
+            }
+          ).execute
 
+          if result[:status] == :error
+            reason = Array.wrap(result[:message]).join(", ").presence || "unknown error"
+            raise "checkpoint #{checkpoint_data[:thread_ts]} on workflow #{workflow.id} failed: #{reason}"
+          end
+
+          parent_ts = checkpoint_data[:thread_ts]
           checkpoints_created += 1
         end
 
@@ -504,13 +534,15 @@ namespace :gitlab do
       end
 
       puts "\n\nSuccessfully created #{workflows_created} Ai::DuoWorkflows::Workflow entities!"
-      puts "Successfully created #{checkpoints_created} Ai::DuoWorkflows::Checkpoint entities!"
+      puts "Successfully created #{checkpoints_created} workflow checkpoints!"
       puts "Successfully created #{pipelines_created} Ci::Pipeline entities!"
       puts "Successfully created #{workloads_created} Ci::Workloads::Workload entities!"
       puts "#{current_user_count} workflows assigned to target user (#{target_user.username})"
       puts "#{workflows_created - current_user_count} workflows assigned to other users"
       puts "Total workflows in database: #{Ai::DuoWorkflows::Workflow.count}"
       puts "Total workflow checkpoints in database: #{Ai::DuoWorkflows::Checkpoint.count}"
+      puts "Total checkpoint headers in database: #{Ai::DuoWorkflows::CheckpointHeader.count}"
+      puts "Total checkpoint blobs in database: #{Ai::DuoWorkflows::CheckpointBlob.count}"
 
       if errors.any?
         puts "\nErrors encountered:"

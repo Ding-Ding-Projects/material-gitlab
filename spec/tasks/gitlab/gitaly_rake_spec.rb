@@ -19,9 +19,9 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
   end
 
   describe 'clone' do
-    subject { run_rake_task('gitlab:gitaly:clone', clone_path, storage_path) }
+    subject(:clone_task) { run_rake_task('gitlab:gitaly:clone', clone_path, storage_path) }
 
-    context 'no dir given' do
+    context 'when no dir is given' do
       it 'aborts and display a help message' do
         # avoid writing task output to spec progress
         allow($stderr).to receive :write
@@ -29,7 +29,7 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
       end
     end
 
-    context 'no storage path given' do
+    context 'when no storage path is given' do
       it 'aborts and display a help message' do
         allow($stderr).to receive :write
         expect { run_rake_task('gitlab:gitaly:clone', clone_path) }.to raise_error(/Please specify the directory where you want to install gitaly and the path for the default storage/)
@@ -41,7 +41,7 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
         expect(main_object)
           .to receive(:checkout_or_clone_version).and_raise 'Git error'
 
-        expect { subject }.to raise_error 'Git error'
+        expect { clone_task }.to raise_error 'Git error'
       end
     end
 
@@ -50,13 +50,13 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
         expect(main_object)
           .to receive(:checkout_or_clone_version).with(version: version, repo: repo, target_dir: clone_path, clone_opts: %w[--depth 1])
 
-        subject
+        clone_task
       end
     end
   end
 
   describe 'install' do
-    subject { run_rake_task('gitlab:gitaly:install', clone_path, storage_path) }
+    subject(:install_task) { run_rake_task('gitlab:gitaly:install', clone_path, storage_path) }
 
     describe 'gmake/make' do
       before do
@@ -66,7 +66,7 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
         stub_rails_env('development')
       end
 
-      context 'gmake is available' do
+      context 'when gmake is available' do
         it 'calls gmake in the gitaly directory' do
           expect(Gitlab::Popen).to receive(:popen)
             .with(%w[which gmake])
@@ -75,7 +75,7 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
             .with(%w[gmake clean all])
             .and_return(['ok', 0])
 
-          subject
+          install_task
         end
 
         context 'when gmake fails' do
@@ -87,12 +87,12 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
               .with(%w[gmake clean all])
               .and_return(['output', 1])
 
-            expect { subject }.to raise_error(/Gitaly failed to compile: output/)
+            expect { install_task }.to raise_error(/Gitaly failed to compile: output/)
           end
         end
       end
 
-      context 'gmake is not available' do
+      context 'when gmake is not available' do
         before do
           expect(Gitlab::Popen).to receive(:popen)
             .with(%w[which gmake])
@@ -104,7 +104,7 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
             .with(%w[make clean all])
             .and_return(['output', 0])
 
-          subject
+          install_task
         end
       end
     end
@@ -120,27 +120,27 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
       project.update_column(:repository_storage, removed_storage_name)
     end
 
-    subject { run_rake_task('gitlab:gitaly:update_removed_storage_projects', removed_storage_name, target_storage_name) }
+    subject(:update_task) { run_rake_task('gitlab:gitaly:update_removed_storage_projects', removed_storage_name, target_storage_name) }
 
-    context 'no removed storage name given' do
+    context 'when no removed storage name is given' do
       it 'aborts and display a help message' do
-        # avoid writing task output to spec progresdoc/development/gotchas.mds
+        # avoid writing task output to spec progress
         allow($stderr).to receive :write
         expect { run_rake_task('gitlab:gitaly:update_removed_storage_projects') }.to raise_error(/Please specify the names of the removed storage and the storage to move projects to/)
       end
     end
 
-    context 'no target storage name given' do
+    context 'when no target storage name is given' do
       it 'aborts and display a help message' do
         allow($stderr).to receive :write
         expect { run_rake_task('gitlab:gitaly:update_removed_storage_projects', removed_storage_name) }.to raise_error(/Please specify the names of the removed storage and the storage to move projects to/)
       end
     end
 
-    context 'dry run' do
+    context 'with dry run' do
       it 'displays the number of projects and does not update them' do
         allow($stdout).to receive :write
-        expect { subject }.to output(match(/^DRY RUN: would have updated #{message}/)).to_stdout
+        expect { update_task }.to output(match(/^DRY RUN: would have updated #{message}/)).to_stdout
 
         project.reload
 
@@ -152,7 +152,7 @@ RSpec.describe 'gitlab:gitaly namespace rake task', :silence_stdout, feature_cat
       stub_env('APPLY', '1')
 
       allow($stdout).to receive :write
-      expect { subject }.to output(match(/^Updating #{message}$/)).to_stdout
+      expect { update_task }.to output(match(/^Updating #{message}$/)).to_stdout
 
       project.reload
 

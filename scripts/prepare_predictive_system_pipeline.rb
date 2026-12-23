@@ -4,6 +4,8 @@
 
 require 'fileutils'
 
+require_relative '../tooling/quality/test_level'
+
 # Prepares inputs for the full system test child pipeline and the matching-tests filter files.
 #
 # Responsibilities:
@@ -112,9 +114,9 @@ class PreparePredictiveSystemPipeline
       spec = spec.chomp.strip
       next if spec.empty?
 
-      if spec.start_with?("ee/spec/") && spec.match?(SYSTEM_SPEC_PATTERN)
+      if spec.match?(Quality::TestLevel::EE_SPEC_PATH) && spec.match?(SYSTEM_SPEC_PATTERN)
         ee_specs << spec
-      elsif spec.start_with?("spec/") && spec.match?(SYSTEM_SPEC_PATTERN)
+      elsif spec.match?(Quality::TestLevel::FOSS_SPEC_PATH) && spec.match?(SYSTEM_SPEC_PATTERN)
         foss_specs << spec
       end
     end

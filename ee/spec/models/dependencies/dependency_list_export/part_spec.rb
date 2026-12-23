@@ -15,6 +15,17 @@ RSpec.describe Dependencies::DependencyListExport::Part, feature_category: :depe
     it { is_expected.to validate_presence_of(:end_id) }
   end
 
+  describe '.for_exports' do
+    let_it_be(:export) { create(:dependency_list_export) }
+    let_it_be(:part) { create(:dependency_list_export_part, dependency_list_export: export) }
+    let_it_be(:other_part) { create(:dependency_list_export_part) }
+
+    it 'returns only the parts belonging to the given exports' do
+      expect(described_class.for_exports(Dependencies::DependencyListExport.id_in(export.id)))
+        .to contain_exactly(part)
+    end
+  end
+
   describe '#retrieve_upload' do
     let(:export_part) { create(:dependency_list_export_part, :exported) }
     let(:relative_path) { export_part.file.url[1..] }

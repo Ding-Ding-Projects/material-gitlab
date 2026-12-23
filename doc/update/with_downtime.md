@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Upgrade a multi-node instance with downtime
 description: Upgrade a multi-node Linux package-based or cloud-native instance with downtime.
 ---
@@ -22,6 +22,9 @@ To upgrade a multi-node GitLab instance with downtime:
 1. Upgrade the GitLab application (Sidekiq, Puma) and start the application.
 
 Before you begin an upgrade with downtime, [consider your downtime options](downtime_options.md).
+
+> [!note]
+> If your instance uses Geo, start with [Upgrading the Geo sites](../administration/geo/replication/upgrading_the_geo_sites.md).
 
 ## Shut down the GitLab application
 
@@ -67,7 +70,7 @@ Follow instructions for [upgrading the Consul nodes](../administration/consul.md
 
 1. Check the Consul nodes are all healthy.
 1. Upgrade all Consul servers by [upgrading with the Linux package](package/_index.md#upgrade-with-the-linux-package).
-1. Restart all GitLab services **one node at a time**:
+1. Restart all GitLab services one node at a time:
 
    ```shell
    sudo gitlab-ctl restart
@@ -233,7 +236,6 @@ database migrations. On the deploy node:
 
       - The host and port for your database server (non-clustered PostgreSQL).
       - The host and port for your cluster leader if you're running Patroni.
-
    1. Apply the changes:
 
       ```shell
@@ -241,6 +243,14 @@ database migrations. On the deploy node:
       ```
 
 1. Upgrade GitLab by [upgrading with the Linux package](package/_index.md#upgrade-with-the-linux-package).
+1. Verify that database migrations have completed successfully, by running:
+
+   ```shell
+   sudo gitlab-rake db:migrate:status
+   ```
+
+   Do not upgrade the remaining Rails nodes until all migrations are finished.
+
 1. If you modified `gitlab.rb` on the deploy node to bypass PgBouncer:
    1. Update `gitlab.rb` on the deploy node. Change `gitlab_rails['db_host']`
       and `gitlab_rails['db_port']` back to your PgBouncer settings.

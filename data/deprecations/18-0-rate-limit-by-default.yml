@@ -15,7 +15,7 @@
   manual_task: false  # Can be true or false. Use this to denote whether a resolution action must be performed manually (true), or if it can be automated by using the API or other automation (false).
   body: |
     Rate limits will be enabled by default for commonly used [User](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/),
-    [Project](https://docs.gitlab.com/administration/settings/rate_limit_on_projects_api/), and [Group](https://docs.gitlab.com/administration/settings/rate_limit_on_groups_api/) endpoints.
+    [Project](https://docs.gitlab.com/rate_limits/api/projects/), and [Group](https://docs.gitlab.com/rate_limits/api/groups/) endpoints.
     Enabling these rate limits by default can help improve overall system stability,
     by reducing the potential for heavy API usage to negatively impact the broader user experience. Requests made above the rate
     limit will return an [HTTP 429](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429) error code and [additional rate limit headers](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/#response-headers).

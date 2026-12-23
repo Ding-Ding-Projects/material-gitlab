@@ -58,6 +58,26 @@ RSpec.describe Ai::Catalog::ItemConsumers::ServiceAccountProvisionedAuditor,
       auditor.audit
     end
 
+    context 'when an access level is given' do
+      subject(:auditor) do
+        described_class.new(
+          current_user: user,
+          service_account: service_account,
+          item: flow_item,
+          item_consumer: item_consumer,
+          access_level: Gitlab::Access::REPORTER
+        )
+      end
+
+      it 'reports that access level' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit) do |audit_context|
+          expect(audit_context[:additional_details][:access_level]).to eq(Gitlab::Access::REPORTER)
+        end
+
+        auditor.audit
+      end
+    end
+
     context 'when service_account is nil' do
       subject(:auditor) do
         described_class.new(
@@ -164,7 +184,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::ServiceAccountProvisionedAuditor,
 
     subject(:execute) do
       Ai::Catalog::ItemConsumers::CreateService.new(
-        container: group, current_user: user, params: { item: flow_item }
+        container: group, current_user: user, params: { item: flow_item, kind: :direct }
       ).execute
     end
 
@@ -207,7 +227,7 @@ RSpec.describe Ai::Catalog::ItemConsumers::ServiceAccountProvisionedAuditor,
 
       subject(:execute) do
         Ai::Catalog::ItemConsumers::CreateService.new(
-          container: group, current_user: user, params: { item: agent_item }
+          container: group, current_user: user, params: { item: agent_item, kind: :direct }
         ).execute
       end
 

@@ -6,7 +6,10 @@ RSpec.describe API::Entities::Projects::RepositoryStorageMove, feature_category:
   describe '#as_json' do
     subject { entity.as_json }
 
-    let(:storage_move) { build(:project_repository_storage_move, :scheduled, destination_storage_name: 'test_second_storage') }
+    let(:storage_move) do
+      build(:project_repository_storage_move, :scheduled, destination_storage_name: 'test_second_storage')
+    end
+
     let(:entity) { described_class.new(storage_move) }
 
     it 'includes basic fields' do

@@ -63,23 +63,29 @@ describe('DastSiteValidationRevokeModal', () => {
   const findByTestId = (id) => wrapper.find(`[data-testid="${id}"`);
   const findRevokeButton = () => findByTestId('revoke-validation-button');
 
-  it("calls GlModal's show method when own show method is called", () => {
-    const showMock = jest.fn();
-    createComponent({
-      mountOptions: {
-        stubs: {
-          GlModal: {
-            render: () => {},
-            methods: {
-              show: showMock,
+  describe('when own show method is called', () => {
+    let showMock;
+
+    beforeEach(() => {
+      showMock = jest.fn();
+      createComponent({
+        mountOptions: {
+          stubs: {
+            GlModal: {
+              render: () => {},
+              methods: {
+                show: showMock,
+              },
             },
           },
         },
-      },
+      });
+      wrapper.vm.show();
     });
-    wrapper.vm.show();
 
-    expect(showMock).toHaveBeenCalled();
+    it("calls GlModal's show method", () => {
+      expect(showMock).toHaveBeenCalled();
+    });
   });
 
   describe('default state', () => {
@@ -123,14 +129,18 @@ describe('DastSiteValidationRevokeModal', () => {
         });
       });
 
-      it('renders an alert when revocation failed', async () => {
-        findRevokeButton().trigger('click');
-        await waitForPromises();
+      describe('when revocation failed', () => {
+        beforeEach(async () => {
+          findRevokeButton().trigger('click');
+          await waitForPromises();
+        });
 
-        expect(wrapper.findComponent(GlAlert).exists()).toBe(true);
-        expect(
-          withinComponent().getByText('Could not revoke validation. Please try again.'),
-        ).not.toBe(null);
+        it('renders an alert', () => {
+          expect(wrapper.findComponent(GlAlert).exists()).toBe(true);
+          expect(
+            withinComponent().getByText('Could not revoke validation. Please try again.'),
+          ).not.toBe(null);
+        });
       });
     });
   });

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: VS Code用GitLab Workflow拡張機能を使用すると、一般的なGitLabタスクをVS Codeで直接処理できます。
 title: VS Code拡張機能のCI/CDパイプライン
 ---
@@ -40,7 +40,7 @@ GitLabプロジェクトでCI/CDパイプラインを使用している場合、
 
 この拡張機能を使用して、GitLabでCI/CDパイプラインを開始、監視、デバッグします。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトでCI/CDパイプラインを使用している。
 - 現在のGitブランチにマージリクエストが存在する。
@@ -112,7 +112,7 @@ VS Codeは、完全な情報を含む新しいタブ(`.gitlab-ci (Merged).yml`)�
 
 CI/CD変数オートコンプリートを使用して、探しているCI/CD変数をすばやく見つけます。
 
-前提要件: 
+前提条件: 
 
 - ファイルには、次のいずれかの名前が付けられています:
   - `.gitlab-ci.yml`。

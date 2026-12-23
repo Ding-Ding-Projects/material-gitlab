@@ -31,7 +31,7 @@ query getAddOnEligibleUsers(
         name
         publicEmail
         avatarUrl
-        webUrl
+        webPath
         lastActivityOn
         lastDuoActivityOn
         maxRole @client

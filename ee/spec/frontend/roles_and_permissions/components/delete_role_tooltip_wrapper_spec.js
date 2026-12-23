@@ -60,7 +60,7 @@ describe('Delete role tooltip wrapper', () => {
     it('shows tooltip', () => {
       expect(findTooltip()).toMatchObject({
         value: expectedText,
-        modifiers: { d0: true, left: true, viewport: true },
+        modifiers: { d0: true, left: true },
       });
     });
 

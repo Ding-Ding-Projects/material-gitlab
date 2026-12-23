@@ -10,5 +10,12 @@ group_ability: false
 project_ability: true
 enabled_for_project_access_levels: [40]
 project_permissions:
-  - admin_terraform_state
+  - create_terraform_state
+  - create_terraform_state_protection_rule
+  - delete_terraform_state
+  - delete_terraform_state_protection_rule
+  - lock_terraform_state
   - read_terraform_state
+  - restore_terraform_state
+  - unlock_terraform_state
+  - update_terraform_state_protection_rule

@@ -1,5 +1,4 @@
-import { shallowMount } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import GraphCanvas from 'ee/orbit/components/graph_canvas.vue';
 
 const mockGraphInstance = {
@@ -10,32 +9,21 @@ const mockGraphInstance = {
   selectNode: jest.fn(),
   deselectNode: jest.fn(),
   resize: jest.fn(),
-  zoomBy: jest.fn(),
-  searchNodes: jest.fn(() => []),
-  highlightByTypes: jest.fn(),
+  relayout: jest.fn(),
   onNodeHover: jest.fn(),
   onNodeSelect: jest.fn(),
   onNodeExpand: jest.fn(),
-  setLabelsVisible: jest.fn(),
   setNodeLoading: jest.fn(),
 };
-
-jest.mock('ee/orbit/utils/three_graph_2d', () => ({
-  __esModule: true,
-  default: jest.fn(),
-}));
 
 jest.mock('ee/orbit/utils/three_graph_3d', () => ({
   __esModule: true,
   default: jest.fn(),
 }));
 
-// eslint-disable-next-line import/first
-import ThreeGraph2D from 'ee/orbit/utils/three_graph_2d';
-// eslint-disable-next-line import/first
+// eslint-disable-next-line import-x/first
 import ThreeGraph3D from 'ee/orbit/utils/three_graph_3d';
 
-const mockThreeGraph2D = ThreeGraph2D;
 const mockThreeGraph3D = ThreeGraph3D;
 
 describe('GraphCanvas', () => {
@@ -49,7 +37,6 @@ describe('GraphCanvas', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockThreeGraph2D.mockImplementation(() => mockGraphInstance);
     mockThreeGraph3D.mockImplementation(() => mockGraphInstance);
     mockResizeObserverDisconnect = jest.fn();
     global.ResizeObserver = jest.fn().mockImplementation((cb) => ({
@@ -59,7 +46,7 @@ describe('GraphCanvas', () => {
   });
 
   const createWrapper = (props = {}) => {
-    wrapper = shallowMount(GraphCanvas, {
+    wrapper = shallowMountExtended(GraphCanvas, {
       propsData: {
         nodes: mockNodes,
         edges: [],
@@ -69,6 +56,8 @@ describe('GraphCanvas', () => {
     });
   };
 
+  const findMap = () => wrapper.findByRole('application', { name: 'GitLab Orbit map' });
+
   describe('rendering', () => {
     it('renders the canvas container', () => {
       createWrapper();
@@ -77,20 +66,12 @@ describe('GraphCanvas', () => {
     });
   });
 
-  describe('initialization by mapMode', () => {
-    it('uses ThreeGraph3D by default', () => {
+  describe('initialization', () => {
+    it('starts a ThreeGraph3D', () => {
       createWrapper();
 
       expect(mockThreeGraph3D).toHaveBeenCalled();
-      expect(mockThreeGraph2D).not.toHaveBeenCalled();
       expect(mockGraphInstance.init).toHaveBeenCalled();
-    });
-
-    it('uses ThreeGraph2D when mapMode is "2d"', () => {
-      createWrapper({ mapMode: '2d' });
-
-      expect(mockThreeGraph2D).toHaveBeenCalled();
-      expect(mockThreeGraph3D).not.toHaveBeenCalled();
     });
 
     it('passes nodeStyleMap and darkMode through to the constructor', () => {
@@ -103,16 +84,24 @@ describe('GraphCanvas', () => {
       });
     });
 
-    it('sets initial data when nodes are provided', () => {
-      createWrapper();
+    describe('when nodes are provided', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(mockGraphInstance.setData).toHaveBeenCalledWith(mockNodes, []);
+      it('sets initial data', () => {
+        expect(mockGraphInstance.setData).toHaveBeenCalledWith(mockNodes, []);
+      });
     });
 
-    it('does not call setData when there are no nodes', () => {
-      createWrapper({ nodes: [] });
+    describe('when there are no nodes', () => {
+      beforeEach(() => {
+        createWrapper({ nodes: [] });
+      });
 
-      expect(mockGraphInstance.setData).not.toHaveBeenCalled();
+      it('does not call setData', () => {
+        expect(mockGraphInstance.setData).not.toHaveBeenCalled();
+      });
     });
 
     it('emits init-error if graph construction throws', () => {
@@ -145,22 +134,104 @@ describe('GraphCanvas', () => {
     });
   });
 
-  describe('selectedNodeId watcher', () => {
-    it('selects the node by index when the prop becomes set', async () => {
+  describe('keyboard', () => {
+    const pressKey = (key) => findMap().trigger('keydown', { key });
+
+    beforeEach(() => {
+      mockGraphInstance.selectedNode = null;
       createWrapper();
-
-      await wrapper.setProps({ selectedNodeId: 'User_2' });
-
-      expect(mockGraphInstance.selectNode).toHaveBeenCalledWith(1);
     });
 
-    it('deselects when the prop becomes null', async () => {
-      createWrapper({ selectedNodeId: 'User_1' });
-      mockGraphInstance.deselectNode.mockClear();
+    it('is a focusable map with instructions', () => {
+      expect(findMap().attributes('tabindex')).toBe('0');
+      expect(
+        document.getElementById(findMap().attributes('aria-describedby')).textContent,
+      ).toContain('Use the arrow keys to select a node');
+    });
 
-      await wrapper.setProps({ selectedNodeId: null });
+    describe.each`
+      key             | selectedIndex | expected
+      ${'ArrowRight'} | ${null}       | ${0}
+      ${'ArrowLeft'}  | ${null}       | ${1}
+      ${'ArrowDown'}  | ${0}          | ${1}
+      ${'ArrowRight'} | ${1}          | ${0}
+      ${'ArrowUp'}    | ${0}          | ${1}
+    `('on $key with node $selectedIndex selected', ({ key, selectedIndex, expected }) => {
+      beforeEach(() => {
+        mockGraphInstance.selectedNode = selectedIndex === null ? null : { index: selectedIndex };
+      });
 
-      expect(mockGraphInstance.deselectNode).toHaveBeenCalled();
+      it(`selects node ${expected}`, () => {
+        expect(mockGraphInstance.selectNode).not.toHaveBeenCalled();
+
+        pressKey(key);
+
+        expect(mockGraphInstance.selectNode).toHaveBeenCalledWith(expected);
+      });
+    });
+
+    describe('on Enter', () => {
+      describe('with a selected node', () => {
+        beforeEach(() => {
+          mockGraphInstance.selectedNode = { id: 'User_2', index: 1 };
+          pressKey('Enter');
+        });
+
+        it('loads the connections of the selected node', () => {
+          expect(wrapper.emitted('node-expand')).toEqual([[{ id: 'User_2', index: 1 }]]);
+        });
+      });
+
+      describe('with no selected node', () => {
+        beforeEach(() => {
+          pressKey('Enter');
+        });
+
+        it('does nothing', () => {
+          expect(wrapper.emitted('node-expand')).toBeUndefined();
+        });
+      });
+    });
+
+    it('announces nothing before a selection', () => {
+      expect(wrapper.findByTestId('graph-canvas-selection').text()).toBe('');
+    });
+
+    describe('when a node is selected', () => {
+      beforeEach(async () => {
+        await wrapper.setProps({ selectedNodeId: 'User_2' });
+      });
+
+      it('announces the node', () => {
+        expect(wrapper.findByTestId('graph-canvas-selection').text()).toBe('Dev is selected.');
+      });
+    });
+  });
+
+  describe('selectedNodeId watcher', () => {
+    describe('when the prop becomes set', () => {
+      beforeEach(async () => {
+        createWrapper();
+
+        await wrapper.setProps({ selectedNodeId: 'User_2' });
+      });
+
+      it('selects the node by index', () => {
+        expect(mockGraphInstance.selectNode).toHaveBeenCalledWith(1);
+      });
+    });
+
+    describe('when the prop becomes null', () => {
+      beforeEach(async () => {
+        createWrapper({ selectedNodeId: 'User_1' });
+        mockGraphInstance.deselectNode.mockClear();
+
+        await wrapper.setProps({ selectedNodeId: null });
+      });
+
+      it('deselects', () => {
+        expect(mockGraphInstance.deselectNode).toHaveBeenCalled();
+      });
     });
 
     it('is a no-op for an unknown id', async () => {
@@ -170,19 +241,6 @@ describe('GraphCanvas', () => {
       await wrapper.setProps({ selectedNodeId: 'does-not-exist' });
 
       expect(mockGraphInstance.selectNode).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('mapMode watcher', () => {
-    it('rebuilds the graph when mapMode changes', async () => {
-      createWrapper({ mapMode: '3d' });
-      mockThreeGraph2D.mockClear();
-
-      await wrapper.setProps({ mapMode: '2d' });
-      await nextTick();
-
-      expect(mockGraphInstance.dispose).toHaveBeenCalled();
-      expect(mockThreeGraph2D).toHaveBeenCalled();
     });
   });
 
@@ -198,36 +256,13 @@ describe('GraphCanvas', () => {
       expect(mockGraphInstance.setData).toHaveBeenCalledWith(mockNodes, []);
     });
 
-    it('addData forwards new nodes and edges to the graph', () => {
+    it('addData forwards new nodes and edges to the graph and lays it out again', () => {
       const newNodes = [{ id: 'new' }];
       const newEdges = [{ source: 0, target: 1 }];
       wrapper.vm.addData(newNodes, newEdges);
 
       expect(mockGraphInstance.addData).toHaveBeenCalledWith(newNodes, newEdges);
-    });
-
-    it('searchNodes proxies to the graph implementation', () => {
-      mockGraphInstance.searchNodes.mockReturnValueOnce([{ id: 'match' }]);
-
-      const result = wrapper.vm.searchNodes('admin');
-
-      expect(mockGraphInstance.searchNodes).toHaveBeenCalledWith('admin');
-      expect(result).toEqual([{ id: 'match' }]);
-    });
-
-    it('zoomIn and zoomOut call zoomBy with the documented factors', () => {
-      wrapper.vm.zoomIn();
-      wrapper.vm.zoomOut();
-
-      expect(mockGraphInstance.zoomBy).toHaveBeenNthCalledWith(1, 0.6);
-      expect(mockGraphInstance.zoomBy).toHaveBeenNthCalledWith(2, 1.65);
-    });
-
-    it('highlightByTypes proxies the active types set', () => {
-      const activeTypes = new Set(['user']);
-      wrapper.vm.highlightByTypes(activeTypes);
-
-      expect(mockGraphInstance.highlightByTypes).toHaveBeenCalledWith(activeTypes);
+      expect(mockGraphInstance.relayout).toHaveBeenCalled();
     });
 
     it('setNodeLoading proxies the node index and loading flag', () => {
@@ -248,26 +283,35 @@ describe('GraphCanvas', () => {
     });
   });
 
+  describe('when the graph fails to start after it was built', () => {
+    const error = new Error('no WebGL');
+
+    beforeEach(() => {
+      mockGraphInstance.init.mockImplementationOnce(() => {
+        throw error;
+      });
+      createWrapper();
+    });
+
+    it('emits init-error', () => {
+      expect(wrapper.emitted('init-error')).toEqual([[error]]);
+    });
+
+    describe('and the canvas unmounts', () => {
+      beforeEach(() => wrapper.unmount());
+
+      it('does not dispose the half-built graph', () => {
+        expect(mockGraphInstance.dispose).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   describe('cleanup on unmount', () => {
     it('disconnects the ResizeObserver and disposes the graph', () => {
       createWrapper();
       expect(mockGraphInstance.dispose).not.toHaveBeenCalled();
 
-      // beforeUnmount (Vue 3 name) doesn't fire under Vue 2 + VTU 1.x destroy()
-      // and unmount() isn't part of VTU 1.x. Resolve the hook from $options
-      // and invoke it directly so the test runs portably across both runtimes.
-      // wrapper.vm hides component data behind `expose:`, so don't reach
-      // through it. Trigger the real lifecycle so beforeUnmount fires:
-      // unmount() in VTU 2.x (Vue 3) or $destroy() on the instance in
-      // VTU 1.x (Vue 2 + compat MODE 3, which routes through the alias).
-      // Trigger the real lifecycle so beforeUnmount fires. Vue 3 + VTU 2.x
-      // exposes unmount(); Vue 2 + VTU 1.x destroy() routes through
-      // beforeDestroy, which the component aliases via a beforeDestroy hook.
-      if (typeof wrapper.unmount === 'function') {
-        wrapper.unmount();
-      } else {
-        wrapper.destroy();
-      }
+      wrapper.unmount();
 
       expect(mockResizeObserverDisconnect).toHaveBeenCalled();
       expect(mockGraphInstance.dispose).toHaveBeenCalled();

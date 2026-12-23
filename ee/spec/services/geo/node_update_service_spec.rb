@@ -26,7 +26,7 @@ RSpec.describe Geo::NodeUpdateService, feature_category: :geo_replication do
     it 'returns true when update succeeds' do
       service = described_class.new(geo_node, { url: 'http://example.com' })
 
-      expect(service.execute).to eq true
+      expect(service.execute).to be true
     end
 
     it 'returns false when update fails' do
@@ -34,7 +34,7 @@ RSpec.describe Geo::NodeUpdateService, feature_category: :geo_replication do
 
       service = described_class.new(geo_node, { url: 'http://example.com' })
 
-      expect(service.execute).to eq false
+      expect(service.execute).to be false
     end
 
     context 'when params includes organization_ids' do

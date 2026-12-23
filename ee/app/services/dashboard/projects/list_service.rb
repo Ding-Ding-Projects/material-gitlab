@@ -29,7 +29,7 @@ module Dashboard
         projects = projects.in_organization(organization) if organization
 
         projects.select { |project| include_unavailable || project.feature_available?(feature) }
-                .select { |project| user.can?(:read_project, project) }
+                .select { |project| Ability.allowed?(user, :read_project, project) }
                 .map(&:id)
       end
 
@@ -42,7 +42,7 @@ module Dashboard
       end
 
       def projects_finder_params
-        return {} if user.can?(:read_all_resources)
+        return {} if Ability.allowed?(user, :read_all_resources)
 
         {
           min_access_level: ProjectMember::DEVELOPER

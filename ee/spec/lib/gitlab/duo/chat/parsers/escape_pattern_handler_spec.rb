@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Duo::Chat::Parsers::EscapePatternHandler, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Chat::Parsers::EscapePatternHandler, feature_category: :chat_engine do
   let(:text) { "Some text with a link" }
   let(:link_info) { { link: "https://example.com", starting_index: 5, ending_index: 25 } }
   let(:escape_info) { { pattern: "https://example.com", contains_escaped_backticks: false, start_is_escaped: false } }

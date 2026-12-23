@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe ::Gitlab::Ci::Config::Entry::Inherit::Variables do
+RSpec.describe ::Gitlab::Ci::Config::Entry::Inherit::Variables, feature_category: :pipeline_composition do
   using RSpec::Parameterized::TableSyntax
 
   subject { described_class.new(config) }
@@ -19,7 +19,7 @@ RSpec.describe ::Gitlab::Ci::Config::Entry::Inherit::Variables do
     end
 
     with_them do
-      it do
+      it 'reports whether the config is valid' do
         expect(subject.valid?).to eq(valid)
       end
     end

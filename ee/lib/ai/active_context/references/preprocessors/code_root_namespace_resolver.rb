@@ -19,7 +19,7 @@ module Ai
                 refs,
                 queue_name: queue_name,
                 preprocessor: 'code_root_namespace_resolver') do
-                root_namespace_ids_by_project_ids = Project.root_namespace_ids_by_project_ids(
+                root_namespace_ids_by_project_ids = ::Namespaces::ProjectLookup.root_namespace_ids_by_project_ids(
                   refs.map(&:project_id).uniq
                 )
 

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 직접 전송 API를 사용한 그룹 및 프로젝트 마이그레이션
 description: "REST API로 그룹 및 프로젝트 마이그레이션을 시작하고 확인합니다."
 ---

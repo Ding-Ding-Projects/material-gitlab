@@ -21,10 +21,10 @@ RSpec.describe Groups::SsoHelper, feature_category: :shared do
 
       with_them do
         it 'returns the expected value' do
-          provider = instance_double('SamlProvider')
+          provider = instance_double(SamlProvider)
           allow(provider).to receive(:enabled?) { enabled }
 
-          group = instance_double('Group')
+          group = instance_double(Group)
           allow(group).to receive(:is_a?).and_return(true)
           allow(group).to receive(:root_ancestor) { group }
           allow(group).to receive(:saml_provider) { provider }

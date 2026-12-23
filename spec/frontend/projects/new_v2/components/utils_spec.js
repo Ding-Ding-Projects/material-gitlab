@@ -1,7 +1,7 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { checkRepositoryConnection } from '~/projects/new_v2/components/utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 describe('checkRepositoryConnection', () => {
   let mockAxios;

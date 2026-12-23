@@ -27,7 +27,6 @@ import {
   clickDeleteAndConfirm,
   clickDisableAndConfirm,
   clickEnableButton,
-  selectEnableModalDropdownItem,
   submitEnableModal,
   clickReportAndFillForm,
   EXPLORE_PROVIDE,
@@ -48,26 +47,29 @@ describe('Agent — show page actions integration', () => {
     [aiCatalogProjectsMaintainerQuery, jest.fn().mockResolvedValue(mockProjectsMaintainerResponse)],
   ];
 
-  const mountShowPage = ({
+  const mountShowPage = async ({
     agent,
     provide = {},
     apolloHandlers = [],
     permissionOverrides = {},
   } = {}) => {
     const defaultAgent = agent || createAgentWithPermissions();
-    const { wrapper, router, apolloProvider, toast } = createIntegrationWrapper(AiCatalogItemShow, {
-      provide: {
-        ...PROJECT_PROVIDE,
-        ...provide,
-        glAbilities: { ...provide.glAbilities, ...permissionOverrides },
+    const { wrapper, router, apolloProvider, toast } = await createIntegrationWrapper(
+      AiCatalogItemShow,
+      {
+        provide: {
+          ...PROJECT_PROVIDE,
+          ...provide,
+          glAbilities: { ...provide.glAbilities, ...permissionOverrides },
+        },
+        props: {
+          aiCatalogItem: defaultAgent,
+          version: { ...mockVersionProp, setActiveVersionKey: jest.fn() },
+        },
+        apolloHandlers: [...createPermissionHandlers(), ...apolloHandlers],
+        route: ROUTE_PRESETS.agentShow,
       },
-      props: {
-        aiCatalogItem: defaultAgent,
-        version: { ...mockVersionProp, setActiveVersionKey: jest.fn() },
-      },
-      apolloHandlers: [...createPermissionHandlers(), ...apolloHandlers],
-      route: ROUTE_PRESETS.agentShow,
-    });
+    );
 
     // Apollo only refetches queries that have active subscribers
     // Subscribe here so that refetchQueries in disableAgent() works on aiCatalogAgentQuery
@@ -83,7 +85,7 @@ describe('Agent — show page actions integration', () => {
     it('as maintainer: clicking Hide and confirming hides the agent and redirects to list', async () => {
       const deleteHandler = jest.fn().mockResolvedValue(mockCatalogAgentDeleteResponse);
       const agent = createAgentWithPermissions();
-      const { wrapper, router, toast } = mountShowPage({
+      const { wrapper, router, toast } = await mountShowPage({
         agent,
         apolloHandlers: [[deleteAiCatalogAgentMutation, deleteHandler]],
         permissionOverrides: { forceHardDeleteAiCatalogItem: false },
@@ -106,7 +108,7 @@ describe('Agent — show page actions integration', () => {
     it('as admin: clicking Delete and confirming permanently deletes the agent and redirects to list', async () => {
       const deleteHandler = jest.fn().mockResolvedValue(mockCatalogAgentDeleteResponse);
       const agent = createAgentWithPermissions();
-      const { wrapper, router, toast } = mountShowPage({
+      const { wrapper, router, toast } = await mountShowPage({
         agent,
         apolloHandlers: [[deleteAiCatalogAgentMutation, deleteHandler]],
         permissionOverrides: { forceHardDeleteAiCatalogItem: true },
@@ -128,52 +130,14 @@ describe('Agent — show page actions integration', () => {
   });
 
   describe('Enable', () => {
-    it('enabling from the catalog selects a project and enables the agent', async () => {
-      const consumerHandler = jest
-        .fn()
-        .mockResolvedValue(mockAiCatalogItemConsumerCreateSuccessProjectResponse);
-      const agent = createAgentWithPermissions({ adminAiCatalogItem: false });
-      const { wrapper, toast } = mountShowPage({
-        agent,
-        provide: EXPLORE_PROVIDE,
-        apolloHandlers: [
-          [createAiCatalogItemConsumerMutation, consumerHandler],
-          [aiCatalogAgentQuery, agentRefetchHandler()],
-          [getAvailableProjects, jest.fn().mockResolvedValue(mockAvailableProjectsResponse)],
-        ],
-      });
-      await waitForPromises();
-
-      await clickEnableButton(wrapper);
-      await selectEnableModalDropdownItem('project-id', 'gid://gitlab/Project/1');
-      await submitEnableModal();
-      await waitForPromises();
-
-      expect(consumerHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          input: expect.objectContaining({
-            itemId: agent.id,
-            target: { projectId: 'gid://gitlab/Project/1' },
-          }),
-        }),
-      );
-      expect(toast.show).toHaveBeenCalledWith(
-        expect.stringContaining('Agent enabled'),
-        expect.any(Object),
-      );
-    });
-
-    it('enabling from the catalog with aiCatalogBulkItemConsumerCreate selects multiple projects via bulk mutation', async () => {
+    it('enabling from the catalog selects multiple projects via bulk mutation', async () => {
       const consumerBulkHandler = jest
         .fn()
         .mockResolvedValue(mockAiCatalogItemConsumerCreateBulkSuccessProjectResponse);
       const agent = createAgentWithPermissions({ adminAiCatalogItem: false });
-      const { wrapper, toast } = mountShowPage({
+      const { wrapper, toast } = await mountShowPage({
         agent,
-        provide: {
-          ...EXPLORE_PROVIDE,
-          glFeatures: { aiCatalogBulkItemConsumerCreate: true },
-        },
+        provide: EXPLORE_PROVIDE,
         apolloHandlers: [
           [createAiCatalogItemConsumerBulkMutation, consumerBulkHandler],
           [aiCatalogAgentQuery, agentRefetchHandler()],
@@ -202,13 +166,11 @@ describe('Agent — show page actions integration', () => {
     });
 
     it('does not let the user select a project where the agent is already enabled', async () => {
-      const consumerHandler = jest.fn();
       const agent = createAgentWithPermissions({ adminAiCatalogItem: false });
-      const { wrapper } = mountShowPage({
+      const { wrapper } = await mountShowPage({
         agent,
         provide: EXPLORE_PROVIDE,
         apolloHandlers: [
-          [createAiCatalogItemConsumerMutation, consumerHandler],
           [aiCatalogAgentQuery, agentRefetchHandler()],
           [getAvailableProjects, jest.fn().mockResolvedValue(mockAvailableProjectsResponse)],
         ],
@@ -216,12 +178,12 @@ describe('Agent — show page actions integration', () => {
       await waitForPromises();
 
       await clickEnableButton(wrapper);
-      // Project 2 is already-enabled in `mockAvailableProjectsResponse`
-      await selectEnableModalDropdownItem('project-id', 'gid://gitlab/Project/2');
-      await submitEnableModal();
       await waitForPromises();
 
-      expect(consumerHandler).not.toHaveBeenCalled();
+      // Project 2 is already-enabled in `mockAvailableProjectsResponse`
+      const checkbox = document.querySelector('input[id="gid://gitlab/Project/2"]');
+
+      expect(checkbox.disabled).toBe(true);
     });
 
     it('enabling from a project adds the agent to that project', async () => {
@@ -232,7 +194,7 @@ describe('Agent — show page actions integration', () => {
         adminAiCatalogItem: false,
         projectConfigEnabled: false,
       });
-      const { wrapper, toast } = mountShowPage({
+      const { wrapper, toast } = await mountShowPage({
         agent,
         apolloHandlers: [
           [createAiCatalogItemConsumerMutation, consumerHandler],
@@ -264,12 +226,47 @@ describe('Agent — show page actions integration', () => {
         isPublic: false,
         groupConfigEnabled: true,
       });
-      const { wrapper } = mountShowPage({ agent, provide: EXPLORE_PROVIDE });
+      const { wrapper } = await mountShowPage({ agent, provide: EXPLORE_PROVIDE });
       await waitForPromises();
 
       await expectActions(wrapper, {
         'enable-button': ACTION_STATE.VISIBLE,
       });
+    });
+
+    it('enables a private agent in its owning project', async () => {
+      const consumerHandler = jest
+        .fn()
+        .mockResolvedValue(mockAiCatalogItemConsumerCreateSuccessProjectResponse);
+      const agent = createAgentWithPermissions({
+        adminAiCatalogItem: false,
+        isPublic: false,
+        projectConfigEnabled: false,
+      });
+      const { wrapper, toast } = await mountShowPage({
+        agent,
+        apolloHandlers: [
+          [createAiCatalogItemConsumerMutation, consumerHandler],
+          [aiCatalogAgentQuery, agentRefetchHandler()],
+        ],
+        permissionOverrides: { adminAiCatalogItemConsumer: true },
+      });
+      await waitForPromises();
+
+      await clickEnableButton(wrapper);
+      await waitForPromises();
+      await submitEnableModal();
+      await waitForPromises();
+
+      expect(consumerHandler).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            itemId: agent.id,
+            target: { projectId: 'gid://gitlab/Project/1' },
+          }),
+        }),
+      );
+      expect(toast.show).toHaveBeenCalledWith(expect.stringContaining('Agent enabled'));
     });
   });
 
@@ -277,7 +274,7 @@ describe('Agent — show page actions integration', () => {
     it('disabling from a project removes the agent from that project', async () => {
       const disableHandler = jest.fn().mockResolvedValue(mockAiCatalogItemConsumerDeleteResponse);
       const agent = createAgentWithPermissions({ projectConfigEnabled: true });
-      const { wrapper, toast } = mountShowPage({
+      const { wrapper, toast } = await mountShowPage({
         agent,
         apolloHandlers: [
           [deleteAiCatalogItemConsumerMutation, disableHandler],
@@ -301,7 +298,7 @@ describe('Agent — show page actions integration', () => {
     it('submitting a report with a reason and body shows a success toast', async () => {
       const reportHandler = jest.fn().mockResolvedValue(mockReportAiCatalogItemSuccessMutation);
       const agent = createAgentWithPermissions();
-      const { wrapper, toast } = mountShowPage({
+      const { wrapper, toast } = await mountShowPage({
         agent,
         apolloHandlers: [[reportAiCatalogItemMutation, reportHandler]],
         permissionOverrides: { reportAiCatalogItem: true },

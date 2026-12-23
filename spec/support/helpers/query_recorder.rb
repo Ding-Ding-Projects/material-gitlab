@@ -82,7 +82,7 @@ module ActiveRecord
       @occurrences_by_line_method ||= @data.sort_by { |_, v| v[:count] }
     end
 
-    def callback(name, start, finish, message_id, values)
+    def callback(_name, start, finish, _message_id, values)
       duration = finish - start
 
       if values[:cached] && skip_cached
@@ -116,6 +116,7 @@ module ActiveRecord
     end
 
     def ignorable?(values)
+      return true if Gitlab::QueryLimiting.counting_skipped?
       return true if skip_schema_queries && values[:name]&.include?("SCHEMA")
       return true if values[:name]&.include?('License Load')
 

@@ -103,14 +103,17 @@ describe('OnDemandScans', () => {
     });
   });
 
-  it('renders an empty state when there is no data', () => {
-    createComponent({
-      propsData: {
-        initialOnDemandScanCounts: emptyInitialPipelineCounts,
-      },
-    });
+  describe('when there is no data', () => {
+    it('renders an empty state', () => {
+      // Mounting stays in the test: the counts query resolves between `beforeEach` and `it`.
+      createComponent({
+        propsData: {
+          initialOnDemandScanCounts: emptyInitialPipelineCounts,
+        },
+      });
 
-    expect(findEmptyState().exists()).toBe(true);
+      expect(findEmptyState().exists()).toBe(true);
+    });
   });
 
   it('updates on-demand scans counts and shows the tabs once there is some data', async () => {
@@ -131,13 +134,13 @@ describe('OnDemandScans', () => {
   });
 
   describe('non-empty states', () => {
-    it.each`
+    describe.each`
       description    | counts
       ${'scheduled'} | ${{ scheduled: 0 }}
       ${'saved'}     | ${{ saved: 0 }}
-    `(
-      'shows the tabs when there are no pipelines but there are $description scans',
-      ({ counts }) => {
+    `('when there are no pipelines but there are $description scans', ({ counts }) => {
+      it('shows the tabs', () => {
+        // Mounting stays in the test: the counts query resolves between `beforeEach` and `it`.
         createComponent({
           propsData: {
             initialOnDemandScanCounts: {
@@ -148,8 +151,8 @@ describe('OnDemandScans', () => {
         });
 
         expectTabsToBeRendered();
-      },
-    );
+      });
+    });
   });
 
   describe('when there is data', () => {

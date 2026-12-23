@@ -21,6 +21,66 @@ RSpec.describe JwksController, feature_category: :system_access do
     end
   end
 
+  describe 'discovery endpoint URLs' do
+    let(:parsed_response) { Gitlab::Json.parse(response.body) }
+    let(:endpoint_fields) do
+      %w[authorization_endpoint token_endpoint revocation_endpoint introspection_endpoint userinfo_endpoint
+        jwks_uri registration_endpoint]
+    end
+
+    [*described_class::OAUTH_PATHS, '/.well-known/openid-configuration'].each do |path|
+      context "for #{path}" do
+        let(:forged_host) { 'attacker.example.com:1337' }
+
+        before do
+          get path, headers: { 'X-Forwarded-Host' => forged_host, 'Host' => forged_host }
+        end
+
+        it 'builds endpoint URLs from the configured instance URL, ignoring the request host', :aggregate_failures do
+          urls = parsed_response.slice(*endpoint_fields)
+          expect(urls.size).to be >= 6
+
+          urls.each do |field, url|
+            expect(url).to start_with("#{Gitlab.config.gitlab.url}/"), field
+          end
+
+          expect(response.body).not_to include('attacker.example.com')
+        end
+      end
+    end
+  end
+
+  describe 'token_endpoint_auth_methods_supported' do
+    let(:parsed_response) { Gitlab::Json.parse(response.body) }
+
+    [*described_class::OAUTH_PATHS, '/.well-known/openid-configuration'].each do |path|
+      context "for #{path}" do
+        before do
+          get path
+        end
+
+        it 'advertises both token endpoint auth methods' do
+          expect(parsed_response['token_endpoint_auth_methods_supported'])
+            .to eq(%w[client_secret_basic client_secret_post])
+        end
+      end
+    end
+  end
+
+  describe '/.well-known/webfinger' do
+    let(:parsed_response) { Gitlab::Json.parse(response.body) }
+    let(:forged_host) { 'attacker.example.com:1337' }
+
+    before do
+      get "/.well-known/webfinger?resource=#{create(:user).email}",
+        headers: { 'X-Forwarded-Host' => forged_host, 'Host' => forged_host }
+    end
+
+    it 'builds the issuer link from the configured instance URL, ignoring the request host' do
+      expect(parsed_response['links'].pluck('href')).to all(eq(Gitlab.config.gitlab.url))
+    end
+  end
+
   describe '/.well-known/openid-configuration' do
     let(:parsed_response) { Gitlab::Json.parse(response.body) }
     let(:oauth_endpoints) do
@@ -68,27 +128,47 @@ RSpec.describe JwksController, feature_category: :system_access do
     end
   end
 
-  describe '/oauth/discovery/keys' do
-    include_context 'when doing OIDC key discovery'
+  { '/oauth/discovery/keys' => 24.hours, '/-/iam/jwks' => 5.minutes }.each do |path, max_age|
+    describe path do
+      include_context 'when doing OIDC key discovery'
 
-    it 'removes missing keys' do
-      expect(Rails.application.credentials).to receive(:openid_connect_signing_key).and_return(rsa_key_1.to_pem)
-      expect(Gitlab::CurrentSettings).to receive(:ci_jwt_signing_key).and_return(nil)
+      let(:keys_path) { path }
 
-      expect(jwks.size).to eq(1)
-      expect(jwks).to match_array([
-        satisfy { |jwk| key_match?(jwk, rsa_key_1) }
-      ])
+      it 'removes missing keys' do
+        expect(Rails.application.credentials).to receive(:openid_connect_signing_key).and_return(rsa_key_1.to_pem)
+        expect(Gitlab::CurrentSettings).to receive(:ci_jwt_signing_key).and_return(nil)
+
+        expect(jwks.size).to eq(1)
+        expect(jwks).to match_array([
+          satisfy { |jwk| key_match?(jwk, rsa_key_1) }
+        ])
+      end
+
+      it 'removes duplicate keys' do
+        expect(Rails.application.credentials).to receive(:openid_connect_signing_key).and_return(rsa_key_1.to_pem)
+        expect(Gitlab::CurrentSettings).to receive(:ci_jwt_signing_key).and_return(rsa_key_1.to_pem)
+
+        expect(jwks.size).to eq(1)
+        expect(jwks).to match_array([
+          satisfy { |jwk| key_match?(jwk, rsa_key_1) }
+        ])
+      end
+
+      it "is publicly cacheable for #{max_age.inspect}" do
+        get keys_path
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers['Cache-Control']).to include("max-age=#{max_age.to_i}", 'public')
+      end
     end
+  end
 
-    it 'removes duplicate keys' do
-      expect(Rails.application.credentials).to receive(:openid_connect_signing_key).and_return(rsa_key_1.to_pem)
-      expect(Gitlab::CurrentSettings).to receive(:ci_jwt_signing_key).and_return(rsa_key_1.to_pem)
+  describe 'GET /-/iam/jwks with IAM Auth cell routing cookie' do
+    it 'sets no session cookie' do
+      get '/-/iam/jwks', headers: { 'Cookie' => '_gitlab_session=cell-1-iam-discovery' }
 
-      expect(jwks.size).to eq(1)
-      expect(jwks).to match_array([
-        satisfy { |jwk| key_match?(jwk, rsa_key_1) }
-      ])
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.headers['Set-Cookie']).to be_nil
     end
   end
 
@@ -136,6 +216,10 @@ RSpec.describe JwksController, feature_category: :system_access do
         expect(parsed_response['scopes_supported'].size).to be > 1
       end
 
+      it 'does not advertise the backend-only granular scope' do
+        expect(parsed_response['scopes_supported']).not_to include('granular')
+      end
+
       it 'includes registration_endpoint' do
         expect(parsed_response['registration_endpoint']).to end_with('/oauth/register')
       end
@@ -150,6 +234,30 @@ RSpec.describe JwksController, feature_category: :system_access do
       it 'does not include registration_endpoint', :aggregate_failures do
         expect(response).to have_gitlab_http_status(:ok)
         expect(parsed_response).not_to have_key('registration_endpoint')
+      end
+    end
+
+    describe 'client_id_metadata_document_supported' do
+      described_class::OAUTH_PATHS.each do |path|
+        context "for #{path}" do
+          it 'advertises Client ID Metadata Document support' do
+            get path
+
+            expect(parsed_response['client_id_metadata_document_supported']).to be(true)
+          end
+
+          context 'when the oauth_client_id_metadata_documents feature flag is disabled' do
+            before do
+              stub_feature_flags(oauth_client_id_metadata_documents: false)
+            end
+
+            it 'does not advertise it' do
+              get path
+
+              expect(parsed_response).not_to have_key('client_id_metadata_document_supported')
+            end
+          end
+        end
       end
     end
 
@@ -174,6 +282,10 @@ RSpec.describe JwksController, feature_category: :system_access do
           expect(parsed_response['registration_endpoint']).to eq("#{base_url_with_root}/oauth/register")
         end
 
+        it 'includes relative_url_root in token_endpoint' do
+          expect(parsed_response['token_endpoint']).to eq("#{base_url_with_root}/oauth/token")
+        end
+
         it 'returns only mcp scope in scopes_supported' do
           expect(parsed_response['scopes_supported']).to eq(['mcp'])
         end
@@ -189,6 +301,37 @@ RSpec.describe JwksController, feature_category: :system_access do
         it 'returns only mcp_orbit scope in scopes_supported' do
           expect(parsed_response['scopes_supported']).to eq(['mcp_orbit'])
         end
+      end
+
+      %w[oauth-authorization-server openid-configuration].each do |well_known_suffix|
+        context "when accessing /.well-known/#{well_known_suffix} with the issuer path appended" do
+          it 'returns the authorization server metadata', :aggregate_failures do
+            get '/.well-known/oauth-authorization-server', env: { 'SCRIPT_NAME' => relative_url_root }
+            unsuffixed_metadata = Gitlab::Json.parse(response.body)
+
+            get "/.well-known/#{well_known_suffix}#{relative_url_root}", env: { 'SCRIPT_NAME' => relative_url_root }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(parsed_response).to eq(unsuffixed_metadata)
+            expect(parsed_response['registration_endpoint']).to eq("#{base_url_with_root}/oauth/register")
+          end
+        end
+      end
+
+      context 'when the appended path is not the relative URL root' do
+        it 'does not return metadata' do
+          get '/.well-known/oauth-authorization-server/other', env: { 'SCRIPT_NAME' => relative_url_root }
+
+          expect(response).to have_gitlab_http_status(:found)
+        end
+      end
+    end
+
+    context 'when relative_url_root is not configured' do
+      it 'does not return metadata for an appended path' do
+        get '/.well-known/oauth-authorization-server/gitlab'
+
+        expect(response).to have_gitlab_http_status(:found)
       end
     end
   end

@@ -14,7 +14,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::CrossReferenced, :clean_g
     )
   end
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issue_iid) { 999 }
   let(:issuable) { create(:issue, project: project, iid: issue_iid) }
   let(:referenced_in) { build_stubbed(:issue, project: project, iid: issue_iid + 1) }
@@ -63,7 +63,8 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::CrossReferenced, :clean_g
 
       it_behaves_like 'internal event tracking' do
         let(:event) { 'g_project_management_issue_cross_referenced' }
-        let(:subject) { importer.execute(issue_event) }
+        subject { importer.execute(issue_event) }
+
         let(:user) { mapped_user }
 
         before do
@@ -189,41 +190,6 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::CrossReferenced, :clean_g
         it_behaves_like 'import cross-referenced event'
         it_behaves_like 'do not push placeholder reference'
       end
-    end
-  end
-
-  context 'when user mapping is disabled' do
-    let_it_be(:mapped_user) { create(:user) }
-    let(:expected_note_attrs) do
-      {
-        system: true,
-        noteable_type: issuable.class.name,
-        noteable_id: issuable.id,
-        project_id: project.id,
-        author_id: mapped_user.id,
-        note: expected_note_body,
-        created_at: issue_event.created_at,
-        imported_from: 'github'
-      }.stringify_keys
-    end
-
-    before do
-      project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
-      allow_next_instance_of(Gitlab::GithubImport::UserFinder) do |finder|
-        allow(finder).to receive(:find).with(1000, 'github_author').and_return(mapped_user.id)
-      end
-    end
-
-    context 'with Issue' do
-      it_behaves_like 'import cross-referenced event'
-      it_behaves_like 'do not push placeholder reference'
-    end
-
-    context 'with MergeRequest' do
-      let(:issuable) { create(:merge_request, source_project: project, target_project: project) }
-
-      it_behaves_like 'import cross-referenced event'
-      it_behaves_like 'do not push placeholder reference'
     end
   end
 end

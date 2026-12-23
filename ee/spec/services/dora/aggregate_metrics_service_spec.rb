@@ -35,7 +35,7 @@ RSpec.describe Dora::AggregateMetricsService, feature_category: :value_stream_ma
 
     shared_examples_for 'correct validations' do
       context 'when data range is too wide' do
-        let(:extra_params) { { start_date: 1.year.ago.to_date, end_date: Date.today } }
+        let(:extra_params) { { start_date: 1.year.ago.to_date, end_date: Date.current } }
 
         it_behaves_like 'request failure' do
           let(:message) { "Date range must be shorter than #{described_class::MAX_RANGE.in_days.to_i} days." }
@@ -44,7 +44,7 @@ RSpec.describe Dora::AggregateMetricsService, feature_category: :value_stream_ma
       end
 
       context 'when start date is later than end date' do
-        let(:extra_params) { { start_date: Date.today, end_date: 1.year.ago.to_date } }
+        let(:extra_params) { { start_date: Date.current, end_date: 1.year.ago.to_date } }
 
         it_behaves_like 'request failure' do
           let(:message) { 'The start date must be earlier than the end date.' }
@@ -211,6 +211,24 @@ RSpec.describe Dora::AggregateMetricsService, feature_category: :value_stream_ma
           { 'date' => Date.parse('2022-01-25'), metric => 2 },
           { 'date' => Date.parse('2022-02-05'), metric => 1 }
         ])
+      end
+
+      context 'with caching', :use_clean_rails_memory_store_caching do
+        it 'runs the aggregation once for repeated calls' do
+          expect(::Analytics::DoraMetricsAggregator).to receive(:aggregate_for).once.and_call_original
+
+          2.times { described_class.new(container: container, current_user: user, params: service.params).execute }
+        end
+
+        it 'does not share entries between ClickHouse and PostgreSQL results' do
+          allow(::Analytics::DoraMetricsAggregator).to receive(:use_click_house?).and_return(true, false)
+          expect(::Analytics::DoraMetricsAggregator).to receive(:aggregate_for)
+            .with(hash_including(use_click_house: true)).once.and_return([])
+          expect(::Analytics::DoraMetricsAggregator).to receive(:aggregate_for)
+            .with(hash_including(use_click_house: false)).once.and_return([])
+
+          2.times { described_class.new(container: container, current_user: user, params: service.params).execute }
+        end
       end
 
       context 'when interval is monthly' do

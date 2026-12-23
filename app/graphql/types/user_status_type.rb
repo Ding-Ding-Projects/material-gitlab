@@ -5,6 +5,8 @@ module Types
   class UserStatusType < BaseObject
     graphql_name 'UserStatus'
 
+    authorize_granular_token permissions: :read_user_status, boundary: :user, boundary_type: :user
+
     markdown_field :message_html, null: true,
       description: 'HTML of the user status message'
     field :availability, Types::AvailabilityEnum, null: false,
@@ -16,6 +18,7 @@ module Types
     field :message, GraphQL::Types::String, null: true,
       description: 'User status message.'
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end
 
 Types::UserStatusType.prepend_mod_with('Types::UserStatusType')

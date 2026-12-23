@@ -1,4 +1,4 @@
-import { GlCollapsibleListbox, GlDropdownItem, GlFormInput } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlFormInput } from '@gitlab/ui';
 import VariablesSelector from 'ee/security_orchestration/components/policy_editor/pipeline_execution/action/variables_selector.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
@@ -20,7 +20,8 @@ describe('VariablesSelector', () => {
   const listBoxItems = FLAT_LIST_OPTIONS.map((item) => ({ value: item, text: item }));
   const findListBox = () => wrapper.findComponent(GlCollapsibleListbox);
   const findSectionLayout = () => wrapper.findComponent(SectionLayout);
-  const findAddCustomVariableButton = () => wrapper.findComponent(GlDropdownItem);
+  const findAddCustomVariableButton = () =>
+    wrapper.findComponentByTestId('create-custom-variable-button');
   const findCustomVariableInput = () => wrapper.findComponent(GlFormInput);
   const findErrorMessage = () => wrapper.findByTestId('error-message');
 

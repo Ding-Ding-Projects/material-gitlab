@@ -2,6 +2,8 @@
 name: read_user_status
 description: Grants the ability to read user status
 deprecated: true
+replaced_by:
+  - read_status
 boundaries:
   - user
 available_for:

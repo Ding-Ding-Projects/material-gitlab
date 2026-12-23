@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
+import { API_VERSION, findProject, setupContext } from './lib/setup_helpers.mjs';
 
 export const TTFB_THRESHOLD = 25;
 export const RPS_THRESHOLD = 2;
@@ -14,38 +15,9 @@ const SEARCH_TERM = 'test seed';
 let API_URL;
 
 export function setup() {
-  const baseUrl = __ENV.GITLAB_URL || `http://gitlab.${__ENV.AI_GATEWAY_IP}.nip.io`;
-  const token = __ENV.GITLAB_QA_ADMIN_ACCESS_TOKEN || '';
-  const projectName = 'Test Seed Project';
-  const apiVersion = 'v4';
-
-  const searchUrl = `${baseUrl}/api/${apiVersion}/projects?search=${encodeURIComponent(projectName)}`;
-  const params = {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-  };
-
-  const res = http.get(searchUrl, params);
-
-  let projectId = 1; // Fallback to default
-  if (res.status === 200) {
-    const projects = JSON.parse(res.body);
-    const targetProject = projects.find((project) => project.name === projectName);
-    if (targetProject) {
-      console.log(`Found project '${projectName}' with ID: ${targetProject.id}`);
-      projectId = targetProject.id;
-    } else {
-      console.warn(
-        `Project '${projectName}' not found in search results; falling back to project ID ${projectId}`,
-      );
-    }
-  } else {
-    console.error(`Failed to search for projects: ${res.status}`);
-  }
-
-  const apiUrl = `${apiVersion}/projects/${projectId}/merge_requests?search=${encodeURIComponent(SEARCH_TERM)}`;
+  const ctx = setupContext();
+  const projectId = findProject(ctx);
+  const apiUrl = `${API_VERSION}/projects/${projectId}/merge_requests?search=${encodeURIComponent(SEARCH_TERM)}`;
   return { apiUrl };
 }
 
@@ -77,7 +49,7 @@ export const options = {
 
 export default function projectMergeRequestsSearchTest(data) {
   const baseUrl = __ENV.GITLAB_URL || `http://gitlab.${__ENV.AI_GATEWAY_IP}.nip.io`;
-  const token = __ENV.GITLAB_QA_ADMIN_ACCESS_TOKEN || '';
+  const token = __ENV.CAPRONI_ADMIN_ACCESS_TOKEN || '';
 
   API_URL = data.apiUrl;
 

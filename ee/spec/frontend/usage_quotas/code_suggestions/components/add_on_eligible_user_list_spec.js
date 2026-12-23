@@ -199,7 +199,6 @@ describe('Add On Eligible User List', () => {
         provide: {
           addDuoProHref,
           isBulkAddOnAssignmentEnabled,
-          groupId: 1,
           subscriptionName: null,
         },
         slots,
@@ -277,7 +276,9 @@ describe('Add On Eligible User List', () => {
 
   const confirmSeatAssignment = async () => {
     await findSelectUserCheckboxAt(1).find('input').setChecked(true);
+    await waitForPromises();
     await findSelectUserCheckboxAt(2).find('input').setChecked(true);
+    await waitForPromises();
 
     findAssignSeatsButton().vm.$emit('click');
     await nextTick();
@@ -288,7 +289,9 @@ describe('Add On Eligible User List', () => {
 
   const confirmSeatUnassignment = async () => {
     await findSelectUserCheckboxAt(0).find('input').setChecked(true);
+    await waitForPromises();
     await findSelectUserCheckboxAt(1).find('input').setChecked(true);
+    await waitForPromises();
 
     findUnassignSeatsButton().vm.$emit('click');
     await nextTick();
@@ -566,30 +569,42 @@ describe('Add On Eligible User List', () => {
       });
 
       describe('error slot', () => {
-        it('should render error slot when provided', () => {
-          const slotContent = 'error slot content';
-          createComponent({
-            mountFn: mount,
-            slots: {
-              'error-alert': slotContent,
-            },
+        describe('when provided', () => {
+          let slotContent;
+
+          beforeEach(() => {
+            slotContent = 'error slot content';
+            createComponent({
+              mountFn: mount,
+              slots: {
+                'error-alert': slotContent,
+              },
+            });
           });
 
-          expect(wrapper.text()).toContain(slotContent);
+          it('should render error slot', () => {
+            expect(wrapper.text()).toContain(slotContent);
+          });
         });
       });
 
       describe('search and sort bar slot', () => {
-        it('should render error slot when provided', () => {
-          const slotContent = 'search and sort bar content';
-          createComponent({
-            mountFn: mount,
-            slots: {
-              'search-and-sort-bar': slotContent,
-            },
+        describe('when provided', () => {
+          let slotContent;
+
+          beforeEach(() => {
+            slotContent = 'search and sort bar content';
+            createComponent({
+              mountFn: mount,
+              slots: {
+                'search-and-sort-bar': slotContent,
+              },
+            });
           });
 
-          expect(wrapper.text()).toContain(slotContent);
+          it('should render search and sort bar slot', () => {
+            expect(wrapper.text()).toContain(slotContent);
+          });
         });
       });
 
@@ -612,12 +627,15 @@ describe('Add On Eligible User List', () => {
           expect(findErrorAlert().props()).toEqual(expect.objectContaining(expectedProps));
         });
 
-        it('clears error alert when dismissed', async () => {
-          findErrorAlert().vm.$emit('dismiss');
+        describe('when dismissed', () => {
+          beforeEach(async () => {
+            findErrorAlert().vm.$emit('dismiss');
+            await nextTick();
+          });
 
-          await nextTick();
-
-          expect(findErrorAlert().exists()).toBe(false);
+          it('clears error alert', () => {
+            expect(findErrorAlert().exists()).toBe(false);
+          });
         });
 
         it('scrolls to the top of the table', () => {
@@ -732,14 +750,19 @@ describe('Add On Eligible User List', () => {
   });
 
   describe('search', () => {
-    it('shows appropriate empty text when search term is insufficient', () => {
-      const searchString = 'se';
+    describe('when search term is insufficient', () => {
+      let searchString;
 
-      createComponent({ props: { search: searchString } });
+      beforeEach(() => {
+        searchString = 'se';
+        createComponent({ props: { search: searchString } });
+      });
 
-      expect(findTable().attributes()).toMatchObject({
-        'empty-text': 'Enter at least three characters to search.',
-        'show-empty': 'true',
+      it('shows appropriate empty text', () => {
+        expect(findTable().attributes()).toMatchObject({
+          'empty-text': 'Enter at least three characters to search.',
+          'show-empty': 'true',
+        });
       });
     });
 
@@ -765,43 +788,121 @@ describe('Add On Eligible User List', () => {
   });
 
   describe('bulk action', () => {
+    describe('select all checkbox state', () => {
+      describe('when users are loaded', () => {
+        beforeEach(() => {
+          return createComponent({ mountFn: mount, isBulkAddOnAssignmentEnabled: true });
+        });
+
+        it('enables the select all checkbox', () => {
+          expect(findSelectAllUsersCheckbox().attributes('disabled')).toBeUndefined();
+        });
+      });
+
+      describe('when users are loading', () => {
+        beforeEach(() => {
+          return createComponent({
+            mountFn: mount,
+            isBulkAddOnAssignmentEnabled: true,
+            props: { users: [], isLoading: true },
+          });
+        });
+
+        it('disables the select all checkbox', () => {
+          expect(findSelectAllUsersCheckbox().attributes('disabled')).toBeDefined();
+        });
+
+        it('does not render the select all checkbox as checked', () => {
+          expect(findSelectAllUsersCheckbox().element.checked).toBe(false);
+        });
+      });
+
+      describe('when users are loading but a previous page of users is present', () => {
+        beforeEach(() => {
+          return createComponent({
+            mountFn: mount,
+            isBulkAddOnAssignmentEnabled: true,
+            props: { isLoading: true },
+          });
+        });
+
+        it('disables the select all checkbox', () => {
+          expect(findSelectAllUsersCheckbox().attributes('disabled')).toBeDefined();
+        });
+      });
+
+      describe('when there are no users', () => {
+        beforeEach(() => {
+          return createComponent({
+            mountFn: mount,
+            isBulkAddOnAssignmentEnabled: true,
+            props: { users: [] },
+          });
+        });
+
+        it('disables the select all checkbox', () => {
+          expect(findSelectAllUsersCheckbox().attributes('disabled')).toBeDefined();
+        });
+
+        it('does not render the select all checkbox as checked', () => {
+          expect(findSelectAllUsersCheckbox().element.checked).toBe(false);
+        });
+      });
+    });
+
     describe('when using select all option', () => {
       beforeEach(async () => {
         await createComponent({ mountFn: mount, isBulkAddOnAssignmentEnabled: true });
         await findSelectAllUsersCheckbox().setChecked(true);
+        await waitForPromises();
       });
 
-      it('shows a summary of all users selected when select all users checkbox is clicked', () => {
-        expect(findSelectedUsersSummary().text()).toMatchInterpolatedText(
-          `${eligibleUsers.length} users selected`,
-        );
-      });
-
-      it('does not show a summary of users when unselect all users checkbox is clicked', async () => {
-        await findSelectAllUsersCheckbox().setChecked(false);
-
-        expect(findSelectedUsersSummary().exists()).toBe(false);
-      });
-
-      it('shows confirmation modal when assign seats CTA is clicked', async () => {
-        findAssignSeatsButton().vm.$emit('click');
-        await nextTick();
-
-        expect(findConfirmationModal().props()).toEqual({
-          bulkAction: 'ASSIGN_BULK_ACTION',
-          isBulkActionInProgress: false,
-          userCount: eligibleUsers.length,
+      describe('when select all users checkbox is clicked', () => {
+        it('shows a summary of all users selected', () => {
+          expect(findSelectedUsersSummary().text()).toMatchInterpolatedText(
+            `${eligibleUsers.length} users selected`,
+          );
         });
       });
 
-      it('shows confirmation modal when unassign seats CTA is clicked', async () => {
-        findUnassignSeatsButton().vm.$emit('click');
-        await nextTick();
+      describe('when unselect all users checkbox is clicked', () => {
+        beforeEach(async () => {
+          await findSelectAllUsersCheckbox().setChecked(false);
+          await waitForPromises();
+        });
 
-        expect(findConfirmationModal().props()).toEqual({
-          bulkAction: 'UNASSIGN_BULK_ACTION',
-          isBulkActionInProgress: false,
-          userCount: eligibleUsers.length,
+        it('does not show a summary of users', () => {
+          expect(findSelectedUsersSummary().exists()).toBe(false);
+        });
+      });
+
+      describe('when assign seats CTA is clicked', () => {
+        beforeEach(async () => {
+          findAssignSeatsButton().vm.$emit('click');
+          await nextTick();
+        });
+
+        it('shows confirmation modal', () => {
+          expect(findConfirmationModal().props()).toEqual({
+            bulkAction: 'ASSIGN_BULK_ACTION',
+            isBulkActionInProgress: false,
+            userCount: eligibleUsers.length,
+          });
+        });
+      });
+
+      describe('when unassign seats CTA is clicked', () => {
+        beforeEach(async () => {
+          findUnassignSeatsButton().vm.$emit('click');
+          await nextTick();
+        });
+
+        it('shows confirmation modal', () => {
+          expect(findConfirmationModal().props()).toEqual({
+            bulkAction: 'UNASSIGN_BULK_ACTION',
+            isBulkActionInProgress: false,
+            userCount: eligibleUsers.length,
+          });
         });
       });
     });
@@ -811,7 +912,9 @@ describe('Add On Eligible User List', () => {
         await createComponent({ mountFn: mount, isBulkAddOnAssignmentEnabled: true });
 
         await findSelectUserCheckboxAt(1).find('input').setChecked(true);
+        await waitForPromises();
         await findSelectUserCheckboxAt(2).find('input').setChecked(true);
+        await waitForPromises();
       });
 
       it('shows a summary of only the selected users', () => {
@@ -822,29 +925,38 @@ describe('Add On Eligible User List', () => {
         await createComponent({ mountFn: mount, isBulkAddOnAssignmentEnabled: true });
 
         await findSelectUserCheckboxAt(1).find('input').setChecked(true);
+        await waitForPromises();
 
         expect(findSelectedUsersSummary().text()).toMatchInterpolatedText('1 user selected');
       });
 
-      it('shows confirmation modal when assign seats CTA is clicked', async () => {
-        findAssignSeatsButton().vm.$emit('click');
-        await nextTick();
+      describe('when assign seats CTA is clicked', () => {
+        beforeEach(async () => {
+          findAssignSeatsButton().vm.$emit('click');
+          await nextTick();
+        });
 
-        expect(findConfirmationModal().props()).toEqual({
-          bulkAction: 'ASSIGN_BULK_ACTION',
-          isBulkActionInProgress: false,
-          userCount: 2,
+        it('shows confirmation modal', () => {
+          expect(findConfirmationModal().props()).toEqual({
+            bulkAction: 'ASSIGN_BULK_ACTION',
+            isBulkActionInProgress: false,
+            userCount: 2,
+          });
         });
       });
 
-      it('shows confirmation modal when unassign seats CTA is clicked', async () => {
-        findUnassignSeatsButton().vm.$emit('click');
-        await nextTick();
+      describe('when unassign seats CTA is clicked', () => {
+        beforeEach(async () => {
+          findUnassignSeatsButton().vm.$emit('click');
+          await nextTick();
+        });
 
-        expect(findConfirmationModal().props()).toEqual({
-          bulkAction: 'UNASSIGN_BULK_ACTION',
-          isBulkActionInProgress: false,
-          userCount: 2,
+        it('shows confirmation modal', () => {
+          expect(findConfirmationModal().props()).toEqual({
+            bulkAction: 'UNASSIGN_BULK_ACTION',
+            isBulkActionInProgress: false,
+            userCount: 2,
+          });
         });
       });
     });
@@ -854,20 +966,25 @@ describe('Add On Eligible User List', () => {
         await createComponent({ mountFn: mount, isBulkAddOnAssignmentEnabled: true });
       });
 
-      it('does not show confirmation modal when no users are selected', () => {
-        expect(findConfirmationModal().exists()).toBe(false);
+      describe('when no users are selected', () => {
+        it('does not show confirmation modal', () => {
+          expect(findConfirmationModal().exists()).toBe(false);
+        });
       });
 
-      it('hides the confirmation modal when cancelled', async () => {
-        await findSelectAllUsersCheckbox().setChecked(true);
+      describe('when cancelled', () => {
+        beforeEach(async () => {
+          await findSelectAllUsersCheckbox().setChecked(true);
+          await waitForPromises();
+          findAssignSeatsButton().vm.$emit('click');
+          await nextTick();
+          findConfirmationModal().vm.$emit('cancel');
+          await nextTick();
+        });
 
-        findAssignSeatsButton().vm.$emit('click');
-        await nextTick();
-
-        findConfirmationModal().vm.$emit('cancel');
-        await nextTick();
-
-        expect(findConfirmationModal().exists()).toBe(false);
+        it('hides the confirmation modal', () => {
+          expect(findConfirmationModal().exists()).toBe(false);
+        });
       });
     });
 
@@ -963,6 +1080,7 @@ describe('Add On Eligible User List', () => {
           });
 
           await findSelectUserCheckboxAt(1).find('input').setChecked(true);
+          await waitForPromises();
 
           findAssignSeatsButton().vm.$emit('click');
           await nextTick();
@@ -1408,6 +1526,7 @@ describe('Add On Eligible User List', () => {
         });
 
         await findSelectAllUsersCheckbox().setChecked(true);
+        await waitForPromises();
       });
 
       it('resets user selection on navigating to next page', async () => {

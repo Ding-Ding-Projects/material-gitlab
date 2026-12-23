@@ -5,6 +5,7 @@ require 'spec_helper'
 RSpec.describe Namespaces::Storage::NamespaceLimit::EmailNotificationService,
   feature_category: :consumables_cost_management do
   include NamespaceStorageHelpers
+  include ExclusiveLeaseHelpers
   using RSpec::Parameterized::TableSyntax
 
   describe 'execute' do
@@ -174,9 +175,9 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::EmailNotificationService,
       end
 
       where(:limit, :current_size, :last_notification_level) do
-        100  | 70  | :caution
-        100  | 85  | :warning
-        100  | 95  | :danger
+        100 | 70 | :caution
+        100 | 85 | :warning
+        100 | 95 | :danger
       end
 
       with_them do
@@ -201,6 +202,156 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::EmailNotificationService,
         described_class.execute(group)
 
         expect(group.reload.root_storage_statistics).to be_nil
+      end
+
+      context 'when the group is in a billed Organization' do
+        let_it_be(:billed_organization) { create(:organization) }
+        let_it_be(:organization_owner) { create(:user) }
+        let_it_be(:organization_ownership) do
+          create(:organization_owner, organization: billed_organization, user: organization_owner)
+        end
+
+        let_it_be(:nominated_owner) { create(:user) }
+        let_it_be_with_refind(:nominated_group) do
+          create(:group, organization: billed_organization, owners: nominated_owner)
+        end
+
+        let_it_be(:other_owner) { create(:user) }
+        let_it_be_with_refind(:other_group) { create(:group, organization: billed_organization, owners: other_owner) }
+
+        let(:pooled_size) do
+          instance_double(::Namespaces::Storage::RootSize, current_size: 85.megabytes, limit: 100.megabytes,
+            usage_ratio: 0.85)
+        end
+
+        before_all do
+          create(:organization_gitlab_subscription, organization: billed_organization,
+            gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+          create(:namespace_root_storage_statistics, namespace: nominated_group)
+          create(:namespace_root_storage_statistics, namespace: other_group)
+        end
+
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+          allow(::Namespaces::Storage::NamespaceLimit::Enforcement).to receive(:enforce_limit?).and_return(true)
+          allow(other_group).to receive(:root_storage_size).and_return(pooled_size)
+          allow(nominated_group).to receive(:root_storage_size).and_return(pooled_size)
+        end
+
+        it 'emails the Organization owners once, through the nominated group' do
+          expect(mailer).to receive(:notify_limit_warning).once.with(namespace: nominated_group,
+            recipients: [organization_owner.email],
+            usage_values: { current_size: 85.megabytes, limit: 100.megabytes, usage_ratio: 0.85 })
+            .and_return(action_mailer)
+          expect(action_mailer).to receive(:deliver_later).once
+
+          described_class.execute(other_group)
+          described_class.execute(nominated_group)
+
+          expect(nominated_group.root_storage_statistics.reload.notification_level).to eq('warning')
+          expect(other_group.root_storage_statistics.reload.notification_level).to eq('storage_remaining')
+        end
+
+        context 'when the nominated group has moved to another Organization' do
+          before do
+            Group.find(nominated_group.id).update_columns(organization_id: create(:organization).id)
+          end
+
+          it "keeps the level on the group's own row and emails the Organization owners once" do
+            expect(mailer).to receive(:notify_limit_warning).once
+              .with(namespace: other_group, recipients: [organization_owner.email], usage_values: anything)
+              .and_return(action_mailer)
+            expect(action_mailer).to receive(:deliver_later).once
+
+            described_class.execute(other_group)
+            Namespace::RootStorageStatistics.find(nominated_group.id).update!(notification_level: :storage_remaining)
+            described_class.execute(Group.find(other_group.id).tap do |group|
+              allow(group).to receive(:root_storage_size).and_return(pooled_size)
+            end)
+
+            expect(other_group.root_storage_statistics.reload.notification_level).to eq('warning')
+          end
+
+          it "emails the group's own owners when the Organization has no active owners" do
+            User.find(organization_owner.id).block!
+
+            expect(mailer).to receive(:notify_limit_warning)
+              .with(namespace: other_group, recipients: [other_owner.email], usage_values: anything)
+              .and_return(action_mailer)
+            expect(action_mailer).to receive(:deliver_later)
+
+            described_class.execute(other_group)
+          end
+        end
+
+        it 'emails the nominated group owners when the Organization has no active owners' do
+          User.find(organization_owner.id).block!
+
+          expect(mailer).to receive(:notify_limit_warning)
+            .with(namespace: nominated_group, recipients: [nominated_owner.email], usage_values: anything)
+            .and_return(action_mailer)
+          expect(action_mailer).to receive(:deliver_later)
+
+          described_class.execute(other_group)
+        end
+
+        it 're-reads the level another refresh stored after this one loaded the nominated group' do
+          group = Group.find(other_group.id)
+          allow(group).to receive(:root_storage_size).and_return(pooled_size)
+          group.organization_billing_namespace.root_storage_statistics
+          Namespace::RootStorageStatistics.find(nominated_group.id).update!(notification_level: :warning)
+
+          expect(mailer).not_to receive(:notify_limit_warning)
+
+          described_class.execute(group)
+        end
+
+        it 'does not notify while another refresh in the Organization holds the lease' do
+          stub_exclusive_lease_taken("namespace_limit_email:organizations:#{billed_organization.id}")
+          allow_next_instance_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock) do |lock|
+            allow(lock).to receive(:sleep)
+          end
+
+          expect(mailer).not_to receive(:notify_limit_warning)
+
+          described_class.execute(other_group)
+
+          expect(nominated_group.root_storage_statistics.reload.notification_level).to eq('storage_remaining')
+        end
+
+        context 'when the nominated group has no storage statistics' do
+          before do
+            nominated_group.root_storage_statistics.destroy!
+          end
+
+          it 'creates them to hold the level and emails once, through the nominated group' do
+            expect(mailer).to receive(:notify_limit_warning).once
+              .with(namespace: nominated_group, recipients: [organization_owner.email], usage_values: anything)
+              .and_return(action_mailer)
+            expect(action_mailer).to receive(:deliver_later).once
+
+            described_class.execute(other_group)
+            described_class.execute(Group.find(other_group.id).tap do |group|
+              allow(group).to receive(:root_storage_size).and_return(pooled_size)
+            end)
+
+            expect(Namespace::RootStorageStatistics.find(nominated_group.id).notification_level).to eq('warning')
+            expect(other_group.root_storage_statistics.reload.notification_level).to eq('storage_remaining')
+          end
+
+          it 'uses the row a refresh created at the same time' do
+            billing_namespace = Group.find(nominated_group.id)
+            allow(other_group).to receive(:organization_billing_namespace).and_return(billing_namespace)
+            allow(billing_namespace).to receive(:create_root_storage_statistics!) do
+              create(:namespace_root_storage_statistics, namespace: nominated_group, notification_level: :warning)
+              raise ActiveRecord::RecordNotUnique
+            end
+
+            expect(mailer).not_to receive(:notify_limit_warning)
+
+            described_class.execute(other_group)
+          end
+        end
       end
 
       context 'with a personal namespace' do

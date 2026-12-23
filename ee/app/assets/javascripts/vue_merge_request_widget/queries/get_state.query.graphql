@@ -12,7 +12,7 @@ query getStateEE($projectPath: ID!, $iid: String!, $targetBranches: [String!]) {
       id
       autoMergeEnabled
       commitCount
-      detailedMergeStatus
+      preparing
       mergeError
       state
       userPermissions {

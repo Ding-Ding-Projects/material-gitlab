@@ -49,7 +49,7 @@ RSpec.describe GoogleCloud::Compute::Client, feature_category: :fleet_visibility
     let(:page_token) { nil }
     let(:order_by) { nil }
     let(:list_response) do
-      instance_double('Gapic::Rest::PagedEnumerable', response: { items: dummy_response, next_page_token: 'token' })
+      instance_double(Gapic::Rest::PagedEnumerable, response: { items: dummy_response, next_page_token: 'token' })
     end
 
     subject(:regions) do
@@ -124,7 +124,7 @@ RSpec.describe GoogleCloud::Compute::Client, feature_category: :fleet_visibility
     let(:page_token) { nil }
     let(:order_by) { nil }
     let(:list_response) do
-      instance_double('Gapic::Rest::PagedEnumerable', response: { items: dummy_response, next_page_token: 'token' })
+      instance_double(Gapic::Rest::PagedEnumerable, response: { items: dummy_response, next_page_token: 'token' })
     end
 
     subject(:zones) do
@@ -200,7 +200,7 @@ RSpec.describe GoogleCloud::Compute::Client, feature_category: :fleet_visibility
     let(:page_token) { nil }
     let(:order_by) { nil }
     let(:list_response) do
-      instance_double('Gapic::Rest::PagedEnumerable', response: { items: dummy_response, next_page_token: 'token' })
+      instance_double(Gapic::Rest::PagedEnumerable, response: { items: dummy_response, next_page_token: 'token' })
     end
 
     subject(:machine_types) do

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe BulkImport, type: :model, feature_category: :importers do
+RSpec.describe BulkImport, feature_category: :importers do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:created_bulk_import) { create(:bulk_import, :created, updated_at: 2.hours.ago) }
@@ -18,6 +18,8 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
     it { is_expected.to have_one(:configuration) }
     it { is_expected.to have_one(:offline_configuration) }
     it { is_expected.to have_many(:entities) }
+    it { is_expected.to have_many(:failures).through(:entities) }
+    it { is_expected.to have_many(:trackers).through(:entities) }
   end
 
   describe 'validations' do
@@ -94,23 +96,23 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
 
     context 'when entity has failures' do
       it 'sets has_failures flag to true' do
-        expect(import.has_failures).to eq(false)
+        expect(import.has_failures).to be(false)
 
         entity.update!(has_failures: true)
         import.fail_op!
 
-        expect(import.has_failures).to eq(true)
+        expect(import.has_failures).to be(true)
       end
     end
 
     context 'when entity does not have failures' do
       it 'sets has_failures flag to false' do
-        expect(import.has_failures).to eq(false)
+        expect(import.has_failures).to be(false)
 
         entity.update!(has_failures: false)
         import.fail_op!
 
-        expect(import.has_failures).to eq(false)
+        expect(import.has_failures).to be(false)
       end
     end
   end
@@ -120,7 +122,7 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
       it 'returns true' do
         bulk_import = build(:bulk_import, source_version: '16.2.0')
 
-        expect(bulk_import.supports_batched_export?).to eq(true)
+        expect(bulk_import.supports_batched_export?).to be(true)
       end
     end
 
@@ -128,7 +130,7 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
       it 'returns false' do
         bulk_import = build(:bulk_import, source_version: '15.5.0')
 
-        expect(bulk_import.supports_batched_export?).to eq(false)
+        expect(bulk_import.supports_batched_export?).to be(false)
       end
     end
   end
@@ -137,22 +139,58 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
     let(:import) { create(:bulk_import, :started) }
 
     it 'marks import as canceled' do
-      expect(import.canceled?).to eq(false)
+      expect(import.canceled?).to be(false)
 
       import.cancel!
 
-      expect(import.canceled?).to eq(true)
+      expect(import.canceled?).to be(true)
     end
 
     context 'when import has entities' do
       it 'marks entities as canceled' do
         entity = create(:bulk_import_entity, bulk_import: import)
 
-        expect(entity.canceled?).to eq(false)
+        expect(entity.canceled?).to be(false)
 
         import.cancel!
 
-        expect(entity.reload.canceled?).to eq(true)
+        expect(entity.reload.canceled?).to be(true)
+      end
+    end
+
+    context 'when the import is created' do
+      let(:import) { create(:bulk_import, :created) }
+
+      it 'marks import as canceled' do
+        expect(import.cancel).to be(true)
+        expect(import).to be_canceled
+      end
+    end
+
+    context 'when the import has already ended' do
+      where(state: %i[finished failed timeout canceled])
+
+      with_them do
+        let(:import) { create(:bulk_import, status: described_class.state_machines[:status].states[state].value) }
+
+        it 'does not change the import status' do
+          expect(import).not_to receive(:propagate_cancel)
+
+          expect(import.cancel).to be(false)
+          expect(import.reload.status_name).to eq(state)
+        end
+
+        it 'raises an error on cancel!' do
+          expect { import.cancel! }.to raise_error(StateMachines::InvalidTransition)
+        end
+
+        it 'does not cancel its entities' do
+          entity = create(:bulk_import_entity, :started, bulk_import: import)
+
+          import.cancel
+
+          expect(entity.reload).to be_started
+        end
       end
     end
   end
@@ -204,8 +242,18 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
       subject(:import) { create(:bulk_import, :started, :with_offline_configuration) }
 
       it { expect { import.finish! }.to send_completion_notification(:bulk_import_offline_complete) }
-      it { expect { import.fail_op! }.to send_completion_notification(:bulk_import_offline_complete) }
-      it { expect { import.cleanup_stale! }.to send_completion_notification(:bulk_import_offline_complete) }
+      it { expect { import.fail_op! }.to send_completion_notification(:bulk_import_offline_failed) }
+      it { expect { import.cleanup_stale! }.to send_completion_notification(:bulk_import_offline_timeout) }
+
+      context 'when an entity has failures' do
+        before do
+          create(:bulk_import_entity, :started, bulk_import: import, has_failures: true)
+        end
+
+        it { expect { import.finish! }.to send_completion_notification(:bulk_import_offline_complete_with_errors) }
+        it { expect { import.fail_op! }.to send_completion_notification(:bulk_import_offline_failed) }
+        it { expect { import.cleanup_stale! }.to send_completion_notification(:bulk_import_offline_timeout) }
+      end
 
       it 'does not send the direct transfer completion notification' do
         expect { import.finish! }.not_to send_completion_notification(:bulk_import_complete)
@@ -214,6 +262,302 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
       it "does not email after non-completing events" do
         non_triggering_events.each do |event|
           expect { import.send(:"#{event}!") }.not_to send_completion_notification(:bulk_import_offline_complete)
+        end
+      end
+    end
+  end
+
+  describe 'internal events tracking', :clean_gitlab_redis_shared_state do
+    context 'when the import is an offline transfer' do
+      let_it_be_with_reload(:import) { create(:bulk_import, :started, :with_offline_configuration) }
+
+      context 'when transitioning to finished' do
+        context 'without failures' do
+          it 'tracks a complete event with the without_failures label' do
+            expect { import.finish! }
+              .to trigger_internal_events('complete_offline_transfer_import')
+              .with(user: import.user, additional_properties: { label: 'without_failures' })
+              .and increment_usage_metrics(
+                'counts.count_total_complete_offline_transfer_import',
+                'counts.count_total_complete_offline_transfer_import_monthly'
+              ).and not_increment_usage_metrics(
+                'counts.count_total_complete_offline_transfer_import_with_failures',
+                'counts.count_total_complete_offline_transfer_import_with_failures_monthly'
+              )
+          end
+        end
+
+        context 'with failures' do
+          before do
+            import.update!(has_failures: true)
+          end
+
+          it 'tracks a complete event with the with_failures label' do
+            expect { import.finish! }
+              .to trigger_internal_events('complete_offline_transfer_import')
+              .with(user: import.user, additional_properties: { label: 'with_failures' })
+              .and increment_usage_metrics(
+                'counts.count_total_complete_offline_transfer_import',
+                'counts.count_total_complete_offline_transfer_import_monthly',
+                'counts.count_total_complete_offline_transfer_import_with_failures',
+                'counts.count_total_complete_offline_transfer_import_with_failures_monthly'
+              )
+          end
+        end
+      end
+
+      context 'when transitioning to failed' do
+        it 'tracks a fail event' do
+          expect { import.fail_op! }
+            .to trigger_internal_events('fail_offline_transfer_import')
+            .with(user: import.user)
+            .and increment_usage_metrics(
+              'counts.count_total_fail_offline_transfer_import',
+              'counts.count_total_fail_offline_transfer_import_monthly'
+            )
+        end
+      end
+    end
+
+    context 'when the import is a direct transfer' do
+      let_it_be_with_reload(:import) { create(:bulk_import, :started) }
+
+      it 'does not track a complete event' do
+        expect { import.finish! }.not_to trigger_internal_events('complete_offline_transfer_import')
+      end
+
+      it 'does not track a fail event' do
+        expect { import.fail_op! }.not_to trigger_internal_events('fail_offline_transfer_import')
+      end
+    end
+  end
+
+  describe 'gitlab_migration job-level events tracking', :clean_gitlab_redis_shared_state do
+    describe 'start_gitlab_migration' do
+      context 'when the import is a direct transfer' do
+        let(:import) { create(:bulk_import, :created) }
+
+        it 'tracks the event with the gitlab_migration label and same_instance' do
+          allow(import).to receive(:source_equals_destination?).and_return(true)
+
+          expect { import.start! }
+            .to trigger_internal_events('start_gitlab_migration')
+            .with(user: import.user, additional_properties: { label: 'gitlab_migration', same_instance: 'true' })
+            .and increment_usage_metrics(
+              'counts.count_total_start_gitlab_migration',
+              'counts.count_total_start_gitlab_migration_weekly',
+              'counts.count_total_start_gitlab_migration_monthly'
+            )
+        end
+      end
+
+      context 'when the import is an offline transfer' do
+        let(:import) { create(:bulk_import, :created, :with_offline_configuration) }
+
+        it 'tracks the event with the offline_transfer label and same_instance' do
+          allow(import).to receive(:source_equals_destination?).and_return(false)
+
+          expect { import.start! }
+            .to trigger_internal_events('start_gitlab_migration')
+            .with(user: import.user, additional_properties: { label: 'offline_transfer', same_instance: 'false' })
+        end
+      end
+    end
+
+    describe 'finish_gitlab_migration' do
+      let_it_be_with_reload(:import) { create(:bulk_import, :started) }
+      let_it_be(:entity_a) { create(:bulk_import_entity, :finished, bulk_import: import) }
+      let_it_be(:entity_b) { create(:bulk_import_entity, :finished, bulk_import: import) }
+      let_it_be(:entity_c) { create(:bulk_import_entity, :failed, bulk_import: import) }
+
+      before_all do
+        create_list(:bulk_import_failure, 2, entity: entity_a)
+        create(:bulk_import_tracker, entity: entity_a, source_objects_count: 3, imported_objects_count: 3)
+        create(:bulk_import_tracker, entity: entity_b, source_objects_count: 5, imported_objects_count: 4)
+      end
+
+      it 'tracks the event with counts aggregated across every entity, counting only finished entities as migrated' do
+        travel_to(import.created_at + 42.seconds, with_usec: true) do
+          expect { import.finish! }
+            .to trigger_internal_events('finish_gitlab_migration')
+            .with(user: import.user, additional_properties: {
+              label: 'gitlab_migration',
+              total_failure_count: 2,
+              duration_seconds: 42,
+              imported_objects_count: 7,
+              fidelity_rate: 0.875,
+              migrated_entities_count: 2
+            })
+            .and increment_usage_metrics(
+              'counts.count_total_finish_gitlab_migration',
+              'counts.count_total_finish_gitlab_migration_weekly',
+              'counts.count_total_finish_gitlab_migration_monthly'
+            )
+        end
+      end
+
+      context 'when the entities span more than one batch' do
+        before do
+          stub_const('BulkImport::TRACKER_COUNT_BATCH_SIZE', 1)
+        end
+
+        it 'sums the tracker counts across every batch' do
+          travel_to(import.created_at + 42.seconds, with_usec: true) do
+            expect { import.finish! }
+              .to trigger_internal_events('finish_gitlab_migration')
+              .with(user: import.user, additional_properties: {
+                label: 'gitlab_migration',
+                total_failure_count: 2,
+                duration_seconds: 42,
+                imported_objects_count: 7,
+                fidelity_rate: 0.875,
+                migrated_entities_count: 2
+              })
+          end
+        end
+      end
+
+      context 'when a tracker has no source objects count' do
+        let_it_be_with_reload(:import) { create(:bulk_import, :started) }
+        let_it_be(:entity) { create(:bulk_import_entity, :finished, bulk_import: import) }
+
+        before_all do
+          create(:bulk_import_tracker, entity: entity, source_objects_count: 8, imported_objects_count: 6)
+          create(:bulk_import_tracker, entity: entity, source_objects_count: 0, imported_objects_count: 4)
+        end
+
+        it 'counts its imported objects but leaves it out of fidelity_rate' do
+          travel_to(import.created_at + 42.seconds, with_usec: true) do
+            expect { import.finish! }
+              .to trigger_internal_events('finish_gitlab_migration')
+              .with(user: import.user, additional_properties: {
+                label: 'gitlab_migration',
+                total_failure_count: 0,
+                duration_seconds: 42,
+                imported_objects_count: 10,
+                fidelity_rate: 0.75,
+                migrated_entities_count: 1
+              })
+          end
+        end
+      end
+
+      context 'when the source objects count is zero' do
+        let_it_be_with_reload(:import) { create(:bulk_import, :started) }
+        let_it_be(:entity) { create(:bulk_import_entity, :finished, bulk_import: import) }
+
+        before_all do
+          create(:bulk_import_tracker, entity: entity, source_objects_count: 0, imported_objects_count: 4)
+        end
+
+        it 'tracks the event without fidelity_rate' do
+          travel_to(import.created_at + 42.seconds, with_usec: true) do
+            expect { import.finish! }
+              .to trigger_internal_events('finish_gitlab_migration')
+              .with(user: import.user, additional_properties: {
+                label: 'gitlab_migration',
+                total_failure_count: 0,
+                duration_seconds: 42,
+                imported_objects_count: 4,
+                migrated_entities_count: 1
+              })
+          end
+        end
+      end
+    end
+
+    describe 'fail_gitlab_migration' do
+      let_it_be_with_reload(:import) { create(:bulk_import, :started) }
+      let_it_be(:entity) { create(:bulk_import_entity, :failed, bulk_import: import) }
+
+      before_all do
+        create(:bulk_import_failure, entity: entity)
+      end
+
+      it 'tracks the event with duration and total_failure_count' do
+        travel_to(import.created_at + 10.seconds, with_usec: true) do
+          expect { import.fail_op! }
+            .to trigger_internal_events('fail_gitlab_migration')
+            .with(user: import.user, additional_properties: {
+              label: 'gitlab_migration',
+              total_failure_count: 1,
+              duration_seconds: 10
+            })
+            .and increment_usage_metrics(
+              'counts.count_total_fail_gitlab_migration',
+              'counts.count_total_fail_gitlab_migration_weekly',
+              'counts.count_total_fail_gitlab_migration_monthly'
+            )
+        end
+      end
+
+      context 'when the import has already ended' do
+        where(state: %i[finished failed timeout canceled])
+
+        with_them do
+          let(:ended_import) do
+            create(:bulk_import, status: described_class.state_machines[:status].states[state].value)
+          end
+
+          it 'does not track the event again' do
+            expect { ended_import.fail_op! }.not_to trigger_internal_events('fail_gitlab_migration')
+          end
+        end
+      end
+    end
+
+    describe 'cancel_gitlab_migration' do
+      let_it_be_with_reload(:import) { create(:bulk_import, :started) }
+
+      it 'tracks the event with duration and total_failure_count' do
+        travel_to(import.created_at + 5.seconds, with_usec: true) do
+          expect { import.cancel! }
+            .to trigger_internal_events('cancel_gitlab_migration')
+            .with(user: import.user, additional_properties: {
+              label: 'gitlab_migration',
+              total_failure_count: 0,
+              duration_seconds: 5
+            })
+            .and increment_usage_metrics(
+              'counts.count_total_cancel_gitlab_migration',
+              'counts.count_total_cancel_gitlab_migration_weekly',
+              'counts.count_total_cancel_gitlab_migration_monthly'
+            )
+        end
+      end
+
+      context 'when the import has already ended' do
+        where(state: %i[finished failed timeout canceled])
+
+        with_them do
+          let(:ended_import) do
+            create(:bulk_import, status: described_class.state_machines[:status].states[state].value)
+          end
+
+          it 'does not track the event again' do
+            expect { ended_import.cancel }.not_to trigger_internal_events('cancel_gitlab_migration')
+          end
+        end
+      end
+    end
+
+    describe 'timeout_gitlab_migration' do
+      let_it_be_with_reload(:import) { create(:bulk_import, :started) }
+
+      it 'tracks the event with duration and total_failure_count' do
+        travel_to(import.created_at + 7.seconds, with_usec: true) do
+          expect { import.cleanup_stale! }
+            .to trigger_internal_events('timeout_gitlab_migration')
+            .with(user: import.user, additional_properties: {
+              label: 'gitlab_migration',
+              total_failure_count: 0,
+              duration_seconds: 7
+            })
+            .and increment_usage_metrics(
+              'counts.count_total_timeout_gitlab_migration',
+              'counts.count_total_timeout_gitlab_migration_weekly',
+              'counts.count_total_timeout_gitlab_migration_monthly'
+            )
         end
       end
     end
@@ -244,14 +588,14 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
 
   describe '#source_url' do
     it 'returns migration source url via configuration' do
-      import = create(:bulk_import, :with_configuration)
+      import = build_stubbed(:bulk_import, :with_configuration)
 
       expect(import.source_url).to eq(import.configuration.url)
     end
 
     context 'when configuration is missing' do
       it 'returns nil' do
-        import = create(:bulk_import)
+        import = build_stubbed(:bulk_import)
 
         expect(import.source_url).to be_nil
       end
@@ -259,30 +603,71 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
   end
 
   describe '#source_equals_destination?' do
-    subject(:bulk_import) do
-      build_stubbed(:bulk_import,
-        configuration: build_stubbed(:bulk_import_configuration, url: source_url)
-      )
+    context 'when the import is a direct transfer' do
+      subject(:bulk_import) do
+        build_stubbed(:bulk_import,
+          configuration: build_stubbed(:bulk_import_configuration, url: source_url)
+        )
+      end
+
+      before do
+        allow(Settings.gitlab).to receive(:host).and_return('gitlab.example')
+      end
+
+      where(:source_url, :value) do
+        'https://gitlab.example' | true
+        'https://gitlab.example:443' | true
+        'https://gitlab.example/' | true
+        'https://gitlab.example/dir' | true
+        'http://gitlab.example' | true
+        'https://gitlab.example2' | false
+        'https://subdomain.example' | false
+        'https://subdomain.gitlab.example' | false
+        'http://192.168.1.1' | false
+      end
+
+      with_them do
+        it { expect(bulk_import.source_equals_destination?).to eq(value) }
+      end
+
+      context 'when configuration is missing' do
+        subject(:bulk_import) { build_stubbed(:bulk_import) }
+
+        it { expect(bulk_import.source_equals_destination?).to be(false) }
+      end
     end
 
-    before do
-      allow(Settings.gitlab).to receive(:host).and_return('gitlab.example')
-    end
+    context 'when the import is an offline transfer' do
+      subject(:bulk_import) do
+        build_stubbed(:bulk_import, :with_offline_configuration).tap do |import|
+          import.offline_configuration.source_hostname = source_hostname
+        end
+      end
 
-    where(:source_url, :value) do
-      'https://gitlab.example' | true
-      'https://gitlab.example:443' | true
-      'https://gitlab.example/' | true
-      'https://gitlab.example/dir' | true
-      'http://gitlab.example' | true
-      'https://gitlab.example2' | false
-      'https://subdomain.example' | false
-      'https://subdomain.gitlab.example' | false
-      'http://192.168.1.1' | false
-    end
+      before do
+        allow(Settings.gitlab).to receive(:host).and_return('gitlab.example')
+      end
 
-    with_them do
-      it { expect(bulk_import.source_equals_destination?).to eq(value) }
+      where(:source_hostname, :value) do
+        'https://gitlab.example' | true
+        'https://gitlab.example:443' | true
+        'https://gitlab.example/' | true
+        'http://gitlab.example' | true
+        'https://gitlab.example2' | false
+        'https://subdomain.gitlab.example' | false
+        'http://exa mple.com' | false
+        nil | false
+      end
+
+      with_them do
+        it { expect(bulk_import.source_equals_destination?).to eq(value) }
+      end
+
+      context 'when offline_configuration is missing' do
+        subject(:bulk_import) { build_stubbed(:bulk_import, :offline) }
+
+        it { expect(bulk_import.source_equals_destination?).to be(false) }
+      end
     end
   end
 
@@ -378,6 +763,12 @@ RSpec.describe BulkImport, type: :model, feature_category: :importers do
       subject(:import) { create(:bulk_import, :created, :with_configuration) }
 
       it { expect { import.start }.not_to schedule_configuration_purge }
+    end
+
+    context "when bulk import has already ended" do
+      subject(:import) { create(:bulk_import, :finished, :with_configuration) }
+
+      it { expect { import.cancel }.not_to schedule_configuration_purge }
     end
   end
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::Security::Remediation do
+RSpec.describe Gitlab::Ci::Reports::Security::Remediation, feature_category: :vulnerability_management do
   let(:diff) { 'foo' }
   let(:remediation) { build(:ci_reports_security_remediation, diff: diff) }
 

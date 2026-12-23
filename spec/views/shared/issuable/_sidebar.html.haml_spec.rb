@@ -28,11 +28,38 @@ RSpec.describe 'shared/issuable/_sidebar.html.haml' do
       end
     end
 
+    context 'when rendered in the detail layout' do
+      let(:issuable) { incident }
+
+      subject(:rendered) do
+        render 'shared/issuable/sidebar', issuable_sidebar: IssueSerializer.new(current_user: user)
+          .represent(issuable, serializer: 'sidebar'), assignees: [], in_detail_layout: true
+      end
+
+      it 'renders a sidebar that does not auto-collapse or toggle' do
+        expect(rendered).to have_css('[data-testid="issuable-sidebar"].issuable-sidebar-in-detail-layout')
+        expect(rendered).to have_no_css('[data-auto-collapse]')
+        expect(rendered).to have_no_css('.js-sidebar-toggle')
+      end
+
+      it 'does not render a second complementary landmark inside the layout sidebar' do
+        expect(rendered).to have_css('div[data-testid="issuable-sidebar"]')
+        expect(rendered).to have_no_css('aside')
+        expect(rendered).to have_no_css('[data-testid="issuable-sidebar"][aria-label]')
+      end
+
+      it 'renders the sidebar content without the legacy right sidebar wrappers' do
+        expect(rendered).to have_css('.issuable-sidebar.issuable-sidebar-in-detail-layout > form.issuable-context-form')
+        expect(rendered).to have_no_css('.right-sidebar')
+        expect(rendered).to have_no_css('.js-right-sidebar')
+      end
+    end
+
     context 'for issuable that does not support escalations' do
       let(:issuable) { issue }
 
       it 'does not show escalation policy dropdown' do
-        expect(rendered).not_to have_css('[data-testid="escalation_status_container"]')
+        expect(rendered).to have_no_css('[data-testid="escalation_status_container"]')
       end
     end
 
@@ -43,7 +70,7 @@ RSpec.describe 'shared/issuable/_sidebar.html.haml' do
         it 'is expected not to be shown' do
           create(:contact, group: group)
 
-          expect(rendered).not_to have_css('.js-sidebar-crm-contacts-root')
+          expect(rendered).to have_no_css('.js-sidebar-crm-contacts-root')
         end
       end
 
@@ -51,7 +78,7 @@ RSpec.describe 'shared/issuable/_sidebar.html.haml' do
         it 'is expected not to be shown' do
           group.add_developer(user)
 
-          expect(rendered).not_to have_css('.js-sidebar-crm-contacts-root')
+          expect(rendered).to have_no_css('.js-sidebar-crm-contacts-root')
         end
       end
 

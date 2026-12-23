@@ -12,11 +12,12 @@ module Mutations
         include ::SecretsManagement::MutationErrorHandling
         include ::SecretsManagement::RequiresActiveNamespace
         include ::SecretsManagement::EnforcesWriteEntitlement
-        include Helpers::PermissionPrincipalHelpers
 
         enforces_write_entitlement_for :secrets_permission, find_by: :group_path
 
         authorize :update_secrets_permission
+        authorize_granular_token permissions: :update_secrets_permission,
+          boundary_argument: :group_path, boundary_type: :group
 
         argument :group_path, GraphQL::Types::ID,
           required: true,
@@ -24,7 +25,7 @@ module Mutations
 
         argument :principal, Types::SecretsManagement::Permissions::PrincipalInputType,
           required: true,
-          description: 'User/MemberRole/Role/Group that is provided access.'
+          description: 'User/MemberRole/Role that is provided access.'
 
         argument :actions, [Types::SecretsManagement::Permissions::ActionEnum],
           required: true,
@@ -41,12 +42,10 @@ module Mutations
           group = authorized_find!(group_path: group_path)
           raise_if_namespace_inactive!(group)
 
-          principal_id = resolve_principal_id(principal)
-
           result = ::SecretsManagement::GroupSecretsPermissions::UpdateService
             .new(group, current_user)
             .execute(
-              principal_id: principal_id,
+              principal_id: principal.id,
               principal_type: principal.type,
               actions: actions,
               expired_at: expired_at
@@ -70,10 +69,6 @@ module Mutations
 
         def find_object(group_path:)
           resolve_group(full_path: group_path)
-        end
-
-        def find_group_by_path(full_path)
-          ::Group.find_by_full_path(full_path)
         end
 
         def track_permission_update_event(group)

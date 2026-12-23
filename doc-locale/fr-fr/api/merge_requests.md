@@ -1,15 +1,15 @@
 ---
-stage: Create
+stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Documentation pour l'API REST des merge requests dans GitLab."
 title: API Merge requests
 ---
 
 {{< details >}}
 
-- Édition : Gratuite, GitLab Premium, GitLab Ultimate
-- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Édition : Gratuite, GitLab Premium, GitLab Ultimate
+- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -20,16 +20,16 @@ title: API Merge requests
 - `reference` [obsolète](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354) dans GitLab 12.7.
 - `merged_by` [obsolète](https://gitlab.com/gitlab-org/gitlab/-/issues/350534) dans GitLab 14.7.
 - `merge_status` [obsolète](https://gitlab.com/gitlab-org/gitlab/-/issues/3169#note_1162532204) en faveur de `detailed_merge_status` dans GitLab 15.6.
-- `with_merge_status_recheck` [modifié](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/115948) dans GitLab 15.11 [avec un indicateur](../administration/feature_flags/_index.md) nommé `restrict_merge_status_recheck` pour être ignoré pour les requêtes des utilisateurs ayant des permissions insuffisantes. Désactivé par défaut.
+- `with_merge_status_recheck` [modifié](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/115948) dans GitLab 15.11 [avec un feature flag](../administration/feature_flags/_index.md) nommé `restrict_merge_status_recheck` pour être ignoré pour les requêtes des utilisateurs ne disposant pas des permissions suffisantes. Fonctionnalité désactivée par défaut.
 - `approvals_before_merge` [obsolète](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/119503) dans GitLab 16.0.
-- `prepared_at` [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/122001) dans GitLab 16.1.
 - `merge_user_id` [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002) dans GitLab 17.0.
 - `merge_user_username` [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002) dans GitLab 17.0.
 - La valeur `merged_at` de `order_by` [introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052) dans GitLab 17.2.
 - `merge_after` [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/165092) dans GitLab 17.5.
-- `security_policy_violations` [disponible en général](https://gitlab.com/gitlab-org/gitlab/-/issues/473704) dans GitLab 18.4. L'indicateur de fonctionnalité `policy_mergability_check` a été supprimé.
+- `security_policy_violations` [disponible en général](https://gitlab.com/gitlab-org/gitlab/-/issues/473704) dans GitLab 18.4. Le feature flag `policy_mergability_check` a été supprimé.
 - Le paramètre de filtre `draft` [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) dans GitLab 19.0.
 - Le paramètre de filtre `wip` [obsolète](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098) dans GitLab 19.0.
+- L'attribut de réponse `author.bot` [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256381/) dans GitLab 19.5.
 
 {{< /history >}}
 
@@ -81,6 +81,8 @@ Attributs pris en charge :
 | `created_before`            | datetime      | Non       | Retourne les merge requests créées à la date et l'heure données ou avant. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
 | `deployed_after`            | datetime      | Non       | Retourne les merge requests déployées après la date/l'heure donnée. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
 | `deployed_before`           | datetime      | Non       | Retourne les merge requests déployées avant la date/l'heure donnée. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
+| `merged_after`             | datetime      | Non       | Retourne les merge requests fusionnées à la date et l'heure données ou après. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
+| `merged_before`            | datetime      | Non       | Retourne les merge requests fusionnées à la date et l'heure données ou avant. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
 | `environment`               | string        | Non       | Retourne les merge requests déployées dans l'environnement donné. |
 | `in`                        | string        | Non       | Modifie la portée de l'attribut `search`. `title`, `description`, ou une chaîne les joignant par une virgule. La valeur par défaut est `title,description`. |
 | `labels`                    | string        | Non       | Retourne les merge requests correspondant à une liste de labels séparés par des virgules. `None` liste toutes les merge requests sans label. `Any` liste toutes les merge requests avec au moins un label. Les noms prédéfinis ne sont pas sensibles à la casse. |
@@ -126,6 +128,7 @@ En cas de succès, retourne [`200 OK`](rest/troubleshooting.md#status-codes). Si
 | `assignees.web_url`                      | string   | URL complète vers la page de profil de l'assigné. |
 | `author[]`                               | objet   | Objet contenant des informations sur l'utilisateur qui a créé la merge request. |
 | `author.avatar_url`                      | string   | URL complète de l'image d'avatar de l'auteur. |
+| `author.bot`                             | boolean  | Si `true`, l'auteur est un bot. Pour obtenir la liste des types de comptes bot, consultez [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26). |
 | `author.id`                              | entier  | L'identifiant unique de l'utilisateur qui a créé la merge request. |
 | `author.locked`                          | boolean  | Si `true`, le compte de l'auteur est verrouillé en raison de tentatives d'authentification échouées, et il ne peut pas se connecter tant que le verrouillage n'expire pas ou qu'un administrateur ne déverrouille pas le compte. |
 | `author.name`                            | string   | Nom d'affichage de l'auteur. Peut être masqué, en fonction des permissions de l'utilisateur actuel. |
@@ -276,6 +279,7 @@ Exemple de réponse :
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -397,6 +401,8 @@ Attributs pris en charge :
 | `created_before`                | datetime       | Non       | Retourne les merge requests créées à la date et l'heure données ou avant. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
 | `deployed_after`                | datetime       | Non       | Retourne les merge requests déployées après la date et l'heure données. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
 | `deployed_before`               | datetime       | Non       | Retourne les merge requests déployées avant la date et l'heure données. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
+| `merged_after`             | datetime      | Non       | Retourne les merge requests fusionnées à la date et l'heure données ou après. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
+| `merged_before`            | datetime      | Non       | Retourne les merge requests fusionnées à la date et l'heure données ou avant. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
 | `environment`                   | string         | Non       | Retourne les merge requests déployées dans l'environnement donné. |
 | `in`                            | string         | Non       | Modifie la portée de l'attribut `search`. `title`, `description`, ou une chaîne les joignant par une virgule. La valeur par défaut est `title,description`. |
 | `labels`                        | string         | Non       | Retourne les merge requests correspondant à une liste de labels séparés par des virgules. `None` liste toutes les merge requests sans label. `Any` liste toutes les merge requests avec au moins un label. Les noms prédéfinis ne sont pas sensibles à la casse. |
@@ -432,7 +438,8 @@ En cas de succès, renvoie [`200 OK`](rest/troubleshooting.md#status-codes) et l
 | `[].assignee`                      | objet   | Premier assigné de la merge request. |
 | `[].assignees`                     | tableau    | Assignés de la merge request. |
 | `[].author`                        | objet   | Utilisateur qui a créé cette merge request. |
-| `[].blocking_discussions_resolved` | boolean  | Indique si toutes les discussions sont résolues, uniquement si elles sont toutes requises avant que la merge request puisse être fusionnée. |
+| `[].author.bot`                    | boolean  | Si `true`, l'auteur est un bot. Pour obtenir la liste des types de comptes bot, consultez [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26). |
+| `[].blocking_discussions_resolved` | boolean  | Indique si toutes les discussions sont résolues uniquement si toutes sont requises avant que la merge request puisse être fusionnée. |
 | `[].closed_at`                     | datetime | Horodatage de la fermeture de la merge request. |
 | `[].closed_by`                     | objet   | Utilisateur qui a fermé cette merge request. |
 | `[].created_at`                    | datetime | Horodatage de la création de la merge request. |
@@ -449,12 +456,12 @@ En cas de succès, renvoie [`200 OK`](rest/troubleshooting.md#status-codes) et l
 | `[].merge_user`                    | objet   | Utilisateur qui a fusionné cette merge request, l'utilisateur qui l'a définie en fusion automatique, ou `null`. |
 | `[].merge_when_pipeline_succeeds`  | boolean  | Indique si la merge request est définie en fusion automatique. |
 | `[].merged_at`                     | datetime | Horodatage de la fusion de la merge request. |
-| `[].merged_by`                     | objet   | Utilisateur qui a fusionné cette merge request ou l'a définie en fusion automatique. [Obsolète](https://gitlab.com/gitlab-org/gitlab/-/issues/350534) dans GitLab 14.7, et prévu pour suppression dans la [version 5 de l'API](https://gitlab.com/groups/gitlab-org/-/epics/8115). Utilisez `merge_user` à la place.  |
+| `[].merged_by`                     | objet   | Utilisateur qui a fusionné cette merge request ou l'a définie en fusion automatique. [Déprécié](https://gitlab.com/gitlab-org/gitlab/-/issues/350534) dans GitLab 14.7, et dont la suppression est prévue dans la [version 5 de l'API](https://gitlab.com/groups/gitlab-org/-/work_items/8115). Utilisez `merge_user` à la place.  |
 | `[].milestone`                     | objet   | Jalon de la merge request. |
 | `[].prepared_at`                   | datetime | Horodatage de la préparation de la merge request. Ce champ est renseigné une seule fois, uniquement après la complétion de toutes les [étapes de préparation](#preparation-steps), et n'est pas mis à jour si d'autres modifications sont ajoutées. |
 | `[].project_id`                    | entier  | Identifiant du projet où réside la merge request. Toujours égal à `target_project_id`. |
-| `[].reference`                     | string   | Référence interne de la merge request. Retournée au format abrégé par défaut. [Obsolète](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354) dans GitLab 12.7, et prévu pour suppression dans la [version 5 de l'API](https://gitlab.com/groups/gitlab-org/-/epics/8115). Utilisez `references` à la place.  |
-| `[].references`                    | objet   | Références internes de la merge request. Inclut les références `short`, `relative`, et `full`. `references.relative` est relative au groupe ou au projet de la merge request. Lorsqu'elle est récupérée depuis le projet de la merge request, les formats `relative` et `short` sont identiques. Lorsqu'elle est demandée entre groupes ou projets, les formats `relative` et `full` sont identiques.|
+| `[].reference`                     | string   | Référence interne de la merge request. Retournée au format abrégé par défaut. [Déprécié](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354) dans GitLab 12.7, et dont la suppression est prévue dans la [version 5 de l'API](https://gitlab.com/groups/gitlab-org/-/work_items/8115). Utilisez `references` à la place.  |
+| `[].references`                    | objet   | Références internes de la merge request. Inclut les références `short`, `relative`, et `full`. `references.relative` est relative au groupe ou au projet de la merge request. Lorsqu'elle est récupérée depuis le projet de la merge request, les formats `relative` et `short` sont identiques. Lorsqu'elle est demandée entre groupes ou projets, les formats `relative` et `full` sont identiques. |
 | `[].reviewers`                     | tableau    | Relecteurs de la merge request. |
 | `[].sha`                           | string   | SHA diff head de la merge request. |
 | `[].should_remove_source_branch`   | boolean  | Indique si la branche source de la merge request doit être supprimée après la fusion. |
@@ -525,6 +532,7 @@ Exemple de réponse :
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -647,6 +655,8 @@ Attributs pris en charge :
 | `created_before`            | datetime          | Non       | Retourne les merge requests créées à la date et l'heure données ou avant. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
 | `deployed_after`            | datetime          | Non       | Retourne les merge requests déployées après la date et l'heure données. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
 | `deployed_before`           | datetime          | Non       | Retourne les merge requests déployées avant la date et l'heure données. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
+| `merged_after`             | datetime      | Non       | Retourne les merge requests fusionnées à la date et l'heure données ou après. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
+| `merged_before`            | datetime      | Non       | Retourne les merge requests fusionnées à la date et l'heure données ou avant. Attendu au format ISO 8601 (`2019-03-15T08:00:00Z`). |
 | `environment`               | string            | Non       | Retourne les merge requests déployées dans l'environnement donné. |
 | `in`                        | string            | Non       | Modifie la portée de l'attribut `search`. `title`, `description`, ou une chaîne les joignant par une virgule. La valeur par défaut est `title,description`. |
 | `labels`                  | string             | Non       | Retourne les merge requests correspondant à une liste de labels séparés par des virgules. `None` liste toutes les merge requests sans label. `Any` liste toutes les merge requests avec au moins un label. Les noms prédéfinis ne sont pas sensibles à la casse. |
@@ -695,6 +705,7 @@ En cas de succès, retourne [`200 OK`](rest/troubleshooting.md#status-codes). Si
 | `assignees.web_url`                      | string   | URL complète vers la page de profil de l'assigné. |
 | `author[]`                               | objet   | Objet contenant des informations sur l'utilisateur qui a créé la merge request. |
 | `author.avatar_url`                      | string   | URL complète de l'image d'avatar de l'auteur. |
+| `author.bot`                             | boolean  | Si `true`, l'auteur est un bot. Pour obtenir la liste des types de comptes bot, consultez [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26). |
 | `author.id`                              | entier  | L'identifiant unique de l'utilisateur qui a créé la merge request. |
 | `author.locked`                          | boolean  | Si `true`, le compte de l'auteur est verrouillé en raison de tentatives d'authentification échouées, et il ne peut pas se connecter tant que le verrouillage n'expire pas ou qu'un administrateur ne déverrouille pas le compte. |
 | `author.name`                            | string   | Nom d'affichage de l'auteur. Peut être masqué, en fonction des permissions de l'utilisateur actuel. |
@@ -843,6 +854,7 @@ Exemple de réponse :
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -977,6 +989,7 @@ En cas de succès, retourne [`200 OK`](rest/troubleshooting.md#status-codes). Au
 | `assignees.web_url`                                         | string   | URL complète vers la page de profil de l'assigné. |
 | `author[]`                                                  | objet   | Objet contenant des informations sur l'utilisateur qui a créé la merge request. |
 | `author.avatar_url`                                         | string   | URL complète de l'image d'avatar de l'auteur. |
+| `author.bot`                                                | boolean  | Si `true`, l'auteur est un bot. Pour obtenir la liste des types de comptes bot, consultez [BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26). |
 | `author.id`                                                 | entier  | L'identifiant unique de l'utilisateur qui a créé la merge request. |
 | `author.locked`                                             | boolean  | Si `true`, le compte de l'auteur est verrouillé en raison de tentatives d'authentification échouées, et il ne peut pas se connecter tant que le verrouillage n'expire pas ou qu'un administrateur ne déverrouille pas le compte. |
 | `author.name`                                               | string   | Nom d'affichage de l'auteur. Peut être masqué, en fonction des permissions de l'utilisateur actuel. |
@@ -1081,7 +1094,7 @@ En cas de succès, retourne [`200 OK`](rest/troubleshooting.md#status-codes). Au
 | `merge_user[]`                                              | objet   | L'utilisateur qui a fusionné ce merge request, l'utilisateur qui l'a défini sur la fusion automatique, ou `null`. |
 | `merge_when_pipeline_succeeds`                              | boolean  | Si `true`, la merge request est définie en fusion automatique. |
 | `merged_at`                                                 | dateTime | Horodatage de la fusion de la merge request. |
-| `merged_by[]`                                               | objet   | Utilisateur qui a fusionné cette merge request ou l'a définie en fusion automatique. [Obsolète](https://gitlab.com/gitlab-org/gitlab/-/issues/350534) dans GitLab 14.7, et prévu pour suppression dans la [version 5 de l'API](https://gitlab.com/groups/gitlab-org/-/epics/8115). Utilisez `merge_user` à la place.  |
+| `merged_by[]`                                               | objet   | Utilisateur qui a fusionné cette merge request ou l'a définie en fusion automatique. [Déprécié](https://gitlab.com/gitlab-org/gitlab/-/issues/350534) dans GitLab 14.7, et dont la suppression est prévue dans la [version 5 de l'API](https://gitlab.com/groups/gitlab-org/-/work_items/8115). Utilisez `merge_user` à la place.  |
 | `milestone[]`                                               | objet   | Objet contenant des informations sur le jalon assigné à la merge request. |
 | `milestone.created_at`                                      | dateTime | Horodatage de la création du jalon. |
 | `milestone.description`                                     | string   | Texte de description du jalon. Si `null`, le jalon n'a pas de description. |
@@ -1100,7 +1113,7 @@ En cas de succès, retourne [`200 OK`](rest/troubleshooting.md#status-codes). Au
 | `prepared_at`                                               | dateTime | Horodatage de la préparation de la merge request. Ce champ est renseigné une seule fois, uniquement après la complétion de toutes les [étapes de préparation](#preparation-steps), et n'est pas mis à jour si d'autres modifications sont ajoutées. |
 | `project_id`                                                | entier  | L'identifiant du projet contenant la merge request. |
 | `rebase_in_progress`                                        | boolean  | Si `true`, Sidekiq exécute une opération de rebase sur cette branche. |
-| `reference`                                                 | string   | Obsolète. Utilisez `references` à la place. [Obsolète](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354) dans GitLab 12.7, et prévu pour suppression dans la [version 5 de l'API](https://gitlab.com/groups/gitlab-org/-/epics/8115). Utilisez `references` à la place.  |
+| `reference`                                                 | string   | Obsolète. Utilisez `references` à la place. [Déprécié](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354) dans GitLab 12.7, et dont la suppression est prévue dans la [version 5 de l'API](https://gitlab.com/groups/gitlab-org/-/work_items/8115). Utilisez `references` à la place.  |
 | `references[]`                                              | objet   | Objet avec toutes les références internes de la merge request. |
 | `references.full`                                           | string   | Référence complète d'une merge request, incluant le chemin complet du projet, comme `gitlab-org/gitlab!123`. Lorsqu'elle est demandée entre groupes ou projets, identique à `references.relative`. |
 | `references.relative`                                       | string   | Référence relative à un projet ou groupe spécifique : `!123` pour une merge request dans le projet actuel, ou `other-project!123` pour un autre projet dans le même groupe. |
@@ -1169,6 +1182,7 @@ Exemple de réponse :
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 4155490,
     "username": "marcel.amirault",
     "name": "Marcel Amirault",
@@ -1554,6 +1568,7 @@ Exemple de réponse :
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 2,
         "username": "aiguy123",
         "name": "AI GUY",
@@ -1664,6 +1679,7 @@ Exemple de réponse :
       "upvotes": 1,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 2,
         "username": "aiguy123",
         "name": "AI GUY",
@@ -1867,6 +1883,7 @@ Exemple de réponse :
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 2,
       "username": "aiguy123",
       "name": "AI GUY",
@@ -2023,6 +2040,7 @@ Exemple de réponse :
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 40,
         "username": "i-user-0-1720208283",
         "name": "I User0",
@@ -2096,6 +2114,7 @@ Exemple de réponse :
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 1,
         "username": "root",
         "name": "Administrator",
@@ -2173,7 +2192,7 @@ Attributs pris en charge :
 | `id`                | entier ou chaîne | Oui      | L'ID ou le [chemin encodé en URL du projet](rest/_index.md#namespaced-paths). |
 | `merge_request_iid` | entier           | Oui      | L'ID interne du merge request. |
 | `access_raw_diffs`  | boolean           | Non       | Récupérer les diffs de modifications via Gitaly. |
-| `unidiff`           | boolean           | Non       | Présenter les diffs de modifications au format [diff unifié](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html). La valeur par défaut est false. [Introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130610) dans GitLab 16.5. |
+| `unidiff`           | boolean           | Non       | Présenter les diffs de modifications au format [diff unifié](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html). La valeur par défaut est false. |
 
 Les diffs associés à l'ensemble des modifications sont soumis aux mêmes limitations de taille que les autres diffs renvoyés par l'API ou consultés via l'interface utilisateur. Lorsque ces limites impactent les résultats, le champ `overflow` contient la valeur `true`. Récupérez les données de diff sans ces limites en ajoutant le paramètre `access_raw_diffs`, qui accède aux diffs directement depuis Gitaly, et non depuis la base de données. Cette approche est généralement plus lente et plus gourmande en ressources, mais n'est pas soumise aux limites de taille imposées aux diffs stockés en base de données. Les limites inhérentes à Gitaly s'appliquent toujours.
 
@@ -2193,6 +2212,7 @@ Exemple de réponse :
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "name": "Chad Hamill",
     "username": "jarrett",
     "id": 5,
@@ -2290,9 +2310,6 @@ Exemple de réponse :
 
 {{< history >}}
 
-- `generated_file` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/141576) dans GitLab 16.9 [with a flag](../administration/feature_flags/_index.md) nommé `collapse_generated_diff_files`. Désactivé par défaut.
-- [Activé sur GitLab.com et GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/432670) dans GitLab 16.10.
-- `generated_file` [en disponibilité générale](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/148478) dans GitLab 16.11. L'indicateur de fonctionnalité `collapse_generated_diff_files` a été supprimé.
 - Les attributs de réponse `collapsed` et `too_large` ont été [introduits](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199633) dans GitLab 18.4.
 
 {{< /history >}}
@@ -2311,7 +2328,7 @@ Attributs pris en charge :
 | `merge_request_iid` | entier           | Oui      | L'ID interne du merge request. |
 | `page`              | entier           | Non       | La page de résultats à renvoyer. La valeur par défaut est 1. |
 | `per_page`          | entier           | Non       | Le nombre de résultats par page. La valeur par défaut est 20. |
-| `unidiff`           | boolean           | Non       | Présenter les diffs au [format diff unifié](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html). La valeur par défaut est false. [Introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130610) dans GitLab 16.5. |
+| `unidiff`           | boolean           | Non       | Présenter les diffs au [format diff unifié](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html). La valeur par défaut est false. |
 
 En cas de succès, renvoie [`200 OK`](rest/troubleshooting.md#status-codes) et les attributs de réponse suivants :
 
@@ -2572,6 +2589,7 @@ Exemple de réponse :
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -2710,7 +2728,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid
 | `reviewer_ids`             | tableau d'entiers     | Non       | L'identifiant des utilisateurs définis en tant que relecteur du merge request. Définissez la valeur sur `0` ou fournissez une valeur vide pour retirer tous les relecteurs. |
 | `squash`                   | boolean           | Non       | Si `true`, tous les commits sont squashés en un seul commit lors de la fusion. Si non fourni, utilise par défaut le [paramètre d'option squash du projet](../user/project/merge_requests/squash_and_merge.md#configure-squash-options-for-a-project). Si le projet est configuré pour **Exiger** ou **Ne pas autoriser** le squash, ce paramètre prend le dessus au moment de la fusion. |
 | `state_event`              | string            | Non       | Nouvel état (fermer/rouvrir). |
-| `target_branch`            | string            | Non       | La branche cible. |
+| `target_branch`            | string            | Non       | La branche cible. Ignoré si la merge request est fusionnée. |
 | `title`                    | string            | Non       | Titre du merge request. |
 
 Doit inclure au moins un attribut non obligatoire.
@@ -2732,6 +2750,7 @@ Exemple de réponse :
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -2879,7 +2898,15 @@ curl --request DELETE \
 
 ## Fusionner un merge request {#merge-a-merge-request}
 
-Accepter et fusionner les modifications soumises avec un merge request à l'aide de cette API.
+{{< history >}}
+
+- Le routage des requêtes `auto_merge` vers le merge train sur les projets avec les [merge trains](../ci/pipelines/merge_trains.md) activés [modifié](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/237922) dans GitLab 19.1 [avec un feature flag](../administration/feature_flags/_index.md) nommé `fix_merge_api_train_bypass`. Fonctionnalité désactivée par défaut. La merge request est ajoutée au merge train au lieu d'être fusionnée directement.
+- Le feature flag `fix_merge_api_train_bypass` supprimé dans GitLab 19.1.
+- Le paramètre exigeant un commit `sha` sur l'API des merge requests [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244421) dans GitLab 19.2.
+
+{{< /history >}}
+
+Accepte et fusionne les modifications soumises dans une merge request.
 
 ```plaintext
 PUT /projects/:id/merge_requests/:merge_request_iid/merge
@@ -2891,10 +2918,10 @@ Attributs pris en charge :
 |--------------------------------|-------------------|----------|-------------|
 | `id`                           | entier ou chaîne | Oui      | L'ID ou le [chemin encodé en URL du projet](rest/_index.md#namespaced-paths). |
 | `merge_request_iid`            | entier           | Oui      | L'ID interne du merge request. |
-| `auto_merge`                   | boolean           | Non       | Si `true`, le merge request fusionne lorsque le pipeline réussit. |
+| `auto_merge`                   | boolean           | Non       | Si `true`, la merge request est fusionnée lorsque les vérifications réussissent. |
 | `merge_commit_message`         | string            | Non       | Message de commit de fusion personnalisé. |
 | `merge_when_pipeline_succeeds` | boolean           | Non       | [Obsolète](https://gitlab.com/gitlab-org/gitlab/-/issues/521291) dans GitLab 17.11. Utilisez `auto_merge` à la place. |
-| `sha`                          | string            | Non       | Si présent, ce SHA doit correspondre au HEAD de la branche source. Utilisez ce paramètre pour vous assurer que seuls les commits examinés sont fusionnés. |
+| `sha`                          | string            | Conditionnel | Si présent, ce SHA doit correspondre au HEAD de la branche source. Utilisez ce paramètre pour vous assurer que seuls les commits examinés sont fusionnés. Requis si le paramètre [exiger un SHA de commit sur l'API des merge requests](../user/group/manage.md#require-a-commit-sha-on-the-merge-requests-api) est activé pour le groupe ou l'instance. |
 | `should_remove_source_branch`  | boolean           | Non       | Si `true`, supprime la branche source. |
 | `squash_commit_message`        | string            | Non       | Message de commit de squash personnalisé. |
 | `squash`                       | boolean           | Non       | Si `true`, tous les commits sont squashés en un seul commit lors de la fusion. |
@@ -2903,6 +2930,7 @@ Cette API renvoie des codes de statut HTTP spécifiques en cas d'échec :
 
 | Statut HTTP | Message                                    | Raison |
 |-------------|--------------------------------------------|--------|
+| `400`       | `SHA must be provided when merging`        | [Exiger un SHA de commit sur l'API des merge requests](../user/group/manage.md#require-a-commit-sha-on-the-merge-requests-api) est activé, mais aucun paramètre `sha` n'a été fourni. |
 | `401`       | `401 Unauthorized`                         | Cet utilisateur n'est pas autorisé à accepter ce merge request. |
 | `405`       | `405 Method Not Allowed`                   | Le merge request ne peut pas être fusionné. |
 | `409`       | `SHA does not match HEAD of source branch` | Le paramètre `sha` fourni ne correspond pas au HEAD de la source. |
@@ -2927,6 +2955,7 @@ Exemple de réponse :
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3087,7 +3116,12 @@ Exemple de réponse :
 }
 ```
 
-## Annuler la fusion lorsque le pipeline réussit {#cancel-merge-when-pipeline-succeeds}
+## Annuler la fusion lors du succès du pipeline (déprécié) {#cancel-merge-when-pipeline-succeeds-deprecated}
+
+> [!warning]
+> Ce point de terminaison a été [déprécié](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255704) dans GitLab 19.5. Utilisez plutôt le [point de terminaison `cancel_auto_merge`](#cancel-auto-merge).
+
+Annule une fusion automatique active pour une merge request. Si la merge request est sur un [merge train](../ci/pipelines/merge_trains.md), cette action la retire également du train.
 
 ```plaintext
 POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_succeeds
@@ -3102,12 +3136,77 @@ Attributs pris en charge :
 
 Cette API renvoie des codes de statut HTTP spécifiques :
 
-| Statut HTTP | Message  | Raison |
-|-------------|----------|--------|
-| `201`       | _(aucun)_ | Succès, ou le merge request a déjà été fusionné. |
-| `406`       | `Can't cancel the automatic merge` | Le merge request est fermé. |
+| Statut HTTP | `status`  | Raison |
+|-------------|-----------|--------|
+| `201`       | `success` | La fusion automatique a été annulée. |
+| `201`       | `error`   | La merge request n'est pas configurée pour la fusion automatique. |
+| `401`       | _(aucun)_  | Vous n'avez pas la permission d'annuler la fusion automatique pour cette merge request. |
+| `404`       | _(aucun)_  | La merge request n'existe pas, ou vous n'avez pas la permission d'y accéder. |
+
+Ce point de terminaison ne retourne pas la merge request.
+
+Si la merge request existe et que vous avez la permission d'annuler sa fusion automatique, le point de terminaison retourne `201 Created`. Le champ `status` indique si la fusion automatique a été annulée ou non.
+
+Exemple de réponse lorsque le point de terminaison annule une fusion automatique :
+
+```json
+{
+  "status": "success"
+}
+```
+
+Exemple de réponse lorsque la merge request n'est pas configurée pour la fusion automatique :
+
+```json
+{
+  "message": "Can't cancel the automatic merge",
+  "status": "error",
+  "http_status": 406
+}
+```
+
+Le champ `http_status` de cette réponse n'est pas le code de statut de la réponse, qui est `201 Created`. Pour confirmer le résultat, vérifiez le champ `status`.
+
+## Annuler la fusion automatique {#cancel-auto-merge}
+
+{{< history >}}
+
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255702) dans GitLab 19.5.
+
+{{< /history >}}
+
+Annuler une fusion automatique active pour une merge request. Si la merge request est sur un [merge train](../ci/pipelines/merge_trains.md), cette action la retire également du train.
+
+Utilisez ce point de terminaison à la place de `cancel_merge_when_pipeline_succeeds`, qui retourne un hash de statut au lieu de la merge request.
+
+```plaintext
+POST /projects/:id/merge_requests/:merge_request_iid/cancel_auto_merge
+```
+
+Attributs pris en charge :
+
+| Attribut           | Type              | Obligatoire | Description |
+|---------------------|-------------------|----------|-------------|
+| `id`                | entier ou chaîne | Oui      | ID ou [chemin encodé en URL du projet](rest/_index.md#namespaced-paths). |
+| `merge_request_iid` | entier           | Oui      | Identifiant interne de la merge request. |
+
+Cette API renvoie des codes de statut HTTP spécifiques :
+
+| Statut HTTP | Message                            | Raison |
+|-------------|------------------------------------|--------|
+| `201`       | _(aucun)_                           | Succès. Retourne la merge request. |
+| `403`       | `403 Forbidden`                    | Vous n'avez pas la permission d'annuler la fusion automatique pour cette merge request. |
+| `409`       | `Can't cancel the automatic merge` | La merge request n'est pas configurée pour la fusion automatique. |
 
 Pour les notes importantes sur les données de réponse, voir [notes sur la réponse d'une merge request unique](#single-merge-request-response-notes).
+
+Exemple de requête :
+
+```shell
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/17/cancel_auto_merge"
+```
 
 Exemple de réponse :
 
@@ -3118,7 +3217,7 @@ Exemple de réponse :
   "project_id": 3,
   "title": "test1",
   "description": "fixed login page css paddings",
-  "state": "merged",
+  "state": "opened",
   "created_at": "2017-04-29T08:46:00Z",
   "updated_at": "2017-04-29T08:46:00Z",
   "target_branch": "main",
@@ -3126,6 +3225,7 @@ Exemple de réponse :
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3180,7 +3280,7 @@ Exemple de réponse :
   },
   "merge_when_pipeline_succeeds": false,
   "merge_status": "can_be_merged",
-  "detailed_merge_status": "not_open",
+  "detailed_merge_status": "mergeable",
   "merge_error": null,
   "sha": "8888888888888888888888888888888888888888",
   "merge_commit_sha": null,
@@ -3206,23 +3306,9 @@ Exemple de réponse :
   "squash": false,
   "subscribed": false,
   "changes_count": "1",
-  "merged_by": { // Deprecated and will be removed in API v5, use `merge_user` instead
-    "id": 87854,
-    "name": "Douwe Maan",
-    "username": "DouweM",
-    "state": "active",
-    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/87854/avatar.png",
-    "web_url": "https://gitlab.com/DouweM"
-  },
-  "merge_user": {
-    "id": 87854,
-    "name": "Douwe Maan",
-    "username": "DouweM",
-    "state": "active",
-    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/87854/avatar.png",
-    "web_url": "https://gitlab.com/DouweM"
-  },
-  "merged_at": "2018-09-07T11:16:17.520Z",
+  "merged_by": null, // Deprecated and will be removed in API v5, use `merge_user` instead
+  "merge_user": null,
+  "merged_at": null,
   "merge_after": "2018-09-07T11:16:00.000Z",
   "prepared_at": "2018-09-04T11:16:17.520Z",
   "closed_by": null,
@@ -3557,7 +3643,7 @@ Exemple de réponse lorsque vous utilisez un système de suivi des tickets exter
 
 ## S'abonner à un merge request {#subscribe-to-a-merge-request}
 
-Abonne l'utilisateur authentifié à un merge request pour recevoir des notifications.
+Abonne l'utilisateur authentifié à une merge request pour recevoir des notifications.
 
 ```plaintext
 POST /projects/:id/merge_requests/:merge_request_iid/subscribe
@@ -3593,6 +3679,7 @@ Exemple de réponse :
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3756,6 +3843,7 @@ Exemple de réponse :
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3936,6 +4024,7 @@ Exemple de réponse :
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "name": "Jarret O'Keefe",
       "username": "francisca",
       "id": 14,
@@ -4085,7 +4174,7 @@ Attributs pris en charge :
 | `id`                | Chaîne  | Oui      | ID du projet. |
 | `merge_request_iid` | entier | Oui      | Identifiant interne de la merge request. |
 | `version_id`        | entier | Oui      | ID de la version de diff du merge request. |
-| `unidiff`           | boolean | Non       | Présenter les diffs au [format diff unifié](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html). La valeur par défaut est false. [Introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130610) dans GitLab 16.5. |
+| `unidiff`           | boolean | Non       | Présenter les diffs au [format diff unifié](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html). La valeur par défaut est false. |
 
 En cas de succès, renvoie [`200 OK`](rest/troubleshooting.md#status-codes) et les attributs de réponse suivants :
 

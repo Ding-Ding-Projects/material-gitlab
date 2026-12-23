@@ -6,7 +6,7 @@ module Groups
       include Groups::AnalyticsDashboardHelper
 
       layout 'group_settings'
-      feature_category :product_analytics
+      feature_category :custom_dashboards_foundation
 
       before_action :authorize_analytics_settings!
 
@@ -35,11 +35,13 @@ module Groups
 
       def permitted_group_params
         [
-          value_stream_dashboard_aggregation_attributes: [
-            :enabled
-          ],
-          analytics_dashboards_pointer_attributes: [:id, :target_project_id],
-          insight_attributes: [:id, :project_id]
+          {
+            value_stream_dashboard_aggregation_attributes: [
+              :enabled
+            ],
+            analytics_dashboards_pointer_attributes: [:id, :target_project_id],
+            insight_attributes: [:id, :project_id]
+          }
         ]
       end
 

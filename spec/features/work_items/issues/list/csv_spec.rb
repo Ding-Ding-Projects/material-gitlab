@@ -18,13 +18,13 @@ RSpec.describe 'Issues csv', :js, feature_category: :team_planning do
   end
 
   def wait_for_list_to_load
-    expect(page).to have_selector('.issue')
+    expect(page).to have_css('.issue')
   end
 
   def request_csv
     wait_for_list_to_load
 
-    click_button 'Actions'
+    click_button 'More actions'
     click_button 'Export as CSV'
     click_on 'Export work items'
 
@@ -56,8 +56,8 @@ RSpec.describe 'Issues csv', :js, feature_category: :team_planning do
   it 'displays flash message', :aggregate_failures do
     request_csv
 
-    expect(page).to have_content 'Your CSV export request has succeeded'
-    expect(page).to have_content "emailed to #{user.notification_email_or_default}"
+    expect(page).to have_text 'Your CSV export request has succeeded'
+    expect(page).to have_text "emailed to #{user.notification_email_or_default}"
   end
 
   it 'includes a csv attachment', :sidekiq_inline do
@@ -89,7 +89,7 @@ RSpec.describe 'Issues csv', :js, feature_category: :team_planning do
   it 'ignores sorting from issue index', :sidekiq_inline do
     issue2 = create(:labeled_issue, project: project, author: user, labels: [feature_label])
 
-    click_button 'Display'
+    click_button 'Display options'
     pajamas_sort_by 'Label priority', from: 'Created date'
     send_keys :escape # close the display settings drawer so it does not overlay the CSV export buttons
     request_csv

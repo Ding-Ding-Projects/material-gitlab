@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'zlib'
 
 RSpec.describe BulkImports::Common::Extractors::JsonExtractor, feature_category: :importers do
-  subject { described_class.new(relation: 'self') }
+  subject(:extractor) { described_class.new(relation: 'self') }
 
   let_it_be(:tmpdir) { Dir.mktmpdir }
   let_it_be(:import, freeze: false) { create(:bulk_import) }
@@ -17,7 +17,7 @@ RSpec.describe BulkImports::Common::Extractors::JsonExtractor, feature_category:
   before do
     allow(FileUtils).to receive(:rm_rf).with(any_args).and_call_original
 
-    subject.instance_variable_set(:@tmpdir, tmpdir)
+    extractor.instance_variable_set(:@tmpdir, tmpdir)
   end
 
   after(:all) do
@@ -40,7 +40,7 @@ RSpec.describe BulkImports::Common::Extractors::JsonExtractor, feature_category:
     end
 
     it 'returns ExtractedData', :aggregate_failures do
-      extracted_data = subject.extract(context)
+      extracted_data = extractor.extract(context)
 
       expect(extracted_data).to be_instance_of(BulkImports::Pipeline::ExtractedData)
       expect(extracted_data.data).to contain_exactly(
@@ -53,7 +53,7 @@ RSpec.describe BulkImports::Common::Extractors::JsonExtractor, feature_category:
     it 'removes tmp dir' do
       expect(FileUtils).to receive(:rm_rf).with(tmpdir).once
 
-      subject.remove_tmpdir
+      extractor.remove_tmpdir
     end
   end
 end

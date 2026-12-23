@@ -2,8 +2,6 @@
 
 module Licenses
   class BaseService
-    include Gitlab::Allowable
-
     def initialize(license, user)
       @license = license
       @user = user

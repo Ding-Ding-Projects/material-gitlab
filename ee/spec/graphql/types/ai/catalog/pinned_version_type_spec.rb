@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['AiCatalogPinnedVersion'], feature_category: :workflow_catalog do
+RSpec.describe GitlabSchema.types['AiCatalogPinnedVersion'], feature_category: :ai_catalog_curation do
   using RSpec::Parameterized::TableSyntax
 
   specify { expect(described_class.graphql_name).to eq('AiCatalogPinnedVersion') }

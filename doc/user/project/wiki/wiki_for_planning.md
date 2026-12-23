@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use wiki with your planning workflow
 description: Use GitLab Wiki with your planning workflow. Connect documentation to epics, issues, and boards.
 ---
@@ -16,7 +16,7 @@ description: Use GitLab Wiki with your planning workflow. Connect documentation 
 GitLab Wiki works with your planning tools. It's not a separate tool.
 You can link wiki pages to epics, issues, and boards.
 With embedded views powered by GitLab Query Language (GLQL), your wiki pages can display
-live, auto-updating views of issues and work items - turning documentation into dynamic dashboards.
+live, auto-updating views of issues and work items, turning documentation into dynamic dashboards.
 Learn how to connect wiki with issues, epics, and boards to create a smooth workflow where
 documentation and planning work together.
 
@@ -47,12 +47,12 @@ Create links between wiki documentation and your planning items to build a conne
 Epics often need detailed specifications that are too long for an epic description.
 Keep the full documentation in a wiki:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Wiki**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="Wiki" >}}.
 1. Create a wiki page with your detailed requirements (for example, with slug `product-requirements`).
-1. In the top bar, select **Search or go to** and find your project's group.
-1. Select **Plan** > **Work items**.
-1. In the filter bar, select the filter **Type**, operator **is**, and value **Epic**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project's group.
+1. Select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}.
+1. In the filter bar, select the filter {{< ui text="Type" >}}, operator {{< ui text="is" >}}, and value {{< ui text="Epic" >}}.
 1. Identify your desired epic, and select its title.
 1. In the epic description, link to the wiki page:
 
@@ -154,7 +154,7 @@ Embedded views automatically update when data changes, providing real-time visib
 without leaving the wiki.
 
 > [!note]
-> Embedded views have performance considerations. Large queries may time out or be rate-limited.
+> Embedded views have performance considerations. Large queries might time out or be rate-limited.
 > If you encounter timeouts, reduce the scope of your query by adding more filters or reducing the `limit` parameter.
 
 ### Basic embedded view syntax
@@ -260,10 +260,10 @@ Create a connected documentation flow throughout your sprint:
 
 #### Pre-sprint planning
 
-1. Requirements gathering: Document detailed requirements in wiki
-1. Epic creation: Create epics that reference wiki specifications
-1. Story breakdown: Link issues to relevant wiki documentation
-1. Estimation notes: Document estimation reasoning in wiki
+1. Requirements gathering: Document detailed requirements in wiki.
+1. Epic creation: Create epics that reference wiki specifications.
+1. Story breakdown: Link issues to relevant wiki documentation.
+1. Estimation notes: Document estimation reasoning in wiki.
 
 #### During sprint
 
@@ -539,6 +539,7 @@ query: project = "team/project" and milestone = "Sprint 23" and opened = true
 | Hierarchical link (child)        | `[Link text](child-page)`                 | `[Details](details)` |
 | Root link                        | `[Link text](/page-from-root)`            | `[Home](/home)` |
 | Full URL                         | Standard Markdown                         | `[API Guide](https://gitlab.example.com/.../wikis/api-standards)` |
+{.sortable}
 
 <!-- The `page-from-root` example is added as exception in `doc/.vale/gitlab_docs/InternalLinkFormat.yml` -->
 
@@ -551,20 +552,6 @@ query: project = "team/project" and milestone = "Sprint 23" and opened = true
 | Merge request             | `!123`              | `!123`  |
 | Epic                      | `&123`              | `&123`  |
 | Milestone                 | `%"Milestone Name"` | `%"18.5"` |
-
-### Creating issues from wiki
-
-Use task lists in wiki that can be converted to issues:
-
-```markdown
-## Action items from retrospective
-
-- [ ] Improve CI pipeline performance
-- [ ] Update documentation
-- [ ] Add monitoring for API endpoints
-```
-
-Select the checkboxes and use **Create issue** to convert tasks to tracked issues.
 
 ## Tips for effective integration
 

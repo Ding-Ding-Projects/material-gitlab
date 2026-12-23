@@ -57,8 +57,20 @@ RSpec.describe Gitlab::ImportExport::Project::RelationSaver, feature_category: :
       it 'successfully serializes without errors' do
         result = relation_saver.save
 
-        expect(result).to eq(true)
+        expect(result).to be(true)
         expect(shared.errors).to be_empty
+      end
+    end
+
+    context 'when relation is issues' do
+      let(:relation) { 'issues' }
+
+      it 'loads the exported positions in one query' do
+        create_list(:issue, 3, project: project, relative_position: 100)
+
+        recorder = ActiveRecord::QueryRecorder.new { relation_saver.save } # rubocop:disable Rails/SaveBang
+
+        expect(recorder.log.grep(/FROM "work_item_positions"/).size).to eq(1)
       end
     end
 
@@ -83,7 +95,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationSaver, feature_category: :
       it 'successfully serializes without errors' do
         result = relation_saver.save
 
-        expect(result).to eq(true)
+        expect(result).to be(true)
         expect(shared.errors).to be_empty
       end
     end
@@ -94,7 +106,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationSaver, feature_category: :
       it 'returns false and register the error' do
         result = relation_saver.save
 
-        expect(result).to eq(false)
+        expect(result).to be(false)
         expect(shared.errors).to be_present
       end
     end
@@ -107,7 +119,7 @@ RSpec.describe Gitlab::ImportExport::Project::RelationSaver, feature_category: :
 
         result = relation_saver.save
 
-        expect(result).to eq(false)
+        expect(result).to be(false)
         expect(shared.errors).to include('Error!')
       end
     end

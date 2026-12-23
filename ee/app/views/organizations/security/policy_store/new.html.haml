@@ -1,6 +1,4 @@
 - page_title _('New policy')
 
-#js-policy-store{ data: { namespace_path: @organization.path,
-  organization_id: @organization.id,
-  view: 'editor',
-  list_path: security_policy_store_organization_path(@organization) } }
+#js-policy-store{ data: { mount_props: policy_store_mount_props(@organization,
+  { organizationId: @organization.id }) } }

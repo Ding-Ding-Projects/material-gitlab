@@ -11,7 +11,7 @@ import {
 } from '@gitlab/ui';
 import api from '~/api';
 import { SUPPORTED_FORMATS, getFormatter } from '~/lib/utils/unit_format';
-import { joinPaths } from '~/lib/utils/url_utility';
+import { chartsProjectGraphPath } from '~/lib/utils/path_helpers/repository';
 import { __, s__ } from '~/locale';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
@@ -63,9 +63,9 @@ export default {
             .filter(({ id }) => !this.allCoverageData.some((project) => project.id === id))
             .map((project) => ({
               ...project,
-              codeCoveragePath: joinPaths(
-                gon.relative_url_root || '',
-                `/${project.fullPath}/-/graphs/${project.repository.rootRef}/charts`,
+              codeCoveragePath: chartsProjectGraphPath(
+                project.fullPath,
+                project.repository.rootRef,
               ),
             })),
         ];

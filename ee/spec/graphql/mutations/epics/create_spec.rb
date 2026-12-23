@@ -15,10 +15,10 @@ RSpec.describe Mutations::Epics::Create, feature_category: :team_planning do
       stub_licensed_features(epics: true)
     end
 
-    subject { mutation.resolve(group_path: group.full_path, title: 'new epic title') }
+    subject(:mutation_result) { mutation.resolve(group_path: group.full_path, title: 'new epic title') }
 
     it 'raises a not accessible error' do
-      expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+      expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
     end
 
     context 'when the user can create epics' do
@@ -27,8 +27,8 @@ RSpec.describe Mutations::Epics::Create, feature_category: :team_planning do
       end
 
       it 'creates a new epic' do
-        expect(subject[:epic][:title]).to eq('new epic title')
-        expect(subject[:errors]).to be_empty
+        expect(mutation_result[:epic][:title]).to eq('new epic title')
+        expect(mutation_result[:errors]).to be_empty
       end
 
       context 'with rate limiter', :freeze_time, :clean_gitlab_redis_rate_limiting do

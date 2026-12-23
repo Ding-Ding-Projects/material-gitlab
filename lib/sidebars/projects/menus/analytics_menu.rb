@@ -62,7 +62,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::AnalyzeMenu,
             active_routes: { path: 'pipelines#charts' },
             item_id: :ci_cd_analytics,
-            description: _('Analyze CI/CD pipeline metrics and performance'),
+            description: _('Analyze CI/CD pipeline performance'),
             library_icon: 'cicd-analytics'
           )
         end
@@ -79,7 +79,7 @@ module Sidebars
             container_html_options: { class: 'shortcuts-repository-charts' },
             active_routes: { path: 'graphs#charts' },
             item_id: :repository_analytics,
-            description: _('Analyze repository coverage, statistics, and metrics'),
+            description: _('Analyze repository coverage and statistics'),
             library_icon: 'repository-analytics'
           )
         end

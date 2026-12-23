@@ -3,13 +3,11 @@
 module Enums
   module MergeRequests
     module ComplianceViolation
-      # Reasons are defined by GitLab in our public documentation.
-      # https://docs.gitlab.com/ee/user/compliance/compliance_dashboard/#separation-of-duties
       def self.reasons
         {
-          ::Gitlab::ComplianceManagement::Violations::ApprovedByMergeRequestAuthor::REASON => 0,
-          ::Gitlab::ComplianceManagement::Violations::ApprovedByCommitter::REASON => 1,
-          ::Gitlab::ComplianceManagement::Violations::ApprovedByInsufficientUsers::REASON => 2
+          approved_by_merge_request_author: 0,
+          approved_by_committer: 1,
+          approved_by_insufficient_users: 2
         }.freeze
       end
 

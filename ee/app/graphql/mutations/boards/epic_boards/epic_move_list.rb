@@ -5,8 +5,13 @@ module Mutations
     module EpicBoards
       class EpicMoveList < ::Mutations::BaseMutation
         graphql_name 'EpicMoveList'
+        feature_category :planning_views
+
+        RATE_LIMIT_KEY = :epic_move_list
 
         authorize :admin_epic_board
+        authorize_granular_token permissions: :update_epic, boundary_argument: :epic_id,
+          boundary: :group, boundary_type: :group
 
         argument :board_id, ::Types::GlobalIDType[::Boards::EpicBoard],
           required: true,
@@ -35,7 +40,7 @@ module Mutations
         argument :position_in_list, GraphQL::Types::Int,
           required: false,
           description: "Position of epics within the board list. Positions start at 0. " \
-                       "Use #{::Boards::Epics::MoveService::LIST_END_POSITION} to move to the end of the list."
+            "Use #{::Boards::Epics::MoveService::LIST_END_POSITION} to move to the end of the list."
 
         field :epic,
           Types::EpicType,
@@ -68,6 +73,8 @@ module Mutations
         end
 
         def resolve(**args)
+          check_rate_limit!
+
           board = authorized_find!(id: args[:board_id])
           epic = authorized_find!(id: args[:epic_id])
 
@@ -80,6 +87,14 @@ module Mutations
         end
 
         private
+
+        def check_rate_limit!
+          return unless ::Gitlab::ApplicationRateLimiter.throttled?(RATE_LIMIT_KEY, scope: { user: current_user })
+
+          raise ::RateLimitedService::RateLimitedError.new(
+            key: RATE_LIMIT_KEY, rate_limiter: ::Gitlab::ApplicationRateLimiter
+          ), ::Gitlab::ApplicationRateLimiter.throttled_error_message
+        end
 
         def move_epic(board, epic, move_params)
           service = ::Boards::Epics::MoveService.new(board.resource_parent, current_user, move_params)

@@ -100,11 +100,10 @@ export default {
       DEPLOYMENT_QUERY_POLLING_INTERVAL,
     );
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.pollingVisibilityCleanup?.();
   },
   i18n: {
-    header: s__('Deployment|Deployment #%{iid}'),
     errorMessage: s__(
       'Deployment|There was an issue fetching the deployment, please try again later.',
     ),
@@ -116,7 +115,7 @@ export default {
     <div class="gl-flex gl-justify-between">
       <div class="gl-grow @lg/panel:gl-pr-5">
         <h1 class="page-title gl-text-size-h-display">
-          <gl-sprintf :message="$options.i18n.header">
+          <gl-sprintf :message="s__('Deployment|Deployment #%{iid}')">
             <template #iid>{{ deploymentIid }}</template>
           </gl-sprintf>
         </h1>

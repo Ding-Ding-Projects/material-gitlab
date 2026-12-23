@@ -17,7 +17,7 @@ RSpec.describe 'Subscription flow for self managed purchase', :js, :saas_registr
 
       expect(page).to have_current_path(users_sign_up_customers_portal_redirect_path)
       expect(page).to have_content(s_('SubscriptionRegistration|Complete your purchase'))
-      expect(page).not_to have_content('Welcome to GitLab, Registering!')
+      expect(page).to have_no_content('Welcome to GitLab, Registering!')
 
       click_link s_('SubscriptionRegistration|Continue to Customers Portal')
 

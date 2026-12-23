@@ -3,7 +3,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ExceedingActionsBanner from 'ee/security_orchestration/components/policies/banners/exceeding_actions_banner.vue';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 
-describe('BreakingChangesBanner', () => {
+describe('ExceedingActionsBanner', () => {
   let wrapper;
 
   const createComponent = () => {

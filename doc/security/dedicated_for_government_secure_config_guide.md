@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: US Public Sector Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>.
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>.
 title: GitLab Dedicated for Government secure configuration guide
 ---
 
@@ -13,7 +13,7 @@ title: GitLab Dedicated for Government secure configuration guide
 {{< /details >}}
 
 FedRAMP requires Cloud Service Providers to create, maintain, and publish a
-[secure configuration guide](https://www.fedramp.gov/docs/rev5/balance/secure-configuration-guide/).
+[secure configuration guide](https://www.fedramp.gov/2026/reference/secure-configuration-guide/).
 The mandate includes both required and recommended criteria. Use this page to harden your
 Dedicated for Government instance and align with the latest FedRAMP guidance.
 
@@ -41,7 +41,7 @@ of the secure configuration guide in detail.
 
 [GitLab Dedicated for Government](../subscriptions/gitlab_dedicated_for_government/_index.md)
 is a single-tenant SaaS solution purpose-built for government agencies. It holds a
-[FedRAMP Moderate Authority to Operate (ATO)](https://marketplace.fedramp.gov/products/FR2411959145),
+[FedRAMP Moderate Authority to Operate (ATO)](https://marketplace.fedramp.gov/products/FR2411959145/),
 runs on AWS GovCloud, and provides full infrastructure-level isolation. Each customer
 environment lives in a dedicated AWS account, separated from other tenants.
 

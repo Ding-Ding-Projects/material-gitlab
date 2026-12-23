@@ -52,7 +52,36 @@ RSpec.describe WorkItems::DataSync::Widgets::Status, feature_category: :team_pla
         stub_licensed_features(work_item_status: false)
       end
 
-      it_behaves_like "does not create current status record"
+      it_behaves_like "creates current status record and assigns correct status" do
+        let(:target_status) { status }
+      end
+
+      context "when rows are not written without a license" do
+        before do
+          stub_feature_flags(work_item_status_rows_without_license: false)
+        end
+
+        it_behaves_like "does not create current status record"
+      end
+
+      context "when the target is a ticket" do
+        let_it_be_with_refind(:work_item) { create(:work_item, :ticket, project: project) }
+        let_it_be_with_refind(:target_work_item) { create(:work_item, :ticket, project: target_project) }
+
+        it_behaves_like "does not create current status record"
+
+        context "when the target namespace has custom lifecycles" do
+          let!(:target_lifecycle) { create(:work_item_custom_lifecycle, :for_issues, namespace: target_group) }
+
+          it "persists the type-lifecycle connection and saves the status", :aggregate_failures do
+            expect { callback.after_save }
+              .to change { ::WorkItems::TypeCustomLifecycle.with_namespace_id(target_group.id).count }.by(1)
+
+            expect(target_work_item.current_status).to be_persisted
+            expect(target_lifecycle.statuses).to include(target_work_item.current_status.status)
+          end
+        end
+      end
     end
 
     context "when target_work_item does not have a status widget" do
@@ -118,6 +147,53 @@ RSpec.describe WorkItems::DataSync::Widgets::Status, feature_category: :team_pla
         it_behaves_like "creates current status record and assigns correct status"
 
         it_behaves_like "does not call the StatusMatcherService"
+      end
+
+      context "when the target is a masked epic in a custom-lifecycle namespace" do
+        # refind so widget definitions memoized at creation don't leak into the flag-off example
+        let_it_be_with_refind(:work_item) { create(:work_item, :epic, namespace: group) }
+        let_it_be_with_refind(:target_work_item) { create(:work_item, :epic, namespace: target_group) }
+        let!(:target_lifecycle) { create(:work_item_custom_lifecycle, :for_issues, namespace: target_group) }
+
+        before do
+          stub_licensed_features(work_item_status: true, epics: true)
+        end
+
+        it "persists the type-lifecycle connection and saves the status", :aggregate_failures do
+          expect { callback.after_save }
+            .to change { ::WorkItems::TypeCustomLifecycle.with_namespace_id(target_group.id).count }.by(1)
+
+          expect(target_work_item.current_status).to be_persisted
+          expect(target_lifecycle.statuses).to include(target_work_item.current_status.status)
+        end
+
+        context "when only the target root has epic statuses enabled" do
+          before do
+            stub_feature_flags(work_item_status_for_epics: target_group)
+          end
+
+          it "saves the target lifecycle's default open status" do
+            expect(work_item.current_status_with_fallback).to be_nil
+
+            callback.after_save
+
+            current_status = target_work_item.reload.current_status
+            expect(current_status.status).to eq(target_lifecycle.default_open_status)
+          end
+        end
+
+        context "when the epic status flag is disabled" do
+          before do
+            stub_feature_flags(work_item_status_for_epics: false)
+          end
+
+          it_behaves_like "does not create current status record"
+
+          it "does not persist a type-lifecycle connection" do
+            expect { callback.after_save }
+              .not_to change { ::WorkItems::TypeCustomLifecycle.with_namespace_id(target_group.id).count }
+          end
+        end
       end
 
       context "when work_item and target_work_item have different states" do

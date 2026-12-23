@@ -49,9 +49,11 @@ RSpec.describe API::Repositories, feature_category: :source_code_management do
     end
 
     describe 'projects download throttling' do
-      before do
+      before_all do
         project.add_developer(user)
+      end
 
+      before do
         allow_next_instance_of(::Users::Abuse::ProjectsDownloadBanCheckService, project, user) do |service|
           allow(service).to receive(:execute).and_return(service_response)
         end
@@ -78,8 +80,11 @@ RSpec.describe API::Repositories, feature_category: :source_code_management do
     end
 
     describe 'download ban runs before the archive cache/conditional-request logic' do
-      before do
+      before_all do
         project.add_developer(user)
+      end
+
+      before do
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
       end
 
@@ -114,9 +119,12 @@ RSpec.describe API::Repositories, feature_category: :source_code_management do
     end
 
     describe 'download audit fires only for a real transfer' do
+      before_all do
+        project.add_developer(user)
+      end
+
       before do
         stub_licensed_features(admin_audit_log: true)
-        project.add_developer(user)
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
       end
 
@@ -141,8 +149,11 @@ RSpec.describe API::Repositories, feature_category: :source_code_management do
   describe "HEAD /projects/:id/repository/archive" do
     let(:route) { "/projects/#{project.id}/repository/archive" }
 
-    before do
+    before_all do
       project.add_developer(user)
+    end
+
+    before do
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
     end
 

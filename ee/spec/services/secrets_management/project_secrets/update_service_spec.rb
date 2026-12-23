@@ -471,6 +471,87 @@ RSpec.describe SecretsManagement::ProjectSecrets::UpdateService, :gitlab_secrets
         expect(shared_policy.paths).to include(project.secrets_manager.ci_full_path(second_secret_name))
       end
     end
+
+    context 'when the user only has read permission' do
+      let_it_be(:reporter) { create(:user, reporter_of: project) }
+
+      let(:service) { described_class.new(project, reporter) }
+      let(:ci_client) { secrets_manager_client.with_namespace(full_namespace_path) }
+      let(:secret_path) { secrets_manager.ci_full_path(name) }
+
+      before do
+        update_project_secrets_permission(
+          user: user, project: project, actions: %w[read], principal: { id: reporter.id, type: 'User' }
+        )
+      end
+
+      shared_examples 'a denied update that keeps CI access unchanged' do
+        it 'does not move the secret to another CI policy' do
+          expect { result }.to raise_error(
+            SecretsManagement::SecretsManagerClient::ApiError,
+            "1 error occurred:\n\t* permission denied\n\n"
+          )
+
+          original_policy_name = secrets_manager.ci_policy_name(original_environment, original_branch)
+          expect(ci_client.get_policy(original_policy_name).paths).to include(secret_path)
+          expect(ci_client.get_policy(target_policy_name).paths).not_to include(secret_path)
+        end
+      end
+
+      context 'when changing the environment' do
+        let(:environment) { new_environment }
+        let(:target_policy_name) { secrets_manager.ci_policy_name(new_environment, original_branch) }
+
+        it_behaves_like 'a denied update that keeps CI access unchanged'
+      end
+
+      context 'when changing the branch' do
+        let(:branch) { new_branch }
+        let(:target_policy_name) { secrets_manager.ci_policy_name(original_environment, new_branch) }
+
+        it_behaves_like 'a denied update that keeps CI access unchanged'
+      end
+    end
+
+    context 'when the user can update secrets but not read their metadata' do
+      let_it_be(:reporter) { create(:user, reporter_of: project) }
+
+      let(:service) { described_class.new(project, reporter) }
+      let(:actions) { %w[write read_value] }
+      let(:value) { new_value }
+
+      before do
+        update_project_secrets_permission(
+          user: user, project: project, actions: actions, principal: { id: reporter.id, type: 'User' }
+        )
+      end
+
+      it 'updates the secret' do
+        expect(result).to be_success
+        expect_kv_secret_to_have_value(
+          full_namespace_path, secrets_manager.ci_secrets_mount_path, secrets_manager.ci_data_path(name), new_value
+        )
+      end
+
+      context 'when the grant has no update' do
+        let(:actions) { %w[create read_value] }
+
+        it 'raises the permission error' do
+          expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+        end
+      end
+
+      context 'when the grant is update without create' do
+        let(:actions) { %w[update read_value] }
+
+        it 'updates the existing secret' do
+          expect(result).to be_success
+          expect_kv_secret_to_have_value(
+            full_namespace_path, secrets_manager.ci_secrets_mount_path, secrets_manager.ci_data_path(name), new_value
+          )
+        end
+      end
+    end
   end
 end
 # rubocop:enable RSpec/MultipleMemoizedHelpers

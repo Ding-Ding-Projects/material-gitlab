@@ -6,14 +6,14 @@ RSpec.describe MergeRequests::Refresh::ApprovalService, feature_category: :code_
   include ProjectForksHelper
   include UserHelpers
 
-  let(:group) { create(:group) }
+  let_it_be(:group) { create(:group) }
+  let_it_be(:fork_user) { create(:user) }
+
   let(:project) do
     create(:project, :repository, namespace: group, approvals_before_merge: 1, reset_approvals_on_push: true)
   end
 
   let(:forked_project) { fork_project(project, fork_user, repository: true) }
-
-  let(:fork_user) { create(:user) }
 
   let(:source_branch) { 'between-create-delete-modify-move' }
 
@@ -174,6 +174,38 @@ RSpec.describe MergeRequests::Refresh::ApprovalService, feature_category: :code_
           expect(Security::ScanResultPolicies::SyncAnyMergeRequestApprovalRulesWorker).not_to receive(:perform_async)
 
           execute
+        end
+      end
+
+      context 'when pushing to a fork source branch' do
+        let(:service) { described_class.new(project: forked_project, current_user: fork_user) }
+        let(:current_user) { fork_user }
+        # Overrides the outer `fork_user`: `forked_project` is evaluated by a `let!`
+        # before any hook here could run, so the membership has to be granted inline.
+        let(:fork_user) { create(:user).tap { |user| group.add_maintainer(user) } }
+
+        before do
+          forked_merge_request
+        end
+
+        it 'enqueues SyncAnyMergeRequestApprovalRulesWorker based on the target project policies' do
+          expect(Security::ScanResultPolicies::SyncAnyMergeRequestApprovalRulesWorker).to(
+            receive(:perform_async).with(forked_merge_request.id)
+          )
+
+          execute
+        end
+
+        context 'when only the fork has a policy targeting commits' do
+          let!(:scan_result_policy_read) do
+            create(:scan_result_policy_read, :targeting_commits, project: forked_project)
+          end
+
+          it 'does not enqueue SyncAnyMergeRequestApprovalRulesWorker' do
+            expect(Security::ScanResultPolicies::SyncAnyMergeRequestApprovalRulesWorker).not_to receive(:perform_async)
+
+            execute
+          end
         end
       end
     end
@@ -339,30 +371,54 @@ RSpec.describe MergeRequests::Refresh::ApprovalService, feature_category: :code_
       end
     end
 
-    describe '#merge_requests_for' do
-      it 'does not introduce N+1 queries when processing additional merge requests' do
+    describe '#recheck_automatic_security_policy_bypasses' do
+      let(:current_user) { create(:user) }
+
+      it 'schedules push rechecks for the merge requests of the pushed branch and the ones targeting it' do
         merge_request
+        another_merge_request
+        target_branch_merge_request = create(:merge_request,
+          source_project: project, source_branch: 'feature', target_branch: source_branch)
+        create(:merge_request, :unique_branches, source_project: project, target_project: project)
+
+        expect(Security::ScanResultPolicies::AutomaticMergeRequestBypass).to receive(:schedule_push_rechecks).with(
+          project,
+          contain_exactly(merge_request, another_merge_request),
+          contain_exactly(target_branch_merge_request),
+          actor: current_user
+        )
+
+        execute
+      end
+    end
+
+    describe '#merge_requests_for' do
+      # @note The first sync creates the row, so every later sync only locks and updates it.
+      def with_code_owner_rule_sync(merge_request)
+        create(:merge_requests_code_owner_rule_sync, merge_request: merge_request)
+      end
+
+      it 'does not introduce N+1 queries when processing additional merge requests' do
+        with_code_owner_rule_sync(merge_request)
 
         control = ActiveRecord::QueryRecorder.new do
           described_class.new(project: project, current_user: current_user)
             .execute(oldrev, newrev, "refs/heads/#{source_branch}")
         end
 
-        another_merge_request
-        create(:merge_request,
+        with_code_owner_rule_sync(another_merge_request)
+        with_code_owner_rule_sync(create(:merge_request,
           source_project: project,
           source_branch: source_branch,
           target_branch: 'markdown',
-          target_project: project)
+          target_project: project))
 
-        # Each additional MR adds a fixed number of expected per-MR queries:
-        # - merge_request_diff_files SELECT (modified_paths)
-        # - approval_merge_request_rules DELETE (delete_outdated_code_owner_rules)
-        # - approval_merge_request_rules EXISTS check (sync_preexisting_states)
+        # Each extra MR (two here) adds 7 queries: diff-files SELECT, outdated-rule DELETE, rule EXISTS
+        # check, and the code owner rule sync SELECT FOR UPDATE, UPDATE, SAVEPOINT and RELEASE (2 x 7 = 14).
         expect do
           described_class.new(project: project, current_user: current_user)
             .execute(oldrev, newrev, "refs/heads/#{source_branch}")
-        end.not_to exceed_query_limit(control).with_threshold(6)
+        end.not_to exceed_query_limit(control).with_threshold(14)
       end
 
       it 'preloads associations on loaded merge requests' do
@@ -396,43 +452,48 @@ RSpec.describe MergeRequests::Refresh::ApprovalService, feature_category: :code_
         end
 
         it 'does not introduce N+1 queries for code owner syncing with additional merge requests' do
-          merge_request
+          with_code_owner_rule_sync(merge_request)
 
           control = ActiveRecord::QueryRecorder.new do
             described_class.new(project: project, current_user: current_user)
               .execute(oldrev, newrev, "refs/heads/#{source_branch}")
           end
 
-          another_merge_request
-          create(:merge_request,
+          with_code_owner_rule_sync(another_merge_request)
+          with_code_owner_rule_sync(create(:merge_request,
             source_project: project,
             source_branch: source_branch,
             target_branch: 'markdown',
-            target_project: project)
+            target_project: project))
 
+          # Same per-MR queries as above, including the code owner rule sync row lock and update
           expect do
             described_class.new(project: project, current_user: current_user)
               .execute(oldrev, newrev, "refs/heads/#{source_branch}")
-          end.not_to exceed_query_limit(control).with_threshold(6)
+          end.not_to exceed_query_limit(control).with_threshold(14)
         end
       end
     end
 
     describe '#update_approvers_for_source_branch_merge_requests' do
-      let(:owner) { create(:user, username: 'default-codeowner') }
+      let_it_be(:owner) { create(:user, username: 'default-codeowner') }
+      let_it_be(:file) do
+        File.read(Rails.root.join("ee/spec/fixtures/codeowners_example"))
+      end
+
       let(:current_user) { merge_request.author }
       let(:service) { described_class.new(project: project, current_user: current_user) }
       let(:enable_code_owner) { true }
       let(:enable_report_approver_rules) { true }
-      let_it_be(:file) do
-        File.read(Rails.root.join("ee/spec/fixtures/codeowners_example"))
+
+      before_all do
+        group.add_maintainer(fork_user)
       end
 
       before do
         stub_licensed_features(code_owners: enable_code_owner)
         stub_licensed_features(report_approver_rules: enable_report_approver_rules)
 
-        group.add_maintainer(fork_user)
         project.add_maintainer(owner)
 
         project.repository.create_file(owner, 'CODEOWNERS', file, branch_name: 'test', message: 'codeowners')
@@ -522,8 +583,7 @@ RSpec.describe MergeRequests::Refresh::ApprovalService, feature_category: :code_
 
     describe '#reset_approvals_for_merge_requests' do
       let_it_be(:user) { create(:user) }
-
-      let(:approver) { create(:user) }
+      let_it_be(:approver) { create(:user) }
       let(:newrev) { commits.first.id }
       let(:oldrev) { commits.last.id }
       let(:commits) { merge_request.commits }
@@ -546,9 +606,11 @@ RSpec.describe MergeRequests::Refresh::ApprovalService, feature_category: :code_
           merge_user: user)
       end
 
-      before do
+      before_all do
         group.add_owner(user)
+      end
 
+      before do
         merge_request.approvals.create!(user_id: user.id)
         forked_merge_request.approvals.create!(user_id: user.id)
 
@@ -610,59 +672,32 @@ RSpec.describe MergeRequests::Refresh::ApprovalService, feature_category: :code_
         end
 
         context "in the time it takes to reset approvals" do
-          context 'when use_oldrev_for_approval_reset is enabled' do
-            before do
-              stub_feature_flags(use_oldrev_for_approval_reset: project)
-              allow(MergeRequestResetApprovalsWorker).to receive(:perform_in).and_return(nil)
+          before do
+            allow(MergeRequestResetApprovalsWorker).to receive(:perform_in).and_return(nil)
 
-              service.execute(oldrev, newrev, 'refs/heads/master')
-            end
-
-            it "prevents merging" do
-              expect(merge_request.approval_state.temporarily_unapproved?).to be_truthy
-            end
-
-            it "flags with the short reset TTL, not the long create-flow TTL" do
-              ttl = Gitlab::Redis::SharedState.with { |r| r.ttl("mr_#{merge_request.id}_cannot_merge") }
-
-              expect(ttl).to be_within(2).of(ApprovalState::TEMPORARILY_UNAPPROVED_TTL_ON_RESET.to_i)
-              expect(ttl).to be < ApprovalState::TEMPORARILY_UNAPPROVED_TTL.to_i
-            end
-
-            it "removes the unmergeable flag after the allotted time" do
-              merge_request.approval_state.expire_unapproved_key!
-
-              expect(merge_request.approval_state.temporarily_unapproved?).to be_falsey
-            end
-
-            it 'passes oldrev to the worker' do
-              expect(MergeRequestResetApprovalsWorker).to have_received(:perform_in)
-                .with(10.seconds, project.id, anything, anything, newrev, oldrev)
-            end
+            service.execute(oldrev, newrev, 'refs/heads/master')
           end
 
-          context 'when use_oldrev_for_approval_reset is disabled' do
-            before do
-              stub_feature_flags(use_oldrev_for_approval_reset: false)
-              allow(MergeRequestResetApprovalsWorker).to receive(:perform_in).and_return(nil)
+          it "prevents merging" do
+            expect(merge_request.approval_state.temporarily_unapproved?).to be_truthy
+          end
 
-              service.execute(oldrev, newrev, 'refs/heads/master')
-            end
+          it "flags with the short reset TTL, not the long create-flow TTL" do
+            ttl = Gitlab::Redis::SharedState.with { |r| r.ttl("mr_#{merge_request.id}_cannot_merge") }
 
-            it "prevents merging" do
-              expect(merge_request.approval_state.temporarily_unapproved?).to be_truthy
-            end
+            expect(ttl).to be_within(2).of(ApprovalState::TEMPORARILY_UNAPPROVED_TTL_ON_RESET.to_i)
+            expect(ttl).to be < ApprovalState::TEMPORARILY_UNAPPROVED_TTL.to_i
+          end
 
-            it "removes the unmergeable flag after the allotted time" do
-              merge_request.approval_state.expire_unapproved_key!
+          it "removes the unmergeable flag after the allotted time" do
+            merge_request.approval_state.expire_unapproved_key!
 
-              expect(merge_request.approval_state.temporarily_unapproved?).to be_falsey
-            end
+            expect(merge_request.approval_state.temporarily_unapproved?).to be_falsey
+          end
 
-            it 'does not pass oldrev to the worker' do
-              expect(MergeRequestResetApprovalsWorker).to have_received(:perform_in)
-                .with(10.seconds, project.id, anything, anything, newrev)
-            end
+          it 'passes oldrev to the worker' do
+            expect(MergeRequestResetApprovalsWorker).to have_received(:perform_in)
+              .with(10.seconds, project.id, anything, anything, newrev, oldrev)
           end
         end
 
@@ -675,6 +710,29 @@ RSpec.describe MergeRequests::Refresh::ApprovalService, feature_category: :code_
 
           it "does not add an umergeable flag" do
             expect(merge_request.approval_state.temporarily_unapproved?).to be_falsey
+          end
+        end
+
+        context 'with an open merge request without approvals' do
+          let!(:unapproved_merge_request) do
+            create(:merge_request,
+              source_project: project,
+              source_branch: 'master',
+              target_branch: 'test',
+              target_project: project,
+              merge_when_pipeline_succeeds: true,
+              merge_user: user)
+          end
+
+          before do
+            allow(MergeRequestResetApprovalsWorker).to receive(:perform_in).and_return(nil)
+          end
+
+          it 'flags only the merge requests that the reset worker processes' do
+            service.execute(oldrev, newrev, 'refs/heads/master')
+
+            expect(merge_request.approval_state.temporarily_unapproved?).to be_truthy
+            expect(unapproved_merge_request.approval_state.temporarily_unapproved?).to be_falsey
           end
         end
       end

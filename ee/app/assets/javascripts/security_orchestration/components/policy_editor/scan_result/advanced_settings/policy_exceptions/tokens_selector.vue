@@ -8,14 +8,6 @@ import { renderMultiSelectText } from 'ee/security_orchestration/components/poli
 
 export default {
   RECENTLY_USED_TOKENS_MAX: 3,
-  i18n: {
-    title: s__('ScanResultPolicy|Select token exceptions'),
-    description: s__(
-      'ScanResultPolicy|Apply this approval rule to any branch or a specific protected branch.',
-    ),
-    tokensHeader: s__('ScanResultPolicy|Access tokens'),
-    accessTokenTypeName: s__('ScanResultPolicy|access token'),
-  },
   name: 'TokensSelector',
   components: {
     GlFormGroup,
@@ -25,6 +17,21 @@ export default {
   },
   inject: ['availableAccessTokens'],
   props: {
+    // Overridable so the dependency firewall can use the wording from its own design
+    // without a second copy of this selector.
+    label: {
+      type: String,
+      required: false,
+      default: () => s__('ScanResultPolicy|Select token exceptions'),
+    },
+    description: {
+      type: String,
+      required: false,
+      default: () =>
+        s__(
+          'ScanResultPolicy|Apply this approval rule to any branch or a specific protected branch.',
+        ),
+    },
     selectedTokens: {
       type: Array,
       required: false,
@@ -53,7 +60,7 @@ export default {
       return renderMultiSelectText({
         selected: this.selectedTokensIds.map(String),
         items: this.accessTokensItems,
-        itemTypeName: this.$options.i18n.accessTokenTypeName,
+        itemTypeName: s__('ScanResultPolicy|access token'),
         useAllSelected: false,
       });
     },
@@ -83,7 +90,7 @@ export default {
   created() {
     this.debouncedSearch = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
@@ -104,8 +111,8 @@ export default {
       id="tokens-list"
       :optional="false"
       label-for="tokens-list"
-      :label="$options.i18n.title"
-      :description="$options.i18n.description"
+      :label="label"
+      :description="description"
     >
       <gl-collapsible-listbox
         block
@@ -113,7 +120,7 @@ export default {
         class="gl-w-full"
         searchable
         :selected="selectedTokensIds"
-        :header-text="$options.i18n.tokensHeader"
+        :header-text="s__('ScanResultPolicy|Access tokens')"
         :items="filteredItems"
         :toggle-text="toggleText"
         @search="debouncedSearch"

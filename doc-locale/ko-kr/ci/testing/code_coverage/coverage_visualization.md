@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Cobertura 또는 JaCoCo 보고서를 사용하여 머지 리퀘스트 diff에서 줄별 테스트 커버리지 주석을 표시합니다.
 title: 커버리지 시각화
 ---

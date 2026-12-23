@@ -1,7 +1,7 @@
 ---
-stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Factory
+group: Agentic Security Flows
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Secret false positive detection
 description: Automatic detection and filtering of false positives in secret detection findings.
 ---
@@ -16,15 +16,14 @@ description: Automatic detection and filtering of false positives in secret dete
 
 {{< history >}}
 
-- Introduced in [epic 17885](https://gitlab.com/groups/gitlab-org/-/work_items/20152) in GitLab 18.10 as a [beta](../../../policy/development_stages_support.md#beta) feature with a [feature flag](../../../administration/feature_flags/_index.md) named `duo_secret_detection_false_positive`. [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227074).
+- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/17885) in GitLab 18.10 as a [beta](../../../policy/development_stages_support.md#beta) feature with a [feature flag](../../../administration/feature_flags/_index.md) named `duo_secret_detection_false_positive`. [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227074).
 - [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/21233) in GitLab 19.1.
+- Support in the triage and remediation profile [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254011) in GitLab 19.4 [with a feature flag](../../../administration/feature_flags/_index.md) named `triage_and_remediation_profile`. Enabled by default.
+- Feature flag `duo_secret_detection_false_positive` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/593648) in GitLab 19.7.
 
 {{< /history >}}
 
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
-
-Secret false positive detection is an opt-in feature. When you enable it, GitLab Duo analyzes each detected secret to determine the likelihood that it's a false positive. Detection is available for all secret types detected by [GitLab secret detection](../secret_detection/_index.md).
+Secret false positive detection is an opt-in feature. When you enable it, GitLab Duo analyzes detected secrets to determine the likelihood that they're false positives. Detection is available for all secret types detected by [GitLab Secret Detection](../secret_detection/_index.md).
 
 > [!important]
 > When this feature is enabled, information about the vulnerability, including the code context surrounding the detected secret, is sent to large language models (LLMs) for analysis. The behavior described in the [secret detection and redaction](../../gitlab_duo/data_usage.md#secret-detection-and-redaction) documentation does not apply to this feature. Review your organization's data policies before enabling this feature.
@@ -35,19 +34,47 @@ The GitLab Duo assessment includes information about each false positive finding
 - Explanation: Reasons why the finding may or may not be a true positive, based on code context and secret characteristics.
 - Visual indicator: A badge in the vulnerability report that shows the false positive assessment.
 
-Once enabled, false positive detection runs automatically after each security scan without manual intervention.
+Once enabled, false positive detection runs automatically on new vulnerabilities without manual intervention.
 
 Results are based on AI analysis and should be reviewed by security professionals. The feature requires GitLab Duo with an active subscription.
+
+Security configuration profiles also support this flow. To turn on and configure the flow
+across multiple projects and groups at once, use the
+[automated triage and remediation profile](../configuration/security_configuration_profiles.md#automated-triage-and-remediation-profile).
 
 ## Automatic detection
 
 False positive detection runs automatically in the following scenarios:
 
 - A secret detection scan completes successfully on the default branch.
-- The scan detects secrets.
+- The scan detects new vulnerabilities. Existing vulnerabilities are not analyzed again automatically.
 - GitLab Duo features are enabled for the project.
+- The vulnerability meets the severity threshold. Without a triage and remediation profile, only vulnerabilities with high or critical severity are analyzed. With a profile, the profile sets the severity threshold, run mode, and other criteria.
 
 The analysis runs in the background and results appear in the vulnerability report after processing is complete.
+
+### Tracked branches and tags
+
+{{< history >}}
+
+- Support for tracked branches [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267156) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `secrets_fp_detection_non_default_branches`. Disabled by default.
+- Support for tracked tags [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267164) in GitLab 19.6.
+- [Enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/637817) in GitLab 19.7.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280185) in GitLab 19.8. Feature flag `secrets_fp_detection_non_default_branches` removed.
+
+{{< /history >}}
+
+False positive detection also runs automatically for secret detection vulnerabilities that are new on another
+[tracked branch or tag](../vulnerability_report/_index.md#tracking-vulnerabilities-across-contexts).
+The same severity rules apply as on the default branch.
+This automatic run works when you turn on false positive detection in the project settings.
+It also works with the
+[automated triage and remediation profile](../configuration/security_configuration_profiles.md#automated-triage-and-remediation-profile),
+when the profile is set to run automatically.
+
+The secret detection CI/CD template doesn't run jobs in tag pipelines.
+To detect false positives on a tracked tag, [override the analyzer jobs](../secret_detection/pipeline/configure.md#override-the-analyzer-jobs)
+to run in tag pipelines.
 
 ## Manual trigger
 
@@ -55,10 +82,15 @@ You can manually run false positive detection for existing vulnerabilities:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Secure** > **Vulnerability report**.
+1. Optional. To find a vulnerability in another tracked branch or tag, [filter by tracked ref](../vulnerability_report/_index.md#tracked-ref-filter).
 1. Select the vulnerability you want to analyze.
 1. In the upper-right corner, select **AI actions**, then select **Check for false positive**.
 
 The GitLab Duo analysis runs and displays the results on the vulnerability details page.
+
+> [!note]
+> You can't trigger this flow by mentioning, assigning, or requesting a review from its service account.
+> The flow runs automatically after security scans complete.
 
 ## Configuration
 
@@ -67,7 +99,10 @@ To use false positive detection, you must have the following requirements:
 - A GitLab Duo add-on subscription (GitLab Duo Core, Pro, or Enterprise).
 - [GitLab Duo enabled](../../gitlab_duo/turn_on_off.md) in your project or group.
 - [A default GitLab Duo namespace set](../../profile/preferences.md#set-a-default-gitlab-duo-namespace) in your user preferences.
+- For automatic runs, [GitLab Duo experiment and beta features turned on](../../gitlab_duo/turn_on_off.md#turn-on-beta-and-experimental-features).
 - GitLab 18.10 or later.
+- The [prerequisites for the GitLab Duo Agent Platform](../../duo_agent_platform/_index.md#prerequisites) met.
+- [Your own runners configured](../../duo_agent_platform/flows/execution/_index.md#configure-runners-to-execute-flows) or [GitLab-hosted runners](../../../ci/runners/hosted_runners/_index.md) turned on for your project.
 
 ### Enable false positive detection
 
@@ -78,34 +113,39 @@ False positive detection is turned off by default and must be explicitly enabled
 You can allow all projects in a group to use the foundational flow. Individual projects must still enable the feature in their project settings.
 To allow false positive detection for all projects in a group:
 
-1. In the left sidebar, select **Search or go to** and find your group.
-1. Select **Settings** > **GitLab Duo**.
-1. Under **Allow foundational flows**, select the **Secret Detection False Positive Detection** checkbox.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your top-level group.
+1. Go to the group's GitLab Duo settings:
+   - On GitLab.com, select {{< ui text="Settings" >}} > {{< ui text="GitLab Duo" >}},
+     then select {{< ui text="AiPowered|Change configuration" >}}.
+   - On GitLab Self-Managed and GitLab Dedicated, select {{< ui text="Settings" >}} > {{< ui text="General" >}},
+     then expand {{< ui text="GitLab Duo features" >}}.
+1. Under {{< ui text="DuoAgentPlatform|Flow execution" >}}, in the {{< ui text="DuoAgentPlatform|Foundational flows" >}} list, select the
+   {{< ui text="FoundationalFlow|Secret Detection False Positive Detection" >}} checkbox.
 1. Select **Save changes**.
 
 #### Turn on for a project
 
 Prerequisites:
 
-- The Security Manager, Maintainer, or Owner role for the project.
+- The Maintainer or Owner role for the project.
 
 To turn on false positive detection for a specific project:
 
-1. In the left sidebar, select **Search or go to** and find your project.
+1. In the top bar, select **Search or go to** and find your project.
 1. Select **Settings** > **General**.
 1. Expand **GitLab Duo**.
-1. Turn on the **Turn on secret detection false positive detection** toggle.
+1. Turn on the **Turn on Secret Detection false positive detection** toggle.
 1. Select **Save changes**.
 
 When you allow false positive detection for the group and turn it on for the project, the feature works automatically with your existing secret detection scanners.
 
 ## Confidence scores
 
-The confidence score estimates how likely the GitLab Duo assessment is to be correct:
+The confidence score estimates how likely the finding is to be a false positive. The vulnerability report badge shows one of the following labels:
 
-- Likely false positive (80-100%): GitLab Duo is highly confident that the finding is a false positive.
-- Possible false positive (60-79%): GitLab Duo has reasonable confidence that the finding may be a false positive but recommends manual review.
-- Likely not a false positive (&lt;60%): GitLab Duo is not confident that the finding is a false positive. Manual review is strongly recommended before you dismiss the vulnerability.
+- {{< ui text="Vulnerability|Likely FP" >}} (80% or higher): GitLab Duo is highly confident that the finding is a false positive.
+- {{< ui text="Vulnerability|Possible FP" >}} (above 60% and below 80%): GitLab Duo has reasonable confidence that the finding may be a false positive but recommends manual review.
+- {{< ui text="Vulnerability|Not an FP" >}} (60% or lower): GitLab Duo is not confident that the finding is a false positive. Manual review is strongly recommended before you dismiss the vulnerability.
 
 ## Dismissing false positives
 
@@ -133,11 +173,12 @@ If you want to remove the false positive assessment and keep the vulnerability:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Secure** > **Vulnerability report**.
-1. Locate the vulnerability with the false positive flag.
-1. Hover over the false positive badge on the vulnerability.
-1. Select **Remove False Positive Flag**.
+1. Select the vulnerability with the false positive flag.
+1. In the **Risk** section, select **AI analysis**.
+1. In the drawer, select **Remove false positive flag**.
+1. In the confirmation dialog, select **Dismiss False Positive Flag**.
 
-The false positive flag is removed and the FP confidence score reverts to 0. The vulnerability remains in the report and can be re-evaluated in future scans.
+The false positive flag is removed and the FP confidence score reverts to 0. The vulnerability remains in the report. The flag is not re-evaluated automatically, because only new vulnerabilities are analyzed after a scan.
 
 ## Providing feedback
 

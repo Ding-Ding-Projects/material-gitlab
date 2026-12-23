@@ -58,8 +58,6 @@ RSpec.describe Packages::Nuget::CreateTemporaryPackageService, feature_category:
     end
 
     context 'when creating package file fails' do
-      let(:package) { create(:nuget_package) }
-
       before do
         allow_next_instance_of(Packages::CreatePackageFileService) do |service|
           allow(service).to receive(:execute).and_return(nil)

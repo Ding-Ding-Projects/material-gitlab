@@ -21,30 +21,6 @@ RSpec.describe Ci::Slsa::PublishProvenanceService, feature_category: :artifact_s
         end
       end
 
-      context "when the project is private" do
-        let(:project) { create_default(:project, :private, :repository, group: group) }
-        let(:build) do
-          create(:ci_build, project: project)
-        end
-
-        it "returns an error" do
-          expect(result[:status]).to eq(:error)
-          expect(result[:message]).to eq("Attestation is only enabled for public projects")
-        end
-      end
-
-      context "when the project is internal" do
-        let(:project) { create_default(:project, :internal, :repository, group: group) }
-        let(:build) do
-          create(:ci_build, project: project)
-        end
-
-        it "returns an error" do
-          expect(result[:status]).to eq(:error)
-          expect(result[:message]).to eq("Attestation is only enabled for public projects")
-        end
-      end
-
       context "when exceptions are raised" do
         let(:container_publisher) { instance_double(SupplyChain::ContainerProvenancePublisher) }
 
@@ -79,6 +55,69 @@ RSpec.describe Ci::Slsa::PublishProvenanceService, feature_category: :artifact_s
             expect { result }.to raise_error(exception)
           end
         end
+      end
+    end
+
+    context "when checking the project visibility" do
+      let(:artifact_publisher) { instance_double(SupplyChain::ArtifactProvenancePublisher) }
+      let(:attestations) { [instance_double(SupplyChain::Attestation)] }
+
+      shared_examples "publishes attestations" do
+        it "publishes artifact attestations", :aggregate_failures do
+          allow(SupplyChain::ContainerProvenancePublisher).to receive(:should_publish?).with(build).and_return(false)
+          allow(SupplyChain::ArtifactProvenancePublisher).to receive(:should_publish?).with(build).and_return(true)
+          expect(SupplyChain::ArtifactProvenancePublisher).to receive(:new).with(build).and_return(artifact_publisher)
+          expect(artifact_publisher).to receive(:publish).and_return([attestations, true])
+
+          expect(result[:status]).to eq(:success)
+          expect(result[:message]).to eq("Attestations persisted")
+        end
+      end
+
+      shared_examples "only publishes with LOCAL_CA" do
+        context "with ATTEST_METHOD set to SIGSTORE" do
+          let(:attest_method) { "SIGSTORE" }
+
+          it "returns an error without calling the publishers", :aggregate_failures do
+            expect(SupplyChain::ArtifactProvenancePublisher).not_to receive(:new)
+            expect(SupplyChain::ContainerProvenancePublisher).not_to receive(:new)
+
+            expect(result[:status]).to eq(:error)
+            expect(result[:message]).to eq("SIGSTORE attestations are only enabled for public projects")
+          end
+        end
+
+        context "with ATTEST_METHOD set to LOCAL_CA" do
+          let(:attest_method) { "LOCAL_CA" }
+
+          it_behaves_like "publishes attestations"
+        end
+
+        context "without ATTEST_METHOD" do
+          it_behaves_like "publishes attestations"
+        end
+      end
+
+      context "when the project is public" do
+        context "with ATTEST_METHOD set to SIGSTORE" do
+          let(:attest_method) { "SIGSTORE" }
+
+          it_behaves_like "publishes attestations"
+        end
+      end
+
+      context "when the project is private" do
+        let_it_be(:project) { create(:project, :private, group: group) }
+        let(:build) { create(:ci_build, project: project) }
+
+        it_behaves_like "only publishes with LOCAL_CA"
+      end
+
+      context "when the project is internal" do
+        let_it_be(:project) { create(:project, :internal, group: group) }
+        let(:build) { create(:ci_build, project: project) }
+
+        it_behaves_like "only publishes with LOCAL_CA"
       end
     end
 

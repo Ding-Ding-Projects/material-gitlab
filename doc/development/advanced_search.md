@@ -399,11 +399,11 @@ All new indexes must have:
    has been created with the correct mappings and settings:
 
    ```shell
-   curl "http://localhost:9200/gitlab-development-<type>/_mappings" | jq .`
+   curl "http://localhost:9200/gitlab-development-<type>/_mappings" | jq .
    ```
 
    ```shell
-   curl "http://localhost:9200/gitlab-development-<type>/_settings" | jq .`
+   curl "http://localhost:9200/gitlab-development-<type>/_settings" | jq .
    ```
 
 ##### PostgreSQL to Elasticsearch mappings
@@ -595,7 +595,7 @@ New scopes must be added to the following constants:
 
 1. Add an application setting named `global_search_SCOPE_enabled` that defaults to `true` under the `search` jsonb accessor in [`app/models/application_setting.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/d52af9fafd5016ea25a665a9d5cb797b37a39b10/app/models/application_setting.rb#L738).
 1. Add an entry in JSON schema validator file [`application_setting_search.json`](https://gitlab.com/gitlab-org/gitlab/-/blob/d52af9fafd5016ea25a665a9d5cb797b37a39b10/app/validators/json_schemas/application_setting_search.json)
-1. Add the setting checkbox in the Admin UI by creating an entry in `global_search_settings_checkboxes` method in [`ApplicationSettingsHelper`](https://gitlab.com/gitlab-org/gitlab/-/blob/0105b56d6ad86e04ef46492dcf5537553505b678/app/helpers/application_settings_helper.rb#L75`).
+1. Add the setting checkbox in the Admin UI by creating an entry in `global_search_settings_checkboxes` method in [`ApplicationSettingsHelper`](https://gitlab.com/gitlab-org/gitlab/-/blob/0105b56d6ad86e04ef46492dcf5537553505b678/app/helpers/application_settings_helper.rb#L75).
 1. Add it to the `global_search_enabled_for_scope?` method in [`SearchService`](https://gitlab.com/gitlab-org/gitlab/-/blob/0105b56d6ad86e04ef46492dcf5537553505b678/app/services/search_service.rb#L106).
 1. Remember that EE-only settings should be added in the EE versions of the files
 
@@ -774,7 +774,7 @@ an array of methods on that module. Each method receives the running `query_hash
 and the builder's `options:`, and returns the next `query_hash`.
 
 `skip_if_size_zero` skips query components when the size is set to zero. For example, sorting
-does not need to be applied when running a count only query.
+does not need to be applied when running an aggregation-only query.
 
 A minimal example from `Search::Elastic::UserQueryBuilder`:
 
@@ -1013,7 +1013,6 @@ Performs a full text search. This query will use `by_multi_match_query` or `by_s
 
 Uses `multi_match` Elasticsearch API. Can be customized with the following options:
 
-- `count_only` - uses the Boolean query clause `filter`. Scoring and highlighting are not performed.
 - `query` - if no query is passed, uses `match_all` Elasticsearch API
 - `keyword_match_clause` - if `:should` is passed, uses the Boolean query clause `should`. Default: `must` clause
 
@@ -1076,7 +1075,6 @@ Uses `multi_match` Elasticsearch API. Can be customized with the following optio
 
 Uses `simple_query_string` Elasticsearch API. Can be customized with the following options:
 
-- `count_only` - uses the Boolean query clause `filter`. Scoring and highlighting are not performed.
 - `query` - if no query is passed, uses `match_all` Elasticsearch API
 - `keyword_match_clause` - if `:should` is passed, uses the Boolean query clause `should`. Default: `must` clause
 
@@ -1954,6 +1952,11 @@ Filtering is applied for:
 - membership for direct membership to groups and projects or shared membership through direct access to a group
 - any feature access levels passed through `features`
 
+In global autocomplete for project documents, the `search_autocomplete_exact_namespaces` feature flag changes
+the group filter. It applies to users who can access 3,000 to 5,000 groups that aren't below each other.
+For them, one `terms` clause on the IDs of the projects below those groups replaces one `prefix` clause per group.
+It needs 5,000 or fewer groups below them. The same limit applies to projects.
+
 > [!note]
 > Examples are shown for a logged in user. The JSON may be different for users with authorizations, admins, external, or anonymous users
 
@@ -2417,6 +2420,9 @@ project search levels.
 
 - **Global**: Returns all users
   - **With autocomplete**: Returns users accessible through authorized groups and projects. Uses `traversal_id_prefixes` to match group hierarchies and direct project membership.
+    The `search_autocomplete_exact_namespaces` feature flag changes this for users who can access 3,000 to 5,000
+    groups that aren't below each other. They get exact `terms` on the ancestry of every group and project below
+    those groups instead. It needs 5,000 or fewer of each.
 - **Group**: Returns users in the specified group and its descendants, plus users in ancestor
   groups.
 - **Project**: Returns users in the specified project and its ancestor groups.

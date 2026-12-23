@@ -7,8 +7,8 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
   let_it_be(:project) { create(:project, :public) }
   let_it_be(:label) { create(:label, project: project, title: 'bug') }
 
-  let(:service) { described_class.new(name: 'search_labels') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:service) { described_class.new(name: 'search_labels', version: '0.1.0') }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
 
   before_all do
     project.add_developer(user)
@@ -28,11 +28,19 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
     end
 
     it 'has correct description' do
-      expect(service.description).to eq('Search labels in a GitLab project or group')
+      expect(service.description).to eq(
+        'Search labels in a GitLab project or group by title. Identify the project or group with ' \
+          'full_path and is_project. Returns matching labels with their IDs and titles; use the exact ' \
+          'label title when you set labels on a work item or merge request. ' \
+          'To find work items or merge requests that carry a label, use list_work_items or ' \
+          'list_merge_requests with a label filter instead.'
+      )
     end
 
     it 'is annotated read-only with no destructiveHint' do
-      expect(service.annotations).to eq({ readOnlyHint: true })
+      expect(service.annotations).to eq(
+        { title: 'Search labels', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+      )
     end
   end
 
@@ -59,49 +67,131 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
         }
       )
     end
-  end
 
-  describe '#graphql_tool_class' do
-    it 'returns SearchTool class' do
-      expect(service.send(:graphql_tool_class)).to eq(Mcp::Tools::Labels::SearchTool)
+    it 'accepts a string or a nonempty array of search terms in version 0.2.0' do
+      schema = described_class.new(name: 'search_labels').input_schema
+
+      expect(schema[:properties][:search][:oneOf]).to eq([
+        { type: 'string' },
+        { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }
+      ])
+    end
+
+    it 'accepts project_id and group_id alongside full_path in version 0.2.0' do
+      schema = described_class.new(name: 'search_labels').input_schema
+
+      expect(schema[:properties]).to include(
+        project_id: {
+          type: 'string',
+          description: 'ID or path of the project to search labels in. Alternative to group_id or full_path.'
+        },
+        group_id: {
+          type: 'string',
+          description: 'ID or path of the group to search labels in. Alternative to project_id or full_path.'
+        },
+        full_path: {
+          type: 'string',
+          description: 'Full path of the project or group. Alternative to project_id or group_id. ' \
+            'Requires is_project.'
+        }
+      )
+      expect(schema).not_to have_key(:required)
     end
   end
 
-  describe '#perform_v0_1_0' do
-    let(:arguments) do
-      {
-        full_path: project.full_path,
-        is_project: true
-      }
+  describe 'version 0.2.0' do
+    let(:service) { described_class.new(name: 'search_labels') }
+    let(:params) { { arguments: { full_path: project.full_path, is_project: true, search: %w[bug back] } } }
+
+    it 'has correct description' do
+      expect(service.description).to eq(
+        'Search labels in a GitLab project or group by title, using one term or up to 10 terms. ' \
+          'Identify the project or group with exactly one of project_id, group_id, or full_path with ' \
+          'is_project. Omit search to list labels. Returns matching labels with their IDs and titles; ' \
+          'use the exact label title when you set labels on a work item or ' \
+          'merge request. To find work items or merge requests that carry a label, use list_work_items ' \
+          'or list_merge_requests with a label filter instead.'
+      )
     end
 
-    it 'executes graphql tool with arguments' do
-      expect(service).to receive(:execute_graphql_tool).with(arguments)
+    it 'selects version 0.2.0 by default and returns a flat list' do
+      result = service.execute(request: request, params: params)
 
-      service.send(:perform_v0_1_0, arguments)
-    end
-
-    it 'returns result from graphql tool' do
-      result = service.send(:perform_v0_1_0, arguments)
-
-      expect(result).to be_a(Hash)
+      expect(service.version).to eq('0.2.0')
       expect(result[:isError]).to be(false)
-      expect(result[:structuredContent]).to be_present
-    end
-  end
-
-  describe '#perform_default' do
-    let(:arguments) do
-      {
-        full_path: project.full_path,
-        is_project: true
-      }
+      expect(result[:structuredContent][:items]).to include(a_hash_including('title' => 'bug'))
     end
 
-    it 'delegates to perform_v0_1_0' do
-      expect(service).to receive(:perform_v0_1_0).with(arguments)
+    it 'rejects an empty search array' do
+      result = service.execute(request: request, params: { arguments: params[:arguments].merge(search: []) })
 
-      service.send(:perform_default, arguments)
+      expect(result[:isError]).to be(true)
+      expect(result[:content].first[:text]).to include('search is invalid')
+    end
+
+    it 'preserves scalar searches on the default version' do
+      result = service.execute(request: request, params: { arguments: params[:arguments].merge(search: 'bug') })
+
+      expect(result[:isError]).to be(false)
+      expect(result[:structuredContent][:items]).to include(a_hash_including('title' => 'bug'))
+    end
+
+    it 'rejects more than ten search terms' do
+      arguments = params[:arguments].merge(search: Array.new(11, 'bug'))
+      result = service.execute(request: request, params: { arguments: arguments })
+
+      expect(result[:isError]).to be(true)
+      expect(result[:content].first[:text]).to include('search cannot contain more than 10 items')
+    end
+
+    it 'rejects non-string search terms' do
+      result = service.execute(request: request, params: { arguments: params[:arguments].merge(search: ['bug', 3]) })
+
+      expect(result[:isError]).to be(true)
+      expect(result[:content].first[:text]).to include('search/1 is invalid')
+    end
+
+    it 'preserves unfiltered label listings when search is omitted' do
+      result = service.execute(request: request, params: { arguments: params[:arguments].except(:search) })
+
+      expect(result[:isError]).to be(false)
+      expect(result[:structuredContent][:items]).to include(a_hash_including('title' => 'bug'))
+    end
+
+    it 'resolves a numeric project_id without full_path' do
+      result = service.execute(request: request, params: { arguments: { project_id: project.id.to_s, search: 'bug' } })
+
+      expect(result[:isError]).to be(false)
+      expect(result[:structuredContent][:items]).to include(a_hash_including('title' => 'bug'))
+    end
+
+    it 'resolves a numeric group_id without full_path' do
+      group = create(:group, developers: user)
+      group_label = create(:group_label, group: group, title: 'bug-in-group')
+
+      result = service.execute(request: request, params: { arguments: { group_id: group.id.to_s, search: 'bug' } })
+
+      expect(result[:isError]).to be(false)
+      expect(result[:structuredContent][:items]).to include(a_hash_including('id' => group_label.to_global_id.to_s))
+    end
+
+    it 'returns a validation error when no namespace identifier is given' do
+      result = service.execute(request: request, params: { arguments: { search: 'bug' } })
+
+      expect(result[:isError]).to be(true)
+      expect(result[:content].first[:text]).to include(
+        'Provide exactly one of project_id, group_id, or full_path'
+      )
+    end
+
+    it 'returns a validation error when both project_id and full_path are given' do
+      arguments = { project_id: project.id.to_s, full_path: project.full_path, is_project: true, search: 'bug' }
+      result = service.execute(request: request, params: { arguments: arguments })
+
+      expect(result[:isError]).to be(true)
+      expect(result[:content].first[:text]).to include(
+        'Provide exactly one of project_id, group_id, or full_path'
+      )
     end
   end
 
@@ -115,6 +205,21 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
       }
     end
 
+    context 'with version 0.1.0' do
+      let(:arguments) do
+        {
+          full_path: project.full_path,
+          is_project: true
+        }
+      end
+
+      it 'executes graphql tool with arguments' do
+        expect(service).to receive(:execute_graphql_tool).with(arguments)
+
+        service.execute(params: { arguments: arguments })
+      end
+    end
+
     it 'retrieves labels from project' do
       result = service.execute(request: request, params: params)
 
@@ -126,7 +231,9 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
       expect(Mcp::Tools::Labels::SearchTool).to receive(:new).with(
         current_user: user,
         params: params[:arguments],
-        version: '0.1.0'
+        version: '0.1.0',
+        access_token: nil,
+        request: request
       ).and_call_original
 
       service.execute(request: request, params: params)
@@ -149,7 +256,9 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
           params: hash_including(
             search: 'bug'
           ),
-          version: '0.1.0'
+          version: '0.1.0',
+          access_token: nil,
+          request: request
         ).and_call_original
 
         service.execute(request: request, params: params)
@@ -167,6 +276,31 @@ RSpec.describe Mcp::Tools::Labels::SearchService, feature_category: :mcp_server 
         expect(result[:isError]).to be(true)
         expect(result[:content].first[:text]).to include('current_user is not set')
       end
+    end
+
+    context 'when CE edition', unless: Gitlab.ee? do
+      it_behaves_like 'an MCP tool that avoids N+1 queries' do
+        let_it_be(:group) { create(:group, developers: user) }
+
+        let(:service) { described_class.new(name: 'search_labels') }
+        let(:arguments) { { full_path: group.full_path, is_project: false } }
+
+        before_all do
+          create(:group_label, group: group)
+        end
+
+        def create_additional_records
+          2.times { create(:group_label, group: create(:group, parent: group)) }
+        end
+      end
+    end
+  end
+
+  describe '#governed_containers' do
+    it 'governs by the project named with project_id' do
+      arguments = { project_id: project.id.to_s, search: 'bug' }.with_indifferent_access
+
+      expect(service.governed_containers(arguments).containers).to contain_exactly(project)
     end
   end
 end

@@ -5,15 +5,15 @@ require 'spec_helper'
 RSpec.describe Gitlab::Email::Message::RepositoryPush, feature_category: :source_code_management do
   include RepoHelpers
 
-  let!(:group) { create(:group, name: 'my_group') }
-  let!(:project) { create(:project, :repository, namespace: group) }
-  let!(:author) { create(:author, name: 'Author') }
+  let_it_be(:group) { create(:group, name: 'my_group') }
+  let_it_be_with_reload(:project) { create(:project, :repository, namespace: group) }
+  let_it_be(:author) { create(:author, name: 'Author') }
 
   let(:message) do
     described_class.new(Notify, project.id, opts)
   end
 
-  context 'new commits have been pushed to repository' do
+  context 'when new commits have been pushed to repository' do
     let(:opts) do
       { author_id: author.id, ref: 'master', action: :push, compare: compare,
         send_from_committer_email: true }
@@ -101,19 +101,19 @@ RSpec.describe Gitlab::Email::Message::RepositoryPush, feature_category: :source
     describe '#reverse_compare?' do
       subject { message.reverse_compare? }
 
-      it { is_expected.to eq false }
+      it { is_expected.to be false }
     end
 
     describe '#disable_diffs?' do
       subject { message.disable_diffs? }
 
-      it { is_expected.to eq false }
+      it { is_expected.to be false }
     end
 
     describe '#send_from_committer_email?' do
       subject { message.send_from_committer_email? }
 
-      it { is_expected.to eq true }
+      it { is_expected.to be true }
     end
 
     describe '#action_name' do

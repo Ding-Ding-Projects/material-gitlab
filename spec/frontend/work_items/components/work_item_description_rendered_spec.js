@@ -5,7 +5,7 @@ import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import { handleLocationHash } from '~/lib/utils/common_utils';
 import eventHub from '~/issues/show/event_hub';
-import { taskListSortableOptions } from '~/issues/show/utils';
+import { listSortableOptions } from '~/issues/show/utils';
 import CreateWorkItemModal from '~/work_items/components/create_work_item_modal.vue';
 import WorkItemDescriptionRendered from '~/work_items/components/work_item_description_rendered.vue';
 import {
@@ -38,7 +38,6 @@ describe('WorkItemDescriptionRendered', () => {
     canEdit = false,
     isGroup = false,
     workItemType = 'ISSUE',
-    withoutHeadingAnchors = false,
     enableTruncation = true,
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemDescriptionRendered, {
@@ -49,7 +48,6 @@ describe('WorkItemDescriptionRendered', () => {
         canEdit,
         isGroup,
         workItemType,
-        withoutHeadingAnchors,
         enableTruncation,
       },
       stubs: {
@@ -83,6 +81,10 @@ describe('WorkItemDescriptionRendered', () => {
       expect(findReadMore().exists()).toBe(true);
     });
 
+    it('applies truncated class to description content', () => {
+      expect(findDescription().classes()).toContain('truncated');
+    });
+
     it('tracks untruncate action', async () => {
       const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
@@ -97,19 +99,21 @@ describe('WorkItemDescriptionRendered', () => {
   });
 
   describe('without truncation', () => {
-    it('does not show the untruncate action', () => {
+    beforeEach(() => {
       createComponent({
         workItemDescription: {
           description: 'This is a long description',
           descriptionHtml: '<p>This is a long description</p>',
         },
-        mockComputed: {
-          isTruncated() {
-            return false;
-          },
-        },
       });
+    });
+
+    it('does not show the untruncate action', () => {
       expect(findReadMore().exists()).toBe(false);
+    });
+
+    it('does not apply truncated class to description content', () => {
+      expect(findDescription().classes()).not.toContain('truncated');
     });
   });
 
@@ -137,14 +141,17 @@ describe('WorkItemDescriptionRendered', () => {
       window.location.hash = '';
     });
 
-    it('scrolls matching link into view when opened with hash present', async () => {
-      window.location.hash = anchorHash;
-      await setupComponent();
+    describe('when opened with hash present', () => {
+      beforeEach(async () => {
+        window.location.hash = anchorHash;
+        await setupComponent();
+      });
 
-      // Check if page loaded with hash present scrolls hash into view.
-      // In order to scroll, description must not have been truncated.
-      expect(handleLocationHash).toHaveBeenCalled();
-      expect(wrapper.vm.truncateLongDescription).not.toHaveBeenCalled();
+      it('scrolls matching link into view', () => {
+        // In order to scroll, description must not have been truncated.
+        expect(handleLocationHash).toHaveBeenCalled();
+        expect(wrapper.vm.truncateLongDescription).not.toHaveBeenCalled();
+      });
     });
 
     it('expands description and then scrolls to matching link into view on user navigation', async () => {
@@ -166,40 +173,6 @@ describe('WorkItemDescriptionRendered', () => {
     });
   });
 
-  describe('`disableHeadingAnchors` prop', () => {
-    const baseAnchorHtml =
-      '<a href="#this-is-an-anchor" aria-hidden="true" class="anchor" id="user-content-this-is-an-anchor"></a>';
-    const uninteractiveAnchorHtml =
-      '<a href="#this-is-an-anchor" aria-hidden="true" class="anchor after:!gl-hidden" id="user-content-this-is-an-anchor"></a>';
-    const baseHtml =
-      '<h1 data-sourcepos="1:1-1:19" dir="auto">&#x000A;<a href="#this-is-an-anchor" aria-hidden="true" class="anchor" id="user-content-this-is-an-anchor"></a>This is an anchor</h1>';
-    it('renders anchor links as normal when prop is `false`', () => {
-      createComponent({
-        withoutHeadingAnchors: false,
-        workItemDescription: {
-          description: 'This is an anchor',
-          descriptionHtml: baseHtml,
-        },
-      });
-
-      const renderedHtml = findDescription().html();
-      expect(renderedHtml).toContain(baseAnchorHtml);
-    });
-
-    it('makes anchor links uninteractive when prop is `true`', () => {
-      createComponent({
-        withoutHeadingAnchors: true,
-        workItemDescription: {
-          description: 'This is an anchor',
-          descriptionHtml: baseHtml,
-        },
-      });
-
-      const renderedHtml = findDescription().html();
-      expect(renderedHtml).toContain(uninteractiveAnchorHtml);
-    });
-  });
-
   describe('with checkboxes', () => {
     beforeEach(() => {
       createComponent({
@@ -218,16 +191,6 @@ describe('WorkItemDescriptionRendered', () => {
       jest.spyOn(wrapper.vm, 'createTaskListItemActions').mockReturnValue({});
     });
 
-    it('checks unchecked checkbox', async () => {
-      findCheckboxAtIndex(1).setChecked();
-
-      await nextTick();
-
-      const updatedDescription = `- [x] todo 1\n- [x] todo 2`;
-      expect(wrapper.emitted('descriptionUpdated')).toEqual([[updatedDescription]]);
-      expect(findReadMore().exists()).toBe(false);
-    });
-
     it('disables checkbox while updating', async () => {
       findCheckboxAtIndex(1).setChecked();
 
@@ -236,14 +199,54 @@ describe('WorkItemDescriptionRendered', () => {
       expect(findCheckboxAtIndex(1).attributes().disabled).toBeDefined();
     });
 
-    it('unchecks checked checkbox', async () => {
-      findCheckboxAtIndex(0).setChecked(false);
+    it('re-enables checkboxes once updating is done', async () => {
+      await wrapper.setProps({ isUpdating: true });
 
-      await nextTick();
+      expect(findCheckboxAtIndex(1).attributes().disabled).toBeDefined();
 
-      const updatedDescription = `- [ ] todo 1\n- [ ] todo 2`;
-      expect(wrapper.emitted('descriptionUpdated')).toEqual([[updatedDescription]]);
-      expect(findReadMore().exists()).toBe(false);
+      await wrapper.setProps({ isUpdating: false });
+
+      expect(findCheckboxAtIndex(1).attributes().disabled).toBeUndefined();
+    });
+
+    describe('when checking an unchecked checkbox', () => {
+      it('emits task-item-toggled with a line locator instead of the full description', async () => {
+        findCheckboxAtIndex(1).setChecked();
+
+        await nextTick();
+
+        expect(wrapper.emitted('task-item-toggled')).toEqual([
+          [
+            {
+              checked: true,
+              lineSource: '- [ ] todo 2',
+              lineSourcepos: '2:1-2:15',
+              revert: expect.any(Function),
+            },
+          ],
+        ]);
+        expect(wrapper.emitted('description-updated')).toBeUndefined();
+      });
+    });
+
+    describe('when unchecking a checked checkbox', () => {
+      it('emits task-item-toggled with a line locator instead of the full description', async () => {
+        findCheckboxAtIndex(0).setChecked(false);
+
+        await nextTick();
+
+        expect(wrapper.emitted('task-item-toggled')).toEqual([
+          [
+            {
+              checked: false,
+              lineSource: '- [x] todo 1',
+              lineSourcepos: '1:1-2:15',
+              revert: expect.any(Function),
+            },
+          ],
+        ]);
+        expect(wrapper.emitted('description-updated')).toBeUndefined();
+      });
     });
   });
 
@@ -270,10 +273,42 @@ describe('WorkItemDescriptionRendered', () => {
         });
       });
 
-      it('passes the shared task list drag callbacks to Sortable', () => {
+      it('passes the shared list drag callbacks to Sortable', () => {
         const options = Sortable.create.mock.calls[0][1];
 
-        expect(options).toMatchObject(taskListSortableOptions);
+        expect(options).toMatchObject(listSortableOptions);
+      });
+
+      it('creates Sortable with revertOnEscape enabled', () => {
+        const options = Sortable.create.mock.calls[0][1];
+
+        expect(options).toMatchObject({ revertOnEscape: true });
+      });
+
+      describe('when the component is destroyed', () => {
+        let destroySpy;
+
+        beforeEach(() => {
+          const sortableInstance = Sortable.create.mock.results[0].value;
+          destroySpy = jest.spyOn(sortableInstance, 'destroy');
+          wrapper.destroy();
+        });
+
+        it('destroys the sortable instance', () => {
+          expect(destroySpy).toHaveBeenCalled();
+        });
+      });
+
+      it('destroys the previous sortable instance before re-rendering the list', async () => {
+        const firstSortableInstance = Sortable.create.mock.results[0].value;
+        const destroySpy = jest.spyOn(firstSortableInstance, 'destroy');
+
+        wrapper.setProps({
+          workItemDescription: { description, descriptionHtml: `${descriptionHtml}\n` },
+        });
+        await waitForPromises();
+
+        expect(destroySpy).toHaveBeenCalled();
       });
     });
 
@@ -295,6 +330,64 @@ describe('WorkItemDescriptionRendered', () => {
       await nextTick();
 
       expect(Sortable.create).not.toHaveBeenCalled();
+    });
+
+    describe('when the description contains a table of contents', () => {
+      beforeEach(async () => {
+        createComponent({
+          canEdit: true,
+          workItemDescription: {
+            description: 'test',
+            descriptionHtml: `
+              <ul class="section-nav">
+                <li>Heading
+                  <ul><li>Section A</li><li>Section B</li></ul>
+                </li>
+              </ul>
+              <ul><li>task 1</li><li>task 2</li></ul>
+              <ol><li>step 1</li><li>step 2</li></ol>
+            `,
+          },
+        });
+        await nextTick();
+      });
+
+      it('excludes its nested lists while keeping ordinary lists sortable', () => {
+        const sortableLists = Sortable.create.mock.calls.map(([list]) => list);
+
+        expect(sortableLists).toHaveLength(2);
+        expect(sortableLists.map((list) => list.tagName)).toEqual(['UL', 'OL']);
+      });
+    });
+
+    describe('when the description contains lists inside a table', () => {
+      beforeEach(async () => {
+        createComponent({
+          canEdit: true,
+          workItemDescription: {
+            description: 'test',
+            descriptionHtml: `
+              <table>
+                <tbody>
+                  <tr>
+                    <td><ul><li>cell item 1</li><li>cell item 2</li></ul></td>
+                    <td><ol><li>cell step 1</li><li>cell step 2</li></ol></td>
+                  </tr>
+                </tbody>
+              </table>
+              <ul><li>task 1</li><li>task 2</li></ul>
+            `,
+          },
+        });
+        await nextTick();
+      });
+
+      it('excludes them while keeping ordinary lists sortable', () => {
+        const sortableLists = Sortable.create.mock.calls.map(([list]) => list);
+
+        expect(sortableLists).toHaveLength(1);
+        expect(sortableLists[0].closest('table')).toBeNull();
+      });
     });
   });
 
@@ -326,8 +419,9 @@ describe('WorkItemDescriptionRendered', () => {
         await nextTick();
 
         expect(findCreateWorkItemModal().props()).toEqual({
-          alwaysShowWorkItemTypeSelect: false,
           asDropdownItem: false,
+          buttonSize: 'medium',
+          confidential: false,
           createSource: null,
           creationContext: CREATION_CONTEXT_DESCRIPTION_CHECKLIST,
           description: `lly really long title
@@ -338,18 +432,16 @@ and more text
 and even more`,
           fullPath: 'full/path',
           hideButton: true,
+          hideNamespaceSelector: true,
+          hideTypeSelector: true,
           isGroup: false,
-          namespaceFullName: '',
           parentId: 'gid://gitlab/WorkItem/818',
           relatedItem: null,
-          showProjectSelector: false,
           suppressCreatedToast: false,
           title:
             'item 2 with a really really really really really really really really really really really really really really really really really really really really really really really really really really really really really really really really really really rea',
           visible: true,
           preselectedWorkItemType: WORK_ITEM_TYPE_NAME_TASK,
-          isEpicsList: false,
-          allowAnyNamespace: false,
           allowProjectsOnly: false,
           mergeRequestId: null,
           mergeRequestLinkType: null,
@@ -359,7 +451,7 @@ and even more`,
 
         findCreateWorkItemModal().vm.$emit('work-item-created');
 
-        expect(wrapper.emitted('descriptionUpdated')).toEqual([[newDescription]]);
+        expect(wrapper.emitted('description-updated')).toEqual([[newDescription]]);
 
         findCreateWorkItemModal().vm.$emit('hide-modal');
         await nextTick();
@@ -387,9 +479,10 @@ and even more`,
             asDropdownItem: false,
             description: ``,
             hideButton: true,
+            hideNamespaceSelector: false,
+            hideTypeSelector: false,
             isGroup: true,
             parentId: 'gid://gitlab/WorkItem/818',
-            showProjectSelector: true,
             title: 'item 1',
             visible: true,
             preselectedWorkItemType: WORK_ITEM_TYPE_NAME_ISSUE,
@@ -413,9 +506,10 @@ and even more`,
             asDropdownItem: false,
             description: ``,
             hideButton: true,
+            hideNamespaceSelector: true,
+            hideTypeSelector: true,
             isGroup: false,
             parentId: 'gid://gitlab/WorkItem/818',
-            showProjectSelector: false,
             title: 'item 1',
             visible: true,
             preselectedWorkItemType: WORK_ITEM_TYPE_NAME_TASK,
@@ -444,7 +538,7 @@ and even more`,
           sourcepos: '4:4-5:19',
         });
 
-        expect(wrapper.emitted('descriptionUpdated')).toEqual([[newDescription]]);
+        expect(wrapper.emitted('description-updated')).toEqual([[newDescription]]);
       });
     });
   });

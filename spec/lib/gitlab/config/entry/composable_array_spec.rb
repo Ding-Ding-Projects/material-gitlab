@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Config::Entry::ComposableArray, :aggregate_failures do
+RSpec.describe Gitlab::Config::Entry::ComposableArray, :aggregate_failures, feature_category: :pipeline_composition do
   let(:valid_config) do
     [
       {

@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Custom Models
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 자체 호스팅되는 모델을 위한 다양한 AI 게이트웨이 구성 및 인증 프로세스에 대해 알아봅니다
 title: AI 게이트웨이 구성 및 인증
 ---

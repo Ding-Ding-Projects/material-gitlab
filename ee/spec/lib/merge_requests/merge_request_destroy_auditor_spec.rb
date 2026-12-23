@@ -6,9 +6,11 @@ RSpec.describe MergeRequests::MergeRequestDestroyAuditor, feature_category: :cod
   let(:current_user) { create(:user) }
 
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+  end
 
-  subject { described_class.new(merge_request, current_user) }
+  subject(:auditor) { described_class.new(merge_request, current_user) }
 
   before do
     allow(Gitlab::Audit::Auditor).to receive(:audit)
@@ -19,7 +21,7 @@ RSpec.describe MergeRequests::MergeRequestDestroyAuditor, feature_category: :cod
       let(:current_user) { nil }
 
       it 'does not audit the event' do
-        subject.execute
+        auditor.execute
         expect(Gitlab::Audit::Auditor).not_to have_received(:audit)
       end
     end
@@ -32,7 +34,7 @@ RSpec.describe MergeRequests::MergeRequestDestroyAuditor, feature_category: :cod
             "#{merge_request.iid} and ID: #{merge_request.id})"
         ))
 
-        subject.execute
+        auditor.execute
       end
     end
 
@@ -48,7 +50,7 @@ RSpec.describe MergeRequests::MergeRequestDestroyAuditor, feature_category: :cod
             "#{merge_request.iid} and ID: #{merge_request.id})"
         ))
 
-        subject.execute
+        auditor.execute
       end
 
       context 'when metrics is not present' do
@@ -62,7 +64,7 @@ RSpec.describe MergeRequests::MergeRequestDestroyAuditor, feature_category: :cod
               "#{merge_request.iid} and ID: #{merge_request.id})"
           ))
 
-          subject.execute
+          auditor.execute
         end
       end
     end

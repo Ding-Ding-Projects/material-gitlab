@@ -13,7 +13,7 @@ class NamespaceLimit < ApplicationRecord
   def eligible_additional_purchased_storage_size
     if Feature.enabled?(:expired_storage_check, namespace) &&
         additional_purchased_storage_ends_on &&
-        Date.today > additional_purchased_storage_ends_on
+        Date.current > additional_purchased_storage_ends_on
       0
     else
       additional_purchased_storage_size

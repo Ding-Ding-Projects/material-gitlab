@@ -23,7 +23,7 @@ RSpec.describe GroupChildEntity, feature_category: :groups_and_projects do
 
   describe 'with compliance framework' do
     shared_examples 'does not have the compliance framework' do
-      it do
+      it 'returns nil for compliance_management_frameworks' do
         expect(json[:compliance_management_frameworks]).to be_nil
       end
     end
@@ -72,6 +72,25 @@ RSpec.describe GroupChildEntity, feature_category: :groups_and_projects do
 
         it_behaves_like 'does not have the compliance framework'
       end
+    end
+  end
+
+  describe 'permission fields for a project with a custom role' do
+    let_it_be(:parent) { create(:group) }
+    let_it_be(:custom_role_project) { create(:project, group: parent) }
+    let_it_be(:member_role) { create(:member_role, :guest, namespace: parent, name: 'Incident responder') }
+
+    let(:object) { custom_role_project }
+
+    before do
+      stub_licensed_features(custom_roles: true)
+      create(:project_member, :guest, project: custom_role_project, user: user, member_role: member_role)
+    end
+
+    # Custom role names are not resolved, because the badge renders from permission_integer.
+    it 'reports the base role name rather than the custom role name' do
+      expect(json[:permission]).to eq('Guest')
+      expect(json[:permission_integer]).to eq(Gitlab::Access::GUEST)
     end
   end
 

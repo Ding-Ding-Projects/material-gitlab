@@ -31,7 +31,7 @@ RSpec.describe 'User views open merge requests', :js, feature_category: :code_re
 
         it 'does not show target branch name' do
           expect(page).to have_content(merge_request.title)
-          expect(find('.issuable-info')).not_to have_content(project.default_branch)
+          expect(find('.issuable-info')).to have_no_content(project.default_branch)
         end
       end
 
@@ -107,7 +107,7 @@ RSpec.describe 'User views open merge requests', :js, feature_category: :code_re
         let(:project) { create(:project, :public, :repository, :archived) }
 
         it 'hides the new merge request button' do
-          expect(page).not_to have_link('New merge request')
+          expect(page).to have_no_link('New merge request')
         end
       end
     end
@@ -119,8 +119,11 @@ RSpec.describe 'User views open merge requests', :js, feature_category: :code_re
     let_it_be(:project) { create(:project, :internal, :repository) }
 
     context 'when signed in' do
-      before do
+      before_all do
         project.add_developer(user)
+      end
+
+      before do
         sign_in(user)
 
         visit(project_merge_requests_path(project))

@@ -50,7 +50,7 @@ RSpec.describe AppSec::Dast::SiteValidations::RunnerService do
       it 'is allowed to set pipeline variables regardless of minimum override role' do
         project.update!(ci_pipeline_variables_minimum_override_role: :maintainer)
 
-        expect(developer.can?(:set_pipeline_variables, project)).to be false
+        expect(Ability.allowed?(developer, :set_pipeline_variables, project)).to be false
         expect(subject).to be_success
       end
 

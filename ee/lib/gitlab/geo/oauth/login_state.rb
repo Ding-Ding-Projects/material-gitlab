@@ -8,7 +8,7 @@ module Gitlab
 
         def self.from_state(state)
           salt, token, return_to = state.to_s.split(':', 3)
-          self.new(salt: salt, token: token, return_to: return_to)
+          new(salt: salt, token: token, return_to: return_to)
         end
 
         def initialize(return_to:, salt: nil, token: nil)

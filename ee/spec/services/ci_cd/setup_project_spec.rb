@@ -6,7 +6,7 @@ RSpec.describe CiCd::SetupProject, feature_category: :continuous_integration do
   let(:user) { create(:user) }
   let(:project) { create(:project, creator: user, import_type: 'github', import_url: 'http://foo.com') }
 
-  subject do
+  subject(:setup_service) do
     described_class.new(project, project.creator)
   end
 
@@ -15,7 +15,7 @@ RSpec.describe CiCd::SetupProject, feature_category: :continuous_integration do
   end
 
   it 'sets up pull mirroring on the project' do
-    subject.execute
+    setup_service.execute
 
     expect(project.mirror).to be_truthy
     expect(project.mirror_trigger_builds).to be_truthy
@@ -23,7 +23,7 @@ RSpec.describe CiCd::SetupProject, feature_category: :continuous_integration do
   end
 
   it 'disables some features' do
-    subject.execute
+    setup_service.execute
 
     project_feature = project.project_feature
 
@@ -42,7 +42,7 @@ RSpec.describe CiCd::SetupProject, feature_category: :continuous_integration do
       expect(project).not_to receive(:update_project)
       expect(project).not_to receive(:disable_project_features)
 
-      subject.execute
+      setup_service.execute
     end
   end
 
@@ -53,7 +53,7 @@ RSpec.describe CiCd::SetupProject, feature_category: :continuous_integration do
 
         expect(CiCd::GithubSetupService).not_to receive(:new)
 
-        subject.execute
+        setup_service.execute
       end
     end
 
@@ -63,7 +63,7 @@ RSpec.describe CiCd::SetupProject, feature_category: :continuous_integration do
 
         expect(CiCd::GithubSetupService).not_to receive(:new)
 
-        subject.execute
+        setup_service.execute
       end
     end
 
@@ -71,7 +71,7 @@ RSpec.describe CiCd::SetupProject, feature_category: :continuous_integration do
       it 'invokes the custom service class' do
         expect(CiCd::GithubSetupService).to receive_message_chain(:new, :execute)
 
-        subject.execute
+        setup_service.execute
       end
     end
   end

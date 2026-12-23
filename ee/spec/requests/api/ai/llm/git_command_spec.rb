@@ -34,7 +34,7 @@ RSpec.describe API::Ai::Llm::GitCommand, :saas, feature_category: :code_review_w
     context 'when the endpoint is called too many times' do
       it 'returns too many requests response' do
         expect(Gitlab::ApplicationRateLimiter).to(
-          receive(:throttled?).with(:ai_action, scope: [current_user]).and_return(true)
+          receive(:throttled?).with(:ai_action, scope: { user: current_user }).and_return(true)
         )
 
         make_request

@@ -13,6 +13,13 @@ module Onboarding
     GROUP_FLOW = 'group_flow'
     PROJECT_FLOW = 'project_flow'
 
+    # Per-user limits on the creates each step makes. The welcome controller checks them before calling this service.
+    RATE_LIMIT_KEYS = {
+      FULL => %i[groups_create projects_create],
+      GROUP_FLOW => %i[groups_create projects_create],
+      PROJECT_FLOW => %i[projects_create]
+    }.freeze
+
     def initialize(params:, user:, step:, namespace_id: nil)
       @params = params
       @user = user
@@ -43,14 +50,14 @@ module Onboarding
     strong_memoize_attr :namespace
 
     def namespace_eligible?
-      user.can?(:create_projects, namespace)
+      Ability.allowed?(user, :create_projects, namespace)
     end
 
     def full_flow
       save_onboarding_status
 
       if user.errors.none?
-        trigger_iterable_creation
+        trigger_iterable_creation if trigger_iterable?
 
         group_flow
       else
@@ -68,7 +75,7 @@ module Onboarding
     end
 
     def group_flow
-      return not_found unless user.can_create_group?
+      return not_found unless Ability.allowed?(user, :create_group)
 
       response = create_group
       @namespace = response[:group]
@@ -114,7 +121,6 @@ module Onboarding
 
         ::Groups::CreateEventWorker.perform_async(namespace.id, user.id, 'created')
         ::Gitlab::Tracking.event(self.class.name, 'create_group', namespace: namespace, user: user)
-        ::Onboarding::Progress.onboard(namespace)
         namespace.namespace_settings.enable_duo_code_review_by_default_pending!
 
         # Stick to primary so project creation and the redirect don't read a lagging replica.
@@ -165,6 +171,10 @@ module Onboarding
       ::Onboarding::UserStatus.new(user)
     end
     strong_memoize_attr :onboarding_user_status
+
+    def trigger_iterable?
+      user.saved_change_to_onboarding_in_progress?
+    end
 
     def trigger_iterable_creation
       ::Onboarding::CreateIterableTriggerWorker.perform_async(iterable_params.stringify_keys)

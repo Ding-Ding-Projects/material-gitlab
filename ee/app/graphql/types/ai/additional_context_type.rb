@@ -7,6 +7,8 @@ module Types
       graphql_name 'AiAdditionalContext'
       description "Additional context for AI message."
 
+      authorize_granular_token skip_reason: :parent_authorizes
+
       def self.authorization_scopes
         [:api, :read_api, :ai_features]
       end

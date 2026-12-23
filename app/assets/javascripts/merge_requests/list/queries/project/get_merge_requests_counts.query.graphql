@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 query getProjectMergeRequestsCount(
   $fullPath: ID!
   $search: String
@@ -23,6 +24,10 @@ query getProjectMergeRequestsCount(
   $subscribed: SubscriptionStatus
   $mergedBefore: Time
   $mergedAfter: Time
+  $createdAfter: Time
+  $createdBefore: Time
+  $updatedAfter: Time
+  $updatedBefore: Time
   $not: MergeRequestsResolverNegatedParams
   $or: UnionedMergeRequestFilterInput
   $maxCount: Int
@@ -54,6 +59,10 @@ query getProjectMergeRequestsCount(
       subscribed: $subscribed
       mergedBefore: $mergedBefore
       mergedAfter: $mergedAfter
+      createdAfter: $createdAfter
+      createdBefore: $createdBefore
+      updatedAfter: $updatedAfter
+      updatedBefore: $updatedBefore
       not: $not
       or: $or
     ) {
@@ -84,6 +93,10 @@ query getProjectMergeRequestsCount(
       subscribed: $subscribed
       mergedBefore: $mergedBefore
       mergedAfter: $mergedAfter
+      createdAfter: $createdAfter
+      createdBefore: $createdBefore
+      updatedAfter: $updatedAfter
+      updatedBefore: $updatedBefore
       not: $not
       or: $or
     ) {
@@ -114,6 +127,10 @@ query getProjectMergeRequestsCount(
       subscribed: $subscribed
       mergedBefore: $mergedBefore
       mergedAfter: $mergedAfter
+      createdAfter: $createdAfter
+      createdBefore: $createdBefore
+      updatedAfter: $updatedAfter
+      updatedBefore: $updatedBefore
       not: $not
       or: $or
     ) {
@@ -144,6 +161,10 @@ query getProjectMergeRequestsCount(
       subscribed: $subscribed
       mergedBefore: $mergedBefore
       mergedAfter: $mergedAfter
+      createdAfter: $createdAfter
+      createdBefore: $createdBefore
+      updatedAfter: $updatedAfter
+      updatedBefore: $updatedBefore
       not: $not
       or: $or
     ) {

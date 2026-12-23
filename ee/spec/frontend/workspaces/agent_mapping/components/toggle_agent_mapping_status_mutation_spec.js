@@ -1,4 +1,4 @@
-import Vue, { nextTick } from 'vue';
+import Vue, { h, nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { createAlert, VARIANT_WARNING } from '~/alert';
 import { logError } from '~/lib/logger';
@@ -88,7 +88,7 @@ describe('workspaces/agent_mapping/components/toggle_agent_mapping_status_mutati
         default(props) {
           executeMutationFn = props.execute;
           loadingStatus = props.loading;
-          return this.$createElement('div');
+          return h('div');
         },
       },
     });

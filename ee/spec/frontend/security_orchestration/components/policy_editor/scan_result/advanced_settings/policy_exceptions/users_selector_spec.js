@@ -30,7 +30,7 @@ describe('UsersSelector', () => {
 
       expect(formGroup.exists()).toBe(true);
       expect(formGroup.attributes('id')).toBe('users-list');
-      expect(formGroup.attributes('label-for')).toBe('users-list');
+      expect(formGroup.props('labelFor')).toBe('users-list');
       expect(formGroup.classes()).toContain('gl-w-full');
       expect(formGroup.attributes('label')).toBe('Select user exceptions');
       expect(formGroup.attributes('description')).toBe('Choose which users can bypass this policy');
@@ -44,9 +44,14 @@ describe('UsersSelector', () => {
   });
 
   describe('props handling', () => {
-    it('passes empty array as selected when no selectedUsers provided', () => {
-      createWrapper();
-      expect(findUserSelect().props('selected')).toEqual([]);
+    describe('when no selectedUsers provided', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
+
+      it('passes empty array as selected', () => {
+        expect(findUserSelect().props('selected')).toEqual([]);
+      });
     });
 
     it('converts selectedUsers to user IDs and passes to UserSelect', () => {
@@ -81,22 +86,26 @@ describe('UsersSelector', () => {
       createWrapper();
     });
 
-    it('emits set-users event when UserSelect select-items event is triggered', async () => {
-      const userSelect = findUserSelect();
-      const userApproversData = { user_approvers_ids: ['user-1', 'user-2'] };
+    describe('when UserSelect select-items event is triggered', () => {
+      it('emits set-users event', async () => {
+        const userSelect = findUserSelect();
+        const userApproversData = { user_approvers_ids: ['user-1', 'user-2'] };
 
-      await userSelect.vm.$emit('select-items', userApproversData);
+        await userSelect.vm.$emit('select-items', userApproversData);
 
-      expect(wrapper.emitted('set-users')).toEqual([[[{ id: 'user-1' }, { id: 'user-2' }]]]);
+        expect(wrapper.emitted('set-users')).toEqual([[[{ id: 'user-1' }, { id: 'user-2' }]]]);
+      });
     });
 
-    it('emits set-users event with empty array when no users are selected', async () => {
-      const userSelect = findUserSelect();
-      const userApproversData = { user_approvers_ids: [] };
+    describe('when no users are selected', () => {
+      it('emits set-users event with empty array', async () => {
+        const userSelect = findUserSelect();
+        const userApproversData = { user_approvers_ids: [] };
 
-      await userSelect.vm.$emit('select-items', userApproversData);
+        await userSelect.vm.$emit('select-items', userApproversData);
 
-      expect(wrapper.emitted('set-users')).toEqual([[[]]]);
+        expect(wrapper.emitted('set-users')).toEqual([[[]]]);
+      });
     });
 
     it('handles select-items event with undefined user_approvers_ids', async () => {

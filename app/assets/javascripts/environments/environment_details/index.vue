@@ -1,6 +1,5 @@
 <script>
 import { GlLoadingIcon, GlTabs, GlTab, GlBadge } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { getParameterValues, setUrlParams, updateHistory } from '~/lib/utils/url_utility';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import environmentClusterAgentQuery from '~/environments/graphql/queries/environment_cluster_agent.query.graphql';
@@ -38,7 +37,6 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     environment: {
       query: environmentClusterAgentQuery,
       variables() {
@@ -57,6 +55,7 @@ export default {
   },
   data() {
     return {
+      environment: undefined,
       currentTabIndex: 0,
     };
   },
@@ -74,10 +73,6 @@ export default {
       const idFromGraphQlId = getIdFromGraphQLId(this.environment.id);
       return idFromGraphQlId ? idFromGraphQlId.toString() : this.environment.id;
     },
-  },
-  i18n: {
-    deploymentHistory: s__('Environments|Deployment history'),
-    kubernetesOverview: s__('Environments|Kubernetes overview'),
   },
   params: {
     deployments: 'deployment-history',
@@ -105,7 +100,7 @@ export default {
   <gl-loading-icon v-if="isLoading" />
   <gl-tabs v-else v-model="currentTabIndex" sync-active-tab-with-query-params>
     <gl-tab
-      :title="$options.i18n.kubernetesOverview"
+      :title="s__('Environments|Kubernetes overview')"
       :query-param-value="$options.params.kubernetes"
     >
       <kubernetes-overview
@@ -119,7 +114,7 @@ export default {
 
     <gl-tab :query-param-value="$options.params.deployments">
       <template #title>
-        {{ $options.i18n.deploymentHistory }}
+        {{ s__('Environments|Deployment history') }}
         <gl-badge class="gl-tab-counter-badge">{{ environment.deploymentsDisplayCount }}</gl-badge>
       </template>
 

@@ -2,14 +2,8 @@
 
 FactoryBot.define do
   factory :geo_<%= file_name %>, class: 'Geo::<%= class_name %>' do
-    # Upload partition tables are read-only. Data is written through the
-    # Upload model to the uploads parent table, and PostgreSQL routes the
-    # row to the correct partition by model_type.
-    #
-    # This factory creates a regular Upload with the appropriate model
-    # association, then returns the record from the partition table.
     transient do
-      parent_model { create(:<%= parent_model_factory_name %>) } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- See above
+      parent_model { create(:<%= parent_model_factory_name %>) } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- Partition tables are read-only, and PostgreSQL routes Upload rows to the partition by model_type
     end
 
     initialize_with do

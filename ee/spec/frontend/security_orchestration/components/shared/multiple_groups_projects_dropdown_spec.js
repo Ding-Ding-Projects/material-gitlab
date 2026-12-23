@@ -159,19 +159,23 @@ describe('MultipleGroupsProjectsDropdown', () => {
       expect(wrapper.emitted('select')[1]).toEqual([[allProjects[0]]]);
     });
 
-    it('removes projects from selection when number of selected groups is reduced', async () => {
-      createComponent({
-        propsData: {
-          selected: ids,
-        },
+    describe('when number of selected groups is reduced', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: {
+            selected: ids,
+          },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findDropdown().props('selected')).toEqual(ids);
+      it('removes projects from selection', async () => {
+        expect(findDropdown().props('selected')).toEqual(ids);
 
-      await wrapper.setProps({ groupIds: [groupIds[0]] });
+        await wrapper.setProps({ groupIds: [groupIds[0]] });
 
-      expect(wrapper.emitted('select')[1]).toEqual([[allProjects[0]]]);
+        expect(wrapper.emitted('select')[1]).toEqual([[allProjects[0]]]);
+      });
     });
 
     it('removes projects from selection if they do not belong to parent group', async () => {

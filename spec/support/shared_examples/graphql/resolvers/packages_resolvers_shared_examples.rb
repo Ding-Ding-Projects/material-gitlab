@@ -2,7 +2,9 @@
 
 RSpec.shared_examples 'group and projects packages resolver' do
   context 'without sort' do
-    let_it_be(:npm_package, freeze: false) { create(:npm_package, project: project) }
+    let_it_be(:npm_package, freeze: false) do
+      create(:npm_package, project: project, without_package_files: true)
+    end
 
     it 'returns the proper packages' do
       expect(::Packages::Package).not_to receive(:preload_pipelines)
@@ -13,15 +15,18 @@ RSpec.shared_examples 'group and projects packages resolver' do
 
   context 'with sorting and filtering' do
     let_it_be(:conan_package, freeze: false) do
-      create(:conan_package, name: 'bar', project: project, created_at: 1.day.ago, version: "1.0.0", status: 'default')
+      create(:conan_package, name: 'bar', project: project, created_at: 1.day.ago, version: "1.0.0",
+        status: 'default', without_package_files: true)
     end
 
     let_it_be(:maven_package, freeze: false) do
-      create(:maven_package, name: 'foo', project: project, created_at: 1.hour.ago, version: "2.0.0", status: 'error')
+      create(:maven_package, name: 'foo', project: project, created_at: 1.hour.ago, version: "2.0.0",
+        status: 'error', without_package_files: true)
     end
 
     let_it_be(:repository3, freeze: false) do
-      create(:maven_package, name: 'baz', project: project, created_at: 1.minute.ago, version: nil)
+      create(:maven_package, name: 'baz', project: project, created_at: 1.minute.ago, version: nil,
+        without_package_files: true)
     end
 
     %w[CREATED_DESC NAME_DESC VERSION_DESC TYPE_ASC].each do |order|

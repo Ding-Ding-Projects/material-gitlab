@@ -5,6 +5,8 @@ import {
   persistAlert,
   retrieveAlert,
   getJwt,
+  getContextJwtLifetime,
+  setContextJwt,
   reloadPage,
   sizeToParent,
 } from '~/jira_connect/subscriptions/utils';
@@ -20,7 +22,7 @@ describe('JiraConnect utils', () => {
       ${{ title: 'error', message: 'error message', linkUrl: 'link', variant: 'danger' }} | ${{ title: 'error', message: 'error message', linkUrl: 'link', variant: 'danger' }}
       ${undefined}                                                                        | ${{}}
     `(
-      'persists and retrieves alert data from localStorage when arg is $arg',
+      'persists and retrieves alert data from localStorage for arg $arg',
       ({ arg, expectedRetrievedValue }) => {
         persistAlert(arg);
 
@@ -46,24 +48,56 @@ describe('JiraConnect utils', () => {
       const mockJwt = 'jwt';
       const getTokenSpy = jest.fn((callback) => callback(mockJwt));
 
-      it('resolves to the function call when AP.context.getToken is a function', async () => {
-        global.AP = {
-          context: {
-            getToken: getTokenSpy,
-          },
-        };
+      describe('when AP.context.getToken is a function', () => {
+        beforeEach(() => {
+          global.AP = {
+            context: {
+              getToken: getTokenSpy,
+            },
+          };
+        });
 
-        const jwt = await getJwt();
+        it('resolves to the function call', async () => {
+          const jwt = await getJwt();
 
-        expect(getTokenSpy).toHaveBeenCalled();
-        expect(jwt).toBe(mockJwt);
+          expect(getTokenSpy).toHaveBeenCalled();
+          expect(jwt).toBe(mockJwt);
+        });
       });
 
-      it('resolves to undefined when AP.context.getToken is not a function', async () => {
-        const jwt = await getJwt();
+      describe('when AP.context.getToken is not a function', () => {
+        it('resolves to undefined', async () => {
+          const jwt = await getJwt();
 
-        expect(getTokenSpy).not.toHaveBeenCalled();
-        expect(jwt).toBeUndefined();
+          expect(getTokenSpy).not.toHaveBeenCalled();
+          expect(jwt).toBeUndefined();
+        });
+      });
+
+      describe('with a context token from the page', () => {
+        beforeEach(() => {
+          setContextJwt('page-jwt');
+        });
+
+        afterEach(() => {
+          setContextJwt(undefined);
+        });
+
+        describe('when AP.context.getToken is not a function', () => {
+          it('resolves to the page token', async () => {
+            expect(await getJwt()).toBe('page-jwt');
+          });
+        });
+
+        describe('when AP.context.getToken is a function', () => {
+          beforeEach(() => {
+            global.AP = { context: { getToken: getTokenSpy } };
+          });
+
+          it('resolves to the Jira token', async () => {
+            expect(await getJwt()).toBe(mockJwt);
+          });
+        });
       });
     });
 
@@ -72,44 +106,82 @@ describe('JiraConnect utils', () => {
 
       useMockLocationHelper();
 
-      it('calls the function when AP.navigator.reload is a function', async () => {
-        global.AP = {
-          navigator: {
-            reload: reloadSpy,
-          },
-        };
+      describe('when AP.navigator.reload is a function', () => {
+        beforeEach(() => {
+          global.AP = {
+            navigator: {
+              reload: reloadSpy,
+            },
+          };
+        });
 
-        await reloadPage();
+        it('calls the function', async () => {
+          await reloadPage();
 
-        expect(reloadSpy).toHaveBeenCalled();
-        expect(window.location.reload).not.toHaveBeenCalled();
+          expect(reloadSpy).toHaveBeenCalled();
+          expect(window.location.reload).not.toHaveBeenCalled();
+        });
       });
 
-      it('calls window.location.reload when AP.navigator.reload is not a function', async () => {
-        await reloadPage();
+      describe('when AP.navigator.reload is not a function', () => {
+        it('calls window.location.reload', async () => {
+          await reloadPage();
 
-        expect(reloadSpy).not.toHaveBeenCalled();
-        expect(window.location.reload).toHaveBeenCalled();
+          expect(reloadSpy).not.toHaveBeenCalled();
+          expect(window.location.reload).toHaveBeenCalled();
+        });
       });
     });
 
     describe('sizeToParent', () => {
       const sizeToParentSpy = jest.fn();
 
-      it('calls the function when AP.sizeToParent is a function', async () => {
-        global.AP = {
-          sizeToParent: sizeToParentSpy,
-        };
+      describe('when AP.sizeToParent is a function', () => {
+        beforeEach(() => {
+          global.AP = {
+            sizeToParent: sizeToParentSpy,
+          };
+        });
 
-        await sizeToParent();
+        it('calls the function', async () => {
+          await sizeToParent();
 
-        expect(sizeToParentSpy).toHaveBeenCalled();
+          expect(sizeToParentSpy).toHaveBeenCalled();
+        });
       });
 
-      it('does nothing when AP.navigator.reload is not a function', async () => {
-        await sizeToParent();
+      describe('when AP.sizeToParent is not a function', () => {
+        it('does nothing', async () => {
+          await sizeToParent();
 
-        expect(sizeToParentSpy).not.toHaveBeenCalled();
+          expect(sizeToParentSpy).not.toHaveBeenCalled();
+        });
+      });
+    });
+
+    describe('getContextJwtLifetime', () => {
+      const tokenWith = (payload) => `header.${btoa(JSON.stringify(payload))}.signature`;
+
+      afterEach(() => {
+        setContextJwt(undefined);
+      });
+
+      it('returns the lifetime of the context token in milliseconds', () => {
+        setContextJwt(tokenWith({ iat: 1700000000, exp: 1700000900 }));
+
+        expect(getContextJwtLifetime()).toBe(900000);
+      });
+
+      it.each`
+        scenario                | jwt
+        ${'without a token'}    | ${undefined}
+        ${'without an expiry'}  | ${tokenWith({ iat: 1700000000 })}
+        ${'without issue time'} | ${tokenWith({ exp: 1700000900 })}
+        ${'with a bad token'}   | ${'not-a-jwt'}
+      `('returns null $scenario', ({ jwt }) => {
+        setContextJwt(jwt);
+
+        expect(getContextJwtLifetime()).toBe(null);
       });
     });
   });

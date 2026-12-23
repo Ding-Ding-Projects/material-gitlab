@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::BaseDefinition, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::BaseDefinition, feature_category: :ai_catalog_curation do
   let_it_be(:project) { create(:project) }
   let_it_be_with_reload(:item) { create(:ai_catalog_item, :agent, project: project) }
   let_it_be_with_reload(:item_version_1) { create(:ai_catalog_item_version, item: item, version: '1.0.0') }

@@ -27,4 +27,15 @@ describe('BlockingMergeRequestBody', () => {
     expect(wrapper.html()).not.toContain("merge requests that you don't have access to");
     expect(wrapper.findComponent(RelatedIssuableItem).exists()).toBe(true);
   });
+
+  it('links the merge request with `webPath`', () => {
+    const webPath = '/gitlab-org/gitlab/-/merge_requests/123';
+    const wrapper = shallowMount(BlockingMergeRequestBody, {
+      propsData: {
+        issue: { id: 10, reference: '!123', assignees: { nodes: [] }, webPath },
+      },
+    });
+
+    expect(wrapper.findComponent(RelatedIssuableItem).props('path')).toBe(webPath);
+  });
 });

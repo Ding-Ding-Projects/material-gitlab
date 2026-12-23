@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use Auto DevOps to deploy an application to Google Kubernetes Engine
 ---
 
@@ -41,9 +41,9 @@ you need a [Google Cloud Platform account](https://console.cloud.google.com).
 Sign in with an existing Google account, such as the one you use to access Gmail
 or Google Drive, or create a new one.
 
-1. Follow the steps described in the ["Before you begin" section](https://cloud.google.com/kubernetes-engine/docs/deploy-app-cluster#before-you-begin)
+1. Follow the steps described in the ["Before you begin" section](https://docs.cloud.google.com/kubernetes-engine/docs/deploy-app-cluster#before-you-begin)
    of the Kubernetes Engine documentation to enable the required APIs and related services.
-1. Ensure you've created a [billing account](https://cloud.google.com/billing/docs/how-to/manage-billing-account)
+1. Ensure you've created a [billing account](https://docs.cloud.google.com/billing/docs/how-to/manage-billing-account)
    with Google Cloud Platform.
 
 > [!note]
@@ -57,7 +57,7 @@ or Google Drive, or create a new one.
 
 To create a new cluster on Google Kubernetes Engine (GKE), use Infrastructure as Code (IaC) approach
 by following steps in [Create a Google GKE cluster with OpenTofu and GitLab](../../../user/infrastructure/iac/_index.md) guide.
-The guide requires you to create a new project that uses [Terraform](https://www.terraform.io/) to create a GKE cluster and install a GitLab agent for Kubernetes.
+The guide requires you to create a new project that uses [Terraform](https://developer.hashicorp.com/terraform) to create a GKE cluster and install a GitLab agent for Kubernetes.
 This project is where configuration for the GitLab agent for Kubernetes resides.
 
 ## Create an application project from a template

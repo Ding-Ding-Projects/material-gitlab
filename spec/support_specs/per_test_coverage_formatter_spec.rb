@@ -24,6 +24,40 @@ RSpec.describe Support::PerTestCoverageFormatter, feature_category: :tooling do 
     stub_env('CI_JOB_NAME_SLUG', 'rspec-unit-pg17-1-24')
     allow(FileUtils).to receive(:mkdir_p)
     allow(File).to receive(:open).and_return(ndjson_file)
+    # Keep the recorder off real models so later specs in the job are untouched.
+    allow(ActiveRecord::Base).to receive(:prepend)
+    allow(ActiveModel::API).to receive(:prepend)
+    # Records built by spec_helper hooks would add their concern files.
+    described_class.used_classes.each_value(&:clear)
+  end
+
+  after do
+    described_class.used_classes.each_value(&:clear)
+  end
+
+  describe 'registered notifications' do
+    it 'does not listen to example_started, so let_it_be and before_all coverage reaches the record' do
+      expect(RSpec::Core::Formatters::Loader.formatters[described_class])
+        .not_to include(:example_started)
+    end
+  end
+
+  describe '#example_group_started' do
+    def group_notification(top_level:)
+      double(group: double(top_level?: top_level))
+    end
+
+    it 'discards coverage from loading spec files before a top-level group' do
+      expect(Coverage).to receive(:result).with(stop: false, clear: true)
+
+      formatter.example_group_started(group_notification(top_level: true))
+    end
+
+    it 'keeps coverage for a nested group so the parent setup is not lost' do
+      expect(Coverage).not_to receive(:result)
+
+      formatter.example_group_started(group_notification(top_level: false))
+    end
   end
 
   describe '#example_finished' do
@@ -38,6 +72,17 @@ RSpec.describe Support::PerTestCoverageFormatter, feature_category: :tooling do 
         "#{Gitlab::Json.generate(id: './spec/models/user_spec.rb[1:1]',
           files: { 'app/models/user.rb' => [1, nil, 2, 0] })}\n"
       )
+    end
+
+    it 'reads coverage once per example, which includes setup run since the last clear (let_it_be, before_all)' do
+      expect(Coverage).to receive(:result).with(stop: false, clear: true).once.and_return(
+        "#{project_dir}/spec/factories/ci/builds.rb" => [1, nil], "#{project_dir}/app/foo.rb" => [1, 2]
+      )
+
+      formatter.example_finished(notification_for('id1'))
+
+      record = Gitlab::Json.safe_parse(ndjson_file.string)
+      expect(record['files']).to eq('spec/factories/ci/builds.rb' => [1, nil], 'app/foo.rb' => [1, 2])
     end
 
     it 'writes one line per example when called multiple times' do
@@ -119,6 +164,157 @@ RSpec.describe Support::PerTestCoverageFormatter, feature_category: :tooling do 
       formatter.example_finished(notification_for('id2'))
 
       expect(File).to have_received(:open).once
+    end
+  end
+
+  describe 'model classes used by an example' do
+    # spec_helper hooks call the real ApplicationRecord, so stub it only when absent.
+    let(:application_record) do
+      defined?(::ApplicationRecord) ? ::ApplicationRecord : stub_const('ApplicationRecord', Class.new)
+    end
+
+    let(:concern) { stub_const('SavedReplyConcern', Module.new) }
+    let(:helper) { stub_const('SomeHelper', Module.new) }
+    let(:model) do
+      concern_module = concern
+      helper_module = helper
+      stub_const('SavedReply', Class.new(application_record) do
+        include concern_module
+        include helper_module
+      end)
+    end
+
+    before do
+      allow(Coverage).to receive(:result).with(stop: false, clear: true).and_return({})
+      allow(Object).to receive(:const_source_location).and_call_original
+      allow(Object).to receive(:const_source_location).with('SavedReplyConcern')
+        .and_return(["#{project_dir}/app/models/concerns/saved_reply_concern.rb", 3])
+      allow(Object).to receive(:const_source_location).with('SomeHelper')
+        .and_return(["#{project_dir}/lib/some_helper.rb", 1])
+      allow(Object).to receive(:const_source_location).with('SavedReply')
+        .and_return(["#{project_dir}/app/models/users/saved_reply.rb", 3])
+    end
+
+    def written_files
+      Gitlab::Json.safe_parse(ndjson_file.string)['files']
+    end
+
+    it 'links the concern files of a model built in the example' do
+      described_class.used_classes[:built] << model
+
+      formatter.example_finished(notification_for('id1'))
+
+      expect(written_files).to eq('app/models/concerns/saved_reply_concern.rb' => [1])
+    end
+
+    it 'keeps the line coverage the example recorded for a linked file' do
+      allow(Coverage).to receive(:result).with(stop: false, clear: true).and_return(
+        "#{project_dir}/app/models/concerns/saved_reply_concern.rb" => [nil, 0, 2]
+      )
+      described_class.used_classes[:built] << model
+
+      formatter.example_finished(notification_for('id1'))
+
+      expect(written_files).to eq('app/models/concerns/saved_reply_concern.rb' => [nil, 0, 2])
+    end
+
+    it 'links the model file of a validated model that has a JSON schema' do
+      json_schema_validator = stub_const('JsonSchemaValidator', Class.new)
+      validators = [json_schema_validator.new]
+      model.define_singleton_method(:validators) { validators }
+      described_class.used_classes[:validated] << model
+
+      formatter.example_finished(notification_for('id1'))
+
+      expect(written_files).to eq('app/models/users/saved_reply.rb' => [1])
+    end
+
+    it 'skips a validated model without a JSON schema' do
+      stub_const('JsonSchemaValidator', Class.new)
+      model.define_singleton_method(:validators) { [] }
+      described_class.used_classes[:validated] << model
+
+      formatter.example_finished(notification_for('id1'))
+
+      expect(ndjson_file.string).to be_empty
+    end
+
+    it 'forgets classes recorded while loading spec files' do
+      described_class.used_classes[:built] << model
+
+      formatter.example_group_started(double(group: double(top_level?: true)))
+      formatter.example_finished(notification_for('id1'))
+
+      expect(ndjson_file.string).to be_empty
+    end
+
+    it 'does not link a model built in the previous example' do
+      described_class.used_classes[:built] << model
+      formatter.example_finished(notification_for('id1'))
+
+      formatter.example_finished(notification_for('id2'))
+
+      expect(ndjson_file.string.lines.map { |line| Gitlab::Json.safe_parse(line)['id'] }).to eq(['id1'])
+    end
+
+    it 'links concerns in a namespaced concerns folder' do
+      allow(Object).to receive(:const_source_location).with('SavedReplyConcern')
+        .and_return(["#{project_dir}/app/models/clusters/concerns/provider_status.rb", 3])
+      described_class.used_classes[:built] << model
+
+      formatter.example_finished(notification_for('id1'))
+
+      expect(written_files).to eq('app/models/clusters/concerns/provider_status.rb' => [1])
+    end
+
+    it 'links the EE module of a model' do
+      ee_module = stub_const('EE::SavedReply', Module.new)
+      # prepend is stubbed above; include adds the module to ancestors the same way.
+      model.include(ee_module)
+      allow(Object).to receive(:const_source_location).with('EE::SavedReply')
+        .and_return(["#{project_dir}/ee/app/models/ee/saved_reply.rb", 3])
+      described_class.used_classes[:built] << model
+
+      formatter.example_finished(notification_for('id1'))
+
+      expect(written_files.keys)
+        .to contain_exactly('app/models/concerns/saved_reply_concern.rb', 'ee/app/models/ee/saved_reply.rb')
+    end
+
+    it 'skips modules of an anonymous model whose names are not constant paths' do
+      concern_module = concern
+      anonymous_model = Class.new(application_record) { include concern_module }
+      generated_methods = Module.new
+      anonymous_model.const_set(:AnonymousGeneratedMethods, generated_methods)
+      anonymous_model.include(generated_methods)
+      described_class.used_classes[:built] << anonymous_model
+
+      formatter.example_finished(notification_for('id1'))
+
+      expect(written_files).to eq('app/models/concerns/saved_reply_concern.rb' => [1])
+    end
+  end
+
+  describe 'RecordRecorder' do
+    it 'records the class of each record built, loaded or validated' do
+      record_class = Class.new do
+        prepend Support::PerTestCoverageFormatter::RecordRecorder
+
+        def initialize(*); end
+
+        def init_with_attributes(*); end
+
+        def valid?(*)
+          true
+        end
+      end
+
+      record = record_class.new
+      record.init_with_attributes(nil)
+      record.valid?
+
+      expect(described_class.used_classes)
+        .to eq(built: Set[record_class], validated: Set[record_class])
     end
   end
 

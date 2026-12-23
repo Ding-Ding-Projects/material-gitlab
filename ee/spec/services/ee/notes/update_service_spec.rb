@@ -89,13 +89,26 @@ RSpec.describe Notes::UpdateService, feature_category: :team_planning do
               target: note,
               additional_details: {
                 body: note.note
-              },
-              stream_only: true
+              }
             )
           ).and_call_original
 
           service.execute(note)
         end
+      end
+    end
+
+    context 'when the scope validator does not permit the quick action' do
+      let(:scope_validator) do
+        instance_double(Gitlab::Auth::ScopeValidator, permit_quick_actions?: false, ai_workflow_request?: true)
+      end
+
+      let(:opts) { { note: "text\n/close", scope_validator: scope_validator } }
+
+      it 'does not track the note edit' do
+        expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).not_to receive(:track_issue_comment_edited_action)
+
+        expect { service.execute(note) }.to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError)
       end
     end
   end

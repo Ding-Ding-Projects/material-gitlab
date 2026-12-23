@@ -2,15 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe PlanLimits do
-  let_it_be(:project) { create(:project) }
+RSpec.describe PlanLimits, feature_category: :plan_provisioning do
   let_it_be_with_reload(:plan_limits) { create(:plan_limits, :default_plan) }
-
-  let(:project_hooks_count) { 2 }
-
-  before do
-    create_list(:project_hook, project_hooks_count, project: project)
-  end
 
   describe 'validations' do
     subject { build(:plan_limits, :default_plan) }
@@ -20,11 +13,56 @@ RSpec.describe PlanLimits do
     it { is_expected.to validate_numericality_of(:web_hook_calls).is_greater_than_or_equal_to(0) }
     it { is_expected.to validate_numericality_of(:web_hook_calls_low).is_greater_than_or_equal_to(0) }
     it { is_expected.to validate_numericality_of(:web_hook_calls_mid).is_greater_than_or_equal_to(0) }
+    it { is_expected.to validate_numericality_of(:integration_executions).is_greater_than_or_equal_to(0) }
+    it { is_expected.to validate_numericality_of(:integration_executions_datadog).is_greater_than_or_equal_to(0) }
+    it { is_expected.to validate_numericality_of(:ci_pipeline_inputs_count).only_integer.is_in(0..500) }
+
+    it 'validates dap_concurrent_sessions fits in an integer column' do
+      is_expected.to validate_numericality_of(:dap_concurrent_sessions)
+        .only_integer
+        .is_greater_than_or_equal_to(0)
+        .is_less_than_or_equal_to(Gitlab::Database::MAX_INT_VALUE)
+    end
 
     it 'validates max_pipelines_per_merge_train is at least 1' do
       is_expected.to validate_numericality_of(:max_pipelines_per_merge_train)
         .only_integer
         .is_greater_than_or_equal_to(1)
+    end
+
+    it 'keeps git_egress_bytes_per_month within a bigint column' do
+      is_expected.to validate_numericality_of(:git_egress_bytes_per_month).only_integer.is_greater_than_or_equal_to(0)
+        .is_less_than_or_equal_to(Gitlab::Database::MAX_BIGINT_VALUE)
+    end
+
+    it 'accepts the throttle git_egress_limit_mode', :aggregate_failures do
+      subject.git_egress_limit_mode = 'throttle'
+
+      expect(subject).to be_valid
+      expect(subject).to be_git_egress_limit_throttle
+    end
+
+    it 'rejects an unknown git_egress_limit_mode' do
+      subject.git_egress_limit_mode = 'slow'
+
+      expect(subject).not_to be_valid
+      expect(subject.errors[:git_egress_limit_mode]).to be_present
+    end
+
+    describe 'plan_name_uid' do
+      it 'rejects a uid with no system-defined plan behind it' do
+        subject.plan_name_uid = 999
+
+        expect(subject).not_to be_valid
+        expect(subject.errors[:plan_name_uid]).to include('is not included in the list')
+      end
+
+      it 'rejects a nil uid even when plan_id is set' do
+        limits = described_class.new(plan_id: plan_limits.plan_id)
+
+        expect(limits).not_to be_valid
+        expect(limits.errors[:plan_name_uid]).to include('is not included in the list')
+      end
     end
 
     describe 'limits_history' do
@@ -69,7 +107,11 @@ RSpec.describe PlanLimits do
   end
 
   describe '#exceeded?' do
-    let(:alternate_limit) { double('an alternate limit value') }
+    let_it_be(:project) { create(:project) }
+    let_it_be(:project_hooks) { create_list(:project_hook, 2, project: project) }
+
+    let(:alternate_limit) { 5 }
+    let(:project_hooks_count) { project_hooks.size }
 
     subject(:exceeded_limit) { plan_limits.exceeded?(:project_hooks, limit_subject, alternate_limit: alternate_limit) }
 
@@ -274,6 +316,8 @@ RSpec.describe PlanLimits do
         web_hook_calls
         web_hook_calls_mid
         web_hook_calls_low
+        integration_executions
+        integration_executions_datadog
         import_placeholder_user_limit_tier_1
         import_placeholder_user_limit_tier_2
         import_placeholder_user_limit_tier_3
@@ -283,6 +327,17 @@ RSpec.describe PlanLimits do
         enforcement_limit
         notification_limit
         project_access_token_limit
+        service_desk_outbound_emails_per_hour
+        service_desk_outbound_emails_per_day
+        ci_pipeline_variables_count
+        ci_variable_value_size
+        ci_variable_file_value_size
+        ci_job_variables_count
+        ci_project_variables_count
+        ci_group_variables_count
+        ci_pipeline_schedule_variables_count
+        git_egress_bytes_per_month
+        dap_concurrent_sessions
       ] + disabled_max_artifact_size_columns
     end
 
@@ -298,6 +353,10 @@ RSpec.describe PlanLimits do
       %w[limits_history]
     end
 
+    let(:enum_columns) do
+      %w[git_egress_limit_mode]
+    end
+
     it 'has positive values for enabled limits' do
       attributes = plan_limits.attributes
       attributes = attributes.except(described_class.primary_key)
@@ -306,6 +365,7 @@ RSpec.describe PlanLimits do
       attributes = attributes.except(*columns_with_nil)
       attributes = attributes.except(*datetime_columns)
       attributes = attributes.except(*history_columns)
+      attributes = attributes.except(*enum_columns)
 
       expect(attributes).to all(include(be_positive))
     end
@@ -315,6 +375,12 @@ RSpec.describe PlanLimits do
       attributes = attributes.slice(*columns_with_zero)
 
       expect(attributes).to all(include(be_zero))
+    end
+
+    # The API and instance limits docs say gitway only logs a namespace that has reached its limit, until
+    # git_egress_limit_mode is set to throttle or hard.
+    it 'defaults git_egress_limit_mode to log' do
+      expect(plan_limits).to be_git_egress_limit_log
     end
 
     it "has a non-zero default for ci_max_artifact_size_sarif" do
@@ -335,42 +401,61 @@ RSpec.describe PlanLimits do
     end
   end
 
-  describe '#set_plan_name_uid' do
-    context 'when plan_name_uid is missing' do
-      it 'populates plan_name_uid on save' do
-        plan_limits.update_column(:plan_name_uid, nil)
-
-        plan_limits.reload.update!(ci_pipeline_size: 200)
-
-        expect(plan_limits.reload.plan_name_uid).to eq(Plan::PLAN_NAME_UID_LIST[:default])
-      end
+  describe '#plan' do
+    it 'returns the system-defined plan for plan_name_uid' do
+      expect(plan_limits.plan).to eq(::GitlabSubscriptions::SystemDefined::Plan.default)
     end
+  end
 
-    context 'when plan is nil' do
-      it 'sets plan_name_uid to nil without raising an error' do
-        limits = build(:plan_limits, plan: nil, plan_name_uid: nil)
-
-        limits.set_plan_name_uid
-
-        expect(limits.plan_name_uid).to be_nil
-      end
-    end
-
-    context 'when plan_id changes and plan_name_uid is stale' do
-      it 're-derives plan_name_uid from the new plan' do
+  describe 'before_save :sync_plan_id' do
+    context 'when plan_name_uid changes' do
+      it 'derives plan_id from the plan with that uid' do
         premium_plan = create(:plan, name: 'premium')
 
-        plan_limits.plan = premium_plan
-        plan_limits.set_plan_name_uid
+        plan_limits.update!(plan_name_uid: premium_plan.plan_name_uid_before_type_cast)
 
-        expect(plan_limits.plan_name_uid).to eq(Plan::PLAN_NAME_UID_LIST[:premium])
+        expect(plan_limits.plan_id).to eq(premium_plan.id)
+      end
+
+      it 'derives plan_id from the uid on a new record' do
+        premium_plan = create(:plan, name: 'premium')
+
+        limits = described_class.create!(plan_name_uid: premium_plan.plan_name_uid_before_type_cast)
+
+        expect(limits.plan_id).to eq(premium_plan.id)
+      end
+
+      it 'creates the plan with that uid when none exists' do
+        opensource_uid = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'opensource').id
+
+        limits = described_class.create!(plan_name_uid: opensource_uid)
+
+        expect(limits.plan_id).to eq(Plan.find_by!(name: 'opensource', title: 'Open Source Program').id)
+      end
+
+      it 'does not create the plan on validation' do
+        opensource_uid = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'opensource').id
+
+        expect { described_class.new(plan_name_uid: opensource_uid).valid? }.not_to change { Plan.count }
+      end
+
+      it 'takes precedence over a plan_id assigned in the same save' do
+        premium_plan = create(:plan, name: 'premium')
+        ultimate_plan = create(:plan, name: 'ultimate')
+        ultimate_uid = ultimate_plan.plan_name_uid_before_type_cast
+
+        plan_limits.assign_attributes(plan_id: premium_plan.id, plan_name_uid: ultimate_uid)
+        plan_limits.save!
+
+        expect(plan_limits.reload.plan_id).to eq(ultimate_plan.id)
+        expect(plan_limits.plan_name_uid).to eq(ultimate_uid)
       end
     end
   end
 
   describe '#format_limits_history', :freeze_time do
-    let(:user) { create(:user) }
-    let(:plan_limits) { create(:plan_limits, plan: create(:plan, name: 'premium')) }
+    let(:user) { build_stubbed(:user) }
+    let(:plan_limits) { build_stubbed(:plan_limits) }
     let(:current_timestamp) { Time.current.utc.to_i }
 
     it 'formats a single attribute change' do
@@ -407,7 +492,7 @@ RSpec.describe PlanLimits do
     end
 
     it 'does not format attributes for values that do not change' do
-      plan_limits.update!(enforcement_limit: 20_000)
+      plan_limits.enforcement_limit = 20_000
       formatted_limits_history = plan_limits.format_limits_history(user, enforcement_limit: 20_000)
 
       expect(formatted_limits_history).to eq({})
@@ -449,9 +534,8 @@ RSpec.describe PlanLimits do
 
     context 'with previous history available' do
       let(:plan_limits) do
-        create(
+        build_stubbed(
           :plan_limits,
-          plan: create(:plan, name: 'ultimate'),
           limits_history: {
             'enforcement_limit' => [
               {

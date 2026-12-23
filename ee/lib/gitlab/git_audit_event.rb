@@ -2,6 +2,12 @@
 
 module Gitlab
   class GitAuditEvent # rubocop:disable Gitlab/NamespacedClass
+    EVENT_NAME = 'repository_git_operation'
+
+    # Stands in for the audit event when asking the streamers whether any
+    # destination would receive it. They only read the root group.
+    StreamTarget = Struct.new(:root_group_entity)
+
     attr_reader :project, :author, :request
 
     def initialize(player, project, request = nil)
@@ -13,7 +19,7 @@ module Gitlab
     def enabled?
       return false if author.blank? || project.blank?
 
-      ::Feature.enabled?(:log_git_streaming_audit_events, project)
+      streamable?
     end
 
     def send_audit_event(message)
@@ -25,8 +31,7 @@ module Gitlab
       additional_details[:user_agent] = Gitlab::Audit::Sanitizer.sanitize_user_agent(request.user_agent) if request
 
       audit_context = {
-        name: 'repository_git_operation',
-        stream_only: true,
+        name: EVENT_NAME,
         author: author,
         scope: project,
         target: project,
@@ -37,6 +42,19 @@ module Gitlab
       audit_context[:ip_address] = ip_address if ip_address
 
       ::Gitlab::Audit::Auditor.audit(audit_context)
+    end
+
+    private
+
+    # @note Mirrors AuditEvents::CommonAuditEventStreamable#can_stream_to_external_destination?,
+    #   so Workhorse and GitLab Shell skip a callback that would stream nothing.
+    # @return [Boolean]
+    def streamable?
+      return false if ::Gitlab::SilentMode.enabled?
+
+      target = StreamTarget.new(project.group&.root_ancestor)
+
+      ::AuditEvents::ExternalDestinationStreamer.new(EVENT_NAME, target).streamable?
     end
   end
 end

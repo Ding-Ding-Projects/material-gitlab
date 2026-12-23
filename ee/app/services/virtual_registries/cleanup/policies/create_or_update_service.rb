@@ -40,7 +40,7 @@ module VirtualRegistries
         attr_reader :group, :current_user, :params
 
         def allowed?
-          current_user&.can?(:admin_virtual_registry, group.virtual_registry_policy_subject)
+          Ability.allowed?(current_user, :update_virtual_registry_cleanup_policy, group.virtual_registry_policy_subject)
         end
 
         def policy

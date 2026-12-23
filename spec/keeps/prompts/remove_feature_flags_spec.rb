@@ -217,4 +217,60 @@ RSpec.describe ::Keeps::Prompts::RemoveFeatureFlags, feature_category: :global_s
       end
     end
   end
+
+  describe '#goal' do
+    subject(:remove_feature_flags) { described_class.new(logger) }
+
+    let(:seed_files) { ['app/models/a_model.rb'] }
+
+    before do
+      allow_next_instance_of(described_class) do |instance|
+        allow(instance).to receive(:milestones_helper).and_return(milestones_helper)
+      end
+    end
+
+    it 'names the flag and points at the playbook' do
+      result = remove_feature_flags.goal(feature_flag, true, seed_files: seed_files)
+
+      expect(result).to include('Remove the `test_feature_flag` feature flag')
+      expect(result).to include(described_class::PLAYBOOK_PATH)
+    end
+
+    it 'points at a playbook file that exists' do
+      # The goal only embeds the path, so a renamed or moved playbook would otherwise silently
+      # strip every per-language rule from the session.
+      expect(File.exist?(described_class::PLAYBOOK_PATH)).to be(true)
+    end
+
+    it 'lists the seeded files as a starting point rather than the whole scope' do
+      result = remove_feature_flags.goal(feature_flag, true, seed_files: seed_files)
+
+      expect(result).to include('app/models/a_model.rb')
+      expect(result).to include('only a starting point')
+    end
+
+    it 'notes when the text search found nothing' do
+      result = remove_feature_flags.goal(feature_flag, true, seed_files: [])
+
+      expect(result).to include('A text search for the flag found no files.')
+    end
+
+    it 'asks for the frontend and backend checks to be run' do
+      result = remove_feature_flags.goal(feature_flag, true, seed_files: seed_files)
+
+      expect(result).to include('rubocop')
+      expect(result).to include('prettier')
+      expect(result).to include('rspec')
+      expect(result).to include('jest')
+    end
+
+    context 'when the flag is disabled' do
+      it 'tells the agent to keep the disabled path' do
+        result = remove_feature_flags.goal(feature_flag, false, seed_files: seed_files)
+
+        expect(result).to include('The flag is disabled in production')
+        expect(result).to include('resolves to `false`')
+      end
+    end
+  end
 end

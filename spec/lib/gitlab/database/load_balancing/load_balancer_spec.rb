@@ -87,7 +87,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
       it 'calls logs service discovery thread interruption' do
         expect(service_discovery).to receive(:log_refresh_thread_interruption)
 
-        lb.public_send(lb_method) {}
+        lb.public_send(lb_method) { nil }
       end
     end
   end
@@ -125,8 +125,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
 
       allow(lb).to receive(:host).and_return(host)
       allow(Rails.application.executor).to receive(:active?).and_return(true)
-      allow(host).to receive(:query_cache_enabled).and_return(false)
-      allow(host).to receive(:connection).and_return(connection)
+      allow(host).to receive_messages(query_cache_enabled: false, connection: connection)
 
       expect(host).to receive(:enable_query_cache!).once
 
@@ -139,8 +138,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
 
       allow(lb).to receive(:host).and_return(host)
       allow(Rails.application.executor).to receive(:active?).and_return(false)
-      allow(host).to receive(:query_cache_enabled).and_return(false)
-      allow(host).to receive(:connection).and_return(connection)
+      allow(host).to receive_messages(query_cache_enabled: false, connection: connection)
 
       expect(host).not_to receive(:enable_query_cache!)
 
@@ -298,6 +296,26 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
     end
   end
 
+  describe '#release_all_connections' do
+    it 'releases the connections of the current thread to the primary and every host, without the request cache',
+      :aggregate_failures do
+      expect(lb).to receive(:release_primary_connection)
+
+      lb.host_list.hosts.each do |host|
+        host.enable_query_cache!
+        host.pool.lease_connection
+      end
+      request_cache.delete(described_class::CACHE_KEY)
+
+      lb.release_all_connections
+
+      lb.host_list.hosts.each do |host|
+        expect(host.pool.active_connection?).to be_falsey
+        expect(host.query_cache_enabled).to be(false)
+      end
+    end
+  end
+
   describe '#release_host' do
     it 'releases the cached host and its connection' do
       host = lb.host
@@ -309,171 +327,157 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
       expect(request_cache[described_class::CACHE_KEY]).to be_nil
     end
 
-    context 'when force: true' do
-      context 'when load_balancer_force_release_hosts feature flag is enabled' do
-        before do
-          stub_feature_flags(load_balancer_force_release_hosts: true)
-        end
+    it 'does not release other hosts with an active connection' do
+      cached_host = lb.host
+      other_hosts = lb.host_list.hosts.reject { |h| h == cached_host }
 
-        it 'releases the cached host and any other host with an active connection' do
-          cached_host = lb.host
-          all_hosts = lb.host_list.hosts
-          other_hosts = all_hosts.reject { |h| h == cached_host }
+      other_hosts.each do |h|
+        allow(h.pool).to receive(:active_connection?).and_return(true)
 
-          other_hosts.each do |h|
-            allow(h.pool).to receive(:active_connection?).and_return(true)
-
-            expect(h).to receive(:disable_query_cache!)
-            expect(h).to receive(:clear_query_cache)
-            expect(h).to receive(:release_connection)
-          end
-
-          expect(cached_host).to receive(:disable_query_cache!)
-          expect(cached_host).to receive(:clear_query_cache)
-          expect(cached_host).to receive(:release_connection)
-
-          lb.release_host(force: true)
-
-          expect(request_cache[described_class::CACHE_KEY]).to be_nil
-        end
-
-        it 'releases hosts with non-empty query cache even without active connection', :skip_disconnect do
-          cached_host = lb.host
-          inactive_host_with_cache = instance_double(Gitlab::Database::LoadBalancing::Host,
-            pool: double(:pool, active_connection?: false, query_cache: double(:qc, empty?: false)))
-
-          allow(lb.host_list).to receive(:hosts).and_return([cached_host, inactive_host_with_cache])
-
-          expect(cached_host).to receive(:disable_query_cache!)
-          expect(cached_host).to receive(:clear_query_cache)
-          expect(cached_host).to receive(:release_connection)
-
-          expect(inactive_host_with_cache).to receive(:disable_query_cache!)
-          expect(inactive_host_with_cache).to receive(:clear_query_cache)
-          expect(inactive_host_with_cache).to receive(:release_connection)
-
-          lb.release_host(force: true)
-        end
-
-        context 'when log_force_released_hosts feature flag is enabled' do
-          before do
-            stub_feature_flags(log_force_released_hosts: true)
-          end
-
-          it 'logs hosts_force_released and hosts_force_query_cache_cleared', :skip_disconnect do
-            cached_host = lb.host
-
-            host_with_conn = instance_double(Gitlab::Database::LoadBalancing::Host,
-              pool: double(:pool, active_connection?: true, query_cache: double(:qc, empty?: true)))
-
-            host_with_cache = instance_double(Gitlab::Database::LoadBalancing::Host,
-              pool: double(:pool, active_connection?: false, query_cache: double(:qc, empty?: false)))
-
-            [host_with_conn, host_with_cache].each do |h|
-              allow(h).to receive(:disable_query_cache!)
-              allow(h).to receive(:clear_query_cache)
-              allow(h).to receive(:release_connection)
-            end
-
-            allow(lb.host_list).to receive(:hosts).and_return([cached_host, host_with_conn, host_with_cache])
-
-            expect(Gitlab::Database::LoadBalancing::Logger).to receive(:warn).with(
-              hash_including(
-                event: :force_released_hosts,
-                hosts_force_released: 2,
-                hosts_force_query_cache_cleared: 1
-              )
-            )
-
-            lb.release_host(force: true)
-          end
-
-          it 'does not log when no extra hosts need releasing' do
-            lb.host
-
-            expect(Gitlab::Database::LoadBalancing::Logger).not_to receive(:warn)
-
-            lb.release_host(force: true)
-          end
-        end
-
-        context 'when log_force_released_hosts feature flag is disabled' do
-          before do
-            stub_feature_flags(log_force_released_hosts: false)
-          end
-
-          it 'does not log force release information', :skip_disconnect do
-            cached_host = lb.host
-
-            host_with_conn = instance_double(Gitlab::Database::LoadBalancing::Host,
-              pool: double(:pool, active_connection?: true, query_cache: double(:qc, empty?: true)))
-
-            host_with_cache = instance_double(Gitlab::Database::LoadBalancing::Host,
-              pool: double(:pool, active_connection?: false, query_cache: double(:qc, empty?: false)))
-
-            [host_with_conn, host_with_cache].each do |h|
-              allow(h).to receive(:disable_query_cache!)
-              allow(h).to receive(:clear_query_cache)
-              allow(h).to receive(:release_connection)
-            end
-
-            allow(lb.host_list).to receive(:hosts).and_return([cached_host, host_with_conn, host_with_cache])
-
-            expect(Gitlab::Database::LoadBalancing::Logger).not_to receive(:warn)
-
-            lb.release_host(force: true)
-          end
-        end
-
-        it 'skips hosts that do not respond to pool', :skip_disconnect do
-          cached_host = lb.host
-          primary_host = Gitlab::Database::LoadBalancing::PrimaryHost.new(lb)
-
-          allow(lb.host_list).to receive(:hosts).and_return([cached_host, primary_host])
-
-          expect(cached_host).to receive(:disable_query_cache!)
-          expect(cached_host).to receive(:clear_query_cache)
-          expect(cached_host).to receive(:release_connection)
-
-          expect(primary_host).not_to receive(:disable_query_cache!)
-          expect(primary_host).not_to receive(:clear_query_cache)
-          expect(primary_host).not_to receive(:release_connection)
-
-          expect { lb.release_host(force: true) }.not_to raise_error
-        end
+        expect(h).not_to receive(:disable_query_cache!)
+        expect(h).not_to receive(:release_connection)
       end
 
-      context 'when load_balancer_force_release_hosts feature flag is disabled' do
-        before do
-          stub_feature_flags(load_balancer_force_release_hosts: false)
+      expect(cached_host).to receive(:release_connection)
+
+      lb.release_host
+    end
+
+    context 'when force: true' do
+      it 'releases the cached host and any other host with an active connection' do
+        cached_host = lb.host
+        all_hosts = lb.host_list.hosts
+        other_hosts = all_hosts.reject { |h| h == cached_host }
+
+        other_hosts.each do |h|
+          allow(h.pool).to receive(:active_connection?).and_return(true)
+
+          expect(h).to receive(:disable_query_cache!)
+          expect(h).to receive(:clear_query_cache)
+          expect(h).to receive(:release_connection)
         end
 
-        it 'only releases the cached host and does not force release other hosts' do
+        expect(cached_host).to receive(:disable_query_cache!)
+        expect(cached_host).to receive(:clear_query_cache)
+        expect(cached_host).to receive(:release_connection)
+
+        lb.release_host(force: true)
+
+        expect(request_cache[described_class::CACHE_KEY]).to be_nil
+      end
+
+      it 'releases hosts with non-empty query cache even without active connection', :skip_disconnect do
+        cached_host = lb.host
+        inactive_host_with_cache = instance_double(Gitlab::Database::LoadBalancing::Host,
+          pool: double(:pool, active_connection?: false, query_cache: double(:qc, empty?: false)))
+
+        allow(lb.host_list).to receive(:hosts).and_return([cached_host, inactive_host_with_cache])
+
+        expect(cached_host).to receive(:disable_query_cache!)
+        expect(cached_host).to receive(:clear_query_cache)
+        expect(cached_host).to receive(:release_connection)
+
+        expect(inactive_host_with_cache).to receive(:disable_query_cache!)
+        expect(inactive_host_with_cache).to receive(:clear_query_cache)
+        expect(inactive_host_with_cache).to receive(:release_connection)
+
+        lb.release_host(force: true)
+      end
+
+      context 'when log_force_released_hosts feature flag is enabled' do
+        before do
+          stub_feature_flags(log_force_released_hosts: true)
+        end
+
+        it 'logs hosts_force_released and hosts_force_query_cache_cleared', :skip_disconnect do
           cached_host = lb.host
-          all_hosts = lb.host_list.hosts
-          other_hosts = all_hosts.reject { |h| h == cached_host }
 
-          other_hosts.each do |h|
-            allow(h.pool).to receive(:active_connection?).and_return(true)
+          host_with_conn = instance_double(Gitlab::Database::LoadBalancing::Host,
+            pool: double(:pool, active_connection?: true, query_cache: double(:qc, empty?: true)))
 
-            expect(h).not_to receive(:disable_query_cache!)
-            expect(h).not_to receive(:release_connection)
+          host_with_cache = instance_double(Gitlab::Database::LoadBalancing::Host,
+            pool: double(:pool, active_connection?: false, query_cache: double(:qc, empty?: false)))
+
+          [host_with_conn, host_with_cache].each do |h|
+            allow(h).to receive(:disable_query_cache!)
+            allow(h).to receive(:clear_query_cache)
+            allow(h).to receive(:release_connection)
           end
 
-          expect(cached_host).to receive(:disable_query_cache!)
-          expect(cached_host).to receive(:clear_query_cache)
-          expect(cached_host).to receive(:release_connection)
+          allow(lb.host_list).to receive(:hosts).and_return([cached_host, host_with_conn, host_with_cache])
+
+          expect(Gitlab::Database::LoadBalancing::Logger).to receive(:warn).with(
+            hash_including(
+              event: :force_released_hosts,
+              hosts_force_released: 2,
+              hosts_force_query_cache_cleared: 1
+            )
+          )
 
           lb.release_host(force: true)
         end
 
-        it 'does not log force release information' do
+        it 'does not log when no extra hosts need releasing' do
           lb.host
 
           expect(Gitlab::Database::LoadBalancing::Logger).not_to receive(:warn)
 
           lb.release_host(force: true)
         end
+
+        it 'does not check the feature flag when no extra hosts need releasing' do
+          lb.host
+
+          allow(Feature).to receive(:enabled?).and_call_original
+          expect(Feature).not_to receive(:enabled?).with(:log_force_released_hosts, anything)
+
+          lb.release_host(force: true)
+        end
+      end
+
+      context 'when log_force_released_hosts feature flag is disabled' do
+        before do
+          stub_feature_flags(log_force_released_hosts: false)
+        end
+
+        it 'does not log force release information', :skip_disconnect do
+          cached_host = lb.host
+
+          host_with_conn = instance_double(Gitlab::Database::LoadBalancing::Host,
+            pool: double(:pool, active_connection?: true, query_cache: double(:qc, empty?: true)))
+
+          host_with_cache = instance_double(Gitlab::Database::LoadBalancing::Host,
+            pool: double(:pool, active_connection?: false, query_cache: double(:qc, empty?: false)))
+
+          [host_with_conn, host_with_cache].each do |h|
+            allow(h).to receive(:disable_query_cache!)
+            allow(h).to receive(:clear_query_cache)
+            allow(h).to receive(:release_connection)
+          end
+
+          allow(lb.host_list).to receive(:hosts).and_return([cached_host, host_with_conn, host_with_cache])
+
+          expect(Gitlab::Database::LoadBalancing::Logger).not_to receive(:warn)
+
+          lb.release_host(force: true)
+        end
+      end
+
+      it 'skips hosts that do not respond to pool', :skip_disconnect do
+        cached_host = lb.host
+        primary_host = Gitlab::Database::LoadBalancing::PrimaryHost.new(lb)
+
+        allow(lb.host_list).to receive(:hosts).and_return([cached_host, primary_host])
+
+        expect(cached_host).to receive(:disable_query_cache!)
+        expect(cached_host).to receive(:clear_query_cache)
+        expect(cached_host).to receive(:release_connection)
+
+        expect(primary_host).not_to receive(:disable_query_cache!)
+        expect(primary_host).not_to receive(:clear_query_cache)
+        expect(primary_host).not_to receive(:release_connection)
+
+        expect { lb.release_host(force: true) }.not_to raise_error
       end
     end
   end
@@ -570,25 +574,25 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
     it 'returns true for a connection error' do
       error = ActiveRecord::ConnectionNotEstablished.new
 
-      expect(lb.connection_error?(error)).to eq(true)
+      expect(lb.connection_error?(error)).to be(true)
     end
 
     it 'returns false for a missing database error' do
       error = ActiveRecord::NoDatabaseError.new
 
-      expect(lb.connection_error?(error)).to eq(false)
+      expect(lb.connection_error?(error)).to be(false)
     end
 
     it 'returns true for a wrapped connection error' do
       wrapped = wrapped_exception(ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished)
 
-      expect(lb.connection_error?(wrapped)).to eq(true)
+      expect(lb.connection_error?(wrapped)).to be(true)
     end
 
     it 'returns true for a wrapped connection error from a view' do
       wrapped = wrapped_exception(ActionView::Template::Error, ActiveRecord::ConnectionNotEstablished)
 
-      expect(lb.connection_error?(wrapped)).to eq(true)
+      expect(lb.connection_error?(wrapped)).to be(true)
     end
 
     it 'returns true for deeply wrapped/nested errors' do
@@ -598,25 +602,25 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
         ActiveRecord::ConnectionNotEstablished
       )
 
-      expect(lb.connection_error?(top)).to eq(true)
+      expect(lb.connection_error?(top)).to be(true)
     end
 
     it 'returns true for an invalid encoding error' do
       error = RuntimeError.new('invalid encoding name: unicode')
 
-      expect(lb.connection_error?(error)).to eq(true)
+      expect(lb.connection_error?(error)).to be(true)
     end
 
     it 'returns false for errors not related to database connections' do
       error = RuntimeError.new
 
-      expect(lb.connection_error?(error)).to eq(false)
+      expect(lb.connection_error?(error)).to be(false)
     end
 
     it 'returns false for ActiveRecord errors without a cause' do
       error = ActiveRecord::RecordNotUnique.new
 
-      expect(lb.connection_error?(error)).to eq(false)
+      expect(lb.connection_error?(error)).to be(false)
     end
   end
 
@@ -631,13 +635,13 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
     end
 
     it 'returns for a serialization error' do
-      expect(lb.serialization_failure?(conflict_error.new)).to eq(true)
+      expect(lb.serialization_failure?(conflict_error.new)).to be(true)
     end
 
     it 'returns true for a wrapped error' do
       wrapped = wrapped_exception(ActionView::Template::Error, conflict_error)
 
-      expect(lb.serialization_failure?(wrapped)).to eq(true)
+      expect(lb.serialization_failure?(wrapped)).to be(true)
     end
   end
 
@@ -704,6 +708,46 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
         subject
       end
     end
+
+    context 'when all_hosts is false' do
+      subject { lb.select_up_to_date_host(location, all_hosts: false) }
+
+      context 'when all of the replicas are caught up' do
+        before do
+          hosts.each { |host| allow(host).to receive(:caught_up?).with(location).and_return(true) }
+        end
+
+        it 'stops at the first caught up host and returns ANY_CAUGHT_UP' do
+          expect(subject).to eq(described_class::ANY_CAUGHT_UP)
+          expect(set_host).to have_received(:caught_up?).once
+          expect((hosts - [set_host]).first).not_to have_received(:caught_up?)
+        end
+      end
+
+      context 'when only some of the replicas are caught up' do
+        before do
+          allow(hosts[0]).to receive(:caught_up?).with(location).and_return(false)
+          allow(hosts[1]).to receive(:caught_up?).with(location).and_return(true)
+        end
+
+        it 'returns ANY_CAUGHT_UP and sets the caught up host' do
+          expect(subject).to eq(described_class::ANY_CAUGHT_UP)
+          expect(set_host).to eq(hosts[1])
+        end
+      end
+
+      context 'when none of the replicas are caught up' do
+        before do
+          hosts.each { |host| allow(host).to receive(:caught_up?).with(location).and_return(false) }
+        end
+
+        it 'checks every host and returns NONE_CAUGHT_UP' do
+          expect(subject).to eq(described_class::NONE_CAUGHT_UP)
+          expect(hosts).to all(have_received(:caught_up?).once)
+          expect(set_host).to be_nil
+        end
+      end
+    end
   end
 
   describe '#create_replica_connection_pool' do
@@ -726,7 +770,7 @@ RSpec.describe Gitlab::Database::LoadBalancing::LoadBalancer, :request_store, fe
     end
 
     it 'does not modify connection class pool' do
-      expect { with_replica_pool(5) {} }.not_to change { ActiveRecord::Base.connection_pool }
+      expect { with_replica_pool(5) { nil } }.not_to change { ActiveRecord::Base.connection_pool }
     end
 
     def with_replica_pool(*args)

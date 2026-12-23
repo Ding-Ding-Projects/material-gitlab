@@ -110,15 +110,15 @@ RSpec.describe Gitlab::Ci::Config::External::File::Template, feature_category: :
 
     subject { template_file.send(:expand_context_attrs) }
 
-    it 'includes parent_file' do
-      is_expected.to eq({ parent_file: template_file })
+    it 'includes parent_file and pipeline_policy_context' do
+      is_expected.to eq({ parent_file: template_file, pipeline_policy_context: nil })
     end
   end
 
   describe '#metadata' do
     subject(:metadata) { template_file.metadata }
 
-    it do
+    it 'returns the context, template location and raw template URL, with no blob' do
       is_expected.to eq(
         context_project: project.full_path,
         context_sha: '12345',

@@ -5,8 +5,13 @@ module ErrorTracking
     module PaginationParser
       PATTERN = /rel="(?<direction>\w+)";\sresults="(?<results>\w+)";\scursor="(?<cursor>.+)"/
 
+      MAX_LINK_HEADER_BYTES = 8.kilobytes
+
       def self.parse(headers)
-        links = headers['link'].to_s.split(',')
+        link_header = headers['link'].to_s
+        return {} if link_header.bytesize > MAX_LINK_HEADER_BYTES
+
+        links = link_header.split(',')
 
         links.map { |link| parse_link(link) }.compact.to_h
       end

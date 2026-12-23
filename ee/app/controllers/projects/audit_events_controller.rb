@@ -44,7 +44,11 @@ class Projects::AuditEventsController < Projects::ApplicationController
   end
 
   def check_audit_events_available!
-    render_404 unless can?(current_user, :read_audit_event, project) &&
+    render_404 unless audit_events_available?
+  end
+
+  def audit_events_available?
+    can?(current_user, :read_audit_event, project) &&
       (project.feature_available?(:audit_events) || show_promotions?(current_user))
   end
 

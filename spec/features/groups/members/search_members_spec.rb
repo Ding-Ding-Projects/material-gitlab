@@ -28,6 +28,6 @@ RSpec.describe 'Search group member', :js, feature_category: :groups_and_project
     end
 
     expect(members_table).to have_content(member.name)
-    expect(members_table).not_to have_content(user.name)
+    expect(members_table).to have_no_content(user.name)
   end
 end

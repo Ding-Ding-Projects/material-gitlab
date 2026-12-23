@@ -8,3 +8,4 @@ available_for:
 permissions:
   - read_page
   - read_page_deployment
+  - read_pages_content

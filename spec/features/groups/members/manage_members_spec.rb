@@ -13,7 +13,6 @@ RSpec.describe 'Groups > Members > Manage members', :js, feature_category: :grou
   let_it_be(:group) { create(:group) }
 
   before do
-    stub_feature_flags(show_role_details_in_drawer: false)
     sign_in(user1)
   end
 
@@ -23,9 +22,9 @@ RSpec.describe 'Groups > Members > Manage members', :js, feature_category: :grou
 
     visit group_group_members_path(group)
 
-    page.within(second_row) do
-      select_from_listbox('Owner', from: 'Developer')
+    update_role_in_drawer(second_row, from: 'Developer', to: 'Owner')
 
+    page.within(second_row) do
       expect(page).to have_button('Owner')
     end
   end
@@ -50,7 +49,7 @@ RSpec.describe 'Groups > Members > Manage members', :js, feature_category: :grou
     wait_for_requests
 
     aggregate_failures do
-      expect(page).not_to have_content(user2.name)
+      expect(page).to have_no_content(user2.name)
       expect(group).not_to have_user(user2)
     end
   end
@@ -124,17 +123,17 @@ RSpec.describe 'Groups > Members > Manage members', :js, feature_category: :grou
     end
 
     it 'does not include either of the invite members or invite group modal buttons', :aggregate_failures do
-      expect(page).not_to have_selector '.js-invite-members-modal'
-      expect(page).not_to have_selector '.js-invite-group-modal'
+      expect(page).to have_no_css '.js-invite-members-modal'
+      expect(page).to have_no_css '.js-invite-group-modal'
     end
 
-    it 'does not include a button on the members page list to manage or remove the existing member', :aggregate_failures do
-      page.within(second_row) do
-        # Can not modify user2 role
-        expect(page).not_to have_button 'Developer'
+    it 'does not let the user change the role of or remove the existing member', :aggregate_failures do
+      # Can not modify user2 role
+      expect_read_only_role_in_drawer(second_row, 'Developer')
 
+      page.within(second_row) do
         # Can not remove user2
-        expect(page).not_to have_selector 'button[title="Remove member"]'
+        expect(page).to have_no_css 'button[title="Remove member"]'
       end
     end
   end
@@ -189,8 +188,8 @@ RSpec.describe 'Groups > Members > Manage members', :js, feature_category: :grou
         wait_for_requests
 
         expect(page).to have_content(user2.name)
-        expect(page).not_to have_content(internal_project_bot.name)
-        expect(page).not_to have_content(external_project_bot.name)
+        expect(page).to have_no_content(internal_project_bot.name)
+        expect(page).to have_no_content(external_project_bot.name)
       end
     end
   end

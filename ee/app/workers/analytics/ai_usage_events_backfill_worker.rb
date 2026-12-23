@@ -4,6 +4,7 @@ module Analytics
   # Backfills usage data to ClickHouse from Postgres when ClickHouse was enabled for analytics
   class AiUsageEventsBackfillWorker < ClickHouse::SyncStrategies::BaseSyncStrategy
     include Gitlab::EventStore::Subscriber
+    include ClickHouseWorker
 
     data_consistency :sticky
     feature_category :value_stream_management
@@ -37,6 +38,7 @@ module Analytics
         :user_id,
         "event as raw_event",
         :namespace_id,
+        :organization_id,
         :extras
       ]
     end
@@ -47,6 +49,7 @@ module Analytics
         timestamp: :casted_timestamp,
         event: :raw_event,
         namespace_path: :namespace_path,
+        traversal_path: :traversal_path,
         extras: :raw_extras
       }
     end
@@ -55,6 +58,7 @@ module Analytics
       row.attributes.symbolize_keys.slice(*csv_mapping.values).tap do |result|
         result[:raw_extras] = row['extras'].to_json
         result[:namespace_path] = row.namespace&.traversal_path(with_organization: false)
+        result[:traversal_path] = row.namespace&.traversal_path(with_organization: true) || "#{row.organization_id}/"
       end
     end
 

@@ -2,15 +2,21 @@
 
 require 'spec_helper'
 
-# rubocop: disable RSpec/MultipleMemoizedHelpers
+# rubocop: disable RSpec/MultipleMemoizedHelpers -- many let definitions are needed to build the report fixtures
 RSpec.describe Security::MergeReportsService, '#execute', feature_category: :code_review_workflow do
   let(:scanner_1) { build(:ci_reports_security_scanner, external_id: 'scanner-1', name: 'Scanner 1') }
   let(:scanner_2) { build(:ci_reports_security_scanner, external_id: 'scanner-2', name: 'Scanner 2') }
   let(:scanner_3) { build(:ci_reports_security_scanner, external_id: 'scanner-3', name: 'Scanner 3') }
 
-  let(:identifier_1_primary) { build(:ci_reports_security_identifier, external_id: 'VULN-1', external_type: 'scanner-1') }
+  let(:identifier_1_primary) do
+    build(:ci_reports_security_identifier, external_id: 'VULN-1', external_type: 'scanner-1')
+  end
+
   let(:identifier_1_cve) { build(:ci_reports_security_identifier, external_id: 'CVE-2019-123', external_type: 'cve') }
-  let(:identifier_2_primary) { build(:ci_reports_security_identifier, external_id: 'VULN-2', external_type: 'scanner-2') }
+  let(:identifier_2_primary) do
+    build(:ci_reports_security_identifier, external_id: 'VULN-2', external_type: 'scanner-2')
+  end
+
   let(:identifier_2_cve) { build(:ci_reports_security_identifier, external_id: 'CVE-2019-456', external_type: 'cve') }
   let(:identifier_cwe) { build(:ci_reports_security_identifier, external_id: '789', external_type: 'cwe') }
   let(:identifier_wasc) { build(:ci_reports_security_identifier, external_id: '13', external_type: 'wasc') }
@@ -108,7 +114,9 @@ RSpec.describe Security::MergeReportsService, '#execute', feature_category: :cod
     )
   end
 
-  let(:report_1_findings) { [finding_id_1, finding_id_2_loc_1, finding_id_2_loc_1_extra, finding_cwe_2, finding_wasc_1] }
+  let(:report_1_findings) do
+    [finding_id_1, finding_id_2_loc_1, finding_id_2_loc_1_extra, finding_cwe_2, finding_wasc_1]
+  end
 
   let(:scanned_resource) do
     ::Gitlab::Ci::Reports::Security::ScannedResource.new(URI.parse('example.com'), 'GET')
@@ -241,13 +249,50 @@ RSpec.describe Security::MergeReportsService, '#execute', feature_category: :cod
     )
   end
 
-  context 'ordering reports for sast analyzers' do
+  context 'when findings share only an OWASP identifier' do
+    let(:identifier_owasp) { build(:ci_reports_security_identifier, external_id: 'A1:2017', external_type: 'owasp') }
+
+    let(:finding_owasp_1) do
+      build(
+        :ci_reports_security_finding,
+        identifiers: [identifier_owasp],
+        scanner: scanner_1,
+        severity: :high,
+        uuid: '61eb8e3e-3be1-4d6c-ba26-4e0dd4f94619'
+      )
+    end
+
+    let(:finding_owasp_2) do
+      build(
+        :ci_reports_security_finding,
+        identifiers: [identifier_owasp],
+        scanner: scanner_2,
+        severity: :medium,
+        uuid: '61eb8e3e-3be1-4d6c-ba26-4e0dd4f94620'
+      )
+    end
+
+    let(:report_1_findings) { [finding_owasp_1] }
+    let(:report_2_findings) { [finding_owasp_2] }
+    let(:report_3_findings) { [] }
+
+    it 'does not deduplicate them' do
+      expect(merged_report.findings).to contain_exactly(finding_owasp_1, finding_owasp_2)
+    end
+  end
+
+  context 'when ordering reports for sast analyzers' do
     let(:bandit_scanner) { build(:ci_reports_security_scanner, external_id: 'bandit', name: 'Bandit') }
     let(:semgrep_scanner) { build(:ci_reports_security_scanner, external_id: 'semgrep', name: 'Semgrep') }
 
-    let(:identifier_bandit) { build(:ci_reports_security_identifier, external_id: 'B403', external_type: 'bandit_test_id') }
+    let(:identifier_bandit) do
+      build(:ci_reports_security_identifier, external_id: 'B403', external_type: 'bandit_test_id')
+    end
+
     let(:identifier_cve) { build(:ci_reports_security_identifier, external_id: 'CVE-2019-123', external_type: 'cve') }
-    let(:identifier_semgrep) { build(:ci_reports_security_identifier, external_id: 'rules.bandit.B105', external_type: 'semgrep_id') }
+    let(:identifier_semgrep) do
+      build(:ci_reports_security_identifier, external_id: 'rules.bandit.B105', external_type: 'semgrep_id')
+    end
 
     let(:finding_id_1) do
       build(
@@ -315,7 +360,9 @@ RSpec.describe Security::MergeReportsService, '#execute', feature_category: :cod
     end
 
     context 'when a custom analyzer is completed before the known analyzers' do
-      subject(:sast_merged_report) { described_class.new(custom_analyzer_report, semgrep_report, bandit_report).execute }
+      subject(:sast_merged_report) do
+        described_class.new(custom_analyzer_report, semgrep_report, bandit_report).execute
+      end
 
       specify { expect(sast_merged_report.scanner).to eq(scanner_2) }
       specify { expect(sast_merged_report.findings.count).to eq(3) }

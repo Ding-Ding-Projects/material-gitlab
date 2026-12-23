@@ -112,7 +112,7 @@ RSpec.describe API::BulkImports, :with_current_organization, feature_category: :
   end
 
   describe 'POST /bulk_imports' do
-    let_it_be(:destination_namespace) { create(:group) }
+    let_it_be(:destination_namespace) { create(:group, owners: user) }
 
     let(:request) { post api('/bulk_imports', user), params: params }
     let(:destination_param) { { destination_slug: 'destination_slug' } }
@@ -137,13 +137,13 @@ RSpec.describe API::BulkImports, :with_current_organization, feature_category: :
 
     before do
       allow_next_instance_of(BulkImports::Clients::HTTP) do |instance|
-        allow(instance)
-          .to receive(:instance_version)
-          .and_return(
-            Gitlab::VersionInfo.new(::BulkImport::MIN_MAJOR_VERSION, ::BulkImport::MIN_MINOR_VERSION_FOR_PROJECT))
-        allow(instance)
-          .to receive(:instance_enterprise)
-          .and_return(false)
+        allow(instance).to receive_messages(
+          instance_version: Gitlab::VersionInfo.new(
+            ::BulkImport::MIN_MAJOR_VERSION,
+            ::BulkImport::MIN_MINOR_VERSION_FOR_PROJECT
+          ),
+          instance_enterprise: false
+        )
       end
 
       allow_next_instance_of(BulkImports::Clients::Graphql) do |client|
@@ -154,8 +154,6 @@ RSpec.describe API::BulkImports, :with_current_organization, feature_category: :
 
       stub_request(:get, "http://gitlab.example/api/v4/#{source_entity_type}/#{source_entity_identifier}/export_relations/status?page=1&per_page=30&private_token=access_token")
         .to_return(status: 200, body: "", headers: {})
-
-      destination_namespace.add_owner(user)
     end
 
     shared_examples 'starting a new migration' do
@@ -165,6 +163,22 @@ RSpec.describe API::BulkImports, :with_current_organization, feature_category: :
         expect(response).to have_gitlab_http_status(:created)
 
         expect(json_response['status']).to eq('created')
+      end
+
+      describe 'request_channel' do
+        it 'defaults to :api' do
+          request
+
+          expect(::Import::BulkImports::EphemeralData.new(user.bulk_imports.last.id).request_channel).to eq('api')
+        end
+
+        it 'is :congregate when the caller identifies as Congregate' do
+          post api('/bulk_imports', user),
+            params: params,
+            headers: { 'User-Agent' => 'GitLabApiClient' }
+
+          expect(::Import::BulkImports::EphemeralData.new(user.bulk_imports.last.id).request_channel).to eq('congregate')
+        end
       end
 
       describe 'migrate projects flag' do
@@ -391,10 +405,12 @@ RSpec.describe API::BulkImports, :with_current_organization, feature_category: :
             access_token: 'access_token'
           },
           entities: [
-            source_type: 'group_entity',
-            source_full_path: 'full_path',
-            destination_slug: 'destination_slug',
-            destination_namespace: 'destination_namespace'
+            {
+              source_type: 'group_entity',
+              source_full_path: 'full_path',
+              destination_slug: 'destination_slug',
+              destination_namespace: 'destination_namespace'
+            }
           ]
         }
       end
@@ -417,10 +433,12 @@ RSpec.describe API::BulkImports, :with_current_organization, feature_category: :
             access_token: 'access_token'
           },
           entities: [
-            source_type: 'group_entity',
-            source_full_path: 'full_path',
-            destination_slug: 'destination_slug',
-            destination_namespace: 'destination_namespace'
+            {
+              source_type: 'group_entity',
+              source_full_path: 'full_path',
+              destination_slug: 'destination_slug',
+              destination_namespace: 'destination_namespace'
+            }
           ]
         }
       end
@@ -446,10 +464,12 @@ RSpec.describe API::BulkImports, :with_current_organization, feature_category: :
             access_token: 'access_token'
           },
           entities: [
-            source_type: 'group_entity',
-            source_full_path: 'full_path',
-            destination_slug: 'destination_slug',
-            destination_namespace: 'destination_namespace'
+            {
+              source_type: 'group_entity',
+              source_full_path: 'full_path',
+              destination_slug: 'destination_slug',
+              destination_namespace: 'destination_namespace'
+            }
           ]
         }
       end
@@ -620,6 +640,60 @@ RSpec.describe API::BulkImports, :with_current_organization, feature_category: :
         expect(response).to have_gitlab_http_status(:ok)
 
         expect(json_response['status']).to eq('canceled')
+      end
+    end
+
+    context 'when the migration is started' do
+      let(:import) { create(:bulk_import, :started, user: user) }
+
+      it 'cancels the migration and its entities' do
+        entity = create(:bulk_import_entity, :started, bulk_import: import)
+
+        post api("/bulk_imports/#{import.id}/cancel", user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['status']).to eq('canceled')
+        expect(entity.reload).to be_canceled
+      end
+    end
+
+    context 'when the migration has already ended' do
+      where(state: %i[finished failed timeout canceled])
+
+      with_them do
+        let(:import) do
+          create(
+            :bulk_import,
+            :with_configuration,
+            user: user,
+            status: BulkImport.state_machines[:status].states[state].value
+          )
+        end
+
+        let!(:entity) { create(:bulk_import_entity, :finished, bulk_import: import) }
+
+        it 'returns 200 and leaves the migration unchanged' do
+          expect(Import::BulkImports::ConfigurationPurgeWorker).not_to receive(:perform_in)
+
+          expect { post api("/bulk_imports/#{import.id}/cancel", user) }
+            .not_to trigger_internal_events('cancel_gitlab_migration')
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['status']).to eq(state.to_s)
+          expect(import.reload.status_name).to eq(state)
+          expect(entity.reload).to be_finished
+        end
+
+        it 'cancels entities that are still running' do
+          running_entity = create(:bulk_import_entity, :started, bulk_import: import)
+
+          post api("/bulk_imports/#{import.id}/cancel", user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(import.reload.status_name).to eq(state)
+          expect(running_entity.reload).to be_canceled
+          expect(entity.reload).to be_finished
+        end
       end
     end
 

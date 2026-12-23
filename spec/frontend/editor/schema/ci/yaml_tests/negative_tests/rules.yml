@@ -49,3 +49,20 @@ rules:exists:ref without project:
     - exists:
         paths: [abc.md]
         ref: main
+
+# invalid rules: nested arrays of rules
+rules:nested rule with an unknown key:
+  script: exit 0
+  rules:
+    - - if: $CI_COMMIT_BRANCH
+        unknown_key: true
+
+rules:empty nested array:
+  script: exit 0
+  rules:
+    - []
+
+rules:empty string in a nested array:
+  script: exit 0
+  rules:
+    - ['']

@@ -5,11 +5,6 @@ FactoryBot.define do
     name { GitlabSubscriptions::AddOn.names[:code_suggestions] }
     description { GitlabSubscriptions::AddOn.descriptions[:code_suggestions] }
 
-    trait :product_analytics do
-      name { GitlabSubscriptions::AddOn.names[:product_analytics] }
-      description { GitlabSubscriptions::AddOn.descriptions[:product_analytics] }
-    end
-
     trait :duo_core do
       name { GitlabSubscriptions::AddOn.names[:duo_core] }
       description { GitlabSubscriptions::AddOn.descriptions[:duo_core] }
@@ -43,6 +38,16 @@ FactoryBot.define do
     trait :secrets_manager do
       name { GitlabSubscriptions::AddOn.names[:secrets_manager] }
       description { GitlabSubscriptions::AddOn.descriptions[:secrets_manager] }
+    end
+
+    trait :flex_offline do
+      name { GitlabSubscriptions::AddOn.names[:flex_offline] }
+      description { GitlabSubscriptions::AddOn.descriptions[:flex_offline] }
+    end
+
+    trait :orbit_promo do
+      name { GitlabSubscriptions::AddOn.names[:orbit_promo] }
+      description { GitlabSubscriptions::AddOn.descriptions[:orbit_promo] }
     end
   end
 end

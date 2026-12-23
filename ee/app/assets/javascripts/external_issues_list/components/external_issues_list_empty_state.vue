@@ -4,6 +4,7 @@ import { externalIssuesListEmptyStateI18n as i18n } from 'ee/external_issues_lis
 import { STATUS_CLOSED, STATUS_OPEN } from '~/issues/constants';
 
 export default {
+  name: 'ExternalIssuesListEmptyState',
   components: {
     GlEmptyState,
     GlButton,

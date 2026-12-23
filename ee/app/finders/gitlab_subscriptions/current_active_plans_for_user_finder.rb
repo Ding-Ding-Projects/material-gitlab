@@ -9,14 +9,19 @@ module GitlabSubscriptions
     end
 
     def execute
-      return Plan.none if user.blank?
+      return [] if user.blank?
 
-      Plan.with(members_cte.to_arel) # rubocop:disable CodeReuse/ActiveRecord -- specific to this finder
-          .with_subscriptions
-          .by_distinct_names(Plan::CURRENT_ACTIVE_PLANS)
-          .by_namespace(members_scope.select(:source_id))
+      uids = GitlabSubscription.with(members_cte.to_arel) # rubocop:disable CodeReuse/ActiveRecord -- specific to this finder
+          .by_hosted_plan_name_uids(
+            ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(Plan::CURRENT_ACTIVE_PLANS)
+          )
+          .namespace_id_in(members_scope.select(:source_id))
+          .distinct # rubocop:disable CodeReuse/ActiveRecord -- specific to this finder
           # For pluck use, fits here due to distinct and helps keep all the current logic contained
           .limit(Plan::CURRENT_ACTIVE_PLANS.size)
+          .pluck(:hosted_plan_name_uid) # rubocop:disable CodeReuse/ActiveRecord -- specific to this finder
+
+      ::GitlabSubscriptions::SystemDefined::Plan.where(id: uids) # rubocop:disable CodeReuse/ActiveRecord -- this is a fixed model
     end
 
     private

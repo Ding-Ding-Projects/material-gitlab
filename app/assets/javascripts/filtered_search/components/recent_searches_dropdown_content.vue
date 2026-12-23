@@ -56,13 +56,13 @@ export default {
   },
   methods: {
     onItemActivated(text) {
-      eventHub.$emit('recentSearchesItemSelected', text);
+      eventHub.$emit('recent-searches-item-selected', text);
     },
     onRequestClearRecentSearches(e) {
       // Stop the dropdown from closing
       e.stopPropagation();
 
-      eventHub.$emit('requestClearRecentSearches');
+      eventHub.$emit('request-clear-recent-searches');
     },
   },
 };
@@ -72,7 +72,7 @@ export default {
     <div
       v-if="!isLocalStorageAvailable"
       data-testid="local-storage-note"
-      class="dropdown-info-note"
+      class="dropdown-info-note gl-px-4"
     >
       {{ __('This feature requires local storage to be enabled') }}
     </div>
@@ -84,6 +84,7 @@ export default {
       >
         <button
           type="button"
+          data-testid="filtered-search-history-dropdown-item"
           class="filtered-search-history-dropdown-item js-dropdown-button"
           @click="onItemActivated(item.text)"
         >
@@ -113,7 +114,7 @@ export default {
         </button>
       </li>
     </ul>
-    <div v-else data-testid="dropdown-note" class="dropdown-info-note">
+    <div v-else data-testid="dropdown-note" class="dropdown-info-note gl-px-4">
       {{ __("You don't have any recent searches") }}
     </div>
   </div>

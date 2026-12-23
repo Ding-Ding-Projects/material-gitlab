@@ -100,6 +100,63 @@ RSpec.describe 'getting project information', feature_category: :groups_and_proj
       let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
     end
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:query) { graphql_query_for(:project, { full_path: project.full_path }, 'userPermissions { readProject }') }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { %i[project user_permissions] }
+    end
+
+    %w[issues_access_level forking_access_level merge_requests_access_level].each do |field|
+      context "with #{field}" do
+        let(:project_fields) { "#{field.camelize(:lower)} { stringValue }" }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+          let(:user) { current_user }
+          let(:boundary_object) { project }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+          let(:skipped_data_path) { [:project, field] }
+        end
+      end
+    end
+
+    context 'with detailed_import_status' do
+      let(:project_fields) { 'detailedImportStatus { status }' }
+
+      before_all do
+        create(:import_state, :finished, project: project, last_error: 'Could not reach the source')
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { %i[project detailed_import_status] }
+      end
+
+      %w[url last_error].each do |field|
+        context "with #{field}" do
+          let_it_be(:owner) { create(:user, owner_of: project) }
+
+          let(:project_fields) { "detailedImportStatus { #{field.camelize(:lower)} }" }
+          let(:user) { owner }
+          let(:boundary_object) { project }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_project, :read_project_import] do
+            let(:skipped_data_path) { [:project, :detailed_import_status, field] }
+          end
+
+          it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+            let(:parent_data_path) { %i[project detailed_import_status] }
+            let(:field_data_path) { [:project, :detailed_import_status, field] }
+          end
+        end
+      end
+    end
+
     it 'includes the project' do
       post_graphql(query, current_user: current_user)
 
@@ -139,6 +196,30 @@ RSpec.describe 'getting project information', feature_category: :groups_and_proj
         post_graphql(query, current_user: current_user)
 
         expect(graphql_data_at(:project, :topics)).to match(%w[topic1 topic2 topic3])
+      end
+
+      context 'when project_topics_require_authentication is enabled' do
+        let_it_be(:public_project) { create(:project, :public, topic_list: 'topic1, topic2') }
+
+        let(:query) do
+          graphql_query_for(:project, { full_path: public_project.full_path }, 'topics')
+        end
+
+        before do
+          stub_application_setting(project_topics_require_authentication: true)
+        end
+
+        it 'returns empty topics for unauthenticated users' do
+          post_graphql(query, current_user: nil)
+
+          expect(graphql_data_at(:project, :topics)).to eq([])
+        end
+
+        it 'returns topics for authenticated users' do
+          post_graphql(query, current_user: current_user)
+
+          expect(graphql_data_at(:project, :topics)).to match(%w[topic1 topic2])
+        end
       end
     end
 
@@ -226,16 +307,24 @@ RSpec.describe 'getting project information', feature_category: :groups_and_proj
     context 'for N+1 queries with isCatalogResource' do
       let_it_be(:project1) { create(:project, group: group, owners: current_user) }
       let_it_be(:project2) { create(:project, group: group, owners: current_user) }
+      let_it_be(:project3) { create(:project, group: group, owners: current_user) }
 
+      # The baseline asks for two projects, because a single project skips the batch policy preload.
       it 'avoids N+1 database queries', :request_store do
         ctx = { current_user: current_user }
 
-        baseline_query = graphql_query_for(:project, { full_path: project1.full_path }, 'isCatalogResource')
+        baseline_query = <<~GQL
+          query {
+            a: #{query_graphql_field(:project, { full_path: project1.full_path }, 'isCatalogResource')}
+            b: #{query_graphql_field(:project, { full_path: project2.full_path }, 'isCatalogResource')}
+          }
+        GQL
 
         query = <<~GQL
           query {
             a: #{query_graphql_field(:project, { full_path: project1.full_path }, 'isCatalogResource')}
             b: #{query_graphql_field(:project, { full_path: project2.full_path }, 'isCatalogResource')}
+            c: #{query_graphql_field(:project, { full_path: project3.full_path }, 'isCatalogResource')}
           }
         GQL
 
@@ -245,6 +334,33 @@ RSpec.describe 'getting project information', feature_category: :groups_and_proj
 
         expect { run_with_clean_state(query, context: ctx) }.not_to exceed_query_limit(control)
       end
+    end
+  end
+
+  describe 'markedForDeletion' do
+    subject(:marked_for_deletion) do
+      post_graphql(graphql_query_for(:project, { full_path: project.full_path }, 'markedForDeletion'),
+        current_user: current_user)
+
+      graphql_data_at(:project, :markedForDeletion)
+    end
+
+    context 'when project is not scheduled for deletion' do
+      let_it_be(:project) { create(:project, maintainers: current_user) }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when project is scheduled for deletion' do
+      let_it_be(:project) { create(:project, marked_for_deletion_at: Date.current, maintainers: current_user) }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when project deletion is in progress' do
+      let_it_be(:project) { create(:project, pending_delete: true, maintainers: current_user) }
+
+      it { is_expected.to be(true) }
     end
   end
 

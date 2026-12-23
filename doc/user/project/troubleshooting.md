@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting projects
 description: Problem solving, common issues, debugging, and error resolution.
 ---
@@ -26,7 +26,7 @@ projects = Project.find_by_sql("SELECT * FROM projects WHERE name LIKE '%ject'")
 
 ## Clear a project's or repository's cache
 
-If a project or repository has been updated but the state is not reflected in the UI, you may need to clear the project's or repository's cache.
+If a project or repository has been updated but the state is not reflected in the UI, you might need to clear the project's or repository's cache.
 You can do so through [a Rails console session](../../administration/operations/rails_console.md#starting-a-rails-console-session) and one of the following:
 
 > [!warning]
@@ -92,6 +92,30 @@ before you retry the transfer:
 Project.find_by_full_path('<group>/<project_name>').project_namespace.cancel_transfer!
 ```
 
+## Project stays scheduled for deletion after you restore it
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/644854) in GitLab 19.7 [with a feature flag](../../administration/feature_flags/_index.md) named `namespace_state_propagation_outbox`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> This issue occurs only when a feature flag is enabled.
+> For more information, see the history.
+
+After you restore a project, it might stay scheduled for deletion.
+The project has no **Restore** option, and you can't delete or archive it.
+
+This issue occurs when someone restores the parent group at the same time as the project.
+
+The workaround is to schedule the parent group for deletion, then restore it:
+
+1. [Schedule the parent group for deletion](../group/_index.md#schedule-a-group-for-deletion).
+1. [Restore the parent group](../group/_index.md#restore-a-group).
+
+Restoring the group also restores the project.
+
 ## Delete a project using console
 
 If a project cannot be deleted, you can attempt to delete it through [Rails console](../../administration/operations/rails_console.md#starting-a-rails-console-session).
@@ -115,7 +139,7 @@ project.deletion_error
 ## Toggle a feature for all projects within a group
 
 While toggling a feature in a project can be done through the [projects API](../../api/projects.md),
-you may need to do this for a large number of projects.
+you might need to do this for a large number of projects.
 
 To toggle a specific feature, you can [start a Rails console session](../../administration/operations/rails_console.md#starting-a-rails-console-session)
 and run the following function:

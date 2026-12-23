@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::PlainResponseModifier, feature_category: :shared do
+RSpec.describe Gitlab::Llm::Chain::PlainResponseModifier, feature_category: :chat_engine do
   let(:content) { "content" }
 
   context 'on success' do

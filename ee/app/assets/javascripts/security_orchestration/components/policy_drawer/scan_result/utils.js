@@ -1,6 +1,6 @@
 import { isObject } from 'lodash-es';
-import { sprintf, s__, n__, __ } from '~/locale';
-import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
+import { capitalizeFirstCharacter } from '@gitlab/frontend-utils';
+import { sprintf, s__, n__, __, createListFormat } from '~/locale';
 import { roundOffFloat } from '~/lib/utils/common_utils';
 
 import {
@@ -60,16 +60,8 @@ const humanizeItems = ({ items, singular, plural, hasTextBeforeItems = false }) 
     finalSentence.push(`${noun} `);
   }
 
-  if (items.length === 1) {
-    finalSentence.push(items.join(','));
-  } else {
-    const lastItem = items[items.length - 1];
-    const rest = items.slice(0, -1);
-    // Use Oxford comma for 3+ items: "A, B, or C"; for 2 items: "A or B"
-    const conjunction =
-      rest.length >= 2 ? s__('SecurityOrchestration|, or ') : s__('SecurityOrchestration| or ');
-    finalSentence.push(rest.join(', '), conjunction, lastItem);
-  }
+  const itemStrings = items.map((item) => String(item ?? ''));
+  finalSentence.push(createListFormat({ type: 'disjunction' }).format(itemStrings));
 
   if (!hasTextBeforeItems && noun) {
     finalSentence.push(` ${noun}`);

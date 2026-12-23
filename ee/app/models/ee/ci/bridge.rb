@@ -20,30 +20,30 @@ module EE
       end
 
       def subscribe_to_upstream!
-        ::Ci::SubscribeBridgeService.new(self.project, self.user).execute(self)
+        ::Ci::SubscribeBridgeService.new(project, user).execute(self)
       end
 
       def inherit_status_from_upstream!
         return false unless upstream_pipeline
-        return false if self.status == upstream_pipeline.status
+        return false if status == upstream_pipeline.status
 
         case upstream_pipeline.status
         when 'running'
-          self.run!
+          run!
         when 'success'
-          self.success!
+          success!
         when 'failed'
-          self.drop!
+          drop!
         when 'canceling'
-          self.start_cancel!
+          start_cancel!
         when 'canceled'
-          self.finish_cancel!
+          finish_cancel!
         when 'skipped'
-          self.skip!
+          skip!
         when 'manual'
-          self.manual!
+          manual!
         when 'scheduled'
-          self.scheduled!
+          scheduled!
         else
           false
         end

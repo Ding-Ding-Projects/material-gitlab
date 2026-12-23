@@ -7,35 +7,60 @@ RSpec.describe 'graphql queries', feature_category: :api do
 
   complexity_overrides = {
     # Project management: https://gitlab.com/gitlab-org/gitlab/-/issues/584292
-    'app/assets/javascripts/boards/graphql/lists_issues.query.graphql' => 590,
-    'app/assets/javascripts/work_items/graphql/notes/work_item_notes_by_iid.query.graphql' => 450,
-    'ee/app/assets/javascripts/boards/graphql/lists_epics_with_color.query.graphql' => 370,
+    'app/assets/javascripts/boards/graphql/lists_issues.query.graphql' => 540,
+    # Selecting duoCreatedSession in the shared note fragment raised this by 5.
+    # The EE fragment also gained duoCreatedSession { id }, raising it by a further 21.
+    # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250722
+    # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250297
+    # The EE fragment's agentPresence selection raised it by a further 66.
+    # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262222
+    # The EE fragment's postingUser { id } selection raised it by a further 12.
+    # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279356
+    'app/assets/javascripts/work_items/graphql/notes/work_item_notes_by_iid.query.graphql' => 561,
+    'ee/app/assets/javascripts/boards/graphql/lists_epics_with_color.query.graphql' => 340,
     'ee/app/assets/javascripts/iterations/queries/iteration_issues_with_label_filter.query.graphql' => 310,
 
-    # Work item query has a conditional that includes a new field, but this is only when
-    # a feature flag is on. These tests do not account for conditional fields so we
-    # make the limit higher while we develop https://gitlab.com/gitlab-org/gitlab/-/issues/587972
-    # The list query uses a slim features fragment (WorkItemsListFeatures) that only includes
-    # fields needed for the list view, so this override should not need to increase as new
-    # features are added to the full WorkItemFeatures fragment used in the detail view.
-    'app/assets/javascripts/work_items/list/graphql/get_work_items_full.query.graphql' => 340,
-    'ee/app/assets/javascripts/work_items/list/graphql/get_work_items_full.query.graphql' => 340,
-    'app/assets/javascripts/work_items/graphql/work_item_by_id.query.graphql' => 280,
-    'app/assets/javascripts/work_items/graphql/work_item_by_iid.query.graphql' => 285,
-    'app/assets/javascripts/work_items/graphql/add_linked_items.mutation.graphql' => 270,
-    'app/assets/javascripts/work_items/graphql/create_work_item.mutation.graphql' => 275,
-    'app/assets/javascripts/work_items/graphql/move_work_item.mutation.graphql' => 280,
-    'app/assets/javascripts/work_items/graphql/update_work_item.mutation.graphql' => 275,
-    'app/assets/javascripts/work_items/graphql/work_item_convert.mutation.graphql' => 275,
-    'app/assets/javascripts/work_items/graphql/work_item_updated.subscription.graphql' => 275,
+    # @persist on workItems made ClientFieldRedactor drop the whole query; it was previously skipped here.
+    # The override first scored it: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250181.
+    # Issue.startDate adds 2 to that static score; runtime budgets are checked below.
+    'ee/app/assets/javascripts/issues/dashboard/queries/get_issues.query.graphql' => 269,
+
+    # The `pipelineLinks` and `workflowLinks` connections raised this query's static score
+    # to 320, past the default 250 cap, and item status and author fields raised it to 452.
+    # This check ignores `first`: the query asks for 25 links per type, which stays under
+    # the runtime limit for regular users (see ee/spec/frontend/fixtures/ai/duo_agents_platform.rb).
+    # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256753,
+    # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267648
+    # and https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280073
+    'ee/app/assets/javascripts/ai/duo_agents_platform/graphql/queries/' \
+      'get_agent_flow_linked_items.query.graphql' => 453,
 
     # Code review: https://gitlab.com/gitlab-org/gitlab/-/issues/584293
-    'app/assets/javascripts/ci/merge_requests/graphql/queries/get_merge_request_pipelines.query.graphql' => 604,
+    'app/assets/javascripts/ci/merge_requests/graphql/queries/get_merge_request_pipelines.query.graphql' => 718,
     'app/assets/javascripts/analytics/merge_request_analytics/graphql/queries/throughput_table.query.graphql' => 320,
 
-    # False positive: the analyzer scores every @include facet at once, but only one is ever on.
+    'app/assets/javascripts/merge_requests/list/queries/group/get_merge_requests.query.graphql' => 251,
+    'ee/app/assets/javascripts/merge_requests/list/queries/group/get_merge_requests.query.graphql' => 251,
+
+    # The analyzer scores every @include facet at once. GetMergeRequestTool rejects detail=full_patch with other
+    # facets, and all seven facets at once, so a real call stays under the limit.
+    # Suggestions on the notes and discussions facets, plus the reviewers and labels in the base response, raise
+    # the score to 479. The analyzer ignores `first:`, so it prices suggestions at the default page size of 100
+    # instead of 20.
     # MCP server: https://gitlab.com/gitlab-org/gitlab/-/issues/605878
-    'app/graphql/queries/mcp/merge_requests/get_merge_request.query.graphql' => 260,
+    # Converting conflictFiles to a connection raised this from 480 to 481, and milestone in the base response
+    # raises it to 487.
+    # The analyzer also counts assignees, although the tool selects it only when no facets are active.
+    'app/graphql/queries/mcp/merge_requests/get_merge_request.query.graphql' => 498,
+
+    # The analyzer scores every @include facet at once. GetWorkItemTool rejects notes with discussions, so a real
+    # call stays under the limit. See https://gitlab.com/groups/gitlab-org/-/work_items/20609
+    'app/graphql/queries/mcp/work_items/get_work_item.query.graphql' => 340,
+
+    # The analyzer scores every @include scope branch at once ($authored, $assigned, $reviewRequested).
+    # ListMergeRequestsTool enables one scope boolean per call, so real calls stay well under the limit.
+    # MCP server: https://gitlab.com/gitlab-org/gitlab/-/work_items/621659
+    'app/graphql/queries/mcp/merge_requests/list_current_user_merge_requests.query.graphql' => 265,
 
     # Package registry: https://gitlab.com/gitlab-org/gitlab/-/issues/584294
     'app/assets/javascripts/packages_and_registries/package_registry/graphql/queries/get_packages.query.graphql' => 277,
@@ -43,12 +68,10 @@ RSpec.describe 'graphql queries', feature_category: :api do
     # Adding `duoSastVrWorkflowEnabled` to the shared `VulnerabilityBaseFields`
     # fragment raised each of these limits by 10.
     # See: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235353
-    'ee/app/assets/javascripts/security_dashboard/graphql/queries/group_vulnerabilities.query.graphql' => 320,
-    'ee/app/assets/javascripts/security_dashboard/graphql/queries/instance_vulnerabilities.query.graphql' => 310,
-    'ee/app/assets/javascripts/security_dashboard/graphql/queries/project_vulnerabilities.query.graphql' => 350,
-
-    # Security Platform Management: https://gitlab.com/gitlab-org/gitlab/-/issues/584297
-    'ee/app/assets/javascripts/security_inventory/graphql/subgroups_and_projects.query.graphql' => 340,
+    'ee/app/assets/javascripts/vulnerability_report/graphql/queries/group_vulnerabilities.query.graphql' => 320,
+    'ee/app/assets/javascripts/vulnerability_report/graphql/queries/instance_vulnerabilities.query.graphql' => 311,
+    # `calls_gitaly` on `trackedRef` raised this limit.
+    'ee/app/assets/javascripts/vulnerability_report/graphql/queries/project_vulnerabilities.query.graphql' => 359,
 
     # Security Policies: PolicyScopeList fans out per-category attribute connections
     # (BusinessImpact, Application, BusinessUnit, Exposure for both including/excluding),
@@ -56,7 +79,7 @@ RSpec.describe 'graphql queries', feature_category: :api do
     # the first few nodes. Will collapse to a single field once
     # https://gitlab.com/gitlab-org/gitlab/-/issues/596686 ships.
     'ee/app/assets/javascripts/security_orchestration/graphql/queries/' \
-      'group_security_policies.query.graphql' => 320,
+      'security_policies.query.graphql' => 320,
     'ee/app/assets/javascripts/security_orchestration/graphql/queries/' \
       'project_security_policies.query.graphql' => 320,
 
@@ -66,85 +89,88 @@ RSpec.describe 'graphql queries', feature_category: :api do
     'app/assets/javascripts/projects/your_work/graphql/queries/user_projects.query.graphql' => 263,
 
     # Pipeline execution: https://gitlab.com/gitlab-org/gitlab/-/issues/584301
-    'app/assets/javascripts/ci/pipelines_page/graphql/queries/get_pipelines.query.graphql' => 315,
-    'app/assets/javascripts/ci/commit/graphql/queries/get_commit_pipelines.query.graphql' => 271
+    'app/assets/javascripts/ci/pipelines_page/graphql/queries/get_pipelines.query.graphql' => 333,
+    'app/assets/javascripts/ci/commit/graphql/queries/get_commit_pipelines.query.graphql' => 301,
+    'app/assets/javascripts/ci/merge_requests/graphql/queries/get_new_merge_request_pipelines.query.graphql' => 290,
+
+    # Merge request AI overview: this check ignores `first` and prices the resolver as if
+    # `sort` and `search` were set. With 50 threads a page it scores about 182 of 300 at runtime.
+    'ee/app/assets/javascripts/merge_requests/ai_overview/queries/' \
+      'mr_ai_overview_discussions.query.graphql' => 323,
+
+    # Workforce unit filter: this check ignores `first` and prices `units` at its 1,000 `max_page_size`.
+    # The queries ask for `first: 1000`, which scores below the limit at runtime (see the examples below).
+    'ee/app/assets/javascripts/explore/analytics_dashboards/graphql/' \
+      'workforce_hierarchies.query.graphql' => 360,
+    'ee/app/assets/javascripts/explore/analytics_dashboards/graphql/' \
+      'workforce_units_by_id.query.graphql' => 290
   }
 
   describe 'complexity' do
-    Gitlab::Graphql::Queries.all.each do |definition| # rubocop:disable Rails/FindEach -- Not an ActiveRecord relation
-      relative_path = definition.file.delete_prefix("#{Rails.root}/") # rubocop:disable Rails/FilePath -- Can't be used to append '/'
+    Graphql::QueryDocumentGroups.by_feature_directory.each do |directory, definitions|
+      describe directory do
+        it 'has no query that exceeds its complexity limit', :aggregate_failures do
+          Graphql::QueryDocumentGroups.each_query(definitions) do |relative_path, definition|
+            limit = complexity_overrides.fetch(relative_path, GitlabSchema::AUTHENTICATED_MAX_COMPLEXITY)
+            complexity = definition.complexity(GitlabSchema)
 
-      describe relative_path do
-        it 'does not exceed complexity limit' do
-          limit = complexity_overrides.fetch(relative_path, GitlabSchema::AUTHENTICATED_MAX_COMPLEXITY)
-
-          expect(definition.complexity(GitlabSchema)).to be < limit
+            expect(complexity).to be < limit, "expected #{relative_path} to have complexity below #{limit}, " \
+              "got #{complexity}"
+          end
         end
       end
     end
   end
 
-  # The work items list queries include a features field behind @include(if: $useWorkItemFeatures).
-  # When the work_item_features_field feature flag is enabled globally, unauthenticated users
-  # will also have the features field included, so we need to ensure the query complexity stays
-  # within the unauthenticated limit i.e. < DEFAULT_MAX_COMPLEXITY (200).
-  describe 'work items list query complexity with workItem.features field enabled' do
-    %w[
-      app/assets/javascripts/work_items/list/graphql/get_work_items_full.query.graphql
-      ee/app/assets/javascripts/work_items/list/graphql/get_work_items_full.query.graphql
-    ].each do |query_path|
-      describe query_path do
-        let(:definition) { Gitlab::Graphql::Queries.find(Rails.root.join(query_path)).first }
-
-        def query_complexity(query_text, variables)
-          query = GraphQL::Query.new(GitlabSchema, query_text, variables: variables)
-          GraphQL::Analysis.analyze_query(query, [GraphQL::Analysis::QueryComplexity]).first
+  describe 'workforce unit filter query runtime complexity' do
+    {
+      'workforce_hierarchies.query.graphql' => {},
+      'workforce_units_by_id.query.graphql' => { 'ids' => ['gid://gitlab/Workforce::Unit/1'] }
+    }.each do |file, variables|
+      describe file do
+        let(:definition) do
+          Gitlab::Graphql::Queries.find(
+            Rails.root.join('ee/app/assets/javascripts/explore/analytics_dashboards/graphql', file)
+          ).first
         end
 
-        it 'does not exceed unauthenticated max complexity without features' do
-          complexity = query_complexity(definition.text, { "useWorkItemFeatures" => false })
+        it 'stays within the authenticated complexity limit at the requested page size' do
+          complexity = query_complexity_with_typename(definition.text, variables)
 
-          expect(complexity).to be < GitlabSchema::DEFAULT_MAX_COMPLEXITY
-        end
-
-        it 'does not exceed unauthenticated max complexity with features at default page size' do
-          complexity = query_complexity(definition.text, {
-            "useWorkItemFeatures" => true,
-            "firstPageSize" => 20
-          })
-
-          expect(complexity).to be < GitlabSchema::DEFAULT_MAX_COMPLEXITY
-        end
-
-        # This documents a known limitation while widgets are being migrated to use
-        # the features field. The query currently dual-fetches both widgets and features,
-        # which exceeds the unauthenticated complexity limit at higher page sizes.
-        # Once all widgets are migrated and @skip(if: $useWorkItemFeatures) is added to
-        # the widgets field, this test should be updated to expect complexity < limit.
-        # See https://gitlab.com/gitlab-org/gitlab/-/issues/587972
-        it 'exceeds unauthenticated max complexity with features at higher page sizes' do
-          complexity = query_complexity(definition.text, {
-            "useWorkItemFeatures" => true,
-            "firstPageSize" => 50
-          })
-
-          expect(complexity).to be >= GitlabSchema::DEFAULT_MAX_COMPLEXITY
+          expect(complexity).to be < GitlabSchema::AUTHENTICATED_MAX_COMPLEXITY
         end
       end
     end
   end
 
-  # The work item detail queries include a features field behind @include(if: $useWorkItemFeatures).
-  # When the work_item_features_field feature flag is enabled, the query complexity must stay within
-  # the cap for both authenticated regular users and admins. This guards against regressions where
-  # adding fields to the WorkItemFeatures fragment pushes complexity past the cap.
+  describe 'dashboard issue query runtime complexity' do
+    let(:definition) do
+      Gitlab::Graphql::Queries.find(
+        Rails.root.join('ee/app/assets/javascripts/issues/dashboard/queries/get_issues.query.graphql')
+      ).first
+    end
+
+    it 'stays within the authenticated complexity limit at the maximum page size with search and sort' do
+      complexity = query_complexity_with_typename(definition.text, {
+        "isSignedIn" => true,
+        "hideUsers" => false,
+        "firstPageSize" => 100,
+        "sort" => "CREATED_DESC",
+        "search" => "issue"
+      })
+
+      expect(complexity).to be <= GitlabSchema::AUTHENTICATED_MAX_COMPLEXITY
+    end
+  end
+
+  # The work item detail queries must stay within the cap for both authenticated regular users and
+  # admins. This guards against regressions where adding fields to the WorkItemFeatures fragment
+  # pushes complexity past the cap.
   #
-  # Note: The query currently exceeds the unauthenticated max complexity (DEFAULT_MAX_COMPLEXITY)
-  # because widgets[] is still dual-fetched alongside features[] for fields not yet @skip'd.
-  # This is a known limitation that will be resolved once all widgets are migrated to features
-  # and the widgets[] selection is removed entirely.
-  # See https://gitlab.com/gitlab-org/gitlab/-/issues/587972
-  describe 'work item detail/mutation query complexity with workItem.features field enabled' do
+  # Note: the detail query sits exactly at the unauthenticated cap (DEFAULT_MAX_COMPLEXITY), so a
+  # new field pushes it over. Making room needs the remaining expensive features split into their
+  # own queries, which is tracked in https://gitlab.com/gitlab-org/gitlab/-/issues/587972
+  describe 'work item detail/mutation query complexity' do
     # `query_complexity_with_typename` injects `__typename` (as Apollo Client does at
     # runtime) so these guards reflect the real complexity the server evaluates. The raw
     # query text under-counts and hid real breaches (the detail query measured 240 here
@@ -166,17 +192,59 @@ RSpec.describe 'graphql queries', feature_category: :api do
       describe query_path do
         let(:definition) { Gitlab::Graphql::Queries.find(Rails.root.join(query_path)).first }
 
-        it 'does not exceed authenticated max complexity with features enabled' do
-          complexity = query_complexity_with_typename(definition.text, { "useWorkItemFeatures" => true })
+        it 'does not exceed authenticated max complexity' do
+          complexity = query_complexity_with_typename(definition.text, {})
 
           expect(complexity).to be <= GitlabSchema::AUTHENTICATED_MAX_COMPLEXITY
         end
 
-        it 'does not exceed admin max complexity with features enabled' do
-          complexity = query_complexity_with_typename(definition.text, { "useWorkItemFeatures" => true })
+        it 'does not exceed admin max complexity' do
+          complexity = query_complexity_with_typename(definition.text, {})
 
           expect(complexity).to be <= GitlabSchema::ADMIN_MAX_COMPLEXITY
         end
+      end
+    end
+  end
+
+  # Anonymous visitors load the work item detail queries, so those are bound by the
+  # unauthenticated limit too, not just the authenticated one asserted above. Mutations and
+  # subscriptions need a session, so they are deliberately not listed here.
+  # See https://gitlab.com/gitlab-org/gitlab/-/issues/587972
+  describe 'work item detail query complexity for unauthenticated users' do
+    %w[
+      app/assets/javascripts/work_items/graphql/work_item_by_iid.query.graphql
+      app/assets/javascripts/work_items/graphql/work_item_by_id.query.graphql
+    ].each do |query_path|
+      describe query_path do
+        let(:definition) { Gitlab::Graphql::Queries.find(Rails.root.join(query_path)).first }
+
+        it 'does not exceed unauthenticated max complexity' do
+          complexity = query_complexity_with_typename(definition.text, {})
+
+          expect(complexity).to be <= GitlabSchema::DEFAULT_MAX_COMPLEXITY
+        end
+      end
+    end
+  end
+
+  describe 'list_current_user_merge_requests query runtime complexity' do
+    let(:definition) do
+      Gitlab::Graphql::Queries.find(
+        Rails.root.join('app/graphql/queries/mcp/merge_requests/list_current_user_merge_requests.query.graphql')
+      ).first
+    end
+
+    %w[authored assigned reviewRequested].each do |active_scope|
+      it "stays within the authenticated complexity limit when #{active_scope} is true" do
+        variables = {
+          'authored' => active_scope == 'authored',
+          'assigned' => active_scope == 'assigned',
+          'reviewRequested' => active_scope == 'reviewRequested'
+        }
+
+        expect(query_complexity_with_typename(definition.text, variables))
+          .to be <= GitlabSchema::AUTHENTICATED_MAX_COMPLEXITY
       end
     end
   end

@@ -3,18 +3,23 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Sanitizers::Exif do
+  using RSpec::Parameterized::TableSyntax
+
+  let_it_be(:project) { create(:project) }
+
   let(:sanitizer) { described_class.new }
   let(:mime_type) { 'image/jpeg' }
 
   before do
+    stub_feature_flags(sanitize_exif_with_gitlab_exif_strip: false)
     allow(Gitlab::Utils::MimeType).to receive(:from_string).and_return(mime_type)
   end
 
   describe '#batch_clean' do
     context 'with image uploads' do
-      let_it_be(:upload1) { create(:upload, :with_file, :issuable_upload) }
+      let_it_be(:upload1) { create(:upload, :with_file, :issuable_upload, model: project) }
       let_it_be(:upload2) { create(:upload, :with_file, :personal_snippet_upload) }
-      let_it_be(:upload3) { create(:upload, :with_file, created_at: 3.days.ago) }
+      let_it_be(:upload3) { create(:upload, :with_file, model: project, created_at: 3.days.ago) }
 
       it 'processes all uploads if range ID is not set' do
         expect(sanitizer).to receive(:clean).exactly(3).times
@@ -49,13 +54,13 @@ RSpec.describe Gitlab::Sanitizers::Exif do
     end
 
     it 'filters only jpg/tiff images by filename' do
-      create(:upload, path: 'filename.jpg')
-      create(:upload, path: 'filename.jpeg')
-      create(:upload, path: 'filename.JPG')
-      create(:upload, path: 'filename.tiff')
-      create(:upload, path: 'filename.TIFF')
-      create(:upload, path: 'filename.png')
-      create(:upload, path: 'filename.txt')
+      create(:upload, model: project, path: 'filename.jpg')
+      create(:upload, model: project, path: 'filename.jpeg')
+      create(:upload, model: project, path: 'filename.JPG')
+      create(:upload, model: project, path: 'filename.tiff')
+      create(:upload, model: project, path: 'filename.TIFF')
+      create(:upload, model: project, path: 'filename.png')
+      create(:upload, model: project, path: 'filename.txt')
 
       expect(sanitizer).to receive(:clean).exactly(5).times
 
@@ -64,10 +69,10 @@ RSpec.describe Gitlab::Sanitizers::Exif do
   end
 
   describe '#clean' do
-    let(:uploader) { create(:upload, :with_file, :issuable_upload).retrieve_uploader }
+    let(:uploader) { create(:upload, :with_file, :issuable_upload, model: project).retrieve_uploader }
     let(:dry_run) { false }
 
-    subject { sanitizer.clean(uploader, dry_run: dry_run) }
+    subject(:clean) { sanitizer.clean(uploader, dry_run: dry_run) }
 
     context "no dry run" do
       it "removes exif from the image" do
@@ -81,13 +86,13 @@ RSpec.describe Gitlab::Sanitizers::Exif do
 
           [args, 0]
         end
-        expect(Gitlab::Popen).to receive(:popen).with(["exiftool", "-all=", "-tagsFromFile", "@", *Gitlab::Sanitizers::Exif::EXCLUDE_PARAMS, kind_of(String)]) do |args|
+        expect(Gitlab::Popen).to receive(:popen).with(["exiftool", "-api", "struct=0", "-all=", "-tagsFromFile", "@", *Gitlab::Sanitizers::Exif::EXCLUDE_PARAMS, kind_of(String)]) do |args|
           File.write("#{args.last}_original", "foo") if args.last.start_with?(Dir.tmpdir)
 
           [args, 0]
         end
 
-        subject
+        clean
 
         expect(uploader.upload.id).not_to eq(original_upload.id)
         expect(uploader.upload.path).to eq(original_upload.path)
@@ -96,14 +101,14 @@ RSpec.describe Gitlab::Sanitizers::Exif do
       it "raises an error if the exiftool fails with an error" do
         expect(Gitlab::Popen).to receive(:popen).and_return(["error_message", 1])
 
-        expect { subject }.to raise_exception(RuntimeError, "exiftool return code is 1: error_message")
+        expect { clean }.to raise_exception(RuntimeError, "exiftool return code is 1: error_message")
       end
 
       context 'for files that do not have the correct MIME type' do
         let(:mime_type) { 'text/plain' }
 
         it 'cleans only jpg/tiff images with the correct mime types' do
-          expect { subject }.to raise_error(RuntimeError, %r{File type text/plain not supported})
+          expect { clean }.to raise_error(RuntimeError, %r{File type text/plain not supported})
         end
       end
     end
@@ -115,7 +120,7 @@ RSpec.describe Gitlab::Sanitizers::Exif do
         expect(sanitizer).not_to receive(:exec_remove_exif!)
         expect(uploader).not_to receive(:store!)
 
-        subject
+        clean
       end
     end
   end
@@ -125,7 +130,7 @@ RSpec.describe Gitlab::Sanitizers::Exif do
 
     let(:tmp_file) { Tempfile.new("rails_sample.jpg") }
 
-    subject { sanitizer.clean_existing_path(tmp_file.path, dry_run: dry_run) }
+    subject(:clean_existing) { sanitizer.clean_existing_path(tmp_file.path, dry_run: dry_run) }
 
     context "no dry run" do
       let(:file_content) { fixture_file_upload('spec/fixtures/rails_sample.jpg') }
@@ -142,19 +147,19 @@ RSpec.describe Gitlab::Sanitizers::Exif do
           [args, 0]
         end
 
-        expect(Gitlab::Popen).to receive(:popen).with(["exiftool", "-all=", "-tagsFromFile", "@", *Gitlab::Sanitizers::Exif::EXCLUDE_PARAMS, kind_of(String)]) do |args|
+        expect(Gitlab::Popen).to receive(:popen).with(["exiftool", "-api", "struct=0", "-all=", "-tagsFromFile", "@", *Gitlab::Sanitizers::Exif::EXCLUDE_PARAMS, kind_of(String)]) do |args|
           File.write("#{args.last}_original", "foo") if args.last.start_with?(Dir.tmpdir)
 
           [args, 0]
         end
 
-        subject
+        clean_existing
       end
 
       it "raises an error if the exiftool fails with an error" do
         expect(Gitlab::Popen).to receive(:popen).and_return(["error_message", 1])
 
-        expect { subject }.to raise_exception(RuntimeError, "exiftool return code is 1: error_message")
+        expect { clean_existing }.to raise_exception(RuntimeError, "exiftool return code is 1: error_message")
       end
 
       context 'when the first call to exiftool fails' do
@@ -177,14 +182,14 @@ RSpec.describe Gitlab::Sanitizers::Exif do
             Labkit::Fields::LOG_MESSAGE => 'exif prestrip failed, falling back to full strip'
           )
 
-          subject
+          clean_existing
         end
 
         it "raises an error when the full strip fallback also fails" do
           expect(Gitlab::Popen).to receive(:popen).with(["exiftool", "-all=", kind_of(String)])
             .and_return(["fallback failed", 1])
 
-          expect { subject }.to raise_exception(RuntimeError, "exiftool return code is 1: fallback failed")
+          expect { clean_existing }.to raise_exception(RuntimeError, "exiftool return code is 1: fallback failed")
         end
       end
 
@@ -192,28 +197,18 @@ RSpec.describe Gitlab::Sanitizers::Exif do
         expect(Gitlab::Popen).to receive(:popen).with(["exiftool", "-IPTC=", "-XMP=", kind_of(String)])
           .and_return(["some other error", 1])
 
-        expect { subject }.to raise_exception(RuntimeError, "exiftool return code is 1: some other error")
+        expect { clean_existing }.to raise_exception(RuntimeError, "exiftool return code is 1: some other error")
       end
 
       context 'for files that do not have the correct MIME type from file' do
         let(:mime_type) { 'text/plain' }
 
         it 'cleans only jpg/tiff images with the correct mime types' do
-          expect { subject }.to raise_error(RuntimeError, %r{File type text/plain not supported})
+          expect { clean_existing }.to raise_error(RuntimeError, %r{File type text/plain not supported})
         end
       end
 
       context 'skip_unallowed_types is false' do
-        context 'for files that do not have the correct MIME type from input content' do
-          let(:mime_type) { 'text/plain' }
-
-          it 'raises an error if not jpg/tiff images with the correct mime types' do
-            expect do
-              sanitizer.clean_existing_path(tmp_file.path, content: file_content)
-            end.to raise_error(RuntimeError, %r{File type text/plain not supported})
-          end
-        end
-
         context 'for files that do not have the correct MIME type from input content' do
           let(:mime_type) { 'text/plain' }
 
@@ -235,16 +230,6 @@ RSpec.describe Gitlab::Sanitizers::Exif do
             end.not_to raise_error
           end
         end
-
-        context 'for files that do not have the correct MIME type from input content' do
-          let(:mime_type) { 'text/plain' }
-
-          it 'cleans only jpg/tiff images with the correct mime types' do
-            expect do
-              sanitizer.clean_existing_path(tmp_file.path, content: file_content, skip_unallowed_types: true)
-            end.not_to raise_error
-          end
-        end
       end
     end
 
@@ -254,7 +239,111 @@ RSpec.describe Gitlab::Sanitizers::Exif do
       it "doesn't change the image" do
         expect(sanitizer).not_to receive(:exec_remove_exif!)
 
-        subject
+        clean_existing
+      end
+    end
+  end
+
+  context 'when sanitize_exif_with_gitlab_exif_strip is enabled' do
+    let(:testdata) { Rails.root.join('workhorse/internal/upload/exif/testdata') }
+    let(:tmp_file) { Tempfile.new('sample_exif') }
+
+    subject(:clean) { sanitizer.clean_existing_path(tmp_file.path) }
+
+    before do
+      stub_feature_flags(sanitize_exif_with_gitlab_exif_strip: true)
+      FileUtils.cp(testdata.join(fixture), tmp_file.path)
+    end
+
+    after do
+      tmp_file.close!
+    end
+
+    context 'when gitlab-exif-strip is in PATH' do
+      before do
+        stub_env('PATH', "#{TestEnv.workhorse_dir}#{File::PATH_SEPARATOR}#{ENV['PATH']}")
+      end
+
+      where(:fixture, :mime_type, :magic) do
+        'sample_exif.jpg'  | 'image/jpeg' | "\xFF\xD8".b
+        'sample_exif.tiff' | 'image/tiff' | 'II*'.b
+      end
+
+      with_them do
+        it 'strips the metadata in place without exiftool, so an already open handle reads the stripped image' do
+          original = File.binread(tmp_file.path)
+          expect(original).to include('GIMP')
+          expect(Gitlab::Popen).not_to receive(:popen)
+
+          File.open(tmp_file.path, 'rb') do |handle|
+            clean
+
+            stripped = handle.read
+            expect(stripped).to start_with(magic)
+            expect(stripped).not_to include('GIMP')
+            expect(stripped.bytesize).to be < original.bytesize
+          end
+
+          expect(Dir.glob("#{tmp_file.path}.*")).to be_empty
+        end
+      end
+
+      context 'when the binary path has spaces and shell characters' do
+        let(:fixture) { 'sample_exif.jpg' }
+        let(:tmp_dir) { Dir.mktmpdir }
+        let(:bin_dir) { File.join(tmp_dir, 'exif strip $(touch pwned)') }
+        let(:pwned_path) { File.join(Dir.pwd, 'pwned') }
+
+        before do
+          FileUtils.rm_f(pwned_path)
+          FileUtils.mkdir_p(bin_dir)
+          FileUtils.cp(File.join(TestEnv.workhorse_dir, 'gitlab-exif-strip'), bin_dir, preserve: true)
+          stub_env('PATH', "#{bin_dir}#{File::PATH_SEPARATOR}#{ENV['PATH']}")
+        end
+
+        after do
+          FileUtils.rm_rf(tmp_dir)
+          FileUtils.rm_f(pwned_path)
+        end
+
+        it 'runs the binary without a shell' do
+          expect(Gitlab::Popen).not_to receive(:popen)
+
+          clean
+
+          expect(File.binread(tmp_file.path)).not_to include('GIMP')
+          expect(File.exist?(pwned_path)).to be(false)
+        end
+      end
+
+      context 'when gitlab-exif-strip fails' do
+        let(:fixture) { 'sample_exif_invalid.jpg' }
+
+        it 'raises an error and leaves no temporary files' do
+          expect { clean }.to raise_error(RuntimeError, /gitlab-exif-strip failed with .*: .*fatal/)
+          expect(Dir.glob("#{tmp_file.path}.*")).to be_empty
+        end
+      end
+    end
+
+    context 'when gitlab-exif-strip is not in PATH' do
+      let(:fixture) { 'sample_exif.jpg' }
+
+      before do
+        allow(Gitlab::Utils).to receive(:which).and_call_original
+        allow(Gitlab::Utils).to receive(:which).with('gitlab-exif-strip').and_return(nil)
+      end
+
+      it 'falls back to exiftool and warns once per sanitizer' do
+        expect(sanitizer.logger).to receive(:warn).once
+          .with(Labkit::Fields::LOG_MESSAGE => 'gitlab-exif-strip not found in PATH, falling back to exiftool')
+        expect(Gitlab::Popen).to receive(:popen).exactly(4).times do |args|
+          File.write("#{args.last}_original", 'foo')
+
+          [args, 0]
+        end
+
+        2.times { sanitizer.clean_existing_path(tmp_file.path) }
       end
     end
   end

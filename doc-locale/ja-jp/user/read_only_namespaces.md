@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Acquisition
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 読み取り専用のネームスペースとプロジェクト
 ---
 
@@ -16,23 +16,23 @@ title: 読み取り専用のネームスペースとプロジェクト
 
 ネームスペースが[Freeユーザー制限](free_user_limit.md)を超過し、かつネームスペースの表示レベルがプライベートである場合に、読み取り専用状態になります。
 
-ネームスペースおよびそのプロジェクトの読み取り専用状態を解除するには、次のいずれかの操作を実行できます:
+ネームスペースおよびそのプロジェクトの読み取り専用状態を解除するには、次のいずれかの操作を実行します:
 
 - [お使いのネームスペースでメンバー数を減らす](free_user_limit.md#manage-members-in-your-group-namespace)。
-- [無料トライアルを開始する](https://gitlab.com/-/trial_registrations/new)と、無制限のメンバーが含まれます。
-- [有償プランを購入する](https://about.gitlab.com/pricing/)。
+- 無制限のメンバーが含まれる[無料トライアルを開始](https://gitlab.com/-/trial_registrations/new)する。
+- [有料プランを購入する](https://about.gitlab.com/pricing/)。
 
 ### 制限されたアクション {#restricted-actions}
 
-ネームスペースが読み取り専用状態の場合、次の表にリストされているアクションを実行できません。制限されたアクションを実行しようとすると、`404`エラーが発生する場合があります。
+ネームスペースが読み取り専用状態の場合、次の表に記載されているアクションは実行できません。制限されたアクションを実行しようとすると、`404`エラーが発生する場合があります。
 
 | 機能 | 制限されるアクション |
 |---------|-------------------|
-| コンテナレジストリ | クリーンアップポリシーの作成、編集、削除。<br> コンテナレジストリにイメージをプッシュする。 |
-| マージリクエスト | マージリクエストを作成および更新する。 |
+| コンテナレジストリ | クリーンアップポリシーを作成、編集、削除する。<br> コンテナレジストリにイメージをプッシュする。 |
+| マージリクエスト | マージリクエストを作成、更新する。 |
 | パッケージレジストリ | パッケージを公開する。 |
-| CI/CD | パイプラインの作成、編集、管理、実行。<br>  ビルドの作成、編集、管理、実行。<br>  管理者環境の作成と編集。<br> 管理者デプロイの作成と編集。<br>  管理者クラスターの作成と編集。<br> 管理者リリースの作成と編集。 |
-| ネームスペース | **無料ユーザー数の上限を超えた場合**: 新しいユーザーを招待する。 |
+| CI/CD | パイプラインを作成、編集、管理、実行する。<br>  ビルドの作成、編集、管理、実行。<br>  管理者環境の作成と編集。<br> 管理者デプロイの作成と編集。<br>  管理者クラスターの作成と編集。<br> 管理者リリースの作成と編集。 |
+| ネームスペース | **Freeユーザー制限を超過した場合**: 新規ユーザーを招待する。 |
 
 ## 読み取り専用プロジェクト {#read-only-projects}
 
@@ -42,11 +42,11 @@ title: 読み取り専用のネームスペースとプロジェクト
 
 {{< /details >}}
 
-プロジェクトが以下のストレージ制限を超過した場合、読み取り専用状態になります:
+プロジェクトは、以下のストレージ制限を超過した場合に読み取り専用状態になります:
 
-- Freeティアの場合、ネームスペース内のいずれかのプロジェクトが[Free制限](storage_usage_quotas.md#free-limit)を超過したとき。
+- Freeプランの場合、ネームスペース内のいずれかのプロジェクトが[Freeの制限](storage_usage_quotas.md#free-limit)を超過したとき。
 - PremiumおよびUltimateティアの場合、ネームスペース内のいずれかのプロジェクトが[固定プロジェクト制限](storage_usage_quotas.md#fixed-project-limit)を超過したとき。
 
 ### 制限されたアクション {#restricted-actions-1}
 
-ストレージ制限によりプロジェクトが読み取り専用の場合、プロジェクトのリポジトリにプッシュしたり、ラージファイル（LFS）を追加したりすることはできません。プロジェクトまたはネームスペースページの上部にバナーが表示され、読み取り専用ステータスが示されます。
+ストレージ制限によりプロジェクトが読み取り専用状態になった場合、プロジェクトのリポジトリへのプッシュや大容量ファイル（LFS）の追加はできません。プロジェクトまたはネームスペースページの上部にバナーが表示され、読み取り専用状態であることが示されます。

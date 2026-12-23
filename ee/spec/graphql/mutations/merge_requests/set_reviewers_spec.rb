@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :code_review_workflow do
   include GraphqlHelpers
   let_it_be(:current_user) { create(:user) }
-  let_it_be_with_reload(:merge_request) { create(:merge_request) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
   subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
@@ -14,9 +14,9 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :code_r
 
     let(:mode) { Types::MutationOperationModeEnum.default_mode }
     let(:reviewer_usernames) { reviewers.map(&:username) }
-    let(:mutated_merge_request) { subject[:merge_request] }
+    let(:mutated_merge_request) { mutation_result[:merge_request] }
 
-    subject do
+    subject(:mutation_result) do
       mutation.resolve(
         project_path: merge_request.project.full_path,
         iid: merge_request.iid,
@@ -39,7 +39,7 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :code_r
       it 'sets the reviewers' do
         expect(mutated_merge_request).to eq(merge_request)
         expect(mutated_merge_request.reviewers).to match_array(reviewers)
-        expect(subject[:errors]).to be_empty
+        expect(mutation_result[:errors]).to be_empty
       end
 
       it 'removes reviewers not in the list' do
@@ -52,11 +52,11 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :code_r
 
         expect(mutated_merge_request).to eq(merge_request)
         expect(mutated_merge_request.reviewers).to match_array(reviewers)
-        expect(subject[:errors]).to be_empty
+        expect(mutation_result[:errors]).to be_empty
       end
 
       context 'when passing "append" as true' do
-        subject do
+        subject(:mutation_result) do
           mutation.resolve(
             project_path: merge_request.project.full_path,
             iid: merge_request.iid,
@@ -78,7 +78,7 @@ RSpec.describe Mutations::MergeRequests::SetReviewers, feature_category: :code_r
         it 'does not remove reviewers not in the list' do
           expect(mutated_merge_request).to eq(merge_request)
           expect(mutated_merge_request.reviewers).to match_array(reviewers + existing_reviewers)
-          expect(subject[:errors]).to be_empty
+          expect(mutation_result[:errors]).to be_empty
         end
       end
     end

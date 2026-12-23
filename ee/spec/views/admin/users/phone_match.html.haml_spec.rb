@@ -16,8 +16,8 @@ RSpec.describe 'admin/users/phone_match.html.haml', feature_category: :system_ac
     let(:user) { build(:user, created_at: 1.day.ago) }
 
     it 'renders without indicating that the user is banned or blocked', :aggregate_failures do
-      expect(rendered).not_to have_selector('.badge-danger', text: 'Banned')
-      expect(rendered).not_to have_selector('.badge-danger', text: 'Blocked')
+      expect(rendered).to have_no_css('.badge-danger', text: 'Banned')
+      expect(rendered).to have_no_css('.badge-danger', text: 'Blocked')
     end
   end
 
@@ -25,7 +25,7 @@ RSpec.describe 'admin/users/phone_match.html.haml', feature_category: :system_ac
     let(:user) { build(:user, :banned, created_at: 1.day.ago) }
 
     it 'renders indicating that the user is banned' do
-      expect(rendered).to have_selector('.badge-danger', text: 'Banned')
+      expect(rendered).to have_css('.badge-danger', text: 'Banned')
     end
   end
 
@@ -33,7 +33,7 @@ RSpec.describe 'admin/users/phone_match.html.haml', feature_category: :system_ac
     let(:user) { build(:user, :blocked, created_at: 1.day.ago) }
 
     it 'renders indicating that the user is blocked' do
-      expect(rendered).to have_selector('.badge-danger', text: 'Blocked')
+      expect(rendered).to have_css('.badge-danger', text: 'Blocked')
     end
   end
 end

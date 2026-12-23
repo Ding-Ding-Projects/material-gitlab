@@ -8,7 +8,7 @@ module FeatureFlagIssues
     end
 
     def permission_to_remove_relation?
-      can?(current_user, :admin_feature_flag, link.feature_flag)
+      Ability.allowed?(current_user, :admin_feature_flag, link.feature_flag)
     end
 
     def create_notes; end

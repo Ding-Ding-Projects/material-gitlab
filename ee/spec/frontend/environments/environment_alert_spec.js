@@ -3,7 +3,7 @@ import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import EnvironmentAlert from 'ee/environments/components/environment_alert.vue';
 import alertQuery from 'ee/environments/graphql/queries/environment.query.graphql';
-import SeverityBadge from 'ee/vue_shared/security_reports/components/severity_badge.vue';
+import SeverityBadge from 'ee/vulnerability_management_domain/components/severity_badge.vue';
 import createMockApollo from 'helpers/mock_apollo_helper';
 
 Vue.use(VueApollo);

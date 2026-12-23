@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Topics API
 ---
 
@@ -14,6 +14,10 @@ title: Topics API
 {{< /details >}}
 
 Use this API to interact with project topics. For more information, see [project topics](../user/project/project_topics.md).
+
+On GitLab Self-Managed and GitLab Dedicated, if an administrator turns on
+[require authentication to view project topics](../administration/settings/visibility_and_access_controls.md#require-authentication-to-view-project-topics),
+the `GET /topics` and `GET /topics/:id` endpoints return `401 Unauthorized` for unauthenticated requests.
 
 ## List all topics
 

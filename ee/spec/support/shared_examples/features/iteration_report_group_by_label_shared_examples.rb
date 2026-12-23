@@ -4,12 +4,20 @@ RSpec.shared_examples 'iteration report group by label' do
   before do
     select 'Label', from: 'Group by'
 
-    # Select label `label1` from the labels dropdown picker
-    click_button 'Label'
-    wait_for_requests
-    click_link label1.title
+    # The burndown and burnup charts above the issues card render asynchronously
+    # and shift the layout, which can move the dropdown button out from under a
+    # pending click. Retry until the labels list opens.
+    wait_for('labels dropdown to open') do
+      click_button 'Label' unless has_testid?('labels-list', wait: 0)
+      has_testid?('labels-list', wait: 1)
+    rescue Capybara::ElementNotFound
+      false
+    end
+
+    within_testid('labels-list') { click_link label1.title }
     send_keys(:escape)
-    wait_for_requests
+
+    find_button 'Collapse issues'
   end
 
   it 'groups by label', :aggregate_failures do
@@ -41,7 +49,7 @@ RSpec.shared_examples 'iteration report group by label' do
   end
 
   it 'shows ungrouped issues when label `x` is clicked to remove it', :aggregate_failures do
-    within 'section' do
+    within_testid('iteration-issues-section') do
       click_button 'Remove label'
     end
 

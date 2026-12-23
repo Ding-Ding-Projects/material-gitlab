@@ -12,6 +12,7 @@ module Ci
         :variables,
         :artifacts_paths,
         :artifacts_reports,
+        :artifacts_access,
         :timeout,
         :cache,
         :id_tokens,
@@ -19,7 +20,8 @@ module Ci
         :services,
         :suspend_on_success,
         :suspend_on_failure,
-        :environment_key
+        :runtime_environment_key,
+        :allow_failure_exit_codes
 
       def initialize
         self.timeout = DEFAULT_TIMEOUT
@@ -62,9 +64,11 @@ module Ci
 
         result[:artifacts] = { paths: artifacts_paths } if artifacts_paths.present?
         result[:artifacts] = (result[:artifacts] || {}).merge(reports: artifacts_reports) if artifacts_reports.present?
+        result[:artifacts][:access] = artifacts_access if result[:artifacts] && artifacts_access.present?
         result[:cache] = cache if cache.present?
         result[:services] = services if services.present?
         result[:id_tokens] = id_tokens if id_tokens.present?
+        result[:allow_failure] = { exit_codes: allow_failure_exit_codes } if allow_failure_exit_codes.present?
 
         result[:tags] = tags if tags.present?
 

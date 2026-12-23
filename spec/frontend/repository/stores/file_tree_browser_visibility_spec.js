@@ -50,21 +50,22 @@ describe('useFileTreeBrowserVisibility', () => {
   });
 
   describe('setFileTreeBrowserIsExpanded', () => {
-    it.each([
+    describe.each([
       { value: true, description: 'expanded', expectedStorage: 'true' },
       { value: false, description: 'collapsed', expectedStorage: 'false' },
-    ])(
-      'updates state and saves to localStorage when $description',
-      ({ value, expectedStorage }) => {
+    ])('when $description', ({ value, expectedStorage }) => {
+      beforeEach(() => {
         store.setFileTreeBrowserIsExpanded(value);
+      });
 
+      it('updates state and saves to localStorage', () => {
         expect(store.fileTreeBrowserIsExpanded).toBe(value);
         expect(localStorage.setItem).toHaveBeenCalledWith(
           FILE_TREE_BROWSER_VISIBILITY,
           expectedStorage,
         );
-      },
-    );
+      });
+    });
 
     it('handles localStorage errors gracefully', () => {
       const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
@@ -78,13 +79,18 @@ describe('useFileTreeBrowserVisibility', () => {
       consoleSpy.mockRestore();
     });
 
-    it('does not write to localStorage when it is unavailable', () => {
-      jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(false);
+    describe('when localStorage is unavailable', () => {
+      beforeEach(() => {
+        jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(false);
 
-      store.setFileTreeBrowserIsExpanded(true);
+        store.setFileTreeBrowserIsExpanded(true);
+      });
 
-      expect(store.fileTreeBrowserIsExpanded).toBe(true);
-      expect(localStorage.setItem).not.toHaveBeenCalled();
+      it('does not write to localStorage', () => {
+        expect(store.fileTreeBrowserIsExpanded).toBe(true);
+
+        expect(localStorage.setItem).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -101,13 +107,13 @@ describe('useFileTreeBrowserVisibility', () => {
   });
 
   describe('collapseForBlame', () => {
-    it('sets fileTreeBrowserIsExpanded to false and persists to localStorage', () => {
+    it('collapses the tree without saving to localStorage', () => {
       store.fileTreeBrowserIsExpanded = true;
 
       store.collapseForBlame();
 
       expect(store.fileTreeBrowserIsExpanded).toBe(false);
-      expect(localStorage.setItem).toHaveBeenCalledWith(FILE_TREE_BROWSER_VISIBILITY, 'false');
+      expect(localStorage.setItem).not.toHaveBeenCalled();
     });
 
     it('sets fileTreeBrowserIsPeekOn to false', () => {
@@ -116,6 +122,96 @@ describe('useFileTreeBrowserVisibility', () => {
       store.collapseForBlame();
 
       expect(store.fileTreeBrowserIsPeekOn).toBe(false);
+    });
+
+    describe('when called again', () => {
+      beforeEach(() => {
+        store.fileTreeBrowserIsExpanded = true;
+
+        store.collapseForBlame();
+
+        store.collapseForBlame();
+
+        store.restoreAfterBlame();
+      });
+
+      it('keeps the state from before the first collapse', () => {
+        expect(store.fileTreeBrowserIsExpanded).toBe(true);
+      });
+    });
+  });
+
+  describe('restoreAfterBlame', () => {
+    describe('when the viewport became compact during blame', () => {
+      beforeEach(() => {
+        store.fileTreeBrowserIsExpanded = true;
+
+        store.collapseForBlame();
+
+        mockMainContainerStore.isCompact = true;
+
+        store.restoreAfterBlame();
+      });
+
+      it('keeps the tree collapsed', () => {
+        expect(store.fileTreeBrowserIsExpanded).toBe(false);
+      });
+    });
+
+    it.each([true, false])(
+      'restores the expanded state from before blame (%s) without saving to localStorage',
+      (expanded) => {
+        store.fileTreeBrowserIsExpanded = expanded;
+        store.collapseForBlame();
+
+        store.restoreAfterBlame();
+
+        expect(store.fileTreeBrowserIsExpanded).toBe(expanded);
+        expect(localStorage.setItem).not.toHaveBeenCalled();
+      },
+    );
+
+    describe('when the tree was not collapsed for blame', () => {
+      beforeEach(() => {
+        store.fileTreeBrowserIsExpanded = true;
+
+        store.restoreAfterBlame();
+      });
+
+      it('does nothing', () => {
+        expect(store.fileTreeBrowserIsExpanded).toBe(true);
+      });
+    });
+
+    describe('when the user toggled the tree during blame', () => {
+      beforeEach(() => {
+        store.fileTreeBrowserIsExpanded = false;
+
+        store.collapseForBlame();
+
+        store.toggleFileTreeBrowserIsExpanded();
+
+        store.restoreAfterBlame();
+      });
+
+      it('keeps the user choice', () => {
+        expect(store.fileTreeBrowserIsExpanded).toBe(true);
+
+        expect(localStorage.setItem).toHaveBeenCalledWith(FILE_TREE_BROWSER_VISIBILITY, 'true');
+      });
+    });
+
+    it('restores the stored preference on load while collapsed for blame', () => {
+      localStorage.setItem(FILE_TREE_BROWSER_VISIBILITY, 'true');
+      store.collapseForBlame();
+
+      store.loadFileTreeBrowserExpandedFromLocalStorage();
+
+      expect(store.fileTreeBrowserIsExpanded).toBe(false);
+
+      store.restoreAfterBlame();
+
+      expect(store.fileTreeBrowserIsExpanded).toBe(true);
     });
   });
 
@@ -131,10 +227,14 @@ describe('useFileTreeBrowserVisibility', () => {
       expect(store.fileTreeBrowserIsExpanded).toBe(expected);
     });
 
-    it('defaults to true for first-time users when localStorage is empty', () => {
-      store.loadFileTreeBrowserExpandedFromLocalStorage();
+    describe('when localStorage is empty', () => {
+      beforeEach(() => {
+        store.loadFileTreeBrowserExpandedFromLocalStorage();
+      });
 
-      expect(store.fileTreeBrowserIsExpanded).toBe(true);
+      it('defaults to true for first-time users', () => {
+        expect(store.fileTreeBrowserIsExpanded).toBe(true);
+      });
     });
 
     it('handles localStorage errors gracefully', () => {
@@ -149,13 +249,18 @@ describe('useFileTreeBrowserVisibility', () => {
       consoleSpy.mockRestore();
     });
 
-    it('defaults to expanded and does not read localStorage when it is unavailable', () => {
-      jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(false);
+    describe('when localStorage is unavailable', () => {
+      beforeEach(() => {
+        jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(false);
 
-      store.loadFileTreeBrowserExpandedFromLocalStorage();
+        store.loadFileTreeBrowserExpandedFromLocalStorage();
+      });
 
-      expect(store.fileTreeBrowserIsExpanded).toBe(true);
-      expect(localStorage.getItem).not.toHaveBeenCalled();
+      it('defaults to expanded and does not read localStorage', () => {
+        expect(store.fileTreeBrowserIsExpanded).toBe(true);
+
+        expect(localStorage.getItem).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -202,10 +307,14 @@ describe('useFileTreeBrowserVisibility', () => {
     });
 
     describe('handleFileTreeBrowserToggleClick', () => {
-      it('sets shouldRestoreFocusToToggle to true when toggling', () => {
-        store.handleFileTreeBrowserToggleClick();
+      describe('when toggling', () => {
+        beforeEach(() => {
+          store.handleFileTreeBrowserToggleClick();
+        });
 
-        expect(store.shouldRestoreFocusToToggle).toBe(true);
+        it('sets shouldRestoreFocusToToggle to true', () => {
+          expect(store.shouldRestoreFocusToToggle).toBe(true);
+        });
       });
 
       it('sets flag before toggling expanded state', () => {

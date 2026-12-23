@@ -3,7 +3,10 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Git::Conflict::File, feature_category: :source_code_management do
-  let(:conflict) { { ancestor: { path: 'ancestor' }, theirs: { path: 'foo', mode: 33188 }, ours: { path: 'foo', mode: 33188 } } }
+  let(:conflict) do
+    { ancestor: { path: 'ancestor' }, theirs: { path: 'foo', mode: 33188 }, ours: { path: 'foo', mode: 33188 } }
+  end
+
   let(:invalid_content) { described_class.new(nil, nil, conflict, (+"a\xC4\xFC").force_encoding(Encoding::ASCII_8BIT)) }
   let(:valid_content) { described_class.new(nil, nil, conflict, (+"Espa\xC3\xB1a").force_encoding(Encoding::ASCII_8BIT)) }
 
@@ -49,13 +52,50 @@ RSpec.describe Gitlab::Git::Conflict::File, feature_category: :source_code_manag
     end
   end
 
+  describe '#resolve_lines' do
+    let(:raw_content) do
+      <<~CONTENT.chomp
+        before
+        <<<<<<< foo
+        ours
+        =======
+        theirs
+        >>>>>>> foo
+        after
+      CONTENT
+    end
+
+    let(:conflict_file) { described_class.new(nil, nil, conflict, raw_content) }
+    let(:conflict_line) { conflict_file.lines.find { |line| line[:type] } }
+    let(:section_id) { conflict_file.line_code(conflict_line) }
+
+    it 'keeps only the new lines and lines without a type for the head resolution' do
+      resolved = conflict_file.resolve_lines(section_id => 'head')
+
+      expect(resolved.pluck(:full_line)).to eq(%w[before ours after])
+    end
+
+    it 'keeps only the old lines and lines without a type for the origin resolution' do
+      resolved = conflict_file.resolve_lines(section_id => 'origin')
+
+      expect(resolved.pluck(:full_line)).to eq(%w[before theirs after])
+    end
+
+    it 'raises ResolutionError when the resolution for a section is missing' do
+      expect { conflict_file.resolve_lines({}) }
+        .to raise_error(Gitlab::Git::Conflict::Resolver::ResolutionError, /Missing resolution for section ID/)
+    end
+  end
+
   describe '#path' do
     it 'returns our_path' do
       expect(valid_content.path).to eq(conflict[:ours][:path])
     end
 
     context 'when our_path is not present' do
-      let(:conflict) { { ancestor: { path: 'ancestor' }, theirs: { path: 'theirs', mode: 33188 }, ours: { path: '', mode: 0 } } }
+      let(:conflict) do
+        { ancestor: { path: 'ancestor' }, theirs: { path: 'theirs', mode: 33188 }, ours: { path: '', mode: 0 } }
+      end
 
       it 'returns their_path' do
         expect(valid_content.path).to eq(conflict[:theirs][:path])

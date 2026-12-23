@@ -14,7 +14,13 @@ FactoryBot.define do
     initialize_with do
       g = group # Need to call so it does not get assigned
       key = object_type == :epic ? :parent : :epic
-      extras = object_type == :epic ? { group: g } : {}
+      # Pass the issue up front so the parent_link factory does not create a throwaway project and task.
+      if object_type == :epic
+        extras = { group: g }
+      else
+        project = g.projects.first || create(:project, group: g)
+        extras = { issue: create(:issue, project: project) }
+      end
 
       obj = FactoryBot.build(
         object_type,

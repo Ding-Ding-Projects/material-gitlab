@@ -22,8 +22,6 @@ module DependencyProxy
       return respond if @manifest && head_result[:status] == :error
 
       success(manifest: nil, from_cache: false)
-    rescue Timeout::Error, *Gitlab::HTTP::HTTP_ERRORS
-      respond
     end
 
     private
@@ -35,13 +33,9 @@ module DependencyProxy
     end
 
     def respond(from_cache: true)
-      if @manifest
-        @manifest.read!
+      @manifest.read!
 
-        success(manifest: @manifest, from_cache: from_cache)
-      else
-        error('Failed to download the manifest from the external registry', 503)
-      end
+      success(manifest: @manifest, from_cache: from_cache)
     end
   end
 end

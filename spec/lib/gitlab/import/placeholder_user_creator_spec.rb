@@ -74,7 +74,7 @@ RSpec.describe Gitlab::Import::PlaceholderUserCreator, feature_category: :import
           source_user_id: source_user.id,
           import_type: source_user.import_type,
           namespace_id: source_user.namespace_id,
-          user_id: User.last.id
+          Labkit::Fields::GL_USER_ID => User.last.id
         )
       )
     end
@@ -143,7 +143,7 @@ RSpec.describe Gitlab::Import::PlaceholderUserCreator, feature_category: :import
         with_them do
           let(:source_username) { input_username }
 
-          it do
+          it 'removes the invalid characters when generating the username' do
             placeholder_user = service.execute
 
             expect(placeholder_user.username).to match(expected_output)
@@ -168,14 +168,14 @@ RSpec.describe Gitlab::Import::PlaceholderUserCreator, feature_category: :import
       import_source_user = create(:import_source_user)
       placeholder_user = described_class.new(import_source_user).execute
 
-      expect(described_class.placeholder_email?(placeholder_user.email)).to eq(true)
+      expect(described_class.placeholder_email?(placeholder_user.email)).to be(true)
     end
 
     it "matches the emails created for placeholders users when source username and name are missing" do
       import_source_user = create(:import_source_user, source_username: nil, source_name: nil)
       placeholder_user = described_class.new(import_source_user).execute
 
-      expect(described_class.placeholder_email?(placeholder_user.email)).to eq(true)
+      expect(described_class.placeholder_email?(placeholder_user.email)).to be(true)
     end
 
     where(:email, :expected_match) do
@@ -197,7 +197,7 @@ RSpec.describe Gitlab::Import::PlaceholderUserCreator, feature_category: :import
       with_them do
         it "matches the legacy emails format for placeholder users" do
           email = "#{import_type}_5c34ae6b9_1@#{Settings.gitlab.host}"
-          expect(described_class.placeholder_email?(email)).to eq(true)
+          expect(described_class.placeholder_email?(email)).to be(true)
         end
       end
     end

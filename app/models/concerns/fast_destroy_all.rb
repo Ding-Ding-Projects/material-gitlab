@@ -43,13 +43,16 @@ module FastDestroyAll
     ##
     # This method delete rows and associated external data efficiently
     #
-    # This method can replace `destroy` and `destroy_all` without having `after_destroy` hook
+    # This method can replace `destroy` and `destroy_all` without having `after_destroy` hook.
+    # It returns the number of deleted rows, and yields it before deleting the external data.
     def fast_destroy_all
       params = begin_fast_destroy
 
-      delete_all
+      delete_all.tap do |row_count|
+        yield row_count if block_given?
 
-      finalize_fast_destroy(params)
+        finalize_fast_destroy(params)
+      end
     end
 
     ##

@@ -169,6 +169,118 @@ RSpec.describe Ai::DuoWorkflows::Checkpoint, feature_category: :duo_agent_platfo
     end
   end
 
+  describe '.latest_for_header' do
+    subject(:dual_written_row) { workflow.checkpoints.latest_for_header(header) }
+
+    let_it_be_with_reload(:workflow) { create(:duo_workflows_workflow) }
+
+    let(:header) { create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: 'ts-1') }
+
+    it 'returns the row dual-written with the header' do
+      create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-2')
+      row = create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-1')
+
+      expect(dual_written_row.id.first).to eq(row.id.first)
+    end
+
+    it 'returns the latest row when the checkpoint was re-sent' do
+      create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-1')
+      resend = create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-1')
+
+      expect(dual_written_row.id.first).to eq(resend.id.first)
+    end
+
+    it 'ignores a row written outside the header created_at window' do
+      create(:duo_workflows_checkpoint, workflow: workflow, thread_ts: 'ts-1',
+        created_at: header.created_at - 1.day)
+
+      expect(dual_written_row).to be_nil
+    end
+
+    it 'bounds created_at so Postgres prunes the partitions' do
+      recorder = ActiveRecord::QueryRecorder.new { dual_written_row }
+
+      expect(recorder.log.join).to include('created_at')
+    end
+
+    it 'returns nil when no row matches the thread_ts' do
+      expect(dual_written_row).to be_nil
+    end
+  end
+
+  describe '.warn_if_should_reconstruct_from_blobs' do
+    it 'does not raise for a nil record' do
+      expect { described_class.warn_if_should_reconstruct_from_blobs(nil) }.not_to raise_error
+    end
+
+    context 'when the workflow association is loaded' do
+      it 'tracks an exception when the read gate is open' do
+        record = described_class.find(checkpoint1.id)
+        record.workflow # load the association
+        allow(record.workflow.incremental_blob_gate).to receive(:read?).and_return(true)
+
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          an_instance_of(described_class::DirectReadWhileReconstructableError),
+          workflow_id: record.workflow_id
+        )
+
+        described_class.warn_if_should_reconstruct_from_blobs(record)
+      end
+
+      it 'does not track an exception when the read gate is closed' do
+        record = described_class.find(checkpoint1.id)
+        record.workflow
+        allow(record.workflow.incremental_blob_gate).to receive(:read?).and_return(false)
+
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        described_class.warn_if_should_reconstruct_from_blobs(record)
+      end
+    end
+
+    # The workflow here is incremental, so `reconstruct_from_blobs?` is true and the
+    # association check is the only thing that can keep a read silent. Without that,
+    # these two would pass whatever the guard did.
+    # rubocop:disable Gitlab/Ai/AvoidDirectCheckpointTableRead -- exercises the model's own sanctioned read
+    context 'with a workflow that should reconstruct from blobs' do
+      let_it_be(:incremental_workflow, freeze: false) do
+        create(:duo_workflows_workflow, incremental_checkpoints_enabled: true)
+      end
+
+      let_it_be(:incremental_checkpoint, freeze: false) do
+        create(:duo_workflows_checkpoint, workflow: incremental_workflow, thread_ts: ts_first)
+      end
+
+      it 'warns for an association read, where Rails populates the inverse' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          an_instance_of(described_class::DirectReadWhileReconstructableError),
+          workflow_id: incremental_workflow.id
+        )
+
+        expect(incremental_workflow.checkpoints.latest.association(:workflow)).to be_loaded
+      end
+
+      it 'stays silent when the workflow is not in memory' do
+        record = described_class.find(incremental_checkpoint.id)
+
+        expect(record.association(:workflow)).not_to be_loaded
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        described_class.warn_if_should_reconstruct_from_blobs(record)
+      end
+
+      it 'adds no query for the workflow on the association read' do
+        # Resolves the gate first: its header query is memoized on the shared workflow, so order changed the count.
+        incremental_workflow.incremental_blob_gate.read?
+
+        recorder = ActiveRecord::QueryRecorder.new { incremental_workflow.checkpoints.latest }
+
+        expect(recorder.count).to eq(1)
+      end
+    end
+    # rubocop:enable Gitlab/Ai/AvoidDirectCheckpointTableRead
+  end
+
   describe '.created_on_or_before' do
     it 'includes only checkpoints created on or before the given time' do
       result = described_class.created_on_or_before(2.5.days.ago)

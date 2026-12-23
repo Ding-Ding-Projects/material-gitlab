@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Trigger::Forward do
+RSpec.describe Gitlab::Ci::Config::Entry::Trigger::Forward, feature_category: :pipeline_composition do
   subject(:entry) { described_class.new(config) }
 
   context 'when entry config is correct' do

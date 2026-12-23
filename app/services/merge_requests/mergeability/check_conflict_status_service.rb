@@ -9,7 +9,7 @@ module MergeRequests
 
       def execute
         # rubocop:disable Lint/DuplicateBranch -- Need to check this first
-        if merge_request.source_branch_sha != merge_request.merge_request_diff&.head_commit_sha
+        if source_branch_sha != merge_request.merge_request_diff&.head_commit_sha
           checking
         elsif merge_request.can_be_merged?
           success
@@ -27,6 +27,18 @@ module MergeRequests
 
       def cacheable?
         false
+      end
+
+      private
+
+      def source_branch_sha
+        batched_source_branch_sha || merge_request.source_branch_sha
+      end
+
+      def batched_source_branch_sha
+        return unless params[:batched_branch_heads]
+
+        merge_request.source_project&.repository&.batched_ref_target(merge_request.source_branch_ref)
       end
     end
   end

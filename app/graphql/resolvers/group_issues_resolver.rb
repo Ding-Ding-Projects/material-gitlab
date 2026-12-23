@@ -9,13 +9,15 @@ module Resolvers
 
     include GroupIssuableResolver
 
-    before_connection_authorization do |nodes, _|
+    before_connection_authorization do |nodes, current_user|
       projects = nodes.filter_map(&:project)
       ActiveRecord::Associations::Preloader.new(records: projects, associations: project_associations).call
+      # Each issue is authorized on its own, so preload what the checks read for the whole page.
+      ::Ability.preload_for_batch_checks(current_user, nodes)
     end
 
     def self.project_associations
-      [:namespace]
+      [:namespace, :organization]
     end
 
     def ready?(**args)

@@ -35,7 +35,7 @@ module Clusters
     end
 
     def can_read_cluster_agent?
-      current_user&.can?(:read_cluster_agent, agent)
+      Ability.allowed?(current_user, :read_cluster_agent, agent)
     end
   end
 end

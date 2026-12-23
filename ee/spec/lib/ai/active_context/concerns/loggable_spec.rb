@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'labkit/fields'
+require 'active_context/config'
 
-RSpec.describe Ai::ActiveContext::Concerns::Loggable, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Concerns::Loggable, feature_category: :semantic_code_search do
   let(:mock_logger) { instance_double(::Gitlab::ActiveContext::Logger, info: nil) }
 
   before do

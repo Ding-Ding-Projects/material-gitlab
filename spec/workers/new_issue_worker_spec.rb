@@ -133,8 +133,8 @@ RSpec.describe NewIssueWorker, feature_category: :team_planning do
             issue_assignees_attributes = users.map { |user| { user_id: user.id, issue_id: issue.id } }
             IssueAssignee.upsert_all(issue_assignees_attributes, unique_by: [:issue_id, :user_id])
 
-            # UpdateTodoCountCacheService#QUERY_BATCH_SIZE == 10, which adds one additional query for our 15 assignees
-            expect { worker.perform(issue.id, user.id) }.not_to exceed_query_limit(control).with_threshold(1)
+            # The second batch of assignees adds one count query and one snooze expiry query.
+            expect { worker.perform(issue.id, user.id) }.not_to exceed_query_limit(control).with_threshold(2)
           end
         end
       end

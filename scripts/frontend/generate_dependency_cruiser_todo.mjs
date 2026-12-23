@@ -19,7 +19,6 @@ import path from 'node:path';
 import { program } from 'commander';
 import * as prettier from 'prettier';
 import { cruise } from 'dependency-cruiser';
-// eslint-disable-next-line import/no-unresolved -- valid subpath export that the resolver misses
 import extractWebpackResolveConfig from 'dependency-cruiser/config-utl/extract-webpack-resolve-config';
 
 const ROOT_PATH = path.resolve(import.meta.dirname, '../../');
@@ -27,7 +26,11 @@ const TODO_DIR = '.dependency_cruiser_todo';
 
 // Rules whose violations are baselined in a todo file. `no-circular` is deliberately absent: its
 // known violations are suppressed via the `doNotFollow` exclusions list in the config instead.
-const RATCHETED_RULES = ['no-imports-from-entrypoints', 'no-shared-layer-imports-from-features'];
+const RATCHETED_RULES = [
+  'domain-packages-import-shared-layer-only',
+  'no-imports-from-entrypoints',
+  'no-shared-layer-imports-from-features',
+];
 
 // EE and JH ship their frontend as optional source overlays that are absent on FOSS checkouts, so
 // only cruise the roots this checkout actually has. Mirrors scripts/frontend/trace_provide_inject_usage.mjs.
@@ -52,7 +55,7 @@ async function collectViolations() {
   // applied, and we need them ignored so every current violation is reported.
   process.env.REVEAL_DEPS_TODO = '1';
   const { default: depcruiseConfig } = await import('../../config/dependency_cruiser.mjs');
-  const resolveOptions = await extractWebpackResolveConfig('./config/webpack.config.js');
+  const resolveOptions = await extractWebpackResolveConfig('./config/rspack/resolve.js');
 
   // `webpackConfig` is how the CLI derives resolve options; we pass them explicitly instead.
   const { webpackConfig, ...options } = depcruiseConfig.options;

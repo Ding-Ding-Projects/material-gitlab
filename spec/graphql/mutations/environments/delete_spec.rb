@@ -14,7 +14,7 @@ RSpec.describe Mutations::Environments::Delete, feature_category: :environment_m
   subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
   describe '#resolve' do
-    subject { mutation.resolve(id: environment_id) }
+    subject(:resolve) { mutation.resolve(id: environment_id) }
 
     let(:environment_id) { environment.to_global_id }
 
@@ -22,11 +22,11 @@ RSpec.describe Mutations::Environments::Delete, feature_category: :environment_m
       let(:state) { 'stopped' }
 
       it 'returns no errors' do
-        expect(subject[:errors]).to be_empty
+        expect(resolve[:errors]).to be_empty
       end
 
       it 'deletes the environment' do
-        expect { subject }
+        expect { resolve }
           .to change { project.reload.environments.include?(environment) }
           .from(true)
           .to(false)
@@ -37,7 +37,7 @@ RSpec.describe Mutations::Environments::Delete, feature_category: :environment_m
       let(:state) { 'available' } # stopped state is a necessary condition in EnvironmentPolicy
 
       it 'returns errors' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -52,7 +52,7 @@ RSpec.describe Mutations::Environments::Delete, feature_category: :environment_m
       end
 
       it 'returns errors' do
-        expect(subject[:errors]).to include("Attempted to destroy the environment but failed")
+        expect(resolve[:errors]).to include("Attempted to destroy the environment but failed")
       end
     end
 
@@ -61,8 +61,10 @@ RSpec.describe Mutations::Environments::Delete, feature_category: :environment_m
       let(:state) { 'stopped' }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
       end
     end
   end
+
+  specify { expect(described_class).to require_graphql_authorizations(:delete_environment) }
 end

@@ -10,6 +10,8 @@ module Types
       graphql_name 'DastProfileCadence'
       description 'Represents DAST Profile Cadence.'
 
+      authorize_granular_token parent_authorizes: :read_on_demand_dast_scan
+
       field :unit, ::Types::Dast::ProfileCadenceUnitEnum,
         null: true,
         description: 'Unit for the duration of DAST profile cadence.'
@@ -20,3 +22,4 @@ module Types
     end
   end
 end
+# rubocop:enable Graphql/AuthorizeTypes

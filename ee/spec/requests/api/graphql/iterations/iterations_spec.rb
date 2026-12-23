@@ -70,7 +70,7 @@ RSpec.describe 'getting iterations', feature_category: :team_planning do
 
   describe 'query for iterations by cadence' do
     context 'with multiple cadences' do
-      context 'searching by cadence title or iteration title and sorting by cadence and due date ASC' do
+      context 'when searching by cadence title or iteration title and sorting by cadence and due date ASC' do
         using RSpec::Parameterized::TableSyntax
 
         let_it_be(:past_iteration1) do
@@ -250,7 +250,7 @@ RSpec.describe 'getting iterations', feature_category: :team_planning do
   end
 
   def expect_iterations_response(*iterations)
-    expect(actual_iterations).to contain_exactly(*expected_iterations(iterations))
+    expect(actual_iterations).to match_array(expected_iterations(iterations))
     expect(graphql_errors).to be_nil
   end
 end

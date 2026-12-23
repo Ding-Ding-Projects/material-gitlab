@@ -10,7 +10,8 @@ module Database # rubocop:disable Gitlab/BoundedContexts -- Mirrors the sibling 
     include ApplicationWorker
 
     BACKLOG_CHECK_CACHE_TTL = 1.week.to_i
-    BACKLOG_CHECK_CACHE_KEY = 'gitlab:database:loose_foreign_keys_backlog_check:v1'
+    # v2 added findings and severity. A v1 result has neither, so it would read as healthy.
+    BACKLOG_CHECK_CACHE_KEY = 'gitlab:database:loose_foreign_keys_backlog_check:v2'
 
     feature_category :database
     sidekiq_options retry: false
@@ -23,10 +24,10 @@ module Database # rubocop:disable Gitlab/BoundedContexts -- Mirrors the sibling 
 
       result_with_metadata = {
         'metadata' => {
-          'last_run_at' => Time.current.iso8601
-        },
-        'connections' => result
-      }
+          'last_run_at' => Time.current.iso8601,
+          'job_id' => jid
+        }
+      }.merge(result)
       Rails.cache.write(BACKLOG_CHECK_CACHE_KEY, result_with_metadata.to_json, expires_in: BACKLOG_CHECK_CACHE_TTL)
     rescue StandardError => e
       Gitlab::ErrorTracking.track_exception(e)
@@ -35,7 +36,8 @@ module Database # rubocop:disable Gitlab/BoundedContexts -- Mirrors the sibling 
         'error' => true,
         'message' => e.message,
         'metadata' => {
-          'last_run_at' => Time.current.iso8601
+          'last_run_at' => Time.current.iso8601,
+          'job_id' => jid
         }
       }
       Rails.cache.write(BACKLOG_CHECK_CACHE_KEY, error_result.to_json, expires_in: 1.hour)

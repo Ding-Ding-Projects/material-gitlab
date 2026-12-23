@@ -2,6 +2,7 @@ import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlTable } from '@gitlab/ui';
 import { mountExtended, extendedWrapper } from 'helpers/vue_test_utils_helper';
+import { setLanguage } from 'helpers/locale_helper';
 import { localeDateFormat } from '~/lib/utils/datetime_utility';
 import TimelogsTable from '~/time_tracking/components/timelogs_table.vue';
 import TimelogSourceCell from '~/time_tracking/components/timelog_source_cell.vue';
@@ -23,7 +24,7 @@ const baseTimelogMock = {
   summary: 'Summary from timelog field',
   issue: {
     title: 'Issue title',
-    webUrl: 'https://example.gitlab.com/issue_url_a',
+    webPath: '/group/project/-/issues/1',
     state: STATUS_OPEN,
     reference: '#111',
   },
@@ -49,7 +50,7 @@ const timelogsMock = [
     summary: null,
     issue: {
       title: 'Other issue title',
-      webUrl: 'https://example.gitlab.com/issue_url_b',
+      webPath: '/group/project/-/issues/2',
       state: STATUS_CLOSED,
       reference: '#112',
     },
@@ -71,7 +72,7 @@ const timelogsMock = [
     issue: null,
     mergeRequest: {
       title: 'MR title',
-      webUrl: 'https://example.gitlab.com/mr_url',
+      webPath: '/group/project/-/merge_requests/1',
       state: STATUS_MERGED,
       reference: '!99',
     },
@@ -180,30 +181,80 @@ describe('TimelogsTable component', () => {
     });
 
     describe('Time spent column', () => {
-      it('shows the time spent value with the correct format when `limitToHours` is false', () => {
-        mountComponent();
+      describe('when `limitToHours` is false', () => {
+        beforeEach(() => {
+          mountComponent();
+        });
 
-        expect(findRowTimeSpent(0).text()).toBe('10m');
-        expect(findRowTimeSpent(1).text()).toBe('1h');
-        expect(findRowTimeSpent(2).text()).toBe('3d 3h');
+        it('shows the time spent value with the correct format', () => {
+          expect(findRowTimeSpent(0).text()).toBe('10m');
+          expect(findRowTimeSpent(1).text()).toBe('1h');
+          expect(findRowTimeSpent(2).text()).toBe('3d 3h');
+        });
       });
 
-      it('shows the time spent value with the correct format when `limitToHours` is true', () => {
-        mountComponent({ limitToHours: true });
+      describe('when `limitToHours` is true', () => {
+        beforeEach(() => {
+          mountComponent({ limitToHours: true });
+        });
 
-        expect(findRowTimeSpent(0).text()).toBe('10m');
-        expect(findRowTimeSpent(1).text()).toBe('1h');
-        expect(findRowTimeSpent(2).text()).toBe('27h');
+        it('shows the time spent value with the correct format', () => {
+          expect(findRowTimeSpent(0).text()).toBe('10m');
+          expect(findRowTimeSpent(1).text()).toBe('1h');
+          expect(findRowTimeSpent(2).text()).toBe('27h');
+        });
+      });
+
+      it('shows a negative time spent value with a minus sign', () => {
+        mountComponent({ entries: [{ ...timelogsMock[1], timeSpent: -3600 }] });
+
+        expect(findRowTimeSpent(0).text()).toBe('- 1h');
+      });
+
+      describe('when the language is not English', () => {
+        const unit = (value, name) =>
+          new Intl.NumberFormat('de', { style: 'unit', unit: name, unitDisplay: 'short' }).format(
+            value,
+          );
+
+        beforeEach(() => {
+          setLanguage('de');
+        });
+
+        afterEach(() => {
+          setLanguage(null);
+        });
+
+        it('shows the time spent value with localized units', () => {
+          mountComponent();
+
+          expect(findRowTimeSpent(2).text()).toBe(
+            new Intl.ListFormat('de', { type: 'unit', style: 'short' }).format([
+              unit(3, 'day'),
+              unit(3, 'hour'),
+            ]),
+          );
+        });
+
+        it('shows a negative time spent value with a minus sign and localized units', () => {
+          mountComponent({ entries: [{ ...timelogsMock[1], timeSpent: -3600 }] });
+
+          expect(findRowTimeSpent(0).text()).toBe(`- ${unit(1, 'hour')}`);
+        });
       });
     });
 
     describe('Summary column', () => {
-      it('shows the summary from the note when note body is present and not empty', () => {
-        mountComponent({
-          entries: [{ ...baseTimelogMock, note: { body: 'Summary from note body' } }],
+      describe('when note body is present and not empty', () => {
+        beforeEach(() => {
+          mountComponent({
+            entries: [{ ...baseTimelogMock, note: { body: 'Summary from note body' } }],
+          });
         });
 
-        expect(findRowSummary(0).text()).toBe('Summary from note body');
+        it('shows the summary from the note', () => {
+          expect(findRowSummary(0).text()).toBe('Summary from note body');
+        });
       });
 
       it('shows the summary from the timelog note body is present but empty', () => {

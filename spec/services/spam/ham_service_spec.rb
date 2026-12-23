@@ -6,9 +6,9 @@ RSpec.describe Spam::HamService, feature_category: :instance_resiliency do
   let_it_be(:user) { create(:user) }
 
   let!(:spam_log) { create(:spam_log, user: user, submitted_as_ham: false) }
-  let(:fake_akismet_service) { double(:akismet_service) }
+  let(:fake_akismet_service) { instance_double(Spam::AkismetService) }
 
-  subject { described_class.new(spam_log) }
+  subject(:service) { described_class.new(spam_log) }
 
   before do
     allow(Spam::AkismetService).to receive(:new).and_return fake_akismet_service
@@ -21,11 +21,11 @@ RSpec.describe Spam::HamService, feature_category: :instance_resiliency do
       end
 
       it 'returns false' do
-        expect(subject.execute).to be_falsey
+        expect(service.execute).to be_falsey
       end
 
       it 'does not update the record' do
-        expect { subject.execute }.not_to change { spam_log.submitted_as_ham }
+        expect { service.execute }.not_to change { spam_log.submitted_as_ham }
       end
 
       context 'if spam log record has already been marked as spam' do
@@ -34,7 +34,7 @@ RSpec.describe Spam::HamService, feature_category: :instance_resiliency do
         end
 
         it 'does not update the record' do
-          expect { subject.execute }.not_to change { spam_log.submitted_as_ham }
+          expect { service.execute }.not_to change { spam_log.submitted_as_ham }
         end
       end
     end
@@ -46,11 +46,11 @@ RSpec.describe Spam::HamService, feature_category: :instance_resiliency do
       end
 
       it 'returns true' do
-        expect(subject.execute).to be_truthy
+        expect(service.execute).to be_truthy
       end
 
       it 'updates the record' do
-        expect { subject.execute }.to change { spam_log.submitted_as_ham }.from(false).to(true)
+        expect { service.execute }.to change { spam_log.submitted_as_ham }.from(false).to(true)
       end
     end
   end

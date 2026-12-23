@@ -1,19 +1,20 @@
-import { GlButton, GlDropdown, GlLoadingIcon, GlToggle, GlAlert } from '@gitlab/ui';
+import { GlLoadingIcon, GlToggle, GlAlert } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import ServiceDeskSetting from '~/projects/settings_service_desk/components/service_desk_setting.vue';
+import ServiceDeskTemplateDropdown from '~/projects/settings_service_desk/components/service_desk_template_dropdown.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 
 describe('ServiceDeskSetting', () => {
   let wrapper;
 
-  const findButton = () => wrapper.findComponent(GlButton);
+  const findButton = () => wrapper.findComponentByTestId('save_service_desk_settings_button');
   const findClipboardButton = () => wrapper.findComponent(ClipboardButton);
   const findIncomingEmail = () => wrapper.findByTestId('incoming-email');
   const findIncomingEmailLabel = () => wrapper.findByTestId('incoming-email-label');
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
-  const findTemplateDropdown = () => wrapper.findComponent(GlDropdown);
+  const findTemplateDropdown = () => wrapper.findComponent(ServiceDeskTemplateDropdown);
   const findToggle = () => wrapper.findComponent(GlToggle);
   const findSuffixFormGroup = () => wrapper.findByTestId('suffix-form-group');
   const findIssueTrackerInfo = () => wrapper.findComponent(GlAlert);
@@ -27,15 +28,12 @@ describe('ServiceDeskSetting', () => {
   const findAddExternalParticipantsFromCcCheckbox = () =>
     wrapper.findByTestId('add-external-participants-from-cc');
 
-  const createComponent = ({ props = {}, provide = {} } = {}) =>
+  const createComponent = ({ props = {} } = {}) =>
     mountExtended(ServiceDeskSetting, {
       propsData: {
         isEnabled: true,
         isIssueTrackerEnabled: true,
         ...props,
-      },
-      provide: {
-        ...provide,
       },
     });
 

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SystemAccess::GroupMicrosoftGraphAccessToken, type: :model, feature_category: :system_access do
+RSpec.describe SystemAccess::GroupMicrosoftGraphAccessToken, feature_category: :system_access do
   let(:application) { create(:system_access_group_microsoft_application) }
   let(:token) do
     create(:system_access_group_microsoft_graph_access_token, system_access_group_microsoft_application: application)

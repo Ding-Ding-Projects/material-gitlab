@@ -59,6 +59,19 @@ RSpec.describe 'getting test reports of a requirement', feature_category: :requi
       expect(test_reports_ids).to match_array(all_records)
     end
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_requirement, :read_work_item] do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:query) do
+        graphql_query_for(:project, { full_path: project.full_path },
+          query_graphql_field(:requirement, {}, query_nodes(:test_reports, :id)))
+      end
+
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { [:project, :requirement, :test_reports, :nodes, 0, :id] }
+    end
+
     context 'with pagination' do
       let_it_be(:data_path) { [:project, :requirement, :testReports] }
       let_it_be(:test_report_3) { create(:test_report, requirement_issue: requirement, created_at: 4.days.ago) }

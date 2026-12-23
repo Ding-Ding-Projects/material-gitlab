@@ -40,31 +40,45 @@ describe('DastProfilesDrawerForm', () => {
     expect(findDastSiteProfileForm().exists()).toBe(true);
   });
 
-  it('emits `created` when a new profile is saved', () => {
-    createComponent({ profileType: SCANNER_TYPE });
+  describe('when a new profile is saved', () => {
+    beforeEach(() => {
+      createComponent({ profileType: SCANNER_TYPE });
 
-    findDastScannerProfileForm().vm.$emit('success', 1);
+      findDastScannerProfileForm().vm.$emit('success', 1);
+    });
 
-    expect(wrapper.emitted('created')).toEqual([[1]]);
-    expect(wrapper.emitted('edited')).toBeUndefined();
+    it('emits `created`', () => {
+      expect(wrapper.emitted('created')).toEqual([[1]]);
+      expect(wrapper.emitted('edited')).toBeUndefined();
+    });
   });
 
-  it('emits `edited` when an existing profile is saved', () => {
-    createComponent({ profile, profileType: SCANNER_TYPE });
+  describe('when an existing profile is saved', () => {
+    beforeEach(() => {
+      createComponent({ profile, profileType: SCANNER_TYPE });
 
-    findDastScannerProfileForm().vm.$emit('success', 1);
+      findDastScannerProfileForm().vm.$emit('success', 1);
+    });
 
-    expect(wrapper.emitted('edited')).toEqual([[1]]);
-    expect(wrapper.emitted('created')).toBeUndefined();
+    it('emits `edited`', () => {
+      expect(wrapper.emitted('edited')).toEqual([[1]]);
+      expect(wrapper.emitted('created')).toBeUndefined();
+    });
   });
 
-  it('should emit cancel event when cancelled', async () => {
-    const onCancel = jest.fn();
-    createComponent({ profile, profileType: SCANNER_TYPE }, { cancel: onCancel });
+  describe('when cancelled', () => {
+    let onCancel;
 
-    findCancelButton().trigger('click');
-    await nextTick();
+    beforeEach(async () => {
+      onCancel = jest.fn();
+      createComponent({ profile, profileType: SCANNER_TYPE }, { cancel: onCancel });
 
-    expect(onCancel).toHaveBeenCalled();
+      findCancelButton().trigger('click');
+      await nextTick();
+    });
+
+    it('should emit cancel event', () => {
+      expect(onCancel).toHaveBeenCalled();
+    });
   });
 });

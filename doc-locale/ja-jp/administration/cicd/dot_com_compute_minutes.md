@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab.comのコンピューティング時間のコスト要素設定を構成します。
 title: GitLab.comのコンピューティング時間管理
 ---
@@ -17,7 +17,7 @@ GitLab.comの管理者は、[GitLab Self-Managed](compute_minutes.md)で利用�
 
 ## コスト要素の設定 {#set-cost-factors}
 
-前提要件: 
+前提条件: 
 
 - GitLab.comの管理者である必要があります。
 
@@ -34,7 +34,7 @@ Runnerのコスト要素を設定するには:
 
 `ci_minimal_cost_factor_for_gitlab_namespaces`機能フラグがネームスペースに対して有効になっている場合、有効になっているネームスペース内のGitLabプロジェクトをターゲットとするフォークしたマージリクエストパイプラインは、削減されたコスト要素を使用します。これにより、コミュニティのコントリビュートが過度のコンピューティング時間を消費することがなくなります。
 
-前提要件: 
+前提条件: 
 
 - 機能フラグを制御できる必要があります。
 - コスト要素の削減を有効にするネームスペースIDが必要です。

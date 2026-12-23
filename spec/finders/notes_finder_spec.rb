@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_planning do
+  include ProjectForksHelper
+
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, maintainers: user) }
 
@@ -135,17 +137,17 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
       context 'when user is an admin' do
         let(:user) { create(:admin) }
 
-        it { is_expected.to include(banned_note) }
+        it { expect(finder).to include(banned_note) }
       end
 
       context 'when user is not an admin' do
-        it { is_expected.not_to include(banned_note) }
+        it { expect(finder).not_to include(banned_note) }
       end
 
       context 'when @current_user is nil' do
         let(:user) { nil }
 
-        it { is_expected.to be_empty }
+        it { expect(finder).to be_empty }
       end
     end
 
@@ -211,7 +213,7 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
         expect(notes).to eq([note1])
       end
 
-      context 'confidential issue notes' do
+      context 'with confidential issue notes' do
         let_it_be(:confidential_issue) { create(:issue, :confidential, project: project, author: user) }
         let_it_be(:confidential_note) { create(:note, noteable: confidential_issue, project: confidential_issue.project) }
 
@@ -242,11 +244,11 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
         let(:admin) { create(:admin) }
 
         where(:snippet_visibility, :current_user, :access) do
-          Snippet::PRIVATE | ref(:author) |  true
-          Snippet::PRIVATE | ref(:admin)  |  true
-          Snippet::PRIVATE | ref(:user)   |  false
-          Snippet::PUBLIC  | ref(:author) |  true
-          Snippet::PUBLIC  | ref(:user)   |  true
+          Snippet::PRIVATE | ref(:author) | true
+          Snippet::PRIVATE | ref(:admin)  | true
+          Snippet::PRIVATE | ref(:user)   | false
+          Snippet::PUBLIC  | ref(:author) | true
+          Snippet::PUBLIC  | ref(:user)   | true
         end
 
         with_them do
@@ -264,7 +266,7 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
 
           it 'returns the proper access' do
             if access
-              expect(notes.count).to eq(1)
+              is_expected.to have_attributes(count: 1)
             else
               expect { notes }.to raise_error(::ActiveRecord::RecordNotFound)
             end
@@ -272,7 +274,7 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
         end
       end
 
-      context 'organization_id parameter for snippet noteables' do
+      context 'with organization_id parameter for snippet noteables' do
         %w[snippet project_snippet personal_snippet].each do |noteable_type|
           context "when target_type is #{noteable_type}" do
             let(:snippet) do
@@ -359,7 +361,7 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
       expect(described_class.new(create(:user), project: note.project, search: note.note, organization_id: current_organization.id).execute).to eq([note])
     end
 
-    context "confidential issues" do
+    context "with confidential issues" do
       let_it_be(:user) { create(:user) }
       let_it_be(:confidential_issue) { create(:issue, :confidential, project: project, author: user) }
       let_it_be(:confidential_note) { create(:note, note: "Random", noteable: confidential_issue, project: confidential_issue.project) }
@@ -384,7 +386,7 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
       end
     end
 
-    context 'inlines SQL filters on subqueries for performance' do
+    context 'when inlining SQL filters on subqueries for performance' do
       let(:sql) { described_class.new(nil, project: note.project, search: note.note, organization_id: current_organization.id).execute.to_sql }
       let(:number_of_noteable_types) { 4 }
 
@@ -399,23 +401,23 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
   end
 
   describe '#target' do
-    subject { described_class.new(user, params) }
+    subject(:finder) { described_class.new(user, params) }
 
     context 'for a issue target' do
       let(:issue) { create(:issue, project: project) }
       let(:params) { { project: project, target_type: 'issue', target_id: issue.id } }
 
       it 'returns the issue' do
-        expect(subject.target).to eq(issue)
+        expect(finder.target).to eq(issue)
       end
     end
 
     context 'for a merge request target' do
-      let(:merge_request) { create(:merge_request, source_project: project) }
+      let(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
       let(:params) { { project: project, target_type: 'merge_request', target_id: merge_request.id } }
 
       it 'returns the merge_request' do
-        expect(subject.target).to eq(merge_request)
+        expect(finder.target).to eq(merge_request)
       end
     end
 
@@ -424,7 +426,7 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
       let(:params) { { project: project, target_type: 'snippet', target_id: snippet.id, organization_id: current_organization.id } }
 
       it 'returns the snippet' do
-        expect(subject.target).to eq(snippet)
+        expect(finder.target).to eq(snippet)
       end
     end
 
@@ -434,23 +436,25 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
       let(:params) { { project: project, target_type: 'commit', target_id: commit.id } }
 
       it 'returns the commit' do
-        expect(subject.target).to eq(commit)
+        expect(finder.target).to eq(commit)
       end
 
-      context 'user does not have permission to read_code' do
+      context 'when user does not have permission to read_code' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :read_code, project).and_return false
+          stub_ability(user, project, read_code: false)
         end
 
         it 'returns nil' do
-          expect(subject.target).to be_nil
+          expect(finder.target).to be_nil
         end
       end
     end
 
-    context 'target_iid' do
+    context 'with target_iid' do
       let_it_be(:issue) { create(:issue, project: project) }
-      let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+      let_it_be(:merge_request) do
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+      end
 
       it 'finds issues by iid' do
         iid_params = { project: project, target_type: 'issue', target_iid: issue.iid }
@@ -460,6 +464,36 @@ RSpec.describe NotesFinder, :with_current_organization, feature_category: :team_
       it 'finds merge requests by iid' do
         iid_params = { project: project, target_type: 'merge_request', target_iid: merge_request.iid }
         expect(described_class.new(user, iid_params).target).to eq(merge_request)
+      end
+
+      it 'reuses the given project for the noteable' do
+        issue_target = described_class.new(user, { project: project, target_type: 'issue', target_iid: issue.iid }).target
+        merge_request_target = described_class.new(
+          user, { project: project, target_type: 'merge_request', target_iid: merge_request.iid }
+        ).target
+
+        expect(issue_target.project).to be(project)
+        expect(merge_request_target.target_project).to be(project)
+        expect(merge_request_target.source_project).to be(project)
+      end
+
+      it 'does not preload the source project of a merge request from a fork' do
+        target_project = create(:project, maintainers: user)
+        fork_merge_request = create(
+          :merge_request, source_project: fork_project(target_project, user), target_project: target_project
+        )
+
+        target = described_class.new(
+          user, { project: target_project, target_type: 'merge_request', target_iid: fork_merge_request.iid }
+        ).target
+
+        expect(target.target_project).to be(target_project)
+        expect(target.association(:source_project)).not_to be_loaded
+      end
+
+      it 'raises when no project is given' do
+        expect { described_class.new(user, { target_type: 'issue', target_iid: issue.iid }).target }
+          .to raise_error(ActiveRecord::RecordNotFound)
       end
 
       it 'returns nil if both target_id and target_iid are not given' do

@@ -4,13 +4,15 @@ require 'spec_helper'
 
 RSpec.describe Clusters::Cleanup::ServiceAccountWorker, feature_category: :deployment_management do
   describe '#perform' do
+    subject(:worker) { described_class.new }
+
     let!(:cluster) { create(:cluster, :cleanup_removing_service_account) }
 
     context 'when cluster.cleanup_status is cleanup_removing_service_account' do
       it 'calls Clusters::Cleanup::ServiceAccountService' do
         expect_any_instance_of(Clusters::Cleanup::ServiceAccountService).to receive(:execute).once
 
-        subject.perform(cluster.id)
+        worker.perform(cluster.id)
       end
     end
 
@@ -20,7 +22,7 @@ RSpec.describe Clusters::Cleanup::ServiceAccountWorker, feature_category: :deplo
       it 'does not call Clusters::Cleanup::ServiceAccountService' do
         expect(Clusters::Cleanup::ServiceAccountService).not_to receive(:new)
 
-        subject.perform(cluster.id)
+        worker.perform(cluster.id)
       end
     end
   end

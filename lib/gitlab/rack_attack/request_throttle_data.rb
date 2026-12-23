@@ -8,6 +8,17 @@ module Gitlab
     # current observation count, and time window. It provides methods to calculate remaining
     # quota and generate standardized rate limit HTTP headers.
     #
+    # The reset headers come from one of two sources. Rack::Attack counters are clock-aligned,
+    # so .from_rack_attack derives them from the epoch-aligned period boundary. Labkit counters
+    # expire one period after the first request in a window, so .from_labkit_result derives
+    # them from the counter's reset_at, which is when the client can send requests again.
+    # RateLimit-Reset always equals now plus Retry-After.
+    #
+    # A concealed rule shares its public name with other rules, so a counter-specific reset
+    # would tell them apart. For those rules the reset is always one full period away. That
+    # is never early only because concealed rules have no ban_for: a counter's TTL never
+    # exceeds its period, but labkit's reset_at for a ban_for rule is the ban expiry.
+    #
     # @example Creating from Rack::Attack data
     #   data = {
     #     discriminator: '127.0.0.1',
@@ -22,7 +33,7 @@ module Gitlab
     #
     # @see https://github.com/rack/rack-attack Rack::Attack gem
     class RequestThrottleData
-      attr_reader :name, :period, :limit, :observed, :now
+      attr_reader :name, :period, :limit, :observed, :now, :reset_at
 
       # Creates a RequestThrottleData instance from Rack::Attack throttle data
       #
@@ -67,18 +78,10 @@ module Gitlab
 
       # Creates a RequestThrottleData instance from a Labkit::RateLimit::Result.
       #
-      # Used by Gitlab::Middleware::LabkitRackRateLimit when a promoted (enforced)
-      # throttle blocks. The headers it produces are byte-identical to the
-      # legacy Rack::Attack 429 because both paths feed the same
-      # RequestThrottleData math: only labkit's resolved limit/period and
-      # observed count are read here, and reset/retry-after are recomputed from
-      # the epoch-aligned period rather than labkit's TTL-based reset_at, so a
-      # promoted throttle's response matches what Rack::Attack would have sent.
-      #
-      # @param name [String, Symbol] The name of the throttle (e.g. 'throttle_authenticated_api')
-      # @param result [Labkit::RateLimit::Result] The decision returned by Limiter#check
-      # @return [RequestThrottleData, nil] A new instance, or nil if required data is missing
-      def self.from_labkit_result(name:, result:)
+      # Used by Gitlab::Middleware::LabkitRackRateLimit both when a promoted
+      # (enforced) throttle blocks a request, and to build the proactive (non-429)
+      # headers it adds once every cohort is fully enforced.
+      def self.from_labkit_result(name:, result:, conceal_reset: false)
         unless name
           Gitlab::AppLogger.warn(
             class: self.name.to_s,
@@ -97,28 +100,27 @@ module Gitlab
           return
         end
 
+        now = Time.current.to_i
+        period = info.resolved_period.to_i
+        reset_at = conceal_reset ? Time.at(now + period) : info.reset_at # rubocop:disable Rails/TimeZone -- Unix epoch
+
         new(
           name: name.to_s,
           observed: info.count.to_i,
-          now: Time.current.to_i,
-          period: info.resolved_period.to_i,
-          limit: info.resolved_limit.to_i
+          now: now,
+          period: period,
+          limit: info.resolved_limit.to_i,
+          reset_at: reset_at
         )
       end
 
-      # Initialize a new RequestThrottleData instance
-      #
-      # @param name [String] The name of the throttle (e.g. 'throttle_unauthenticated_api')
-      # @param period [Integer] The time window in seconds for the throttle
-      # @param limit [Integer] The maximum number of requests allowed in the period
-      # @param observed [Integer] The current number of requests made in the period
-      # @param now [Integer] The current time as a Unix timestamp (epoch time)
-      def initialize(name:, period:, limit:, observed:, now:)
+      def initialize(name:, period:, limit:, observed:, now:, reset_at: nil)
         @name = name
         @period = period
         @limit = limit
         @observed = observed
         @now = now
+        @reset_at = reset_at
       end
 
       # Returns common rate limit headers for all requests (both throttled and unthrottled)
@@ -188,15 +190,12 @@ module Gitlab
       end
 
       # Calculates seconds remaining until the rate limit window resets
-      #
-      # @return [Integer] Seconds until the quota resets
       def retry_after
-        period - (now % period)
+        return period - (now % period) unless reset_at
+
+        [(reset_at.to_f - now).ceil, 1].max
       end
 
-      # Calculates the time when the rate limit window will reset
-      #
-      # @return [Time] The reset time as a Time object
       def reset_time
         Time.at(now + retry_after) # rubocop:disable Rails/TimeZone -- Unix epoch based calculation
       end

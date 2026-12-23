@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to enforce security rules in GitLab using merge request approval policies to automate scans, approvals, and compliance across your projects.
 title: Security policy projects
 ---
@@ -16,13 +16,13 @@ title: Security policy projects
 Security policy projects enforce policies across multiple projects. A security policy project is a
 special type of project used only to contain policies. To enforce the policies contained in a
 security policy project, link the security policy project to the projects, subgroups, or groups
-you want to enforce the policies on. A security policy project can contain multiple policies but they are
+you want to enforce the policies on. A security policy project can contain multiple policies, but they are
 enforced together. A security policy project enforced on a group or subgroup applies to everything
 below in the hierarchy, including all subgroups and their projects.
 
-Policy changes made in a merge request take effect as soon as the merge request is merged. Those
-that do not go through a merge request, but instead are committed directly to the default branch,
-may require up to 10 minutes before the policy changes take effect.
+Policy changes made in a merge request take effect about one minute after the merge request is merged.
+Changes merged within that minute are applied together.
+Any changes committed directly to the default branch might require up to 10 minutes to take effect.
 
 Policies are stored in the `.gitlab/security-policies/policy.yml` YAML file.
 
@@ -164,6 +164,21 @@ You can link to a security policy project from a different subgroup in the same 
 However, when you enforce a
 [pipeline execution policy](../pipeline_execution_policies.md#schema), users must have at least read-only access to the project that contains the CI/CD configuration referenced in the policy to trigger the pipeline.
 
+The security policy project must belong to the same organization.
+When a top-level group transfers to a different organization, links that cross the boundary of the
+transferred group are removed:
+
+- Groups and projects in the transferred group are unlinked from security policy projects outside of it.
+- Groups and projects outside of the transferred group are unlinked from security policy projects in it.
+
+If a [compliance and security policy group](compliance_and_security_policy_groups.md) in the original
+organization is linked to a security policy project in the transferred group, that link is also removed.
+The group stays designated as the compliance and security policy group.
+
+An audit event records each removed link.
+
+To enforce policies again, link the affected groups and projects to a security policy project in their organization.
+
 ### Viewing the linked security policy project
 
 Users with access to the project policy page and aren't project owners instead view a
@@ -230,7 +245,7 @@ Prerequisites:
 To adjust the limit for a top-level group:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Groups**.
+1. In the left sidebar, select **Instance overview** > **Groups**.
 1. In the row of the top-level group you want to modify, select **Edit**.
 1. For each type of policy you want to change, set a new value for **Maximum number of {policy type} allowed per security policy configuration**.
 1. Select **Save changes**.

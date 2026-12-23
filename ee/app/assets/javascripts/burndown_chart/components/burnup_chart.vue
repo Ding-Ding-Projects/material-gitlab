@@ -125,8 +125,8 @@ export default {
 
 <template>
   <div data-testid="burnup-chart">
-    <div class="burndown-header gl-flex gl-items-center">
-      <h3>{{ __('Burnup chart') }}</h3>
+    <div class="gl-flex gl-items-center">
+      <h2 class="gl-heading-3">{{ __('Burnup chart') }}</h2>
     </div>
     <gl-line-chart
       v-if="!loading"

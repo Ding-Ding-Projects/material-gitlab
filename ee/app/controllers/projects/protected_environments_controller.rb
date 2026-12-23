@@ -50,7 +50,11 @@ class Projects::ProtectedEnvironmentsController < Projects::ApplicationControlle
   private
 
   def protected_environment
-    @protected_environment = @project.protected_environments.find(params[:id])
+    @protected_environment = @project.protected_environments.find(id_param)
+  end
+
+  def id_param
+    params.permit(:id)[:id]
   end
 
   def protected_environment_params

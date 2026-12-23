@@ -1,11 +1,67 @@
 import { s__ } from '~/locale';
 import { getCssVariable } from '~/lib/utils/css_utils';
 import { getIdFromGraphQLId, isGid } from '~/graphql_shared/utils';
-import { SEVERITY_LEVELS } from '../constants';
+import { SEVERITY_LEVELS } from 'ee/vulnerability_management_domain/constants';
 
 export const TAB_FILTERS = {
   OPERATIONAL: 'OPERATIONAL',
 };
+
+/**
+ * @note
+ * Each `id` becomes a filter value in the vulnerability report link,
+ * so it must match what that page expects. See `constructVulnerabilitiesReportWithFiltersPath`.
+ */
+const getSeverityTemplate = () => ({
+  CRITICAL: { name: SEVERITY_LEVELS.critical, id: 'CRITICAL', data: [] },
+  HIGH: { name: SEVERITY_LEVELS.high, id: 'HIGH', data: [] },
+  MEDIUM: { name: SEVERITY_LEVELS.medium, id: 'MEDIUM', data: [] },
+  LOW: { name: SEVERITY_LEVELS.low, id: 'LOW', data: [] },
+  INFO: { name: SEVERITY_LEVELS.info, id: 'INFO', data: [] },
+  UNKNOWN: { name: SEVERITY_LEVELS.unknown, id: 'UNKNOWN', data: [] },
+});
+
+/**
+ * @note
+ * Each `id` becomes a filter value in the vulnerability report link,
+ * so it must match what that page expects. See `constructVulnerabilitiesReportWithFiltersPath`.
+ */
+const getReportTypeTemplate = () => ({
+  SAST: { name: s__('reportType|SAST'), id: 'SAST', data: [] },
+  DEPENDENCY_SCANNING: {
+    name: s__('reportType|Dependency Scanning'),
+    id: 'DEPENDENCY_SCANNING',
+    data: [],
+  },
+  CONTAINER_SCANNING: {
+    name: s__('reportType|Container Scanning'),
+    id: 'CONTAINER_SCANNING',
+    data: [],
+  },
+  DAST: { name: s__('reportType|DAST'), id: 'DAST', data: [] },
+  SECRET_DETECTION: {
+    name: s__('reportType|Secret Detection'),
+    id: 'SECRET_DETECTION',
+    data: [],
+  },
+  COVERAGE_FUZZING: {
+    name: s__('reportType|Coverage Fuzzing'),
+    id: 'COVERAGE_FUZZING',
+    data: [],
+  },
+  API_FUZZING: { name: s__('reportType|API Fuzzing'), id: 'API_FUZZING', data: [] },
+  CLUSTER_IMAGE_SCANNING: {
+    name: s__('reportType|Cluster Image Scanning'),
+    id: 'CLUSTER_IMAGE_SCANNING',
+    data: [],
+  },
+  CONTAINER_SCANNING_FOR_REGISTRY: {
+    name: s__('reportType|Container Scanning for Registry'),
+    id: 'CONTAINER_SCANNING_FOR_REGISTRY',
+    data: [],
+  },
+  GENERIC: { name: s__('reportType|Manually added'), id: 'GENERIC', data: [] },
+});
 
 /**
  * Formats vulnerability data by severity for chart visualization
@@ -13,21 +69,9 @@ export const TAB_FILTERS = {
  * @param {Array} vulnerabilitiesBySeries - Array of vulnerability data nodes
  * @param {boolean} isStacked - Whether to format for stacked column chart (true) or line chart (false)
  * @returns {Array} Formatted chart series data for severity grouping
- *
- * @note
- * The `id`-property is used to construct the link to the vulnerability report page
- * and must match the filter value that is expected in the vulnerability report page
- * see `constructVulnerabilitiesReportWithFiltersPath` for more details
  */
 const formatVulnerabilitiesBySeverity = (vulnerabilitiesBySeries, isStacked = false) => {
-  const chartSeriesDataBySeverity = {
-    CRITICAL: { name: SEVERITY_LEVELS.critical, id: 'CRITICAL', data: [] },
-    HIGH: { name: SEVERITY_LEVELS.high, id: 'HIGH', data: [] },
-    MEDIUM: { name: SEVERITY_LEVELS.medium, id: 'MEDIUM', data: [] },
-    LOW: { name: SEVERITY_LEVELS.low, id: 'LOW', data: [] },
-    INFO: { name: SEVERITY_LEVELS.info, id: 'INFO', data: [] },
-    UNKNOWN: { name: SEVERITY_LEVELS.unknown, id: 'UNKNOWN', data: [] },
-  };
+  const chartSeriesDataBySeverity = getSeverityTemplate();
 
   vulnerabilitiesBySeries.forEach((node) => {
     const { date, bySeverity = [] } = node;
@@ -48,49 +92,9 @@ const formatVulnerabilitiesBySeverity = (vulnerabilitiesBySeries, isStacked = fa
  * @param {Array} vulnerabilitiesBySeries - Array of vulnerability data nodes
  * @param {boolean} isStacked - Whether to format for stacked column chart (true) or line chart (false)
  * @returns {Array} Formatted chart series data for report type grouping
- *
- * @note
- * The `id`-property is used to construct the link to the vulnerability report page
- * and must match the filter value that is expected in the vulnerability report page
- * see `constructVulnerabilitiesReportWithFiltersPath` for more details
  */
 const formatVulnerabilitiesByReportType = (vulnerabilitiesBySeries, isStacked = false) => {
-  const chartSeriesDataByReportType = {
-    SAST: { name: s__('reportType|SAST'), id: 'SAST', data: [] },
-    DEPENDENCY_SCANNING: {
-      name: s__('reportType|Dependency Scanning'),
-      id: 'DEPENDENCY_SCANNING',
-      data: [],
-    },
-    CONTAINER_SCANNING: {
-      name: s__('reportType|Container Scanning'),
-      id: 'CONTAINER_SCANNING',
-      data: [],
-    },
-    DAST: { name: s__('reportType|DAST'), id: 'DAST', data: [] },
-    SECRET_DETECTION: {
-      name: s__('reportType|Secret Detection'),
-      id: 'SECRET_DETECTION',
-      data: [],
-    },
-    COVERAGE_FUZZING: {
-      name: s__('reportType|Coverage Fuzzing'),
-      id: 'COVERAGE_FUZZING',
-      data: [],
-    },
-    API_FUZZING: { name: s__('reportType|API Fuzzing'), id: 'API_FUZZING', data: [] },
-    CLUSTER_IMAGE_SCANNING: {
-      name: s__('reportType|Cluster Image Scanning'),
-      id: 'CLUSTER_IMAGE_SCANNING',
-      data: [],
-    },
-    CONTAINER_SCANNING_FOR_REGISTRY: {
-      name: s__('reportType|Container Scanning for Registry'),
-      id: 'CONTAINER_SCANNING_FOR_REGISTRY',
-      data: [],
-    },
-    GENERIC: { name: s__('reportType|Manually added'), id: 'GENERIC', data: [] },
-  };
+  const chartSeriesDataByReportType = getReportTypeTemplate();
 
   vulnerabilitiesBySeries.forEach((node) => {
     const { date, byReportType = [] } = node;
@@ -146,12 +150,129 @@ export const formatVulnerabilitiesBySeries = (
 };
 
 /**
+ * Formats MTTR data by severity into one line series per severity for the MTTR over time chart
+ *
+ * @param {Array} buckets - Weekly MTTR buckets, each with a bySeverity breakdown
+ * @returns {Array} One series per severity with [startDate, mttr] points
+ */
+const formatMttrOverTimeBySeverity = (buckets) => {
+  const seriesBySeverity = getSeverityTemplate();
+  buckets.forEach((node) => {
+    const { startDate, bySeverity = [] } = node;
+    bySeverity.forEach(({ severity, mttr }) => {
+      if (seriesBySeverity[severity]) {
+        seriesBySeverity[severity].data.push([startDate, mttr]);
+      }
+    });
+  });
+
+  return Object.values(seriesBySeverity).filter((item) => item.data.length > 0);
+};
+
+/**
+ * Formats MTTR data by report type into one line series per type for the MTTR over time chart
+ *
+ * @param {Array} buckets - Weekly MTTR buckets, each with a byReportType breakdown
+ * @returns {Array} One series per report type with [startDate, mttr] points
+ */
+const formatMttrOverTimeByReportType = (buckets) => {
+  const seriesByReportType = getReportTypeTemplate();
+  buckets.forEach((node) => {
+    const { startDate, byReportType = [] } = node;
+    byReportType.forEach(({ reportType, mttr }) => {
+      if (seriesByReportType[reportType]) {
+        seriesByReportType[reportType].data.push([startDate, mttr]);
+      }
+    });
+  });
+
+  return Object.values(seriesByReportType).filter((item) => item.data.length > 0);
+};
+
+/**
+ * Formats MTTR-over-time buckets into chart series for the MTTR-over-time chart.
+ *
+ * @param {Array} buckets - weekly buckets:
+ *   { startDate, count, mttr, bySeverity: [{ severity, mttr }], byReportType: [{ reportType, mttr }] }
+ * @param {Object} options
+ * @param {string} options.groupBy - 'all' (single MTTR line), 'severity', or 'reportType'
+ * @returns {{ mttrSeries: Array, countSeries: Object|null }}
+ *   mttrSeries: line series `[{ id, name, data: [[startDate, mttr|null], ...] }]` (days, `null` = gap)
+ *   countSeries: bar series `{ id: 'count', name, data: [[startDate, count], ...] }` (weekly total)
+ */
+export const formatMttrOverTimeSeries = (buckets = [], { groupBy = 'all' } = {}) => {
+  if (!Array.isArray(buckets) || buckets.length === 0) {
+    return { mttrSeries: [], countSeries: null };
+  }
+
+  const countSeries = {
+    id: 'count',
+    name: s__('SecurityReports|Remediations (count)'),
+    data: buckets.map(({ startDate, count }) => [startDate, count]),
+  };
+
+  if (groupBy === 'severity') {
+    return {
+      mttrSeries: formatMttrOverTimeBySeverity(buckets),
+      countSeries,
+    };
+  }
+
+  if (groupBy === 'reportType') {
+    return {
+      mttrSeries: formatMttrOverTimeByReportType(buckets),
+      countSeries,
+    };
+  }
+
+  const mttrSeries = [
+    {
+      id: 'all',
+      name: s__('SecurityReports|MTTR'),
+      data: buckets.map(({ startDate, mttr }) => [startDate, mttr]),
+    },
+  ];
+
+  return { mttrSeries, countSeries };
+};
+
+/**
+ * Builds the vulnerability report URL params for the given security attribute filters.
+ * Each key is the attribute's token type, or `not[<token type>]` for IS_NOT_ONE_OF filters.
+ * Attributes that belong to none of the tokens are left out.
+ *
+ * @param {Array} securityAttributesFilters - `[{ operator, attributes: [gid, ...] }]`
+ * @param {Array} attributeTokens - Attribute tokens, see `getAttributeCategoryTokens`
+ * @returns {Object} URL key to array of numeric attribute IDs
+ */
+const getSecurityAttributeParams = (securityAttributesFilters, attributeTokens) => {
+  const params = {};
+
+  securityAttributesFilters.forEach(({ operator, attributes = [] }) => {
+    const selectedIds = attributes.map(getIdFromGraphQLId);
+
+    (attributeTokens ?? []).forEach(({ type, attributeOptions }) => {
+      const ids = selectedIds.filter((id) =>
+        attributeOptions.some((option) => option.id === String(id)),
+      );
+      if (!ids.length) return;
+
+      const key = operator === 'IS_NOT_ONE_OF' ? `not[${type}]` : type;
+      params[key] = [...(params[key] ?? []), ...ids];
+    });
+  });
+
+  return params;
+};
+
+/**
  * Constructs a link for the chart tooltip based on the series ID and group by
  *
  * @param {string} securityVulnerabilitiesPath - The path to the security vulnerabilities page
  * @param {string} seriesId - The ID of the series
  * @param {string} filterKey - The primary filter key (usually the groupedBy value)
  * @param {Object} additionalFilters - Additional filters to include in the URL
+ * @param {Array} attributeTokens - Attribute tokens, see `getAttributeCategoryTokens`
  *
  * @note
  * This is a temporary solution until the link is provided by the GraphQL API
@@ -162,6 +283,7 @@ export const constructVulnerabilitiesReportWithFiltersPath = ({
   seriesId,
   filterKey,
   additionalFilters = {},
+  attributeTokens = [],
 }) => {
   const SPECIAL_LINK_CASES = {
     CLUSTER_IMAGE_SCANNING: {
@@ -181,19 +303,26 @@ export const constructVulnerabilitiesReportWithFiltersPath = ({
     params.set(filterKey, seriesId);
   }
 
-  const UNSUPPORTED_FILTERS = new Set(['securityAttributesFilters']);
+  const { securityAttributesFilters = [], ...filters } = additionalFilters;
   // The Vulnerability Report expects numeric IDs
   const stripGid = (v) => (isGid(v) ? getIdFromGraphQLId(v) : v);
 
-  Object.entries(additionalFilters)
-    .filter(
-      ([key, value]) => key !== filterKey && !UNSUPPORTED_FILTERS.has(key) && value?.length > 0,
-    )
+  Object.entries(filters)
+    .filter(([key, value]) => key !== filterKey && value?.length > 0)
     .forEach(([key, value]) => {
       const values = Array.isArray(value) ? value : [value];
       // A filter can have multiple values (e.g. severity=HIGH,MEDIUM) so we need to join them with commas
       params.set(key, values.map(stripGid).join(','));
     });
+
+  // Security attributes are keyed by token type (`attribute~<type>`) rather than filter name, so
+  // they can't go through the generic loop above.
+  const securityAttributeParams = getSecurityAttributeParams(
+    securityAttributesFilters,
+    attributeTokens,
+  );
+
+  Object.entries(securityAttributeParams).forEach(([key, ids]) => params.set(key, ids.join(',')));
 
   return `${securityVulnerabilitiesPath}?${params.toString()}`;
 };

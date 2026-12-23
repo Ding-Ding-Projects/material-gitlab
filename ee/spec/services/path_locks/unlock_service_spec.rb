@@ -15,7 +15,7 @@ RSpec.describe PathLocks::UnlockService, feature_category: :source_code_manageme
       described_class.new(project, current_user, syncing_lfs_lock: syncing_lfs_lock).execute(path_lock)
     end
 
-    context 'when the user can admin_path_locks' do
+    context 'when the user can delete_path_lock' do
       before_all do
         project.add_developer(current_user)
       end

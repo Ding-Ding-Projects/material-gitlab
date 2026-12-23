@@ -9,6 +9,8 @@ module Types
       graphql_name 'SecurityPolicyType'
       description 'Represents the security policy'
 
+      authorize_granular_token parent_authorizes: :read_security_policy
+
       implements OrchestrationPolicyType
 
       field :policy_attributes, ::Types::SecurityOrchestration::PolicyAttributesUnion, null: false,

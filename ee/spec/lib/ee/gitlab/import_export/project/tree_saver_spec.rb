@@ -57,7 +57,7 @@ RSpec.describe Gitlab::ImportExport::Project::TreeSaver, feature_category: :impo
       allow(shared).to receive(:export_path).and_return(export_path)
     end
 
-    context 'epics relation' do
+    context 'for epics relation' do
       it 'contains issue epic object', :aggregate_failures do
         expect(project_tree_saver.save).to be true
         expect(issue_json['epic_issue']).not_to be_empty
@@ -95,7 +95,7 @@ RSpec.describe Gitlab::ImportExport::Project::TreeSaver, feature_category: :impo
       end
     end
 
-    context 'push_rule' do
+    context 'for push_rule' do
       let(:push_rule_json) do
         json = get_json(full_path, exportable_path, :push_rule)
         json.first
@@ -107,7 +107,7 @@ RSpec.describe Gitlab::ImportExport::Project::TreeSaver, feature_category: :impo
       end
     end
 
-    context 'approval_rules' do
+    context 'for approval_rules' do
       let(:approval_rules_json) do
         json = get_json(full_path, exportable_path, :approval_rules)
         json.is_a?(Array) ? json.first : json
@@ -172,7 +172,7 @@ RSpec.describe Gitlab::ImportExport::Project::TreeSaver, feature_category: :impo
       end
     end
 
-    context 'vulnerabilities' do
+    context 'for vulnerabilities' do
       let(:finding) { create(:vulnerabilities_finding, :with_pipeline) }
       let!(:vulnerability) { create(:vulnerability, :detected, project: project, findings: [finding]) }
 

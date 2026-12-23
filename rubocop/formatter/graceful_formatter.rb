@@ -12,6 +12,28 @@ module RuboCop
         attr_accessor :active_offenses
       end
 
+      # We consider this run a success without any active offenses.
+      def self.adjusted_exit_status(status)
+        return status unless status == RuboCop::CLI::STATUS_OFFENSES
+        return RuboCop::CLI::STATUS_SUCCESS if active_offenses == 0
+
+        status
+      end
+
+      def self.grace_period?(cop_name, config)
+        details = config[CONFIG_DETAILS_KEY]
+        return false unless details
+        return true if details == CONFIG_DETAILS_VALUE
+
+        warn "#{cop_name}: Unhandled value #{details.inspect} for `Details` key."
+
+        false
+      end
+
+      def self.grace_period_key_value
+        "#{CONFIG_DETAILS_KEY}: #{CONFIG_DETAILS_VALUE}"
+      end
+
       def started(...)
         super
 
@@ -19,10 +41,16 @@ module RuboCop
 
         @silenced_offenses_for_files = {}
         @config = RuboCop::ConfigStore.new.for_pwd
+        @strict_files = strict_files
       end
 
       def file_finished(file, offenses)
-        silenced_offenses, active_offenses = offenses.partition { silenced?(_1) }
+        silenced_offenses, active_offenses =
+          if @strict_files.include?(File.expand_path(file))
+            [[], offenses]
+          else
+            offenses.partition { |offense| silenced?(offense) }
+          end
 
         @silenced_offenses_for_files[file] = silenced_offenses if silenced_offenses.any?
 
@@ -47,35 +75,21 @@ module RuboCop
         # Internally, RuboCop has no notion of "silenced offenses". We cannot
         # override this meaning in a formatter that's why we track what we
         # consider to be an active offense.
-        # This is needed for `adjusted_exit_status` method below.
+        # This is needed for `.adjusted_exit_status`.
         self.class.active_offenses = @total_offense_count
 
         report_silenced_offenses(inspected_files)
       end
 
-      # We consider this run a success without any active offenses.
-      def self.adjusted_exit_status(status)
-        return status unless status == RuboCop::CLI::STATUS_OFFENSES
-        return RuboCop::CLI::STATUS_SUCCESS if active_offenses == 0
-
-        status
-      end
-
-      def self.grace_period?(cop_name, config)
-        details = config[CONFIG_DETAILS_KEY]
-        return false unless details
-        return true if details == CONFIG_DETAILS_VALUE
-
-        warn "#{cop_name}: Unhandled value #{details.inspect} for `Details` key."
-
-        false
-      end
-
-      def self.grace_period_key_value
-        "#{CONFIG_DETAILS_KEY}: #{CONFIG_DETAILS_VALUE}"
-      end
-
       private
+
+      # Files listed in RUBOCOP_STRICT_FILES, such as the files a merge request changes, fail on grace period offenses.
+      def strict_files
+        path = ENV['RUBOCOP_STRICT_FILES']
+        return Set.new if path.to_s.empty? || !File.exist?(path)
+
+        File.read(path).split.to_set { |file| File.expand_path(file) }
+      end
 
       def silenced?(offense)
         cop_config = @config.for_cop(offense.cop_name)

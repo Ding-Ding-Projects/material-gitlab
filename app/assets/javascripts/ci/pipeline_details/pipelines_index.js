@@ -1,15 +1,13 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import createDefaultClient from '~/lib/graphql';
 import showToast from '~/vue_shared/plugins/global_toast';
-import {
-  buildUrlWithCurrentLocation,
-  historyReplaceState,
-  parseBoolean,
-} from '~/lib/utils/common_utils';
+import { buildUrlWithCurrentLocation, historyReplaceState } from '~/lib/utils/common_utils';
 import { doesHashExistInUrl } from '~/lib/utils/url_utility';
 import { __ } from '~/locale';
 import Translate from '~/vue_shared/translate';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import PipelinesApp from '~/ci/pipelines_page/pipelines_app.vue';
 
 Vue.use(Translate);
@@ -47,7 +45,12 @@ export const initPipelinesIndex = (selector = '#pipelines-list-vue') => {
     hasGitlabCi,
   } = el.dataset;
 
-  return new Vue({
+  if (doesHashExistInUrl('delete_success')) {
+    showToast(__('The pipeline has been deleted'));
+    historyReplaceState(buildUrlWithCurrentLocation());
+  }
+
+  return initVueApp({
     el,
     name: 'PipelinesAppRoot',
     apolloProvider,
@@ -69,19 +72,10 @@ export const initPipelinesIndex = (selector = '#pipelines-list-vue') => {
       pipelineEditorPath,
       projectPipelinesEtagPath,
     },
-    created() {
-      if (doesHashExistInUrl('delete_success')) {
-        showToast(__('The pipeline has been deleted'));
-        historyReplaceState(buildUrlWithCurrentLocation());
-      }
-    },
-    render(createElement) {
-      return createElement(PipelinesApp, {
-        props: {
-          defaultVisibilityPipelineIdType: visibilityPipelineIdType,
-          params: JSON.parse(params),
-        },
-      });
+    component: PipelinesApp,
+    props: {
+      defaultVisibilityPipelineIdType: visibilityPipelineIdType,
+      params: JSON.parse(params),
     },
   });
 };

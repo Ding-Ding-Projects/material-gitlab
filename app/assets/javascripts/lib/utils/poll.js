@@ -1,5 +1,4 @@
-import { normalizeHeaders } from './common_utils';
-import { HTTP_STATUS_ABORTED, successCodes } from './http_status';
+import { HTTP_STATUS_ABORTED, normalizeHeaders, successCodes } from '@gitlab/frontend-utils';
 
 /**
  * Polling utility for handling realtime updates.

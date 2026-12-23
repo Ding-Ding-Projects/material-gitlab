@@ -147,14 +147,6 @@ RSpec.describe 'Delete group secret', :gitlab_secrets_manager, :freeze_time, fea
 
       it_behaves_like 'internal event not tracked'
     end
-
-    context 'and group_secrets_manager feature flag is disabled' do
-      before do
-        stub_feature_flags(group_secrets_manager: false)
-      end
-
-      it_behaves_like 'a mutation on an unauthorized resource'
-    end
   end
 
   context 'when current user is group owner' do
@@ -164,13 +156,37 @@ RSpec.describe 'Delete group secret', :gitlab_secrets_manager, :freeze_time, fea
 
     it_behaves_like 'a successful delete request'
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'a secret mutation payload read with read_secret', :delete_secret, :group_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:secret_name) { group_secret_attributes[:name] }
+    end
+
     it_behaves_like 'a secrets manager mutation blocked on an inactive namespace' do
       let(:inactive_namespace) { group }
     end
 
-    it_behaves_like 'a secrets manager mutation blocked on entitlement' do
+    it_behaves_like 'a secrets manager delete mutation gated on entitlement' do
       let(:payload_key) { 'groupSecret' }
       let(:service_class) { SecretsManagement::GroupSecrets::DeleteService }
+    end
+
+    context 'when the namespace is trial eligible outside the beta cohort' do
+      before do
+        allow(SecretsManagement::Entitlement).to receive(:for)
+          .and_return(SecretsManagement::Entitlement.new(state: :trial_eligible))
+      end
+
+      # Root groups stay visible while trial eligible, and deletes follow reads.
+      it_behaves_like 'a delete that still runs under a read-only entitlement' do
+        let(:service_class) { SecretsManagement::GroupSecrets::DeleteService }
+      end
     end
   end
 end

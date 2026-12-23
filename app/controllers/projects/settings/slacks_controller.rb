@@ -5,9 +5,13 @@ module Projects
     class SlacksController < Projects::ApplicationController
       include ::Integrations::SlackControllerSettings
 
-      before_action :authorize_admin_project!
+      # rubocop:disable Rails/LexicallyScopedActionFilter -- destroy is defined in Integrations::SlackControllerSettings
+      before_action :authorize_update_integration!, except: :destroy
+      before_action :authorize_delete_integration!, only: :destroy
+      # rubocop:enable Rails/LexicallyScopedActionFilter
       before_action :integration, only: [:edit, :update]
       before_action :slack_integration, only: [:edit, :update]
+      before_action :set_hide_search_settings
 
       layout 'project_settings'
 
@@ -25,6 +29,10 @@ module Projects
 
       private
 
+      def set_hide_search_settings
+        @hide_search_settings = true
+      end
+
       def integration
         @integration ||= project.gitlab_slack_application_integration
       end
@@ -40,7 +48,12 @@ module Projects
       end
 
       def installation_service
-        ::Integrations::SlackInstallation::ProjectService.new(project, current_user: current_user, params: params)
+        ::Integrations::SlackInstallation::ProjectService.new(project, current_user: current_user,
+          params: slack_installation_params)
+      end
+
+      def slack_installation_params
+        params.permit(:code)
       end
     end
   end

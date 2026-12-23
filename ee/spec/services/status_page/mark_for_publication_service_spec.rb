@@ -15,16 +15,16 @@ RSpec.describe StatusPage::MarkForPublicationService, feature_category: :inciden
   end
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     shared_examples 'does not track the incident' do
-      specify { expect { subject }.not_to change { ::StatusPage::PublishedIncident.count } }
-      specify { expect { subject }.not_to change { issue.notes.count } }
+      specify { expect { execute }.not_to change { ::StatusPage::PublishedIncident.count } }
+      specify { expect { execute }.not_to change { issue.notes.count } }
 
-      it 'returns the exepected error state' do
+      it 'returns the expected error state' do
         expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
 
-        expect(subject).to be_error
+        expect(execute).to be_error
       end
     end
 
@@ -50,9 +50,9 @@ RSpec.describe StatusPage::MarkForPublicationService, feature_category: :inciden
       let_it_be(:status_page_setting) { create(:status_page_setting, :enabled, project: project) }
 
       context 'when issue is publishable' do
-        specify { expect { subject }.to change { ::StatusPage::PublishedIncident.count }.by(1) }
-        specify { expect { subject }.to change { issue.notes.count }.by(1) }
-        specify { expect(subject).to be_success }
+        specify { expect { execute }.to change { ::StatusPage::PublishedIncident.count }.by(1) }
+        specify { expect { execute }.to change { issue.notes.count }.by(1) }
+        specify { expect(execute).to be_success }
 
         it_behaves_like 'internal event tracking' do
           let(:event) { 'status_page_incident_published' }
@@ -92,13 +92,13 @@ RSpec.describe StatusPage::MarkForPublicationService, feature_category: :inciden
           allow(::SystemNoteService).to receive(:publish_issue_to_status_page).and_raise(error)
         end
 
-        specify { expect { subject }.not_to change { ::StatusPage::PublishedIncident.count } }
-        specify { expect { subject }.not_to change { issue.notes.count } }
+        specify { expect { execute }.not_to change { ::StatusPage::PublishedIncident.count } }
+        specify { expect { execute }.not_to change { issue.notes.count } }
 
-        it 'returns the exepected error state and reports the error to sentry' do
+        it 'returns the expected error state and reports the error to sentry' do
           expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error)
 
-          expect(subject).to be_error
+          expect(execute).to be_error
         end
       end
     end

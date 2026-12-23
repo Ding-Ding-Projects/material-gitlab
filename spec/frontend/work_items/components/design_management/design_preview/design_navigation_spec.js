@@ -35,10 +35,14 @@ describe('Design management pagination component', () => {
 
   const findGlButtonGroup = () => wrapper.findComponent(GlButtonGroup);
 
-  it('hides components when designs are empty', () => {
-    createComponent({ propsData: { allDesigns: [] } });
+  describe('when designs are empty', () => {
+    beforeEach(() => {
+      createComponent({ propsData: { allDesigns: [] } });
+    });
 
-    expect(findGlButtonGroup().exists()).toBe(false);
+    it('hides components', () => {
+      expect(findGlButtonGroup().exists()).toBe(false);
+    });
   });
 
   it('renders navigation buttons', () => {

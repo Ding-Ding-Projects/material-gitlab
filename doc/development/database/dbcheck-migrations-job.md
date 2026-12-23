@@ -7,9 +7,30 @@ title: db:check-migrations job
 
 This job runs on the test stage of a merge request pipeline. It checks:
 
+1. A timestamp check on the migration files.
+   This check validates that no migration has a future timestamp.
+   It also validates that each migration the merge request adds is no more than three weeks (21 days) old.
+   Merge requests that target a stable branch skip this age check, because backports keep the original timestamp.
+   The job measures the age when it runs, so a migration that passes in one pipeline can fail in a later one.
+   To update a migration timestamp, see [Migration timestamp age](../migration_style_guide.md#migration-timestamp-age).
+   The check finds the new migrations by comparing against the target branch commit that the pipeline is based on.
+   If Git cannot read that commit, the check fails instead of passing without checking anything.
+   The `pre-push` Git hook runs the same check against `origin/master`. If Git cannot find `origin/master`,
+   the hook skips the check, so fetch `origin/master`. If the check fails because `origin` points to a fork
+   that is behind upstream, set `TARGET` to a Git reference that is up to date,
+   for example `TARGET=upstream/master` or a commit SHA.
+1. An ignored-columns check on the migration files.
+   This check validates that the model ignores each column that a new migration drops or renames.
+   It also scans `cleanup_conversion_of_integer_to_bigint` calls, which drop the old `integer` columns of a `bigint` conversion.
+   For more information, see [Dropping columns](avoiding_downtime_in_migrations.md#dropping-columns), [Renaming columns](avoiding_downtime_in_migrations.md#renaming-columns), and [Migrating `integer` primary keys to `bigint`](avoiding_downtime_in_migrations.md#migrating-integer-primary-keys-to-bigint).
 1. A schema dump comparison between the author's working branch and the target branch,
    after executing a rollback of your new migrations. This check validates that the
    schema properly resets to what it was before executing new migrations.
+   The job compares the schema to the target branch commit that the pipeline is based on,
+   not to the latest target branch commit. Schema changes that other merge requests merge
+   after the pipeline starts do not cause this check to fail.
+   The check ignores column and table-constraint order within a table,
+   but still checks their definitions and other schema objects.
 1. A schema dump comparison between the author's working branch and the `db/structure.sql`
    file that the author committed. This check validates that it contains all the expected changes
    in the migration.
@@ -23,18 +44,17 @@ This job runs on the test stage of a merge request pipeline. It checks:
 
 This job is not allowed to fail, but it can throw some false positives.
 
-**Examples:**
+For example, pg_dump can change how it orders constraints and other database objects
+in minor PostgreSQL version upgrades. This can cause a failure unrelated to the merge request.
+See the [example job failure](https://gitlab.com/gitlab-org/gitlab/-/jobs/12192481127).
+Report such failures in the `#database` Slack channel or create an issue, if not already done,
+because they can affect other merge requests.
 
-1. When we drop a column and then roll back, the column is always
-   re-added at the end of the list of columns. If the column was previously not the last column,
-   the rollback can't return the schema back exactly to its previous state. Reference: [job failure](https://gitlab.com/gitlab-org/gitlab/-/jobs/2006544972#L138).
-1. Sometimes pg_dump can change how it orders the constraints and other database objects in minor PostgreSQL version upgrades.
-   This causes the job to fail by complaining about the ordering of statements in the schema that are not related
-   to the MR. Reference: [job failure](https://gitlab.com/gitlab-org/gitlab/-/jobs/12192481127).
-   - Do report this in #database Slack channel or create an issue, if not already done by someone else. Since this will
-     affect all the feature MRs.
-
-In such cases it's safer to add `pipeline:skip-check-migrations` label to the MR to skip this job.
+In such cases, it's safer to add the `pipeline:skip-check-migrations` label to the merge request.
+The label skips both schema dump comparisons and the `db/schema_migrations` diff.
+It does not skip the timestamp check or the ignored-columns check, so the job can still fail on either.
+The validator also accepts `pipeline::skip-check-migrations`, but avoid it.
+That scoped label shares the `pipeline::` scope with the [pipeline tier labels](../pipelines/_index.md#pipeline-tiers), so adding either one removes the other.
 
 ### Schema dump comparison fails after rollback
 
@@ -54,12 +74,12 @@ graph LR
 ```
 
 1. You check out the `dev` working branch from the `main` target branch. At this point,
-   each branch has their `HEAD` at commit A.
+   each branch has its `HEAD` at commit A.
 1. Someone works on the `main` branch and drops the `fk_rails_dbebdaa8fe` constraint,
    thus creating commit B on `main`.
-1. You add column `dependency_proxy_size` to your `dev` branch.
+1. You add a column `dependency_proxy_size` to your `dev` branch.
 1. The `db:check-migrations` job fails for your `dev` branch's CI/CD pipeline, because
-   the `structure.sql` file did not rollback to its expected state.
+   the `structure.sql` file did not roll back to its expected state.
 
 This happened because branch `dev` contained commits A and C, not B. Its database schema
 did not know about the removal of the `fk_rails_dbebdaa8fe` constraint. When comparing the two
@@ -67,4 +87,4 @@ schemas, the `dev` branch contained this constraint while the `main` branch didn
 
 This example really happened. Read the [job failure logs](https://gitlab.com/gitlab-org/gitlab/-/jobs/1992050890).
 
-To fix these kind of issues, rebase the working branch onto the target branch to get the latest changes.
+To fix these kinds of issues, rebase the working branch onto the target branch to get the latest changes.

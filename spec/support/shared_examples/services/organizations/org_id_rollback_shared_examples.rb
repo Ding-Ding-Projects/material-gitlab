@@ -1,26 +1,26 @@
 # frozen_string_literal: true
 
-# Shared example for testing organization_id rollback on any records.
-# This unified shared example replaces the previous separate examples for
-# model records, users, and associated records.
+# Shared example asserting records are left on the source organization when the transfer
+# fails before they are moved. The transfer is not atomic; the `before` block must raise
+# early enough that these records have not yet been updated.
 #
 # Requires:
 #   - let(:service) - the transfer service instance
 #   - let(:records) - array of records to verify (models, users, or associated records)
 #   - let(:old_organization) - the original organization
-#   - before block that stubs a method to raise an error
+#   - before block that stubs a method to raise an error before `records` are moved
 #
 # Example usage:
-#   it_behaves_like 'rolls back organization_id updates' do
+#   it_behaves_like 'leaves organization_id unchanged on failure' do
 #     let(:records) { [group, project, user, token] }
 #   end
-RSpec.shared_examples 'rolls back organization_id updates' do
-  context 'when a failure occurs in another part of the service' do
-    it 'rolls back organization_id updates due to transaction' do
+RSpec.shared_examples 'leaves organization_id unchanged on failure' do
+  context 'when a failure occurs earlier in the service' do
+    it 'leaves organization_id on the source organization' do
       begin
         service.execute
       rescue StandardError
-        # Expected to raise in some contexts (e.g., when in outer transaction)
+        # Some contexts re-raise instead of returning an error response.
       end
 
       records.each do |record|

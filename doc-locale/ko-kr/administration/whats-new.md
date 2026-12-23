@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this What's new page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this What's new page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: 새로운 기능
 description: 새로운 기능 기능을 구성합니다.
 ---

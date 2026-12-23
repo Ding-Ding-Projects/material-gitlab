@@ -25,7 +25,7 @@ module Ci
         return false unless current_user
         return false if callout_has_been_dismissed?(current_user)
 
-        Ability.allowed?(current_user, :admin_ci_minutes, namespace)
+        Ability.allowed?(current_user, :read_compute_minutes, namespace)
       end
 
       def no_remaining_minutes?

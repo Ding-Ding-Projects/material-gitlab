@@ -9,7 +9,8 @@ import { AVAILABILITY_OPTIONS } from 'ee/ai/settings/constants';
 import DuoConfigurationSettingsInfoCard from 'ee/ai/settings/components/duo_configuration_settings_info_card.vue';
 import DuoConfigurationSettingsRow from 'ee/ai/settings/components/duo_configuration_settings_row.vue';
 import getDuoSettingsQuery from 'ee/ai/graphql/get_ai_settings.query.graphql';
-import { DUO_ENTERPRISE } from 'ee/constants/duo';
+import { DUO_CORE, DUO_ENTERPRISE, SELF_HOSTED_DAP } from 'ee/constants/duo';
+import { GITLAB_CREDITS } from 'ee/constants/billings';
 
 Vue.use(VueApollo);
 
@@ -42,7 +43,7 @@ describe('DuoConfigurationSettingsInfoCard', () => {
   const createComponent = (
     {
       exposeDuoAgentPlatformServiceUrl = false,
-      canManageSelfHostedModels = false,
+      canReadSelfHostedModels = false,
       duoConfigurationPath = '/gitlab_duo/configuration',
       isSaaS = false,
       duoAvailability = AVAILABILITY_OPTIONS.DEFAULT_ON,
@@ -61,7 +62,7 @@ describe('DuoConfigurationSettingsInfoCard', () => {
       apolloProvider: mockApollo,
       provide: {
         exposeDuoAgentPlatformServiceUrl,
-        canManageSelfHostedModels,
+        canReadSelfHostedModels,
         duoConfigurationPath,
         isSaaS,
         duoAvailability,
@@ -92,7 +93,7 @@ describe('DuoConfigurationSettingsInfoCard', () => {
   const findDuoConfigurationSettingsInfo = () =>
     wrapper.findByTestId('duo-configuration-settings-info');
   const findConfigurationStatus = () => wrapper.findByTestId('configuration-status');
-  const findDuoCoreConfigValue = () => findDuoConfigurationRows().at(0).props('configValue');
+  const findDuoCoreConfigValue = () => findDuoConfigurationRows().at(1).props('configValue');
 
   describe('on component loaded', () => {
     beforeEach(() => {
@@ -104,7 +105,7 @@ describe('DuoConfigurationSettingsInfoCard', () => {
     });
 
     it('renders the title correctly', () => {
-      expect(findDuoConfigurationSettingsInfo().text()).toBe('GitLab Duo Enterprise');
+      expect(findDuoConfigurationSettingsInfo().text()).toBe('Configuration');
     });
 
     it('renders the configuration button with correct href', () => {
@@ -126,44 +127,62 @@ describe('DuoConfigurationSettingsInfoCard', () => {
   });
 
   describe('DuoConfigurationSettingsRow rendering', () => {
+    it.each([
+      [DUO_CORE, 'GitLab Duo Core'],
+      [SELF_HOSTED_DAP, 'GitLab Duo Agent Platform Self-Hosted'],
+    ])('renders the add-on row for %s', async (activeDuoTier, expected) => {
+      await createComponent({}, { activeDuoTier });
+
+      expect(findDuoConfigurationRowTitlePropByRowIdx(0)).toBe('Add-on');
+      expect(findDuoConfigurationRows().at(0).props('configValue')).toBe(expected);
+    });
+
+    describe('when the active add-on has no title', () => {
+      it('does not render the add-on row', async () => {
+        await createComponent({}, { activeDuoTier: GITLAB_CREDITS });
+
+        expect(findAllDuoConfigurationRowTitleProps()).not.toContain('Add-on');
+      });
+    });
+
     describe('for self-managed instance', () => {
       it('renders the correct rows', async () => {
         await createComponent({ isSaaS: false });
 
-        expect(findDuoConfigurationRows()).toHaveLength(3);
-        expect(findDuoConfigurationRowTitlePropByRowIdx(0)).toBe(
+        expect(findDuoConfigurationRows()).toHaveLength(4);
+        expect(findDuoConfigurationRowTitlePropByRowIdx(1)).toBe(
           'GitLab Duo Core available to all users',
         );
-        expect(findDuoConfigurationRowTitlePropByRowIdx(1)).toBe('Experiment and beta features');
-        expect(findDuoConfigurationRowTitlePropByRowIdx(2)).toBe('Direct connections');
+        expect(findDuoConfigurationRowTitlePropByRowIdx(2)).toBe('Experiment and beta features');
+        expect(findDuoConfigurationRowTitlePropByRowIdx(3)).toBe('Direct connections');
       });
 
       describe('with self-hosted Duo enabled', () => {
         it('renders the correct rows', async () => {
-          await createComponent({ isSaaS: false, canManageSelfHostedModels: true });
+          await createComponent({ isSaaS: false, canReadSelfHostedModels: true });
 
-          expect(findDuoConfigurationRows()).toHaveLength(6);
-          expect(findDuoConfigurationRowTitlePropByRowIdx(0)).toBe(
+          expect(findDuoConfigurationRows()).toHaveLength(7);
+          expect(findDuoConfigurationRowTitlePropByRowIdx(1)).toBe(
             'GitLab Duo Core available to all users',
           );
-          expect(findDuoConfigurationRowTitlePropByRowIdx(1)).toBe('Experiment and beta features');
-          expect(findDuoConfigurationRowTitlePropByRowIdx(2)).toBe('Direct connections');
-          expect(findDuoConfigurationRowTitlePropByRowIdx(3)).toBe(
+          expect(findDuoConfigurationRowTitlePropByRowIdx(2)).toBe('Experiment and beta features');
+          expect(findDuoConfigurationRowTitlePropByRowIdx(3)).toBe('Direct connections');
+          expect(findDuoConfigurationRowTitlePropByRowIdx(4)).toBe(
             'Self-hosted beta models and features',
           );
-          expect(findDuoConfigurationRowTitlePropByRowIdx(4)).toBe('AI logs');
-          expect(findDuoConfigurationRowTitlePropByRowIdx(5)).toBe('Local AI gateway URL');
+          expect(findDuoConfigurationRowTitlePropByRowIdx(5)).toBe('AI logs');
+          expect(findDuoConfigurationRowTitlePropByRowIdx(6)).toBe('Local AI gateway URL');
         });
 
         describe('when AI gateway URL is not set', () => {
           it('does not render the config row', async () => {
             await createComponent({
               isSaaS: false,
-              canManageSelfHostedModels: true,
+              canReadSelfHostedModels: true,
               apolloHandlers: createDuoSettingsApolloHandler({ aiGatewayUrl: null }),
             });
 
-            expect(findDuoConfigurationRows()).toHaveLength(5);
+            expect(findDuoConfigurationRows()).toHaveLength(6);
             expect(findAllDuoConfigurationRowTitleProps()).not.toContain('Local AI gateway URL');
           });
         });
@@ -174,7 +193,7 @@ describe('DuoConfigurationSettingsInfoCard', () => {
               beforeEach(() => {
                 return createComponent({
                   isSaaS: false,
-                  canManageSelfHostedModels: true,
+                  canReadSelfHostedModels: true,
                   apolloHandlers: createDuoSettingsApolloHandler({
                     duoAgentPlatformServiceUrl: 'duo-agent-platform:50052',
                   }),
@@ -183,20 +202,20 @@ describe('DuoConfigurationSettingsInfoCard', () => {
               });
 
               it('renders the Local URL for the GitLab Duo Agent Platform service row', () => {
-                expect(findDuoConfigurationRows()).toHaveLength(8);
-                expect(findDuoConfigurationRowTitlePropByRowIdx(6)).toBe(
+                expect(findDuoConfigurationRows()).toHaveLength(9);
+                expect(findDuoConfigurationRowTitlePropByRowIdx(7)).toBe(
                   'Local URL for the GitLab Duo Agent Platform service',
                 );
-                expect(findDuoConfigurationRows().at(6).props('configValue')).toBe(
+                expect(findDuoConfigurationRows().at(7).props('configValue')).toBe(
                   'duo-agent-platform:50052',
                 );
               });
 
               it('renders the Duo Agent Platform secure connection row', () => {
-                expect(findDuoConfigurationRowTitlePropByRowIdx(7)).toBe(
+                expect(findDuoConfigurationRowTitlePropByRowIdx(8)).toBe(
                   'Secure connection (TLS) for GitLab Duo Agent Platform service',
                 );
-                expect(findDuoConfigurationRows().at(7).props('configValue')).toBe(false);
+                expect(findDuoConfigurationRows().at(8).props('configValue')).toBe(false);
               });
             });
 
@@ -204,14 +223,14 @@ describe('DuoConfigurationSettingsInfoCard', () => {
               it('does not render the Local URL for the GitLab Duo Agent Platform service row', async () => {
                 await createComponent({
                   isSaaS: false,
-                  canManageSelfHostedModels: true,
+                  canReadSelfHostedModels: true,
                   apolloHandlers: createDuoSettingsApolloHandler({
                     duoAgentPlatformServiceUrl: '',
                   }),
                   exposeDuoAgentPlatformServiceUrl: true,
                 });
 
-                expect(findDuoConfigurationRows()).toHaveLength(6);
+                expect(findDuoConfigurationRows()).toHaveLength(7);
                 expect(findAllDuoConfigurationRowTitleProps()).not.toContain(
                   'Local URL for the GitLab Duo Agent Platform service',
                 );
@@ -225,14 +244,14 @@ describe('DuoConfigurationSettingsInfoCard', () => {
               it('does not render the Local URL for the GitLab Duo Agent Platform service row', async () => {
                 await createComponent({
                   isSaaS: false,
-                  canManageSelfHostedModels: true,
+                  canReadSelfHostedModels: true,
                   apolloHandlers: createDuoSettingsApolloHandler({
                     duoAgentPlatformServiceUrl: null,
                   }),
                   exposeDuoAgentPlatformServiceUrl: true,
                 });
 
-                expect(findDuoConfigurationRows()).toHaveLength(6);
+                expect(findDuoConfigurationRows()).toHaveLength(7);
                 expect(findAllDuoConfigurationRowTitleProps()).not.toContain(
                   'Local URL for the GitLab Duo Agent Platform service',
                 );
@@ -247,14 +266,14 @@ describe('DuoConfigurationSettingsInfoCard', () => {
             it('does not render the Duo Agent Platform Service URL row', async () => {
               await createComponent({
                 isSaaS: false,
-                canManageSelfHostedModels: true,
+                canReadSelfHostedModels: true,
                 apolloHandlers: createDuoSettingsApolloHandler({
                   duoAgentPlatformServiceUrl: 'duo-agent-platform:50052',
                 }),
                 exposeDuoAgentPlatformServiceUrl: false,
               });
 
-              expect(findDuoConfigurationRows()).toHaveLength(6);
+              expect(findDuoConfigurationRows()).toHaveLength(7);
               expect(findAllDuoConfigurationRowTitleProps()).not.toContain(
                 'Local URL for the GitLab Duo Agent Platform service',
               );
@@ -267,18 +286,18 @@ describe('DuoConfigurationSettingsInfoCard', () => {
     it('renders fewer rows for SaaS instance', async () => {
       await createComponent({ isSaaS: true });
 
-      expect(findDuoConfigurationRows()).toHaveLength(2);
-      expect(findDuoConfigurationRowTitlePropByRowIdx(0)).toBe(
+      expect(findDuoConfigurationRows()).toHaveLength(3);
+      expect(findDuoConfigurationRowTitlePropByRowIdx(1)).toBe(
         'GitLab Duo Core available to all users',
       );
-      expect(findDuoConfigurationRowTitlePropByRowIdx(1)).toBe('Experiment and beta features');
+      expect(findDuoConfigurationRowTitlePropByRowIdx(2)).toBe('Experiment and beta features');
     });
 
     it('passes correct props to configuration rows', async () => {
       await createComponent();
-      expect(findDuoConfigurationRows().at(0).props('configValue')).toBe(true);
       expect(findDuoConfigurationRows().at(1).props('configValue')).toBe(true);
       expect(findDuoConfigurationRows().at(2).props('configValue')).toBe(true);
+      expect(findDuoConfigurationRows().at(3).props('configValue')).toBe(true);
     });
 
     describe('when Duo Core features are enabled and availability is on', () => {
@@ -314,7 +333,7 @@ describe('DuoConfigurationSettingsInfoCard', () => {
     describe('when the GraphQL query fails', () => {
       it('renders gracefully with default values and shows an error alert', async () => {
         await createComponent({
-          canManageSelfHostedModels: true,
+          canReadSelfHostedModels: true,
           apolloHandlers: [
             [getDuoSettingsQuery, jest.fn().mockRejectedValue(new Error('GraphQL error'))],
           ],

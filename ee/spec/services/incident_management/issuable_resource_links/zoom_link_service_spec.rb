@@ -96,12 +96,12 @@ RSpec.describe IncidentManagement::IssuableResourceLinks::ZoomLinkService, featu
   describe '#can_add_link?' do
     subject { service.can_add_link? }
 
-    it { is_expected.to eq(true) }
+    it { is_expected.to be(true) }
 
     context 'with insufficient issue update permissions' do
       include_context 'when insufficient issue create/update permissions'
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -137,7 +137,7 @@ RSpec.describe IncidentManagement::IssuableResourceLinks::ZoomLinkService, featu
       end
 
       with_them do
-        it { is_expected.to eq(nil) }
+        it { is_expected.to be_nil }
       end
     end
   end

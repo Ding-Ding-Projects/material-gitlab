@@ -180,7 +180,8 @@ func TestSuccessfullRequest(t *testing.T) {
 	require.Equal(t, int64(6), uploadHandler.request.ContentLength)
 	require.Equal(t, contentType, uploadHandler.request.Header.Get("Workhorse-Proxy-Content-Type"))
 	require.Equal(t, dockerContentDigest, uploadHandler.request.Header.Get("Docker-Content-Digest"))
-	require.Equal(t, overriddenHeader, uploadHandler.request.Header.Get("Overridden-Header"))
+	require.Equal(t, "request", uploadHandler.request.Header.Get("Overridden-Header"))
+	require.Empty(t, uploadHandler.request.Header.Get("AnotherCustomHeader"))
 
 	require.Equal(t, content, uploadHandler.body)
 
@@ -190,6 +191,46 @@ func TestSuccessfullRequest(t *testing.T) {
 	require.Equal(t, dockerContentDigest, response.Header().Get("Docker-Content-Digest"))
 	require.Equal(t, "Overridden", response.Header().Get("CustomHeader"))
 	require.Equal(t, "Upstream", response.Header().Get("AnotherCustomHeader"))
+}
+
+func TestUploadLastModified(t *testing.T) {
+	const clientDate = "Thu, 01 Jan 2026 00:00:00 GMT"
+	const upstreamDate = "Fri, 02 Jan 2026 00:00:00 GMT"
+
+	for _, tc := range []struct {
+		name         string
+		upstreamDate string
+		want         []string
+	}{
+		{name: "upstream sends a date", upstreamDate: upstreamDate, want: []string{upstreamDate}},
+		{name: "upstream omits the date"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.upstreamDate != "" {
+					w.Header().Set("Last-Modified", tc.upstreamDate)
+				}
+				_, _ = io.WriteString(w, "artifact")
+			}))
+			defer upstream.Close()
+
+			uploadHandler := &fakeUploadHandler{
+				handler: func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusOK)
+				},
+			}
+			injector := NewInjector()
+			injector.SetUploadHandler(uploadHandler)
+
+			r := httptest.NewRequest(http.MethodGet, "/target", nil)
+			r.Header.Set("Last-Modified", clientDate)
+			response := makeCustomRequest(t, injector, tokenJSON+upstream.URL+urlJSON, r)
+
+			require.Equal(t, http.StatusOK, response.Code)
+			require.NotNil(t, uploadHandler.request)
+			require.Equal(t, tc.want, uploadHandler.request.Header.Values("Last-Modified"))
+		})
+	}
 }
 
 func TestValidUploadConfiguration(t *testing.T) {
@@ -307,6 +348,113 @@ func TestValidUploadConfiguration(t *testing.T) {
 			require.Equal(t, tc.serveHTTPWithAPIUsed, uploadHandler.serveHTTPWithAPIUsed)
 		})
 	}
+}
+
+func TestUploadConfigHeadersNotOverriddenByDependency(t *testing.T) {
+	uploadHeader := "X-Gitlab-Virtual-Registry-Upstream-Global-Id"
+	underscoreHeader := strings.ReplaceAll(uploadHeader, "-", "_")
+
+	tests := []struct {
+		name             string
+		dependencyHeader http.Header
+		clientHeader     http.Header
+	}{
+		{
+			name:             "same name",
+			dependencyHeader: http.Header{uploadHeader: {"forged"}},
+		},
+		{
+			name:             "Connection and underscore name from the dependency",
+			dependencyHeader: http.Header{"Connection": {uploadHeader}, underscoreHeader: {"forged"}},
+		},
+		{
+			name:         "Connection from the client",
+			clientHeader: http.Header{"Connection": {uploadHeader}},
+		},
+	}
+
+	for _, tc := range tests {
+		for _, configKey := range []string{uploadHeader, strings.ToLower(uploadHeader)} {
+			t.Run(tc.name+"/"+configKey, func(t *testing.T) {
+				originResourceServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					for key, values := range tc.dependencyHeader {
+						w.Header()[key] = values
+					}
+					w.Header().Set("Etag", "etag")
+					w.Write([]byte("content"))
+				}))
+				defer originResourceServer.Close()
+
+				uploadHandler := &fakeUploadHandler{
+					handler: func(w http.ResponseWriter, r *http.Request) {
+						assert.Equal(t, []string{"trusted"}, r.Header.Values(uploadHeader))
+						assert.Empty(t, r.Header.Values(underscoreHeader))
+						assert.Empty(t, r.Header.Values("Connection"))
+						assert.Equal(t, "etag", r.Header.Get("Etag"))
+
+						w.WriteHeader(200)
+					},
+				}
+
+				injector := NewInjector()
+				injector.SetUploadHandler(uploadHandler)
+
+				sendData := map[string]interface{}{
+					"Token": "token",
+					"Url":   originResourceServer.URL + `/remote/file`,
+					"UploadConfig": uploadConfig{
+						Headers: map[string][]string{configKey: {"trusted"}},
+					},
+				}
+
+				sendDataJSONString, err := json.Marshal(sendData)
+				require.NoError(t, err)
+
+				r := httptest.NewRequest("GET", "/target", nil)
+				for key, values := range tc.clientHeader {
+					r.Header[key] = values
+				}
+
+				response := makeCustomRequest(t, injector, string(sendDataJSONString), r)
+
+				require.Equal(t, 200, response.Code)
+				require.True(t, uploadHandler.serveHTTPUsed)
+			})
+		}
+	}
+}
+
+func TestOnlyAllowListedDependencyHeadersForwarded(t *testing.T) {
+	originResourceServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Authorization", "forged")
+		w.Header().Set("X-Forwarded-For", "forged")
+		w.Write([]byte("content"))
+	}))
+	defer originResourceServer.Close()
+
+	uploadHandler := &fakeUploadHandler{
+		handler: func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "client", r.Header.Get("Authorization"))
+			assert.Empty(t, r.Header.Values("X-Forwarded-For"))
+			assert.Empty(t, r.Header.Values("Etag"))
+			assert.Empty(t, r.Header.Values("Docker-Content-Digest"))
+
+			w.WriteHeader(200)
+		},
+	}
+
+	injector := NewInjector()
+	injector.SetUploadHandler(uploadHandler)
+
+	r := httptest.NewRequest("GET", "/target", nil)
+	r.Header.Set("Authorization", "client")
+	r.Header.Set("Etag", "client")
+	r.Header.Set("Docker-Content-Digest", "client")
+
+	response := makeCustomRequest(t, injector, tokenJSON+originResourceServer.URL+urlJSON, r)
+
+	require.Equal(t, 200, response.Code)
+	require.True(t, uploadHandler.serveHTTPUsed)
 }
 
 func TestInvalidUploadConfiguration(t *testing.T) {

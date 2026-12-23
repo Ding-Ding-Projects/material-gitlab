@@ -29,9 +29,9 @@ module EE
               super_sidebar_parent: ::Sidebars::Groups::SuperSidebarMenus::PlanMenu,
               active_routes: { path: iterations_paths },
               item_id: :iterations,
-              description: _('Group issues into time-boxed cycles to plan and track sprints'),
+              description: _('Plan and track work in time-boxed sprints'),
               library_icon: 'iteration',
-              tier: :premium
+              tier: tier_for(:iterations)
             )
           end
 
@@ -40,8 +40,8 @@ module EE
           end
 
           def user_can_access_iterations?
-            can?(context.current_user, :read_iteration_cadence, context.group) ||
-              can?(context.current_user, :read_iteration, context.group)
+            Ability.allowed?(context.current_user, :read_iteration_cadence, context.group) ||
+              Ability.allowed?(context.current_user, :read_iteration, context.group)
           end
 
           def iterations_link

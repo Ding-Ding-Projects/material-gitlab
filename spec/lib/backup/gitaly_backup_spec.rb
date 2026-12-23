@@ -25,7 +25,7 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
     progress.close
   end
 
-  subject do
+  subject(:backup) do
     described_class.new(
       progress,
       max_parallelism: max_parallelism,
@@ -36,7 +36,7 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
 
   context 'unknown' do
     it 'fails to start unknown' do
-      expect { subject.start(:unknown, destination, backup_id: backup_id) }.to raise_error(::Backup::Error, 'unknown backup type: unknown')
+      expect { backup.start(:unknown, destination, backup_id: backup_id) }.to raise_error(::Backup::Error, 'unknown backup type: unknown')
     end
   end
 
@@ -51,13 +51,13 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
 
         expect(Open3).to receive(:popen2).with(expected_env, anything, 'create', '-path', anything, '-id', backup_id).and_call_original
 
-        subject.start(:create, destination, backup_id: backup_id)
-        subject.enqueue(project, Gitlab::GlRepository::PROJECT)
-        subject.enqueue(project, Gitlab::GlRepository::WIKI)
-        subject.enqueue(project.design_management_repository, Gitlab::GlRepository::DESIGN)
-        subject.enqueue(personal_snippet, Gitlab::GlRepository::SNIPPET)
-        subject.enqueue(project_snippet, Gitlab::GlRepository::SNIPPET)
-        subject.finish!
+        backup.start(:create, destination, backup_id: backup_id)
+        backup.enqueue(project, Gitlab::GlRepository::PROJECT)
+        backup.enqueue(project, Gitlab::GlRepository::WIKI)
+        backup.enqueue(project.design_management_repository, Gitlab::GlRepository::DESIGN)
+        backup.enqueue(personal_snippet, Gitlab::GlRepository::SNIPPET)
+        backup.enqueue(project_snippet, Gitlab::GlRepository::SNIPPET)
+        backup.finish!
 
         expect(File).to exist(File.join(destination, 'manifests/default', project.repository.relative_path, "#{backup_id}.toml"))
       end
@@ -66,8 +66,8 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
         existing_file = File.join(destination, 'some_existing_file')
         File.write(existing_file, "Some existing file.\n")
 
-        subject.start(:create, destination, backup_id: backup_id)
-        subject.finish!
+        backup.start(:create, destination, backup_id: backup_id)
+        backup.finish!
 
         expect(File).not_to exist(existing_file)
       end
@@ -78,8 +78,8 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
         it 'passes parallel option through' do
           expect(Open3).to receive(:popen2).with(expected_env, anything, 'create', '-path', anything, '-parallel', '3', '-id', backup_id).and_call_original
 
-          subject.start(:create, destination, backup_id: backup_id)
-          subject.finish!
+          backup.start(:create, destination, backup_id: backup_id)
+          backup.finish!
         end
       end
 
@@ -89,8 +89,8 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
         it 'passes parallel option through' do
           expect(Open3).to receive(:popen2).with(expected_env, anything, 'create', '-path', anything, '-parallel-storage', '3', '-id', backup_id).and_call_original
 
-          subject.start(:create, destination, backup_id: backup_id)
-          subject.finish!
+          backup.start(:create, destination, backup_id: backup_id)
+          backup.finish!
         end
       end
 
@@ -100,22 +100,22 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
         it 'passes option through' do
           expect(Open3).to receive(:popen2).with(expected_env, anything, 'create', '-server-side', '-id', backup_id).and_call_original
 
-          subject.start(:create, destination, backup_id: backup_id)
-          subject.finish!
+          backup.start(:create, destination, backup_id: backup_id)
+          backup.finish!
         end
       end
 
       it 'raises when the exit code not zero' do
-        expect(subject).to receive(:bin_path).and_return(Gitlab::Utils.which('false'))
+        expect(backup).to receive(:bin_path).and_return(Gitlab::Utils.which('false'))
 
-        subject.start(:create, destination, backup_id: backup_id)
-        expect { subject.finish! }.to raise_error(::Backup::Error, 'gitaly-backup exit status 1')
+        backup.start(:create, destination, backup_id: backup_id)
+        expect { backup.finish! }.to raise_error(::Backup::Error, 'gitaly-backup exit status 1')
       end
 
       it 'raises when gitaly_backup_path is not set' do
         stub_backup_setting(gitaly_backup_path: nil)
 
-        expect { subject.start(:create, destination, backup_id: backup_id) }.to raise_error(::Backup::Error, 'gitaly-backup binary not found and gitaly_backup_path is not configured')
+        expect { backup.start(:create, destination, backup_id: backup_id) }.to raise_error(::Backup::Error, 'gitaly-backup binary not found and gitaly_backup_path is not configured')
       end
     end
 
@@ -146,11 +146,11 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
       end
 
       it 'passes through SSL envs' do
-        expect(subject).to receive(:current_env).and_return(ssl_env)
+        expect(backup).to receive(:current_env).and_return(ssl_env)
         expect(Open3).to receive(:popen2).with(expected_env, anything, 'create', '-path', anything, '-id', backup_id).and_call_original
 
-        subject.start(:create, destination, backup_id: backup_id)
-        subject.finish!
+        backup.start(:create, destination, backup_id: backup_id)
+        backup.finish!
       end
     end
   end
@@ -189,25 +189,25 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
     it 'restores from repository bundles', :aggregate_failures do
       create_repo_backup('project_repo', project.repository.raw)
       create_repo_backup('wiki_repo', project.wiki.repository)
-      create_repo_backup('design_repo', project.design_repository)
+      create_repo_backup('design_repo', DesignManagement.repository_for(project))
       create_repo_backup('personal_snippet_repo', personal_snippet.repository)
       create_repo_backup('project_snippet_repo', project_snippet.repository)
 
       expect(Open3).to receive(:popen2).with(expected_env, anything, 'restore', '-path', anything, '-id', backup_id).and_call_original
 
-      subject.start(:restore, destination, backup_id: backup_id)
-      subject.enqueue(project, Gitlab::GlRepository::PROJECT)
-      subject.enqueue(project, Gitlab::GlRepository::WIKI)
-      subject.enqueue(project.design_management_repository, Gitlab::GlRepository::DESIGN)
-      subject.enqueue(personal_snippet, Gitlab::GlRepository::SNIPPET)
-      subject.enqueue(project_snippet, Gitlab::GlRepository::SNIPPET)
-      subject.finish!
+      backup.start(:restore, destination, backup_id: backup_id)
+      backup.enqueue(project, Gitlab::GlRepository::PROJECT)
+      backup.enqueue(project, Gitlab::GlRepository::WIKI)
+      backup.enqueue(project.design_management_repository, Gitlab::GlRepository::DESIGN)
+      backup.enqueue(personal_snippet, Gitlab::GlRepository::SNIPPET)
+      backup.enqueue(project_snippet, Gitlab::GlRepository::SNIPPET)
+      backup.finish!
 
       collect_commit_shas = ->(repo) { repo.commits('master', limit: 10).map(&:sha) }
 
       expect(collect_commit_shas.call(project.repository)).to match_array(['393a7d860a5a4c3cc736d7eb00604e3472bb95ec'])
       expect(collect_commit_shas.call(project.wiki.repository)).to match_array(['c74b9948d0088d703ee1fafeddd9ed9add2901ea'])
-      expect(collect_commit_shas.call(project.design_repository)).to match_array(['c3cd4d7bd73a51a0f22045c3a4c871c435dc959d'])
+      expect(collect_commit_shas.call(DesignManagement.repository_for(project))).to match_array(['c3cd4d7bd73a51a0f22045c3a4c871c435dc959d'])
       expect(collect_commit_shas.call(personal_snippet.repository)).to match_array(['3b3c067a3bc1d1b695b51e2be30c0f8cf698a06e'])
       expect(collect_commit_shas.call(project_snippet.repository)).to match_array(['6e44ba56a4748be361a841e759c20e421a1651a1'])
     end
@@ -216,9 +216,9 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
       expect(Open3).to receive(:popen2).with(expected_env, anything, 'restore', '-path', anything, '-remove-all-repositories', 'default', '-id', backup_id).and_call_original
 
       create_repo_backup('project_repo', project.repository.raw)
-      subject.start(:restore, destination, backup_id: backup_id, remove_all_repositories: %w[default])
-      subject.enqueue(project, Gitlab::GlRepository::PROJECT)
-      subject.finish!
+      backup.start(:restore, destination, backup_id: backup_id, remove_all_repositories: %w[default])
+      backup.enqueue(project, Gitlab::GlRepository::PROJECT)
+      backup.finish!
     end
 
     context 'parallel option set' do
@@ -227,8 +227,8 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
       it 'passes parallel option through' do
         expect(Open3).to receive(:popen2).with(expected_env, anything, 'restore', '-path', anything, '-parallel', '3', '-id', backup_id).and_call_original
 
-        subject.start(:restore, destination, backup_id: backup_id)
-        subject.finish!
+        backup.start(:restore, destination, backup_id: backup_id)
+        backup.finish!
       end
     end
 
@@ -238,8 +238,8 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
       it 'passes parallel option through' do
         expect(Open3).to receive(:popen2).with(expected_env, anything, 'restore', '-path', anything, '-parallel-storage', '3', '-id', backup_id).and_call_original
 
-        subject.start(:restore, destination, backup_id: backup_id)
-        subject.finish!
+        backup.start(:restore, destination, backup_id: backup_id)
+        backup.finish!
       end
     end
 
@@ -249,16 +249,16 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
       it 'passes option through' do
         expect(Open3).to receive(:popen2).with(expected_env, anything, 'restore', '-server-side', '-id', backup_id).and_call_original
 
-        subject.start(:restore, destination, backup_id: backup_id)
-        subject.finish!
+        backup.start(:restore, destination, backup_id: backup_id)
+        backup.finish!
       end
 
       context 'missing backup_id' do
         it 'wont set the option' do
           expect(Open3).to receive(:popen2).with(expected_env, anything, 'restore', '-server-side').and_call_original
 
-          subject.start(:restore, destination)
-          subject.finish!
+          backup.start(:restore, destination)
+          backup.finish!
         end
       end
     end
@@ -267,22 +267,22 @@ RSpec.describe Backup::GitalyBackup, feature_category: :backup_restore do
       it 'wont set the option' do
         expect(Open3).to receive(:popen2).with(expected_env, anything, 'restore', '-path', anything).and_call_original
 
-        subject.start(:restore, destination)
-        subject.finish!
+        backup.start(:restore, destination)
+        backup.finish!
       end
     end
 
     it 'raises when the exit code not zero' do
-      expect(subject).to receive(:bin_path).and_return(Gitlab::Utils.which('false'))
+      expect(backup).to receive(:bin_path).and_return(Gitlab::Utils.which('false'))
 
-      subject.start(:restore, destination, backup_id: backup_id)
-      expect { subject.finish! }.to raise_error(::Backup::Error, 'gitaly-backup exit status 1')
+      backup.start(:restore, destination, backup_id: backup_id)
+      expect { backup.finish! }.to raise_error(::Backup::Error, 'gitaly-backup exit status 1')
     end
 
     it 'raises when gitaly_backup_path is not set' do
       stub_backup_setting(gitaly_backup_path: nil)
 
-      expect { subject.start(:restore, destination, backup_id: backup_id) }.to raise_error(::Backup::Error, 'gitaly-backup binary not found and gitaly_backup_path is not configured')
+      expect { backup.start(:restore, destination, backup_id: backup_id) }.to raise_error(::Backup::Error, 'gitaly-backup binary not found and gitaly_backup_path is not configured')
     end
   end
 end

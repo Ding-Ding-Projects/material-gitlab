@@ -1,7 +1,6 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import Participants from '~/sidebar/components/participants/participants.vue';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { ListType } from '~/boards/constants';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
@@ -21,6 +20,7 @@ import {
   findMilestoneWidget,
   findParticipantsWidget,
   findProgressWidget,
+  findRequesterWidget,
   findStartAndDueDateWidget,
   findStatusWidget,
   findTimeTrackingWidget,
@@ -32,6 +32,7 @@ import WorkItemAssignees from './work_item_assignees.vue';
 import WorkItemLabels from './work_item_labels.vue';
 import WorkItemMilestone from './work_item_milestone.vue';
 import WorkItemParent from './work_item_parent.vue';
+import WorkItemRequester from './work_item_requester.vue';
 import WorkItemTimeTracking from './work_item_time_tracking.vue';
 import WorkItemCrmContacts from './work_item_crm_contacts.vue';
 
@@ -44,6 +45,7 @@ export default {
     WorkItemMilestone,
     WorkItemAssignees,
     WorkItemParent,
+    WorkItemRequester,
     WorkItemTimeTracking,
     WorkItemCrmContacts,
     WorkItemDates,
@@ -69,7 +71,6 @@ export default {
       () => import('ee_component/work_items/components/work_item_status.vue'),
     ),
   },
-  mixins: [glFeatureFlagMixin()],
   inject: {
     hasSubepicsFeature: {
       default: false,
@@ -108,7 +109,6 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItem.iid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       skip() {
@@ -162,6 +162,9 @@ export default {
     },
     workItemLabels() {
       return findLabelsWidget(this.workItem);
+    },
+    workItemRequester() {
+      return findRequesterWidget(this.workItem);
     },
     workItemStatus() {
       return findStatusWidget(this.workItem);
@@ -226,20 +229,20 @@ export default {
   <div class="work-item-attributes-wrapper work-item-sidebar-container">
     <work-item-status
       v-if="workItemStatus"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       :can-update="canUpdateMetadata"
       :work-item-id="workItem.id"
       :work-item-iid="workItem.iid"
       :work-item-type="workItemType"
       :full-path="fullPath"
       @error="$emit('error', $event)"
-      @statusUpdated="
+      @status-updated="
         $emit('attributes-updated', { type: $options.ListType.status, ids: [$event] })
       "
     />
     <work-item-assignees
       v-if="workItemAssignees"
-      class="js-assignee work-item-attributes-item"
+      class="js-assignee gl-detail-layout-sidebar-item"
       :can-update="canUpdateMetadata"
       :full-path="fullPath"
       :is-group="isGroup"
@@ -250,13 +253,19 @@ export default {
       :work-item-type="workItemType"
       :can-invite-members="workItemAssignees.canInviteMembers"
       @error="$emit('error', $event)"
-      @assigneesUpdated="
+      @assignees-updated="
         $emit('attributes-updated', { type: $options.ListType.assignee, ids: $event })
       "
     />
+    <work-item-requester
+      v-if="workItemRequester"
+      class="gl-detail-layout-sidebar-item"
+      :full-path="fullPath"
+      :work-item-iid="workItem.iid"
+    />
     <work-item-labels
       v-if="workItemLabels"
-      class="js-labels work-item-attributes-item"
+      class="js-labels gl-detail-layout-sidebar-item"
       :can-update="canUpdateMetadata"
       :full-path="fullPath"
       :is-group="isGroup"
@@ -264,11 +273,11 @@ export default {
       :work-item-iid="workItem.iid"
       :work-item-type="workItemType"
       @error="$emit('error', $event)"
-      @labelsUpdated="$emit('attributes-updated', { type: $options.ListType.label, ids: $event })"
+      @labels-updated="$emit('attributes-updated', { type: $options.ListType.label, ids: $event })"
     />
     <work-item-parent
       v-if="showParent"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       :can-update="canUpdateParent"
       :full-path="fullPath"
       :work-item-id="workItem.id"
@@ -280,7 +289,7 @@ export default {
     />
     <work-item-weight
       v-if="workItemWeight"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       :can-update="canUpdateMetadata"
       :widget="workItemWeight"
       :work-item-id="workItem.id"
@@ -290,7 +299,7 @@ export default {
     />
     <work-item-milestone
       v-if="workItemMilestone"
-      class="js-milestone work-item-attributes-item"
+      class="js-milestone gl-detail-layout-sidebar-item"
       :is-group="isGroup"
       :full-path="fullPath"
       :work-item-id="workItem.id"
@@ -298,13 +307,13 @@ export default {
       :work-item-type="workItemType"
       :can-update="canUpdateMetadata"
       @error="$emit('error', $event)"
-      @milestoneUpdated="
+      @milestone-updated="
         $emit('attributes-updated', { type: $options.ListType.milestone, ids: [$event] })
       "
     />
     <work-item-iteration
       v-if="workItemIteration"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       :full-path="fullPath"
       :is-group="isGroup"
       :iteration="workItemIteration.iteration"
@@ -313,13 +322,13 @@ export default {
       :work-item-iid="workItem.iid"
       :work-item-type="workItemType"
       @error="$emit('error', $event)"
-      @iterationUpdated="
+      @iteration-updated="
         $emit('attributes-updated', { type: $options.ListType.iteration, ids: [$event] })
       "
     />
     <work-item-dates
       v-if="workItemStartAndDueDate"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       :can-update="canUpdateMetadata"
       :start-date="workItemStartAndDueDate.startDate"
       :due-date="workItemStartAndDueDate.dueDate"
@@ -331,7 +340,7 @@ export default {
     />
     <work-item-progress
       v-if="workItemProgress"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       :can-update="canUpdateMetadata"
       :progress="workItemProgress.progress"
       :work-item-id="workItem.id"
@@ -340,7 +349,7 @@ export default {
     />
     <work-item-health-status
       v-if="workItemHealthStatus"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       :is-work-item-closed="isWorkItemClosed"
       :work-item-id="workItem.id"
       :work-item-iid="workItem.iid"
@@ -350,7 +359,7 @@ export default {
     />
     <work-item-color
       v-if="workItemColor"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       :work-item="workItem"
       :can-update="canUpdateMetadata"
       @error="$emit('error', $event)"
@@ -365,7 +374,7 @@ export default {
     />
     <work-item-time-tracking
       v-if="workItemTimeTracking"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       :can-update="canUpdateMetadata"
       :full-path="fullPath"
       :work-item-id="workItem.id"
@@ -379,10 +388,11 @@ export default {
       :work-item-id="workItem.id"
       :work-item-iid="workItem.iid"
       :work-item-type="workItemType"
+      @error="$emit('error', $event)"
     />
     <participants
       v-if="workItemParticipantNodes.length"
-      class="work-item-attributes-item"
+      class="gl-detail-layout-sidebar-item"
       data-testid="work-item-participants"
       :participants="workItemParticipantNodes"
       :participant-count="workItemParticipantCount"

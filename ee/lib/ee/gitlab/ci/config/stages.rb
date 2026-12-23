@@ -6,7 +6,6 @@ module EE
       module Config
         module Stages
           extend ActiveSupport::Concern
-          include ::Gitlab::Utils::StrongMemoize
 
           RESERVED_POLICY_PRE = '.pipeline-policy-pre'
           RESERVED_POLICY_POST = '.pipeline-policy-post'

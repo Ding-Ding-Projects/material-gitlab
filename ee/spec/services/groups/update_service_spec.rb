@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_projects do
+RSpec.describe Groups::UpdateService, '#execute', :clean_gitlab_redis_rate_limiting,
+  feature_category: :groups_and_projects do
   let_it_be(:default_organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- specs mutate instance AI settings stored on the default organization
 
   let!(:user) { create(:user) }
@@ -129,7 +130,8 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       end
 
       it 'does not allow a project to be removed' do
-        set_file_template_project_id(group, valid_project.id)
+        create(:namespace_template_setting, namespace: group, file_template_project_id: valid_project.id)
+        group.reset
 
         expect(update_file_template_project_id(nil)).to be_falsy
         expect(group.errors[:file_template_project_id]).to include('cannot be changed by you')
@@ -147,15 +149,23 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       end
 
       it 'allows a project to be removed' do
-        set_file_template_project_id(group, valid_project.id)
+        create(:namespace_template_setting, namespace: group, file_template_project_id: valid_project.id)
+        group.reset
 
         expect(update_file_template_project_id(nil)).to be_truthy
-        expect(group.reload.file_template_project_id).to be_nil
+        expect(group.reload.namespace_template_setting.file_template_project_id).to be_nil
       end
 
       it 'allows a valid project to be set' do
         expect(update_file_template_project_id(valid_project.id)).to be_truthy
-        expect(group.reload.file_template_project_id).to eq(valid_project.id)
+        expect(group.reload.namespace_template_setting.file_template_project_id).to eq(valid_project.id)
+      end
+
+      it 'creates the namespace_template_setting record when missing' do
+        expect(group.namespace_template_setting).to be_nil
+
+        expect { update_file_template_project_id(valid_project.id) }
+          .to change { Namespaces::TemplateSetting.where(namespace: group).count }.by(1)
       end
 
       it 'does not allow a project outwith the group to be set' do
@@ -184,14 +194,62 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
 
         it 'does not allow a project the group owner cannot see to be set' do
           expect(update_file_template_project_id(hidden_project.id)).to be_falsy
-          expect(group.reload.file_template_project_id).to be_nil
+          expect(group.reload.namespace_template_setting).to be_nil
         end
 
         it 'allows a project in the subgroup to be set' do
           expect(update_file_template_project_id(valid_project.id)).to be_truthy
-          expect(group.reload.file_template_project_id).to eq(valid_project.id)
+          expect(group.reload.namespace_template_setting.file_template_project_id).to eq(valid_project.id)
         end
       end
+    end
+  end
+
+  describe 'changing custom_project_templates_group_id' do
+    let(:user) { create(:user) }
+    let(:group) { create(:group) }
+    let(:subgroup) { create(:group, parent: group) }
+
+    def update_custom_project_templates_group_id(id)
+      update_group(group, user, custom_project_templates_group_id: id)
+    end
+
+    before do
+      stub_licensed_features(group_project_templates: true)
+      group.add_owner(user)
+    end
+
+    it 'sets the value on namespace_template_setting' do
+      expect(update_custom_project_templates_group_id(subgroup.id)).to be_truthy
+      expect(group.reload.namespace_template_setting.custom_project_templates_group_id).to eq(subgroup.id)
+    end
+
+    it 'creates the namespace_template_setting record when missing' do
+      expect(group.namespace_template_setting).to be_nil
+
+      expect { update_custom_project_templates_group_id(subgroup.id) }
+        .to change { Namespaces::TemplateSetting.where(namespace: group).count }.by(1)
+    end
+
+    it 'does not create a namespace_template_setting record for blank values' do
+      expect(group.namespace_template_setting).to be_nil
+
+      expect { update_group(group, user, file_template_project_id: '', custom_project_templates_group_id: nil) }
+        .not_to change { Namespaces::TemplateSetting.where(namespace: group).count }
+    end
+
+    it 'clears the value' do
+      create(:namespace_template_setting, namespace: group, custom_project_templates_group_id: subgroup.id)
+      group.reset
+
+      expect(update_custom_project_templates_group_id(nil)).to be_truthy
+      expect(group.reload.namespace_template_setting.custom_project_templates_group_id).to be_nil
+    end
+
+    it 'rejects a group that is not a subgroup' do
+      expect(update_custom_project_templates_group_id(create(:group).id)).to be_falsy
+      expect(group.errors[:'namespace_template_setting.custom_project_templates_group_id'])
+        .to include('has to be a subgroup of the group')
     end
   end
 
@@ -285,7 +343,7 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
         let(:params) { {} }
 
         it 'does not call EE::AllowedEmailDomains::UpdateService#execute' do
-          expect_any_instance_of(EE::AllowedEmailDomains::UpdateService).not_to receive(:execute)
+          expect(EE::AllowedEmailDomains::UpdateService).not_to receive(:new)
 
           subject
         end
@@ -300,13 +358,15 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
           end
 
           it 'calls EE::AllowedEmailDomains::UpdateService#execute' do
-            expect_any_instance_of(EE::AllowedEmailDomains::UpdateService).to receive(:execute)
+            expect_next_instance_of(EE::AllowedEmailDomains::UpdateService) do |instance|
+              expect(instance).to receive(:execute)
+            end
 
             subject
           end
 
           it 'update is successful' do
-            expect(subject).to eq(true)
+            expect(subject).to be(true)
           end
 
           it 'deletes existing allowed_email_domain record' do
@@ -316,13 +376,15 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
 
         context 'as a normal user' do
           it 'calls EE::AllowedEmailDomains::UpdateService#execute' do
-            expect_any_instance_of(EE::AllowedEmailDomains::UpdateService).to receive(:execute)
+            expect_next_instance_of(EE::AllowedEmailDomains::UpdateService) do |instance|
+              expect(instance).to receive(:execute)
+            end
 
             subject
           end
 
           it 'update is not successful' do
-            expect(subject).to eq(false)
+            expect(subject).to be(false)
           end
 
           it 'registers an error' do
@@ -345,11 +407,22 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
     context 'as an admin' do
       let(:user) { create(:admin) }
 
-      it 'updates the attributes' do
-        update_group(group, user, attrs)
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it 'updates the attributes' do
+          update_group(group, user, attrs)
 
-        expect(group.shared_runners_minutes_limit).to eq(1000)
-        expect(group.extra_shared_runners_minutes_limit).to eq(100)
+          expect(group.shared_runners_minutes_limit).to eq(1000)
+          expect(group.extra_shared_runners_minutes_limit).to eq(100)
+        end
+      end
+
+      context 'when admin mode is disabled' do
+        it 'ignores the attributes' do
+          update_group(group, user, attrs)
+
+          expect(group.shared_runners_minutes_limit).to be_nil
+          expect(group.extra_shared_runners_minutes_limit).to be_nil
+        end
       end
     end
 
@@ -364,6 +437,8 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
   end
 
   context 'when updating enabled_foundational_flows' do
+    include_context 'with AI features licensed'
+
     let_it_be(:fix_pipeline) do
       create(:ai_catalog_foundational_flow, :fix_pipeline, :with_item)
     end
@@ -390,13 +465,168 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
     it 'schedules cascade worker with user_id', :sidekiq_inline do
       expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
         group.id,
-        hash_including(enabled_foundational_flows: [
-          fix_pipeline.foundational_flow_reference, code_review.foundational_flow_reference
-        ]),
-        user.id
+        [],
+        user.id,
+        {
+          'enabled_foundational_flows' => [
+            fix_pipeline.foundational_flow_reference, code_review.foundational_flow_reference
+          ]
+        }
       )
 
       update_group(group, user, params)
+    end
+
+    context 'when the flow selection changes and the save gives the code review flow consent' do
+      let(:params) { super().merge(create_code_review_flow_consent: true) }
+
+      before do
+        stub_feature_flags(rate_limit_cascading_settings_updates: false)
+        allow(group).to receive(:has_active_add_on_purchase?).and_call_original
+        allow(group).to receive(:has_active_add_on_purchase?).with([:duo_enterprise]).and_return(true)
+      end
+
+      it 'gives the consent and schedules the cascade worker with the flow selection' do
+        expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+          group.id,
+          [],
+          user.id,
+          { 'enabled_foundational_flows' => params[:enabled_foundational_flows] }
+        )
+
+        expect { update_group(group, user, params) }
+          .to change { group.consented_to?(:code_review_flow_dap_routing) }.from(false).to(true)
+      end
+    end
+
+    context 'when the cascade_duo_settings_by_name feature flag is disabled' do
+      before do
+        stub_feature_flags(cascade_duo_settings_by_name: false)
+      end
+
+      it 'schedules cascade worker with the setting values' do
+        expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+          group.id,
+          {
+            enabled_foundational_flows: [
+              fix_pipeline.foundational_flow_reference, code_review.foundational_flow_reference
+            ]
+          },
+          user.id
+        )
+
+        update_group(group, user, params)
+      end
+    end
+
+    context 'when the submitted flows match the current selection in a different order' do
+      let(:params) do
+        {
+          enabled_foundational_flows: [
+            code_review.foundational_flow_reference, fix_pipeline.foundational_flow_reference
+          ]
+        }
+      end
+
+      before do
+        Ai::Catalog::FoundationalFlows::SyncService.new(
+          container: group, target_ids: [fix_pipeline.catalog_item.id, code_review.catalog_item.id]
+        ).execute!
+      end
+
+      it 'does not schedule the cascade worker' do
+        expect(Namespaces::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+
+        update_group(group, user, params)
+      end
+
+      it 'does not audit a flow change' do
+        expect(Ai::EnabledFoundationalFlowsAuditor).not_to receive(:new)
+
+        update_group(group, user, params)
+      end
+
+      context 'when the rate_limit_cascading_settings_updates feature flag is disabled' do
+        before do
+          stub_feature_flags(rate_limit_cascading_settings_updates: false)
+        end
+
+        it 'schedules the cascade worker with the flow selection' do
+          expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+            group.id,
+            [],
+            user.id,
+            { 'enabled_foundational_flows' => params[:enabled_foundational_flows] }
+          )
+
+          update_group(group, user, params)
+        end
+
+        context 'when the save gives the code review flow consent' do
+          let(:params) { super().merge(create_code_review_flow_consent: true) }
+
+          before do
+            allow(group).to receive(:has_active_add_on_purchase?).and_call_original
+            allow(group).to receive(:has_active_add_on_purchase?).with([:duo_enterprise]).and_return(true)
+          end
+
+          it 'gives the consent without scheduling the cascade worker' do
+            expect(Namespaces::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+
+            expect { update_group(group, user, params) }
+              .to change { group.consented_to?(:code_review_flow_dap_routing) }.from(false).to(true)
+          end
+        end
+      end
+
+      context 'when another cascading setting changes' do
+        let(:params) do
+          super().merge(duo_remote_flows_enabled: !group.namespace_settings.duo_remote_flows_enabled)
+        end
+
+        it 'schedules the cascade worker without the flow selection' do
+          expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+            group.id,
+            %w[duo_remote_flows_enabled],
+            user.id,
+            {}
+          )
+
+          update_group(group, user, params)
+        end
+      end
+    end
+
+    it 'records the flows available to the group as seen', :sidekiq_inline do
+      update_group(group, user, params)
+
+      expect(group.reload.ai_settings.seen_foundational_flow_references).to match_array(
+        ::Ai::Catalog::FoundationalFlow.available_for_group(group).map(&:foundational_flow_reference)
+      )
+    end
+
+    it 'does not record seen flows when the selection is not submitted', :sidekiq_inline do
+      update_group(group, user, { name: group.name })
+
+      expect(group.reload.ai_settings.seen_foundational_flow_references).to eq([])
+    end
+
+    it 'keeps the seen flows of an earlier save on a save that does not submit the selection', :sidekiq_inline do
+      update_group(group, user, params)
+      group.ai_settings.update!(seen_foundational_flow_references: [fix_pipeline.foundational_flow_reference])
+
+      update_group(group, user, { name: 'Renamed' })
+
+      expect(group.reload.ai_settings.seen_foundational_flow_references)
+        .to eq([fix_pipeline.foundational_flow_reference])
+    end
+
+    it 'does not record seen flows while the group readiness card is off', :sidekiq_inline do
+      stub_feature_flags(duo_group_agent_readiness_settings: false)
+
+      update_group(group, user, params)
+
+      expect(group.reload.ai_settings.seen_foundational_flow_references).to eq([])
     end
 
     context 'when flow selection is cleared', :sidekiq_inline do
@@ -404,13 +634,25 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
 
       before do
         group.namespace_settings.update!(enabled_foundational_flows: [fix_pipeline.foundational_flow_reference])
-        group.sync_enabled_foundational_flows!([fix_pipeline.catalog_item.id])
+        Ai::Catalog::FoundationalFlows::SyncService.new(
+          container: group, target_ids: [fix_pipeline.catalog_item.id]
+        ).execute!
       end
 
       it 'removes all enabled flows' do
         update_group(group, user, params)
 
         expect(group.selected_foundational_flow_references).to be_empty
+      end
+
+      context 'when the flow selection is sent as nil' do
+        let(:params) { { enabled_foundational_flows: nil } }
+
+        it 'removes all enabled flows' do
+          update_group(group, user, params)
+
+          expect(group.selected_foundational_flow_references).to be_empty
+        end
       end
     end
 
@@ -429,12 +671,12 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
           "Expected SeedFoundationalFlowsService to be called once, but was called #{seed_call_count} times"
       end
 
-      it 'calls sync_enabled_foundational_flows! on parent group exactly once' do
+      it 'syncs the flow selection of the parent group exactly once' do
         parent_sync_count = 0
 
-        allow_any_instance_of(Group).to receive(:sync_enabled_foundational_flows!).and_wrap_original do |method, *args|
-          parent_sync_count += 1 if method.receiver.id == group.id
-          method.call(*args)
+        allow(Ai::Catalog::FoundationalFlows::SyncService).to receive(:new).and_wrap_original do |method, **kwargs|
+          parent_sync_count += 1 if kwargs[:container] == group
+          method.call(**kwargs)
         end
 
         update_group(group, user, params)
@@ -443,12 +685,12 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
           "Expected parent group sync to be called once, but was called #{parent_sync_count} times"
       end
 
-      it 'calls sync_enabled_foundational_flows! on each descendant group exactly once' do
+      it 'syncs the flow selection of each descendant group exactly once' do
         subgroup_sync_count = 0
 
-        allow_any_instance_of(Group).to receive(:sync_enabled_foundational_flows!).and_wrap_original do |method, *args|
-          subgroup_sync_count += 1 if method.receiver.id == subgroup.id
-          method.call(*args)
+        allow(Ai::Catalog::FoundationalFlows::SyncService).to receive(:new).and_wrap_original do |method, **kwargs|
+          subgroup_sync_count += 1 if kwargs[:container] == subgroup
+          method.call(**kwargs)
         end
 
         update_group(group, user, params)
@@ -516,16 +758,133 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
 
           update_group(group, user, { foundational_agents_statuses: new_statuses })
         end
+
+        it 'records every agent as seen' do
+          update_group(group, user, { foundational_agents_statuses: new_statuses })
+
+          expect(group.reload.ai_settings.seen_foundational_agent_references)
+            .to match_array([foundational_chat_agent_1_ref, foundational_chat_agent_2_ref])
+        end
+
+        context 'when an agent appeared after the group last saved' do
+          before do
+            group.ai_settings.update!(seen_foundational_agent_references: [foundational_chat_agent_1_ref])
+          end
+
+          it 'hands the auditor the new agent as off, which it was until this save' do
+            expect(::Ai::FoundationalAgentStatusAuditor).to receive(:new).with(
+              hash_including(
+                previous_statuses: contain_exactly(
+                  hash_including(reference: foundational_chat_agent_1_ref, enabled: nil),
+                  hash_including(reference: foundational_chat_agent_2_ref, enabled: false)
+                )
+              )
+            ).and_call_original
+
+            update_group(group, user, { foundational_agents_statuses: new_statuses })
+          end
+        end
+
+        context 'when the request leaves agents out' do
+          def status_change_messages
+            AuditEventReader.where(event_name: 'foundational_agent_status_updated')
+              .map { |event| event.details[:custom_message] }
+          end
+
+          before do
+            stub_licensed_features(audit_events: true)
+          end
+
+          it 'audits no status change', :aggregate_failures do
+            expect(update_group(group, user, { foundational_agents_statuses: [] })).to be(true)
+
+            expect(status_change_messages).to be_empty
+          end
+
+          context 'when the request sends one agent' do
+            let(:params) do
+              { foundational_agents_statuses: [{ reference: foundational_chat_agent_1_ref, enabled: false }] }
+            end
+
+            it 'audits only that agent' do
+              update_group(group, user, params)
+
+              expect(status_change_messages).to contain_exactly(
+                "Changed foundational agent 'agent_1' status from true to false"
+              )
+            end
+          end
+
+          context 'when the same request changes the default' do
+            let(:params) do
+              {
+                foundational_agents_statuses: [],
+                ai_settings_attributes: { foundational_agents_default_enabled: false }
+              }
+            end
+
+            it 'audits each agent with the default before and after the save' do
+              update_group(group, user, params)
+
+              expect(status_change_messages).to contain_exactly(
+                "Changed foundational agent 'agent_1' status from true to false",
+                "Changed foundational agent 'agent_2' status from true to false"
+              )
+            end
+          end
+
+          context 'when the default is NULL before or after the save' do
+            using RSpec::Parameterized::TableSyntax
+
+            where(:stored_default, :sent_default, :change) do
+              nil  | true | 'from false to true'
+              true | nil  | 'from true to false'
+            end
+
+            with_them do
+              let(:params) do
+                {
+                  foundational_agents_statuses: [],
+                  ai_settings_attributes: { foundational_agents_default_enabled: sent_default }
+                }
+              end
+
+              before do
+                group.ai_settings.update!(foundational_agents_default_enabled: stored_default)
+              end
+
+              it 'audits the NULL default as off' do
+                update_group(group, user, params)
+
+                expect(status_change_messages).to contain_exactly(
+                  "Changed foundational agent 'agent_1' status #{change}",
+                  "Changed foundational agent 'agent_2' status #{change}"
+                )
+              end
+            end
+          end
+        end
+
+        context 'on a subgroup, which only shows the agents of its top-level group' do
+          let_it_be(:subgroup) { create(:group, parent: group) }
+
+          it 'drops the statuses and audits no status change' do
+            expect { update_group(subgroup, user, { foundational_agents_statuses: new_statuses }) }
+              .not_to change { AuditEventReader.where(event_name: 'foundational_agent_status_updated').count }
+
+            expect(subgroup.reload.foundational_agents_statuses).to all(include(enabled: nil))
+          end
+        end
       end
     end
 
-    context 'strip_feature_flag_gated_foundational_flows!', :sidekiq_inline do
+    context 'strip_blocked_foundational_flows!', :sidekiq_inline do
       let(:fix_pipeline_gated) { false }
       let(:code_review_gated) { false }
 
       before do
-        allow(fix_pipeline).to receive(:blocked_by_feature_flag?).and_return(fix_pipeline_gated)
-        allow(code_review).to receive(:blocked_by_feature_flag?).and_return(code_review_gated)
+        allow(fix_pipeline).to receive(:blocked_by_settings_for?).and_return(fix_pipeline_gated)
+        allow(code_review).to receive(:blocked_by_settings_for?).and_return(code_review_gated)
       end
 
       context 'when all flows pass their feature flag check' do
@@ -558,6 +917,187 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
           expect(group.selected_foundational_flow_references).to be_empty
         end
       end
+
+      context 'when a ref is no longer registered' do
+        let(:params) do
+          {
+            enabled_foundational_flows: [
+              'convert_to_gl_ci/v1', fix_pipeline.foundational_flow_reference
+            ]
+          }
+        end
+
+        it 'saves and keeps only the registered refs' do
+          expect(update_group(group, user, params)).to be_truthy
+
+          expect(group.selected_foundational_flow_references).to match_array([fix_pipeline.foundational_flow_reference])
+        end
+      end
+
+      context 'when a selected flow is blocked only by its feature flag' do
+        let(:fix_pipeline_gated) { true }
+        let(:blocked_only_by_flag) { true }
+        let(:params) { { enabled_foundational_flows: [code_review.foundational_flow_reference] } }
+
+        before do
+          allow(fix_pipeline).to receive(:blocked_by_feature_flag_for?).with(group).and_return(true)
+          allow(fix_pipeline).to receive(:blocked_by_settings_for?)
+            .with(group, check_feature_flag: false)
+            .and_return(!blocked_only_by_flag)
+
+          Ai::Catalog::FoundationalFlows::SyncService.new(
+            container: group, target_ids: [fix_pipeline.catalog_item.id, code_review.catalog_item.id]
+          ).execute!
+        end
+
+        it 'keeps the flow selected and audits no change' do
+          expect(::Ai::EnabledFoundationalFlowsAuditor).not_to receive(:new)
+
+          update_group(group, user, params)
+
+          expect(group.selected_foundational_flow_references).to match_array([
+            fix_pipeline.foundational_flow_reference, code_review.foundational_flow_reference
+          ])
+        end
+
+        context 'when the flow is also submitted' do
+          let(:params) do
+            {
+              enabled_foundational_flows: [
+                fix_pipeline.foundational_flow_reference, code_review.foundational_flow_reference
+              ]
+            }
+          end
+
+          it 'keeps the flow selected' do
+            update_group(group, user, params)
+
+            expect(group.selected_foundational_flow_references).to match_array([
+              fix_pipeline.foundational_flow_reference, code_review.foundational_flow_reference
+            ])
+          end
+        end
+
+        context 'when a visible flow is deselected' do
+          let(:params) { { enabled_foundational_flows: [] } }
+
+          it 'removes only the visible flow' do
+            update_group(group, user, params)
+
+            expect(group.selected_foundational_flow_references).to match_array([
+              fix_pipeline.foundational_flow_reference
+            ])
+          end
+        end
+
+        context 'when the flow is also blocked by another setting' do
+          let(:blocked_only_by_flag) { false }
+
+          it 'removes the flow' do
+            update_group(group, user, params)
+
+            expect(group.selected_foundational_flow_references).to match_array([
+              code_review.foundational_flow_reference
+            ])
+          end
+        end
+
+        context 'when the flow is not offered to the group' do
+          before do
+            allow(fix_pipeline).to receive(:offered_to?).with(group).and_return(false)
+          end
+
+          it 'removes the flow' do
+            update_group(group, user, params)
+
+            expect(group.selected_foundational_flow_references).to match_array([
+              code_review.foundational_flow_reference
+            ])
+          end
+        end
+
+        context 'when updating a subgroup' do
+          it 'keeps no flows of its own, so it falls back to its top-level group' do
+            own_subgroup = create(:group, parent: group)
+            Ai::Catalog::FoundationalFlows::SyncService.new(
+              container: own_subgroup, target_ids: [fix_pipeline.catalog_item.id]
+            ).execute!
+
+            update_group(own_subgroup, user, { enabled_foundational_flows: [] })
+
+            expect(own_subgroup.selected_foundational_flow_references).to be_empty
+          end
+        end
+      end
+
+      context 'when a selected flow no longer has a definition' do
+        it 'removes the flow' do
+          removed_flow_item = create(:ai_catalog_flow, :public, :with_released_version,
+            foundational_flow_reference: 'removed_flow/v1')
+          Ai::Catalog::FoundationalFlows::SyncService.new(
+            container: group, target_ids: [removed_flow_item.id]
+          ).execute!
+
+          update_group(group, user, params)
+
+          expect(group.selected_foundational_flow_references).to match_array([
+            fix_pipeline.foundational_flow_reference, code_review.foundational_flow_reference
+          ])
+        end
+      end
+
+      context 'when a flow blocked only by its feature flag was not selected' do
+        let(:fix_pipeline_gated) { true }
+
+        before do
+          allow(fix_pipeline).to receive(:blocked_by_feature_flag_for?).with(group).and_return(true)
+          allow(fix_pipeline).to receive(:blocked_by_settings_for?)
+            .with(group, check_feature_flag: false)
+            .and_return(false)
+        end
+
+        it 'does not select it' do
+          update_group(group, user, params)
+
+          expect(group.selected_foundational_flow_references).to match_array([code_review.foundational_flow_reference])
+        end
+      end
+    end
+
+    context 'when stripping flows on GitLab Dedicated', :sidekiq_inline do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+        stub_application_setting(gitlab_dedicated_instance: true, instance_level_ai_beta_features_enabled: true)
+        allow(::Ai::Catalog::FoundationalFlows::EnabledFlowsClient).to receive(:enabled?).and_return(false)
+      end
+
+      it 'keeps a flow its settings allow when the per-instance lookup fails' do
+        allow(code_review).to receive(:available_on).and_return(%i[gitlab_com dedicated_enabled_instances])
+
+        update_group(group, user, params)
+
+        expect(group.selected_foundational_flow_references).to match_array([
+          fix_pipeline.foundational_flow_reference, code_review.foundational_flow_reference
+        ])
+      end
+
+      it 'strips a flow that is not available on this deployment' do
+        allow(code_review).to receive(:available_on).and_return(%i[gitlab_com])
+
+        update_group(group, user, params)
+
+        expect(group.selected_foundational_flow_references).to match_array([fix_pipeline.foundational_flow_reference])
+      end
+
+      it 'strips a flow whose feature flag is off' do
+        allow(code_review).to receive(:feature_flag).and_return('strip_test_flow_flag')
+        allow(Feature).to receive(:enabled?).and_call_original
+        allow(Feature).to receive(:enabled?).with(:strip_test_flow_flag, anything).and_return(false)
+
+        update_group(group, user, params)
+
+        expect(group.selected_foundational_flow_references).to match_array([fix_pipeline.foundational_flow_reference])
+      end
     end
 
     context 'capture_previous_foundational_flow_refs' do
@@ -587,7 +1127,9 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       context 'when enabled_foundational_flows param is present and group already has flows', :sidekiq_inline do
         before do
           group.namespace_settings.update!(enabled_foundational_flows: [fix_pipeline.foundational_flow_reference])
-          group.sync_enabled_foundational_flows!([fix_pipeline.catalog_item.id])
+          Ai::Catalog::FoundationalFlows::SyncService.new(
+            container: group, target_ids: [fix_pipeline.catalog_item.id]
+          ).execute!
         end
 
         it 'calls EnabledFoundationalFlowsAuditor with previous refs captured before the update' do
@@ -678,7 +1220,7 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       it 'fails' do
         success = update_group(group, user, attrs)
 
-        expect(success).to eq(false)
+        expect(success).to be(false)
         expect(group).to be_invalid
       end
     end
@@ -693,70 +1235,7 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       it 'removes pointer project' do
         update_group(group, user, attrs)
 
-        expect(group.reload.analytics_dashboards_pointer).to eq(nil)
-      end
-    end
-  end
-
-  context 'updating `max_personal_access_token_lifetime` param' do
-    subject { update_group(group, user, attrs) }
-
-    let_it_be_with_reload(:group) do
-      create(:group_with_managed_accounts, :public, max_personal_access_token_lifetime: 1)
-    end
-
-    let(:limit) { 10 }
-    let(:attrs) { { max_personal_access_token_lifetime: limit } }
-
-    shared_examples_for 'it does not call the update lifetime service' do
-      it "doesn't call the update lifetime service" do
-        expect(::PersonalAccessTokens::Groups::UpdateLifetimeService).not_to receive(:new)
-
-        subject
-      end
-    end
-
-    it 'updates the attribute' do
-      expect { subject }.to change { group.reload.max_personal_access_token_lifetime }.from(1).to(10)
-    end
-
-    context 'when the group does not enforce managed accounts' do
-      it_behaves_like 'it does not call the update lifetime service'
-    end
-
-    context 'when the group enforces managed accounts' do
-      before do
-        allow(group).to receive(:enforced_group_managed_accounts?).and_return(true)
-      end
-
-      context 'without `personal_access_token_expiration_policy` licensed' do
-        before do
-          stub_licensed_features(personal_access_token_expiration_policy: false)
-        end
-
-        it_behaves_like 'it does not call the update lifetime service'
-      end
-
-      context 'with personal_access_token_expiration_policy licensed' do
-        before do
-          stub_licensed_features(personal_access_token_expiration_policy: true)
-        end
-
-        context 'when `max_personal_access_token_lifetime` is updated to null value' do
-          let(:limit) { nil }
-
-          it_behaves_like 'it does not call the update lifetime service'
-        end
-
-        context 'when `max_personal_access_token_lifetime` is updated to a non-null value' do
-          it 'executes the update lifetime service' do
-            expect_next_instance_of(::PersonalAccessTokens::Groups::UpdateLifetimeService, group) do |service|
-              expect(service).to receive(:execute)
-            end
-
-            subject
-          end
-        end
+        expect(group.reload.analytics_dashboards_pointer).to be_nil
       end
     end
   end
@@ -817,6 +1296,447 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
     end
   end
 
+  context 'when rate limiting updates that cascade settings' do
+    include_context 'with AI features licensed'
+
+    let_it_be(:user) { create(:user) }
+    let_it_be_with_refind(:group) { create(:group, :public) }
+
+    let(:throttled_message) { 'Too many changes to inherited settings. Try again later.' }
+
+    before_all do
+      group.add_owner(user)
+      group.namespace_settings.update!(duo_remote_flows_enabled: true)
+    end
+
+    def remote_flows_enabled
+      group.namespace_settings.reload.duo_remote_flows_enabled
+    end
+
+    def toggle_remote_flows
+      update_group(group, user, { duo_remote_flows_enabled: !remote_flows_enabled })
+    end
+
+    it 'rejects the update once the group goes over the limit', :aggregate_failures do
+      10.times { expect(toggle_remote_flows).to be(true) }
+
+      expect(Namespaces::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+      expect { expect(toggle_remote_flows).to be(false) }.not_to change { remote_flows_enabled }
+      expect(group.errors[:base]).to contain_exactly(throttled_message)
+    end
+
+    it 'rejects the update when the user is over the limit', :aggregate_failures do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:user_cascading_settings_update, scope: { user: user }).and_return(true)
+
+      expect { expect(toggle_remote_flows).to be(false) }.not_to change { remote_flows_enabled }
+      expect(group.errors[:base]).to contain_exactly(throttled_message)
+    end
+
+    it 'does not count updates that do not cascade', :aggregate_failures do
+      expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+        .with(:group_cascading_settings_update, any_args)
+
+      expect(update_group(group, user, { name: 'renamed group' })).to be(true)
+      expect(update_group(group, user, { duo_remote_flows_enabled: remote_flows_enabled })).to be(true)
+    end
+
+    it 'does not check the limit for a save without a current user', :aggregate_failures do
+      group.namespace_settings.update!(duo_auto_mode_enabled: false)
+
+      expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+        .with(:group_cascading_settings_update, any_args)
+
+      expect(update_group(group, nil, { duo_auto_mode_enabled: true })).to be(true)
+      expect(group.namespace_settings.reload.duo_auto_mode_enabled).to be(true)
+    end
+
+    context 'when duo_availability changes' do
+      before do
+        group.namespace_settings.update!(duo_features_enabled: true, lock_duo_features_enabled: false)
+      end
+
+      it 'counts the change' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:group_cascading_settings_update, scope: { group: group }).and_call_original
+
+        expect(update_group(group, user, { duo_availability: 'default_off' })).to be(true)
+      end
+
+      it 'does not count the current value' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+          .with(:group_cascading_settings_update, any_args)
+
+        expect(update_group(group, user, { duo_availability: 'default_on' })).to be(true)
+      end
+
+      it 'rejects the change once the group goes over the limit', :aggregate_failures do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:group_cascading_settings_update, scope: { group: group }).and_return(true)
+
+        expect(update_group(group, user, { duo_availability: 'default_off' })).to be(false),
+          'duo_availability is applied after the rate limit check, so dirty tracking on ' \
+            'duo_features_enabled cannot see it and duo_availability_changing? has to compare it'
+        expect(group.errors[:base]).to contain_exactly(throttled_message)
+        expect(NamespaceSetting.where(namespace_id: group.id).pick(:duo_features_enabled)).to be(true)
+      end
+    end
+
+    context 'when only a lock changes' do
+      it 'counts turning the lock on' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:group_cascading_settings_update, scope: { group: group }).and_call_original
+
+        expect(update_group(group, user, { lock_duo_remote_flows_enabled: true })).to be(true)
+      end
+
+      it 'does not count turning the lock off' do
+        group.namespace_settings.update!(lock_duo_remote_flows_enabled: true)
+
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+          .with(:group_cascading_settings_update, any_args)
+
+        expect(update_group(group, user, { lock_duo_remote_flows_enabled: false })).to be(true)
+      end
+
+      it 'rejects turning the lock on once the group goes over the limit', :aggregate_failures do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:group_cascading_settings_update, scope: { group: group }).and_return(true)
+
+        expect(update_group(group, user, { lock_duo_remote_flows_enabled: true })).to be(false)
+        expect(group.errors[:base]).to contain_exactly(throttled_message)
+        expect(group.namespace_settings.reload.lock_duo_remote_flows_enabled).to be(false)
+      end
+    end
+
+    context 'when only a lock changes on a setting without a cascade job' do
+      %i[
+        lock_math_rendering_limits_enabled
+        lock_resource_access_token_notify_inherited
+        lock_require_sha_for_merge
+        lock_tool_approval_for_session_enabled
+        lock_auto_duo_code_review_on_push_enabled
+      ].each do |lock|
+        context "with #{lock}" do
+          it 'counts turning the lock on' do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:group_cascading_settings_update, scope: { group: group }).and_call_original
+
+            expect(update_group(group, user, { lock => true })).to be(true)
+          end
+
+          it 'does not count turning the lock off' do
+            group.namespace_settings.update!(lock => true)
+
+            expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+              .with(:group_cascading_settings_update, any_args)
+
+            expect(update_group(group, user, { lock => false })).to be(true)
+          end
+
+          it 'rejects turning the lock on once the group goes over the limit', :aggregate_failures do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:group_cascading_settings_update, scope: { group: group }).and_return(true)
+
+            expect(update_group(group, user, { lock => true })).to be(false)
+            expect(group.errors[:base]).to contain_exactly(throttled_message)
+            expect(group.namespace_settings.reload.public_send(lock)).to be(false)
+          end
+        end
+      end
+    end
+
+    context 'when tool approval for sessions is set to never on' do
+      it 'counts the change' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:group_cascading_settings_update, scope: { group: group }).and_call_original
+
+        expect(update_group(group, user, { tool_approval_for_session_availability: 'never_on' })).to be(true)
+      end
+
+      it 'does not count the current value' do
+        group.namespace_settings.update!(lock_tool_approval_for_session_enabled: true)
+
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+          .with(:group_cascading_settings_update, any_args)
+
+        expect(update_group(group, user, { tool_approval_for_session_availability: 'never_on' })).to be(true)
+      end
+
+      it 'rejects the change once the group goes over the limit', :aggregate_failures do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:group_cascading_settings_update, scope: { group: group }).and_return(true)
+
+        expect(update_group(group, user, { tool_approval_for_session_availability: 'never_on' })).to be(false),
+          'tool_approval_for_session_availability sets the lock, so it has to be assigned with the ' \
+            'namespace settings, before the rate limit check reads the lock change'
+        expect(group.errors[:base]).to contain_exactly(throttled_message)
+        expect(group.namespace_settings.reload.lock_tool_approval_for_session_enabled).to be(false)
+      end
+    end
+
+    context 'when the foundational flow selection is submitted' do
+      let_it_be(:fix_pipeline) { create(:ai_catalog_foundational_flow, :fix_pipeline, :with_item) }
+      let_it_be(:code_review) { create(:ai_catalog_foundational_flow, :code_review, :with_item) }
+
+      before do
+        Ai::Catalog::FoundationalFlows::SyncService.new(
+          container: group, target_ids: [fix_pipeline.catalog_item.id]
+        ).execute!
+      end
+
+      it 'counts a changed selection' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:group_cascading_settings_update, scope: { group: group }).and_call_original
+
+        update_group(group, user, {
+          enabled_foundational_flows: [
+            fix_pipeline.foundational_flow_reference, code_review.foundational_flow_reference
+          ]
+        })
+      end
+
+      it 'does not count the same selection in a different order' do
+        Ai::Catalog::FoundationalFlows::SyncService.new(
+          container: group, target_ids: [fix_pipeline.catalog_item.id, code_review.catalog_item.id]
+        ).execute!
+
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+          .with(:group_cascading_settings_update, any_args)
+
+        update_group(group, user, {
+          enabled_foundational_flows: [
+            code_review.foundational_flow_reference, fix_pipeline.foundational_flow_reference
+          ]
+        })
+      end
+    end
+
+    context 'when the rate_limit_cascading_settings_updates feature flag is disabled' do
+      before do
+        stub_feature_flags(rate_limit_cascading_settings_updates: false)
+      end
+
+      it 'does not check the rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+          .with(:group_cascading_settings_update, any_args)
+
+        expect(toggle_remote_flows).to be(true)
+      end
+    end
+  end
+
+  context 'when a foundational flow setting lock changes' do
+    using RSpec::Parameterized::TableSyntax
+
+    include_context 'with AI features licensed'
+
+    let_it_be(:user) { create(:user) }
+    let_it_be(:root) { create(:group, owners: user) }
+    let_it_be_with_refind(:group) { create(:group, parent: root) }
+
+    where(:lock, :availability) do
+      :lock_duo_foundational_flows_enabled | :duo_foundational_flows_availability
+      :lock_duo_remote_flows_enabled       | :duo_remote_flows_availability
+    end
+
+    with_them do
+      let(:setting) { lock.to_s.delete_prefix('lock_').to_sym }
+
+      before do
+        group.namespace_settings.update!(setting => false, lock => false)
+        group.reset
+      end
+
+      it 'queues the foundational flows sync when only the lock turns on' do
+        expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker)
+          .to receive(:perform_async_from_start).with(group.id, user.id)
+
+        expect(update_group(group, user, { availability => false })).to be(true)
+        expect(group.namespace_settings.reload.public_send(lock)).to be(true)
+      end
+
+      it 'queues the foundational flows sync when the lock turns off' do
+        group.namespace_settings.update!(lock => true)
+        group.reset
+
+        expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker)
+          .to receive(:perform_async_from_start).with(group.id, user.id)
+
+        expect(update_group(group, user, { lock => false })).to be(true)
+      end
+
+      it 'leaves the sync to the cascade when the value changes with the lock', :aggregate_failures do
+        group.namespace_settings.update!(setting => true)
+        group.reset
+
+        expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async)
+          .with(group.id, array_including(setting.to_s), user.id, {})
+        expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).not_to receive(:perform_async)
+
+        expect(update_group(group, user, { availability => false })).to be(true)
+        expect(group.namespace_settings.reload.public_send(lock)).to be(true)
+      end
+
+      it 'queues the sync without a user when there is no current user' do
+        expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker)
+          .to receive(:perform_async_from_start).with(group.id, nil)
+
+        expect(update_group(group, nil, { availability => false })).to be(true)
+      end
+    end
+
+    it 'does not queue the sync when neither lock changes', :aggregate_failures do
+      new_value = !group.namespace_settings.duo_auto_mode_enabled
+
+      expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).not_to receive(:perform_async)
+
+      expect(update_group(group, user, { duo_auto_mode_enabled: new_value })).to be(true)
+      expect(group.namespace_settings.reload.duo_auto_mode_enabled).to eq(new_value)
+    end
+  end
+
+  context 'when counting the foundational flows syncs a save and its cascade queue' do
+    using RSpec::Parameterized::TableSyntax
+
+    include_context 'with AI features licensed'
+
+    let_it_be(:user) { create(:user) }
+    let_it_be(:root) { create(:group, owners: user) }
+    let_it_be_with_refind(:group) { create(:group, parent: root) }
+
+    before do
+      group.namespace_settings.update!(
+        duo_features_enabled: true, lock_duo_features_enabled: false,
+        duo_remote_flows_enabled: true, lock_duo_remote_flows_enabled: false,
+        duo_foundational_flows_enabled: true, lock_duo_foundational_flows_enabled: false,
+        duo_auto_mode_enabled: false
+      )
+      group.reset
+
+      allow(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).to receive(:perform_async)
+    end
+
+    it 'queues one sync when the flow selection changes' do
+      flow = create(:ai_catalog_foundational_flow, :fix_pipeline, :with_item)
+
+      expect(update_group(group, user, { enabled_foundational_flows: [flow.foundational_flow_reference] })).to be(true)
+      Namespaces::CascadeDuoSettingsWorker.drain
+
+      expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).to have_received(:perform_async).once
+    end
+
+    it 'queues one sync when the flow selection changes with a lock' do
+      flow = create(:ai_catalog_foundational_flow, :fix_pipeline, :with_item)
+      params = {
+        enabled_foundational_flows: [flow.foundational_flow_reference],
+        lock_duo_remote_flows_enabled: true
+      }
+
+      expect(update_group(group, user, params)).to be(true)
+      Namespaces::CascadeDuoSettingsWorker.drain
+
+      expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).to have_received(:perform_async).once
+    end
+
+    it 'queues one sync when a lock changes with a setting the cascade does not sync' do
+      params = { duo_auto_mode_enabled: true, lock_duo_remote_flows_enabled: true }
+
+      expect(update_group(group, user, params)).to be(true)
+      Namespaces::CascadeDuoSettingsWorker.drain
+
+      expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).to have_received(:perform_async).once
+    end
+
+    where(:params, :setting, :value, :syncs) do
+      { duo_features_enabled: false }                | :duo_features_enabled                | false | 1
+      { lock_duo_features_enabled: true }            | :lock_duo_features_enabled           | true  | 1
+      { duo_availability: 'never_on' }               | :lock_duo_features_enabled           | true  | 1
+      { duo_remote_flows_enabled: false }            | :duo_remote_flows_enabled            | false | 1
+      { lock_duo_remote_flows_enabled: true }        | :lock_duo_remote_flows_enabled       | true  | 1
+      { duo_remote_flows_availability: false }       | :lock_duo_remote_flows_enabled       | true  | 1
+      { duo_foundational_flows_enabled: false }      | :duo_foundational_flows_enabled      | false | 1
+      { lock_duo_foundational_flows_enabled: true }  | :lock_duo_foundational_flows_enabled | true  | 1
+      { duo_foundational_flows_availability: false } | :lock_duo_foundational_flows_enabled | true  | 1
+      { duo_auto_mode_enabled: true }                | :duo_auto_mode_enabled               | true  | 0
+    end
+
+    with_them do
+      it 'queues one sync only when the change decides which projects may have flows', :aggregate_failures do
+        expect(update_group(group, user, params)).to be(true)
+        Namespaces::CascadeDuoSettingsWorker.drain
+
+        expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker)
+          .to have_received(:perform_async).exactly(syncs).times
+        expect(group.namespace_settings.reload.public_send(setting)).to eq(value)
+      end
+    end
+  end
+
+  context 'when a cascading setting changes without a current user' do
+    include_context 'with AI features licensed'
+
+    let_it_be_with_refind(:group) { create(:group, :public) }
+
+    before do
+      group.namespace_settings.update!(duo_auto_mode_enabled: false)
+    end
+
+    it 'audits the setting change with a system author' do
+      expect { update_group(group, nil, { duo_auto_mode_enabled: true }) }
+        .to change { AuditEventReader.count }.by(1)
+
+      expect(AuditEventReader.last.details).to include(
+        author_name: '(System)',
+        author_class: 'Gitlab::Audit::UnauthenticatedAuthor'
+      )
+    end
+
+    it 'schedules the cascade worker without a user id' do
+      expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async)
+        .with(group.id, %w[duo_auto_mode_enabled], nil, {})
+
+      update_group(group, nil, { duo_auto_mode_enabled: true })
+    end
+
+    context 'when the cascade_duo_settings_by_name feature flag is disabled' do
+      before do
+        stub_feature_flags(cascade_duo_settings_by_name: false)
+      end
+
+      it 'schedules the cascade worker with the setting values and without a user id' do
+        expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async)
+          .with(group.id, { duo_auto_mode_enabled: true }, nil)
+
+        update_group(group, nil, { duo_auto_mode_enabled: true })
+      end
+    end
+  end
+
+  context 'when duo_auto_mode_availability matches the inherited availability' do
+    include_context 'with AI features licensed'
+
+    let_it_be_with_refind(:group) { create(:group, :public) }
+
+    it 'does not store the value or schedule the cascade worker', :aggregate_failures do
+      expect(Namespaces::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+
+      update_group(group, nil, { duo_auto_mode_availability: 'default_on' })
+
+      expect(group.namespace_settings.reload.read_attribute(:duo_auto_mode_enabled)).to be_nil
+    end
+  end
+
   shared_examples 'when updating duo settings' do |setting_key, setting_val|
     let_it_be_with_reload(:user) { create(:user) }
     let_it_be_with_reload(:group) { create(:group, :public) }
@@ -863,22 +1783,295 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
   end
 
   context 'when updating duo_features_enabled' do
+    include_context 'with AI features licensed'
+
     it_behaves_like 'when updating duo settings', :duo_features_enabled, false
   end
 
   context 'when updating duo_remote_flows_enabled' do
+    include_context 'with AI features licensed'
+
     it_behaves_like 'when updating duo settings', :duo_remote_flows_enabled, false
   end
 
   context 'when updating ai_audit_events_storage_enabled' do
+    include_context 'with AI features licensed'
+
     it_behaves_like 'when updating duo settings', :ai_audit_events_storage_enabled, true
   end
 
+  context 'when updating ai_governance_enabled' do
+    include_context 'with AI features licensed'
+
+    it_behaves_like 'when updating duo settings', :ai_governance_enabled, true
+  end
+
+  %i[
+    ai_governance_dap_dashboard_enabled
+    ai_governance_external_agents_dashboard_enabled
+    ai_governance_mcp_auditing_enabled
+  ].each do |setting_name|
+    context "when updating #{setting_name}" do
+      include_context 'with AI features licensed'
+
+      it_behaves_like 'when updating duo settings', setting_name, true
+    end
+  end
+
+  context 'when updating only ai_audit_events_storage_enabled' do
+    include_context 'with AI features licensed'
+
+    let_it_be(:user) { create(:user) }
+    let(:group) { create(:group, :public) }
+    let(:synced_settings) do
+      %w[
+        ai_governance_dap_dashboard_enabled
+        ai_governance_external_agents_dashboard_enabled
+        ai_governance_mcp_auditing_enabled
+      ]
+    end
+
+    before do
+      group.add_owner(user)
+    end
+
+    it 'enqueues the cascade with the synced settings when storage turns on' do
+      expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+        group.id,
+        match_array(%w[ai_audit_events_storage_enabled ai_governance_enabled] + synced_settings),
+        user.id,
+        {}
+      )
+
+      update_group(group, user, { ai_audit_events_storage_enabled: true })
+    end
+
+    it 'enqueues the cascade without AI Governance when storage turns off' do
+      group.namespace_settings.update!(ai_audit_events_storage_enabled: true)
+
+      expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+        group.id,
+        match_array(%w[ai_audit_events_storage_enabled] + synced_settings),
+        user.id,
+        {}
+      )
+
+      update_group(group.reload, user, { ai_audit_events_storage_enabled: false })
+    end
+
+    it 'includes the synced settings even when the group already had those values' do
+      group.namespace_settings.update!(
+        ai_governance_enabled: true, **synced_settings.index_with { true }.symbolize_keys)
+
+      expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+        group.id,
+        match_array(%w[ai_audit_events_storage_enabled ai_governance_enabled] + synced_settings),
+        user.id,
+        {}
+      )
+
+      update_group(group.reload, user, { ai_audit_events_storage_enabled: true })
+    end
+
+    it 'does not add a setting that an ancestor locks' do
+      parent = create(:group)
+      parent.namespace_settings.update!(
+        ai_governance_mcp_auditing_enabled: false, lock_ai_governance_mcp_auditing_enabled: true)
+      child = create(:group, :public, parent: parent)
+      child.add_owner(user)
+
+      expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+        child.id,
+        match_array(%w[ai_audit_events_storage_enabled ai_governance_enabled] +
+          (synced_settings - %w[ai_governance_mcp_auditing_enabled])),
+        user.id,
+        {}
+      )
+
+      update_group(child, user, { ai_audit_events_storage_enabled: true })
+    end
+
+    it 'does not add a locked setting that the group has its own value for' do
+      parent = create(:group)
+      child = create(:group, :public, parent: parent)
+      child.add_owner(user)
+      child.namespace_settings.update_column(:ai_governance_mcp_auditing_enabled, false)
+      parent.namespace_settings.update!(
+        ai_governance_mcp_auditing_enabled: false, lock_ai_governance_mcp_auditing_enabled: true)
+
+      expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+        child.id,
+        match_array(%w[ai_audit_events_storage_enabled ai_governance_enabled] +
+          (synced_settings - %w[ai_governance_mcp_auditing_enabled])),
+        user.id,
+        {}
+      )
+
+      update_group(child.reload, user, { ai_audit_events_storage_enabled: true })
+    end
+
+    context 'when the cascade_duo_settings_by_name feature flag is disabled' do
+      before do
+        stub_feature_flags(cascade_duo_settings_by_name: false)
+      end
+
+      it 'enqueues the cascade with the synced setting values' do
+        expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+          group.id,
+          {
+            ai_audit_events_storage_enabled: true,
+            ai_governance_enabled: true,
+            ai_governance_dap_dashboard_enabled: true,
+            ai_governance_external_agents_dashboard_enabled: true,
+            ai_governance_mcp_auditing_enabled: true
+          },
+          user.id
+        )
+
+        update_group(group, user, { ai_audit_events_storage_enabled: true })
+      end
+    end
+  end
+
+  context 'when updating ai_agent_governance_enforcement' do
+    include_context 'with AI features licensed'
+
+    # A fresh group per example keeps the accumulated group.errors (added when a
+    # change is rejected) from leaking between examples.
+    let_it_be(:user) { create(:user) }
+    let(:group) { create(:group, :public) }
+
+    before do
+      group.add_owner(user)
+    end
+
+    it 'enqueues CascadeDuoSettingsWorker with the setting name' do
+      expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+        group.id,
+        %w[ai_agent_governance_enforcement],
+        user.id,
+        {}
+      )
+
+      update_group(group, user, { ai_agent_governance_enforcement: 2 })
+    end
+
+    context 'when the cascade_duo_settings_by_name feature flag is disabled' do
+      before do
+        stub_feature_flags(cascade_duo_settings_by_name: false)
+      end
+
+      it 'enqueues CascadeDuoSettingsWorker with the new value' do
+        expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
+          group.id,
+          hash_including(ai_agent_governance_enforcement: 2),
+          user.id
+        )
+
+        update_group(group, user, { ai_agent_governance_enforcement: 2 })
+      end
+    end
+
+    context 'when a group with a stored value is set to nil', :sidekiq_inline do
+      let(:subgroup) { create(:group, parent: group) }
+      let(:project) { create(:project, group: subgroup) }
+
+      before do
+        group.namespace_settings.update!(ai_agent_governance_enforcement: 2)
+        subgroup.namespace_settings.update_column(:ai_agent_governance_enforcement, 1)
+      end
+
+      it 'rejects it and keeps the descendant namespace values', :aggregate_failures do
+        expect(update_group(group, user, { ai_agent_governance_enforcement: nil })).to be(false)
+
+        expect(group.errors.full_messages)
+          .to include("Namespace settings ai agent governance enforcement can't be blank")
+        expect(group.namespace_settings.reload.read_attribute(:ai_agent_governance_enforcement)).to eq(2)
+        expect(subgroup.namespace_settings.reload.read_attribute(:ai_agent_governance_enforcement)).to eq(1)
+      end
+
+      it 'does not write nil to project settings' do
+        project.project_setting.update!(ai_agent_governance_enforcement: 1)
+
+        expect { update_group(group, user, { ai_agent_governance_enforcement: nil }) }.not_to raise_error
+        expect(project.project_setting.reload.read_attribute(:ai_agent_governance_enforcement)).to eq(1)
+      end
+
+      it 'keeps a locked descendant value and lock', :aggregate_failures do
+        subgroup.namespace_settings.update_columns(
+          ai_agent_governance_enforcement: 2, lock_ai_agent_governance_enforcement: true
+        )
+
+        expect(update_group(group, user, { ai_agent_governance_enforcement: nil })).to be(false)
+
+        subgroup_settings = subgroup.namespace_settings.reload
+        expect(subgroup_settings.read_attribute(:ai_agent_governance_enforcement)).to eq(2)
+        expect(subgroup_settings.lock_ai_agent_governance_enforcement).to be(true)
+      end
+
+      it 'rejects a blank string and keeps the descendant namespace values', :aggregate_failures do
+        expect(update_group(group, user, { ai_agent_governance_enforcement: '' })).to be(false)
+
+        expect(group.namespace_settings.reload.read_attribute(:ai_agent_governance_enforcement)).to eq(2)
+        expect(subgroup.namespace_settings.reload.read_attribute(:ai_agent_governance_enforcement)).to eq(1)
+      end
+    end
+  end
+
   context 'when updating duo_foundational_flows_enabled' do
+    include_context 'with AI features licensed'
+
     it_behaves_like 'when updating duo settings', :duo_foundational_flows_enabled, false
   end
 
+  context 'when updating duo_scheduled_triggers_enabled' do
+    include_context 'with AI features licensed'
+
+    it_behaves_like 'when updating duo settings', :duo_scheduled_triggers_enabled, false
+  end
+
+  context 'when updating duo_code_suggestions_enabled' do
+    include_context 'with AI features licensed'
+
+    it_behaves_like 'when updating duo settings', :duo_code_suggestions_enabled, false
+  end
+
+  context 'when turning off duo_scheduled_triggers_enabled for a group', :sidekiq_inline do
+    include_context 'with AI features licensed'
+
+    let_it_be_with_reload(:user) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, :public) }
+    let_it_be(:project) { create(:project, group: group) }
+
+    let(:params) { { duo_scheduled_triggers_enabled: false } }
+
+    before_all do
+      group.add_owner(user)
+      # The factory leaves project_settings unpersisted, and the cascade is an
+      # update_all: without a row there is nothing for it to write to.
+      project.project_setting.save!
+    end
+
+    # Reads the raw column: the project column is NOT NULL DEFAULT true and
+    # the cascade writes it with update_all, so it starts at the default.
+    it 'cascades the value onto descendant project settings' do
+      expect { update_group(group, user, params) }
+        .to change { ProjectSetting.where(project_id: project.id).pick(:duo_scheduled_triggers_enabled) }
+        .from(true).to(false)
+    end
+
+    it 'records an audit event' do
+      update_group(group, user, params)
+
+      event_names = AuditEvents::GroupAuditEvent.where(group_id: group.id).map { |e| e.details[:event_name] }
+
+      expect(event_names).to include('duo_scheduled_automations_enabled_updated')
+    end
+  end
+
   context 'when updating lock_duo_features_enabled' do
+    include_context 'with AI features licensed'
+
     let_it_be_with_reload(:user) { create(:user) }
     let_it_be_with_reload(:group) { create(:group, :public) }
 
@@ -908,6 +2101,8 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
   end
 
   context 'when duo_availability is set to always_on' do
+    include_context 'with AI features licensed'
+
     let_it_be_with_reload(:user) { create(:user) }
     let_it_be_with_reload(:group) { create(:group, :public) }
     let_it_be_with_reload(:subgroup) { create(:group, parent: group) }
@@ -920,11 +2115,12 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       group.namespace_settings.update!(duo_features_enabled: false, lock_duo_features_enabled: false)
     end
 
-    it 'enqueues CascadeDuoSettingsWorker with duo_features_enabled: true' do
+    it 'enqueues CascadeDuoSettingsWorker with duo_features_enabled and lock_duo_features_enabled' do
       expect(Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async).with(
         group.id,
-        hash_including(duo_features_enabled: true, lock_duo_features_enabled: true),
-        user.id
+        array_including('duo_features_enabled', 'lock_duo_features_enabled'),
+        user.id,
+        {}
       )
 
       update_group(group, user, { duo_availability: 'always_on' })
@@ -951,7 +2147,62 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
     end
   end
 
+  context 'when a default_on group with subgroups is set to always_on', :sidekiq_inline do
+    include_context 'with AI features licensed'
+
+    let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, :public) }
+
+    let(:subgroup) { create(:group, parent: group) }
+    let(:nested_subgroup) { create(:group, parent: subgroup) }
+    let(:project) { create(:project, group: subgroup).tap { |p| p.project_setting.save! } }
+
+    # @note Fresh records: the cascading reader memoizes across NamespaceSetting#reload.
+    def effective(namespace)
+      Group.find(namespace.id).namespace_settings.duo_features_enabled
+    end
+
+    def preloaded(project)
+      projects = [Project.find(project.id)]
+      Preloaders::Projects::CascadingSettingPreloader.new(projects, :duo_features_enabled).execute
+      projects.first.project_setting.duo_features_enabled
+    end
+
+    before_all do
+      group.add_owner(user)
+    end
+
+    before do
+      group.namespace_settings.update!(duo_features_enabled: true, lock_duo_features_enabled: false)
+      [nested_subgroup, project]
+    end
+
+    shared_examples 'resolves Duo as on below the group' do
+      it 'resolves Duo as on for subgroups and their projects', :aggregate_failures do
+        expect(update_group(group, user, { duo_availability: 'always_on' })).to be(true)
+
+        expect(effective(nested_subgroup)).to be(true)
+        expect(Project.find(project.id).project_setting.duo_features_enabled).to be(true)
+        expect(preloaded(project)).to be(true)
+      end
+    end
+
+    context 'when the subgroups inherit Duo availability' do
+      it_behaves_like 'resolves Duo as on below the group'
+    end
+
+    context 'when a subgroup was set to never_on' do
+      before do
+        subgroup.namespace_settings.update!(duo_features_enabled: false, lock_duo_features_enabled: true)
+      end
+
+      it_behaves_like 'resolves Duo as on below the group'
+    end
+  end
+
   context 'when the group Duo availability is admin-locked' do
+    include_context 'with AI features licensed'
+
     # A fresh group per example keeps the accumulated group.errors (added when a
     # locked change is rejected) from leaking between examples.
     let(:user) { create(:user) }
@@ -1025,6 +2276,76 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       end
     end
 
+    context 'when Amazon Q is connected' do
+      let(:locked_message) do
+        'is locked by an instance administrator and can only be changed by an instance administrator.'
+      end
+
+      # The row deliberately keeps the pre-lock default_on availability: the admin lock services never
+      # sync it, so this is the state a real locked group is in.
+      let!(:integration) { create(:amazon_q_integration, instance: false, group: group) }
+
+      before do
+        allow(::Ai::AmazonQ).to receive(:connected?).and_return(true)
+      end
+
+      it 'does not let an owner enable Amazon Q auto review' do
+        expect(PropagateIntegrationWorker).not_to receive(:perform_async)
+
+        expect { update_group(group, user, { amazon_q_auto_review_enabled: true }) }
+          .not_to change { integration.reload.auto_review_enabled }.from(false)
+      end
+
+      it 'fails the update and surfaces a validation error on the group' do
+        expect(update_group(group, user, { amazon_q_auto_review_enabled: true })).to be(false)
+
+        expect(group.errors[:amazon_q_auto_review_enabled]).to include(locked_message)
+      end
+
+      it 'lets an owner turn Amazon Q auto review off and syncs the integration availability' do
+        integration.update!(auto_review_enabled: true)
+
+        expect(update_group(group, user, { amazon_q_auto_review_enabled: false, description: 'Updated description' }))
+          .to be_truthy
+
+        expect(group.reload.description).to eq('Updated description')
+        expect(integration.reload).to have_attributes(auto_review_enabled: false, availability: 'never_on')
+      end
+
+      it 'turns off auto review that was enabled before the lock on the next unrelated save' do
+        integration.update!(auto_review_enabled: true)
+        expect(PropagateIntegrationWorker).to receive(:perform_async).with(integration.id)
+
+        expect(update_group(group, user, { description: 'Updated description' })).to be_truthy
+
+        expect(integration.reload).to have_attributes(auto_review_enabled: false, availability: 'never_on')
+      end
+
+      context 'for a subgroup of the locked group' do
+        let(:subgroup) { create(:group, parent: group) }
+        let!(:subgroup_integration) { create(:amazon_q_integration, instance: false, group: subgroup) }
+
+        it 'does not let an owner enable Amazon Q auto review on the subgroup' do
+          expect(update_group(subgroup, user, { amazon_q_auto_review_enabled: true })).to be(false)
+
+          expect(subgroup.errors[:amazon_q_auto_review_enabled]).to include(locked_message)
+          expect(subgroup_integration.reload.auto_review_enabled).to be(false)
+        end
+      end
+
+      context 'when the admin lock is always_on' do
+        before do
+          group.namespace_settings.update!(duo_features_enabled: true, lock_duo_features_enabled: true)
+        end
+
+        it 'lets an owner enable Amazon Q auto review' do
+          expect(update_group(group, user, { amazon_q_auto_review_enabled: true })).to be_truthy
+
+          expect(integration.reload).to have_attributes(auto_review_enabled: true, availability: 'default_on')
+        end
+      end
+    end
+
     context 'when an instance admin uses the dedicated override service', :enable_admin_mode do
       let_it_be(:admin) { create(:admin) }
 
@@ -1045,7 +2366,105 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
     end
   end
 
+  context 'when a descendant Duo availability is admin-locked', :sidekiq_inline do
+    include_context 'with AI features licensed'
+
+    let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:group) { create(:group, :public) }
+    let_it_be_with_reload(:subgroup) { create(:group, parent: group) }
+    let(:subgroup_child) { create(:group, parent: subgroup) }
+    let(:sibling) { create(:group, parent: group) }
+    let_it_be_with_reload(:project) { create(:project, group: subgroup).tap { |p| p.project_setting.save! } }
+
+    # @note Fresh records: the cascading reader memoizes across NamespaceSetting#reload.
+    def effective(namespace)
+      Group.find(namespace.id).namespace_settings.duo_features_enabled
+    end
+
+    before_all do
+      group.add_owner(user)
+    end
+
+    before do
+      group.namespace_settings.update!(duo_features_enabled: false, lock_duo_features_enabled: false)
+      [subgroup_child, sibling, project]
+      subgroup.namespace_settings.update!(
+        duo_features_enabled: false,
+        lock_duo_features_enabled: true,
+        admin_locked_duo_features_enabled: true
+      )
+    end
+
+    where(:params, :expected_availability) do
+      [
+        [{ duo_availability: 'always_on' }, :always_on],
+        [{ duo_availability: 'default_on' }, :default_on],
+        [{ lock_duo_features_enabled: 'true', duo_features_enabled: 'true' }, :always_on]
+      ]
+    end
+
+    with_them do
+      it 'cascades to the rest of the hierarchy and keeps the admin-locked subtree off', :aggregate_failures do
+        expect(update_group(group, user, params)).to be_truthy
+
+        expect(Group.find(group.id).namespace_settings.duo_availability).to eq(expected_availability)
+        expect(effective(sibling)).to be(true)
+        expect(effective(subgroup)).to be(false)
+        expect(effective(subgroup_child)).to be(false)
+        expect(Project.find(project.id).project_setting.duo_features_enabled).to be(false)
+        expect(NamespaceSetting.find(subgroup.id).lock_duo_features_enabled).to be(true)
+      end
+    end
+
+    it 'keeps the admin lock when only the parent lock is toggled', :aggregate_failures do
+      group.namespace_settings.update!(duo_features_enabled: true)
+
+      update_group(group, user, { duo_availability: 'always_on' })
+      update_group(group, user, { duo_availability: 'default_on' })
+
+      expect(NamespaceSetting.find(subgroup.id).lock_duo_features_enabled).to be(true)
+      expect(Project.find(project.id).project_setting.duo_features_enabled_locked?).to be(true)
+    end
+
+    context 'when the subgroup is not admin-locked' do
+      before do
+        subgroup.namespace_settings.update!(admin_locked_duo_features_enabled: false)
+      end
+
+      it 'cascades the parent lock to the subgroup' do
+        update_group(group, user, { duo_availability: 'always_on' })
+
+        expect(effective(subgroup)).to be(true)
+      end
+    end
+  end
+
+  context 'when the admin locks a subgroup to the value it inherits', :enable_admin_mode do
+    let(:user) { create(:user) }
+    let(:group) { create(:group, :public) }
+    let(:subgroup) { create(:group, parent: group) }
+
+    before do
+      stub_licensed_features(ai_features: true)
+      group.add_owner(user)
+      group.namespace_settings.update!(duo_features_enabled: false, lock_duo_features_enabled: false)
+
+      response = ::Ai::DuoSettings::SetNamespaceOverrideService.new(
+        namespace: subgroup, current_user: create(:admin), availability: 'never_on'
+      ).execute
+      raise response.message unless response.success?
+    end
+
+    it 'keeps the subgroup off when an owner turns the parent on', :sidekiq_inline do
+      expect(update_group(group, user, { duo_availability: 'default_on' })).to be_truthy
+
+      expect(subgroup.reload.namespace_settings.duo_features_enabled).to be(false)
+    end
+  end
+
   context 'when updating duo_availability' do
+    include_context 'with AI features licensed'
+
     let_it_be(:group, freeze: false) { create(:group, :public) }
     let_it_be(:service_account) { create(:user) }
     let_it_be_with_refind(:integration) { create(:amazon_q_integration, instance: false, group: group) }
@@ -1104,6 +2523,18 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
           }.from(false).to(true)
         end
 
+        context 'when the integration row already matches the saved availability' do
+          let(:synced_group) { create(:group, :public) }
+          let!(:synced_integration) { create(:amazon_q_integration, instance: false, group: synced_group) }
+          let(:params) { { description: 'Updated description', amazon_q_auto_review_enabled: false } }
+
+          it 'does not write the row or propagate' do
+            expect(PropagateIntegrationWorker).not_to receive(:perform_async)
+
+            expect { update_group(synced_group, user, params) }.not_to change { synced_integration.reload.updated_at }
+          end
+        end
+
         context 'when amazon_q_auto_review_enabled is nil' do
           let(:params) { { duo_availability: 'default_on', amazon_q_auto_review_enabled: nil } }
 
@@ -1126,6 +2557,30 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
             expect { update_group(group, user, params) }.to change {
               group.amazon_q_integration.reload.availability
             }.from('default_off').to('default_on')
+          end
+        end
+
+        context 'when the group Duo availability is locked off without an admin lock' do
+          let(:locked_group) { create(:group, :public) }
+          let!(:locked_integration) { create(:amazon_q_integration, instance: false, group: locked_group) }
+
+          before do
+            locked_group.namespace_settings.update!(duo_features_enabled: false, lock_duo_features_enabled: true)
+          end
+
+          it 'syncs the stale default_on integration row instead of enabling auto review' do
+            expect(PropagateIntegrationWorker).to receive(:perform_async).with(locked_integration.id)
+
+            expect(update_group(locked_group, user, { amazon_q_auto_review_enabled: true })).to be_truthy
+
+            expect(locked_integration.reload).to have_attributes(auto_review_enabled: false, availability: 'never_on')
+          end
+
+          it 'enables auto review when the same request moves never_on to default_on' do
+            params = { duo_availability: 'default_on', amazon_q_auto_review_enabled: true }
+
+            expect(update_group(locked_group, user, params)).to be_truthy
+            expect(locked_integration.reload).to have_attributes(auto_review_enabled: true, availability: 'default_on')
           end
         end
       end
@@ -1211,6 +2666,164 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
     end
   end
 
+  context 'when ai_settings_attributes are submitted', :freeze_time do
+    include_context 'with AI features licensed'
+
+    let(:now) { Time.current.iso8601 }
+
+    before do
+      group.add_owner(user)
+    end
+
+    it 'stamps configured_at for each tracked setting present in the params' do
+      update_group(group, user, ai_settings_attributes: { duo_workflow_mcp_enabled: true, web_search_enabled: true })
+
+      expect(group.ai_settings.reload.configured_at).to eq(
+        'duo_workflow_mcp_enabled' => now, 'web_search_enabled' => now
+      )
+    end
+
+    it 'stamps configured_at for duo_workflow_file_attachments_enabled' do
+      stub_saas_features(gitlab_com_subscriptions: true)
+
+      update_group(group, user, ai_settings_attributes: { duo_workflow_file_attachments_enabled: true })
+
+      expect(group.ai_settings.reload).to have_attributes(
+        duo_workflow_file_attachments_enabled: true,
+        configured_at: { 'duo_workflow_file_attachments_enabled' => now }
+      )
+    end
+
+    it 'drops duo_workflow_file_attachments_enabled outside GitLab.com, where the instance setting applies' do
+      stub_saas_features(gitlab_com_subscriptions: false)
+
+      update_group(group, user, ai_settings_attributes: { duo_workflow_file_attachments_enabled: false })
+
+      expect(group.ai_settings.reload).to have_attributes(
+        duo_workflow_file_attachments_enabled: true,
+        configured_at: {}
+      )
+    end
+
+    it 'stamps configured_at for external_agent_audit_event_content_enabled' do
+      update_group(group, user, ai_settings_attributes: { external_agent_audit_event_content_enabled: false })
+
+      expect(group.ai_settings.reload).to have_attributes(
+        external_agent_audit_event_content_enabled: false,
+        configured_at: { 'external_agent_audit_event_content_enabled' => now }
+      )
+    end
+
+    it 'stamps when the submitted value equals the current default' do
+      expect(group.duo_workflow_mcp_enabled).to be(false)
+
+      update_group(group, user, ai_settings_attributes: { duo_workflow_mcp_enabled: false })
+
+      expect(group.ai_settings.reload.configured_at).to eq('duo_workflow_mcp_enabled' => now)
+    end
+
+    it 'preserves existing stamps for settings absent from the params' do
+      earlier = 1.day.ago.iso8601
+      group.ai_settings.update!(configured_at: { 'web_search_enabled' => earlier })
+
+      update_group(group, user, ai_settings_attributes: { duo_workflow_mcp_enabled: true })
+
+      expect(group.ai_settings.reload.configured_at).to eq(
+        'web_search_enabled' => earlier, 'duo_workflow_mcp_enabled' => now
+      )
+    end
+
+    it 'preserves the stamp of a save that ran after the group read its AI settings' do
+      group.ai_settings.save!
+      update_group(Group.find(group.id), user, ai_settings_attributes: { web_search_enabled: true })
+
+      update_group(group, user, ai_settings_attributes: { duo_workflow_mcp_enabled: true })
+
+      expect(group.ai_settings.reload.configured_at).to eq(
+        'web_search_enabled' => now, 'duo_workflow_mcp_enabled' => now
+      )
+    end
+
+    it 'does not stamp when only untracked ai settings are submitted' do
+      update_group(group, user, ai_settings_attributes: { duo_agent_platform_enabled: false })
+
+      expect(group.ai_settings.reload.configured_at).to eq({})
+    end
+
+    it 'does not stamp when ai_settings_attributes are not submitted' do
+      update_group(group, user, name: 'renamed')
+
+      expect(group.ai_settings.configured_at).to eq({})
+    end
+
+    it 'does not create the record for a save that does not read the AI settings' do
+      expect { update_group(group, user, name: 'renamed') }
+        .not_to change { Ai::NamespaceSetting.where(namespace_id: group.id).count }
+    end
+
+    it 'does not create the record for a subgroup that submits only the lists of agents and flows' do
+      subgroup = create(:group, parent: group)
+
+      expect { update_group(subgroup, user, foundational_agents_statuses: [], enabled_foundational_flows: []) }
+        .not_to change { Ai::NamespaceSetting.where(namespace_id: subgroup.id).count }
+    end
+
+    it 'saves the group when another request saves its AI settings right before this one saves',
+      :aggregate_failures do
+      allow(group).to receive(:save).and_wrap_original do |save, *args, **kwargs|
+        update_group(Group.find(group.id), user, ai_settings_attributes: { duo_workflow_mcp_enabled: true })
+        save.call(*args, **kwargs)
+      end
+
+      expect(update_group(group, user, ai_settings_attributes: { web_search_enabled: true })).to be(true)
+      expect(group.reload.ai_settings).to have_attributes(duo_workflow_mcp_enabled: true, web_search_enabled: true)
+    end
+  end
+
+  context 'when another request creates the AI settings record after this one read that the group has none',
+    :freeze_time do
+    include_context 'with AI features licensed'
+
+    let(:now) { Time.current.iso8601 }
+    let(:group_read_first) { Group.find(group.id) }
+
+    before do
+      group.add_owner(user)
+      group_read_first.ai_settings
+      update_group(Group.find(group.id), user, ai_settings_attributes: { duo_workflow_mcp_enabled: true })
+    end
+
+    it 'updates that record and keeps its stamps', :aggregate_failures do
+      expect(group_read_first.ai_settings).to be_new_record
+
+      result = update_group(group_read_first, user, ai_settings_attributes: { web_search_enabled: true })
+
+      expect(result).to be(true)
+      expect(group.reload.ai_settings).to have_attributes(
+        duo_workflow_mcp_enabled: true,
+        web_search_enabled: true,
+        configured_at: { 'duo_workflow_mcp_enabled' => now, 'web_search_enabled' => now }
+      )
+    end
+
+    context 'with other parameters that make the service read the AI settings' do
+      where(:case_name, :params) do
+        [
+          ['with no changed AI setting', { ai_settings_attributes: {} }],
+          ['with only the foundational agent statuses', { foundational_agents_statuses: [] }],
+          ['with only the foundational flows', { enabled_foundational_flows: [] }]
+        ]
+      end
+
+      with_them do
+        it 'saves the group and keeps that record', :aggregate_failures do
+          expect(update_group(group_read_first, user, params)).to be(true)
+          expect(group.reload.ai_settings.duo_workflow_mcp_enabled).to be(true)
+        end
+      end
+    end
+  end
+
   context 'when mcp server settings change', :saas do
     before do
       allow(Gitlab).to receive(:com?).and_return(true)
@@ -1221,6 +2834,11 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
     context 'when mcp_server_enabled changes' do
       let(:params) { { mcp_server_enabled: true } }
 
+      before do
+        group.namespace_settings.update!(mcp_server_enabled: false)
+        group.reload
+      end
+
       it 'publishes an event after successful update' do
         expect do
           update_group(group, user, params)
@@ -1228,10 +2846,38 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
           .with(group_id: group.id)
       end
 
+      it 'enqueues the cache reset worker only after the surrounding transaction commits' do
+        expect do
+          ApplicationRecord.transaction { update_group(group, user, params) }
+        end.to change { ::Mcp::NamespaceAccessCacheResetWorker.jobs.size }.by(1)
+      end
+
       it 'does not publish the AI-related settings event' do
         expect do
           update_group(group, user, params)
         end.not_to publish_event(::NamespaceSettings::AiRelatedSettingsChangedEvent)
+      end
+
+      it 'tracks the setting change with value 1' do
+        group.namespace_settings.update!(mcp_server_enabled: false)
+
+        expect { update_group(group.reload, user, params) }
+          .to trigger_internal_events('mcp_server_setting_changed')
+          .with(user: user, namespace: group, additional_properties: { value: 1 })
+      end
+
+      context 'when mcp_server_enabled changes to false' do
+        let(:params) { { mcp_server_enabled: false } }
+
+        before do
+          group.namespace_settings.update!(mcp_server_enabled: true)
+        end
+
+        it 'tracks the setting change with value 0' do
+          expect { update_group(group.reload, user, params) }
+            .to trigger_internal_events('mcp_server_setting_changed')
+            .with(user: user, namespace: group, additional_properties: { value: 0 })
+        end
       end
 
       context 'when update fails' do
@@ -1243,6 +2889,11 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
           expect do
             update_group(group, user, params)
           end.not_to publish_event(::Mcp::ServerSettingsChangedEvent)
+        end
+
+        it 'does not track the setting change' do
+          expect { update_group(group, user, params) }
+            .not_to trigger_internal_events('mcp_server_setting_changed')
         end
       end
     end
@@ -1259,6 +2910,413 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
         expect do
           update_group(group, user, params)
         end.not_to publish_event(::Mcp::ServerSettingsChangedEvent)
+      end
+
+      it 'does not track the setting change' do
+        expect { update_group(group, user, params) }
+          .not_to trigger_internal_events('mcp_server_setting_changed')
+      end
+    end
+
+    context 'when mcp_server_enabled changes from nil to false' do
+      let(:params) { { mcp_server_enabled: false } }
+
+      before do
+        group.namespace_settings.update_column(:mcp_server_enabled, nil)
+      end
+
+      it 'does not track the setting change' do
+        expect { update_group(group.reload, user, params) }
+          .not_to trigger_internal_events('mcp_server_setting_changed')
+      end
+    end
+  end
+
+  context 'with auto_mode_classifier_enabled' do
+    include_context 'with AI features licensed'
+
+    before do
+      stub_saas_features(gitlab_com_subscriptions: true)
+      group.add_owner(user)
+    end
+
+    it 'saves an explicit value' do
+      update_group(group, user, ai_settings_attributes: { auto_mode_classifier_enabled: false })
+
+      expect(group.ai_settings.reload.auto_mode_classifier_enabled).to be(false)
+    end
+
+    context 'when duo_auto_mode_classifier is disabled' do
+      before do
+        stub_feature_flags(duo_auto_mode_classifier: false)
+      end
+
+      it 'ignores turning it on' do
+        update_group(group, user, ai_settings_attributes: { auto_mode_classifier_enabled: true })
+
+        expect(group.reload.ai_settings.auto_mode_classifier_enabled).to be_nil
+      end
+
+      it 'ignores a string that the column stores as true' do
+        update_group(group, user, ai_settings_attributes: { auto_mode_classifier_enabled: 'no' })
+
+        expect(group.reload.ai_settings.auto_mode_classifier_enabled).to be_nil
+      end
+
+      it 'still turns it off' do
+        group.ai_settings.update!(auto_mode_classifier_enabled: true)
+
+        update_group(group.reload, user, ai_settings_attributes: { auto_mode_classifier_enabled: false })
+
+        expect(group.reload.ai_settings.auto_mode_classifier_enabled).to be(false)
+      end
+    end
+
+    context 'on GitLab Self-Managed' do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+      end
+
+      it 'ignores turning it on' do
+        update_group(group, user, ai_settings_attributes: { auto_mode_classifier_enabled: true })
+
+        expect(group.reload.ai_settings.auto_mode_classifier_enabled).to be_nil
+      end
+
+      it 'ignores a string that the column stores as true' do
+        update_group(group, user, ai_settings_attributes: { auto_mode_classifier_enabled: 'no' })
+
+        expect(group.reload.ai_settings.auto_mode_classifier_enabled).to be_nil
+      end
+
+      it 'still turns it off' do
+        group.ai_settings.update!(auto_mode_classifier_enabled: true)
+
+        update_group(group.reload, user, ai_settings_attributes: { auto_mode_classifier_enabled: false })
+
+        expect(group.reload.ai_settings.auto_mode_classifier_enabled).to be(false)
+      end
+    end
+
+    describe 'tracking' do
+      let(:event) { 'auto_mode_classifier_setting_changed' }
+      let(:metric_prefix) do
+        'redis_hll_counters.count_distinct_namespace_id_from_auto_mode_classifier_setting_changed'
+      end
+
+      it 'tracks turning the classifier on' do
+        expect { update_group(group, user, ai_settings_attributes: { auto_mode_classifier_enabled: true }) }
+          .to trigger_internal_events(event)
+          .with(user: user, namespace: group, additional_properties: { value: 1 })
+          .and increment_usage_metrics("#{metric_prefix}_to_on_monthly", "#{metric_prefix}_to_on_weekly")
+      end
+
+      it 'tracks turning the classifier off' do
+        group.ai_settings.update!(auto_mode_classifier_enabled: true)
+
+        expect { update_group(group.reload, user, ai_settings_attributes: { auto_mode_classifier_enabled: false }) }
+          .to trigger_internal_events(event)
+          .with(user: user, namespace: group, additional_properties: { value: 0 })
+          .and not_increment_usage_metrics("#{metric_prefix}_to_on_monthly", "#{metric_prefix}_to_on_weekly")
+      end
+
+      it 'does not track a save that leaves the setting unset' do
+        expect { update_group(group, user, experiment_features_enabled: true) }
+          .not_to trigger_internal_events(event)
+      end
+
+      it 'does not track turning off a setting that was never set' do
+        expect { update_group(group, user, ai_settings_attributes: { auto_mode_classifier_enabled: false }) }
+          .not_to trigger_internal_events(event)
+      end
+
+      it 'does not track a change on a subgroup' do
+        subgroup = create(:group, parent: group)
+
+        expect { update_group(subgroup, user, ai_settings_attributes: { auto_mode_classifier_enabled: true }) }
+          .not_to trigger_internal_events(event)
+      end
+
+      it 'does not track when the update fails' do
+        allow(group).to receive(:save).and_return(false)
+
+        expect { update_group(group, user, ai_settings_attributes: { auto_mode_classifier_enabled: true }) }
+          .not_to trigger_internal_events(event)
+      end
+    end
+  end
+
+  context 'with auto_model_routing_enabled' do
+    include_context 'with AI features licensed'
+
+    before do
+      stub_saas_features(gitlab_com_subscriptions: true)
+      group.add_owner(user)
+    end
+
+    it 'saves an explicit value' do
+      update_group(group, user, ai_settings_attributes: { auto_model_routing_enabled: false })
+
+      expect(group.ai_settings.reload.auto_model_routing_enabled).to be(false)
+    end
+
+    context 'when Feature preview is turned on' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:params) { { experiment_features_enabled: true } }
+
+      where(:stored_value, :submitted_value, :expected_value) do
+        nil   | nil   | true
+        false | nil   | false
+        true  | nil   | true
+        nil   | false | false
+      end
+
+      with_them do
+        before do
+          group.ai_settings.update!(auto_model_routing_enabled: stored_value) unless stored_value.nil?
+          group.reload
+        end
+
+        it 'sets Auto on only when it was never set' do
+          ai_params = { auto_model_routing_enabled: submitted_value }.compact
+          params[:ai_settings_attributes] = ai_params if ai_params.any?
+
+          update_group(group, user, params)
+
+          expect(group.ai_settings.reload.auto_model_routing_enabled).to be(expected_value)
+        end
+      end
+
+      it 'keeps the audit event for another AI setting changed in the same save' do
+        stub_licensed_features(extended_audit_events: true)
+
+        update_group(group, user, params.merge(ai_settings_attributes: { web_search_enabled: true }))
+
+        event_names = AuditEvents::GroupAuditEvent.where(group_id: group.id).map { |e| e.details[:event_name] }
+        expect(group.reload.ai_settings.auto_model_routing_enabled).to be(true)
+        expect(event_names).to include('web_search_enabled_updated')
+      end
+
+      it 'sets Auto on a record that another request created after this one read that the group has none',
+        :aggregate_failures do
+        group_read_first = Group.find(group.id)
+        group_read_first.ai_settings
+        update_group(Group.find(group.id), user, ai_settings_attributes: { web_search_enabled: true })
+
+        expect(update_group(group_read_first, user, params)).to be(true)
+        expect(group.reload.ai_settings).to have_attributes(auto_model_routing_enabled: true, web_search_enabled: true)
+      end
+
+      context 'when outside GitLab.com, where the instance setting applies' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+        end
+
+        it 'does not set Auto' do
+          update_group(group, user, params)
+
+          expect(group.reload.ai_settings.auto_model_routing_enabled).to be_nil
+        end
+      end
+    end
+
+    context 'when Feature preview was already on' do
+      before do
+        group.namespace_settings.update!(experiment_features_enabled: true)
+        group.reload
+      end
+
+      it 'does not set Auto' do
+        update_group(group, user, experiment_features_enabled: true)
+
+        expect(group.reload.ai_settings.auto_model_routing_enabled).to be_nil
+      end
+
+      it 'keeps the stored value when Feature preview is turned off' do
+        group.ai_settings.update!(auto_model_routing_enabled: true)
+
+        update_group(group.reload, user, experiment_features_enabled: false)
+
+        expect(group.ai_settings.reload.auto_model_routing_enabled).to be(true)
+      end
+    end
+
+    it 'drops the setting outside GitLab.com, where the instance setting applies' do
+      stub_saas_features(gitlab_com_subscriptions: false)
+
+      update_group(group, user, ai_settings_attributes: { auto_model_routing_enabled: true })
+
+      expect(group.reload.ai_settings.auto_model_routing_enabled).to be_nil
+    end
+
+    context 'when duo_developer_model_routing is disabled' do
+      before do
+        stub_feature_flags(duo_developer_model_routing: false)
+      end
+
+      it 'ignores an explicit value' do
+        update_group(group, user, ai_settings_attributes: { auto_model_routing_enabled: true })
+
+        expect(group.reload.ai_settings.auto_model_routing_enabled).to be_nil
+      end
+
+      it 'does not set Auto when Feature preview is turned on' do
+        update_group(group, user, experiment_features_enabled: true)
+
+        expect(group.reload.ai_settings.auto_model_routing_enabled).to be_nil
+      end
+    end
+
+    describe 'tracking' do
+      let(:event) { 'auto_model_routing_setting_changed' }
+      let(:metric_prefix) { 'redis_hll_counters.count_distinct_namespace_id_from_auto_model_routing_setting_changed' }
+
+      it 'tracks turning Auto off when it was never set' do
+        expect { update_group(group, user, ai_settings_attributes: { auto_model_routing_enabled: false }) }
+          .to trigger_internal_events(event)
+          .with(user: user, namespace: group,
+            additional_properties: { label: 'group', property: 'explicit', value: 0 })
+          .and increment_usage_metrics(
+            "#{metric_prefix}_to_off_monthly",
+            "#{metric_prefix}_to_off_weekly"
+          )
+      end
+
+      it 'tracks turning Auto on' do
+        group.ai_settings.update!(auto_model_routing_enabled: false)
+
+        expect { update_group(group.reload, user, ai_settings_attributes: { auto_model_routing_enabled: true }) }
+          .to trigger_internal_events(event)
+          .with(user: user, namespace: group,
+            additional_properties: { label: 'group', property: 'explicit', value: 1 })
+      end
+
+      it 'tracks the value set when Feature preview is turned on' do
+        expect { update_group(group, user, experiment_features_enabled: true) }
+          .to trigger_internal_events(event)
+          .with(user: user, namespace: group,
+            additional_properties: { label: 'group', property: 'default_on_feature_preview', value: 1 })
+          .and increment_usage_metrics(
+            "#{metric_prefix}_to_default_on_monthly",
+            "#{metric_prefix}_to_default_on_weekly"
+          )
+      end
+
+      it 'tracks Auto turned off in the same save that turns Feature preview on as explicit' do
+        expect do
+          update_group(group, user,
+            experiment_features_enabled: true, ai_settings_attributes: { auto_model_routing_enabled: false })
+        end.to trigger_internal_events(event)
+          .with(user: user, namespace: group,
+            additional_properties: { label: 'group', property: 'explicit', value: 0 })
+      end
+
+      it 'does not track when the value is unchanged' do
+        group.ai_settings.update!(auto_model_routing_enabled: true)
+
+        expect { update_group(group.reload, user, ai_settings_attributes: { auto_model_routing_enabled: true }) }
+          .not_to trigger_internal_events(event)
+      end
+
+      it 'does not track when Feature preview is turned on and Auto was set before' do
+        group.ai_settings.update!(auto_model_routing_enabled: false)
+
+        expect { update_group(group.reload, user, experiment_features_enabled: true) }
+          .not_to trigger_internal_events(event)
+      end
+
+      it 'does not track when the update fails' do
+        allow(group).to receive(:save).and_return(false)
+
+        expect { update_group(group, user, ai_settings_attributes: { auto_model_routing_enabled: true }) }
+          .not_to trigger_internal_events(event)
+      end
+
+      it 'does not track a subgroup change' do
+        subgroup = create(:group, parent: group)
+
+        expect { update_group(subgroup, user, ai_settings_attributes: { auto_model_routing_enabled: true }) }
+          .not_to trigger_internal_events(event)
+      end
+
+      it 'does not track when duo_developer_model_routing is disabled' do
+        stub_feature_flags(duo_developer_model_routing: false)
+
+        expect { update_group(group, user, ai_settings_attributes: { auto_model_routing_enabled: true }) }
+          .not_to trigger_internal_events(event)
+      end
+    end
+  end
+
+  context 'when require_sandbox changes' do
+    include_context 'with AI features licensed'
+
+    let(:params) { { ai_settings_attributes: { require_sandbox: true } } }
+
+    before do
+      group.add_owner(user)
+      group.ai_settings.update!(require_sandbox: false)
+      group.reload
+    end
+
+    it 'tracks turning the setting on with value 1' do
+      expect { update_group(group, user, params) }
+        .to trigger_internal_events('require_sandbox_setting_changed')
+        .with(user: user, namespace: group, additional_properties: { label: 'group', value: 1 })
+        .and increment_usage_metrics(
+          'counts.count_total_require_sandbox_setting_changed_monthly',
+          'counts.count_total_require_sandbox_setting_changed_weekly',
+          'counts.count_total_require_sandbox_setting_changed_to_on_monthly',
+          'counts.count_total_require_sandbox_setting_changed_to_on_weekly'
+        )
+    end
+
+    context 'when the setting is turned off' do
+      let(:params) { { ai_settings_attributes: { require_sandbox: false } } }
+
+      before do
+        group.ai_settings.update!(require_sandbox: true)
+        group.reload
+      end
+
+      it 'tracks the change with value 0' do
+        expect { update_group(group, user, params) }
+          .to trigger_internal_events('require_sandbox_setting_changed')
+          .with(user: user, namespace: group, additional_properties: { label: 'group', value: 0 })
+          .and increment_usage_metrics(
+            'counts.count_total_require_sandbox_setting_changed_monthly',
+            'counts.count_total_require_sandbox_setting_changed_weekly'
+          )
+      end
+    end
+
+    context 'when the setting is unchanged' do
+      let(:params) { { ai_settings_attributes: { require_sandbox: false } } }
+
+      it 'does not track the change' do
+        expect { update_group(group, user, params) }
+          .not_to trigger_internal_events('require_sandbox_setting_changed')
+      end
+    end
+
+    context 'when the update fails' do
+      before do
+        allow(group).to receive(:save).and_return(false)
+      end
+
+      it 'does not track the change' do
+        expect { update_group(group, user, params) }
+          .not_to trigger_internal_events('require_sandbox_setting_changed')
+      end
+    end
+
+    context 'when the group is a subgroup' do
+      let(:subgroup) { create(:group, parent: group) }
+
+      it 'does not track the change' do
+        expect { update_group(subgroup, user, params) }
+          .not_to trigger_internal_events('require_sandbox_setting_changed')
       end
     end
   end
@@ -1492,17 +3550,256 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
     end
   end
 
+  context 'dependency_firewall_enabled tracking', :saas_dependency_firewall do
+    before do
+      stub_licensed_features(dependency_firewall: true)
+      group.add_owner(user)
+    end
+
+    context 'when dependency_firewall_enabled changes to true' do
+      let(:params) { { dependency_firewall_enabled: true } }
+
+      it 'tracks event with value 1' do
+        expect { update_group(group, user, params) }
+          .to trigger_internal_events('dependency_firewall_setting_changed')
+          .with(namespace: group,
+            additional_properties: { value: 1 })
+      end
+    end
+
+    context 'when dependency_firewall_enabled changes to false' do
+      let(:params) { { dependency_firewall_enabled: false } }
+
+      before do
+        group.namespace_settings.update!(dependency_firewall_enabled: true)
+      end
+
+      it 'tracks event with value 0' do
+        expect { update_group(group.reload, user, params) }
+          .to trigger_internal_events('dependency_firewall_setting_changed')
+          .with(namespace: group,
+            additional_properties: { value: 0 })
+      end
+    end
+
+    context 'when dependency_firewall_enabled does not change' do
+      let(:params) { { experiment_features_enabled: true } }
+
+      it 'does not track event' do
+        expect { update_group(group, user, params) }
+          .not_to trigger_internal_events('dependency_firewall_setting_changed')
+      end
+    end
+
+    context 'when the save fails' do
+      let(:params) { { dependency_firewall_enabled: true } }
+
+      before do
+        allow(group).to receive(:save).and_return(false)
+      end
+
+      it 'does not track event' do
+        expect { update_group(group, user, params) }
+          .not_to trigger_internal_events('dependency_firewall_setting_changed')
+      end
+    end
+  end
+
+  context 'dependency firewall enforcement periods', :freeze_time, :saas_dependency_firewall do
+    let(:periods) { Security::DependencyFirewallEnforcementPeriod.where(namespace_id: group.id) }
+
+    before do
+      stub_licensed_features(dependency_firewall: true)
+      group.add_owner(user)
+    end
+
+    context 'when the setting is turned off' do
+      before do
+        group.namespace_settings.update!(dependency_firewall_enabled: true)
+      end
+
+      it 'closes the enforcing period and opens a monitoring one', :aggregate_failures, :sidekiq_inline do
+        enforcing = create(:dependency_firewall_enforcement_period, namespace_id: group.id, started_at: 1.day.ago)
+
+        update_group(group.reload, user, dependency_firewall_enabled: false)
+
+        expect(enforcing.reload.ended_at).to eq(Time.current)
+        expect(periods.find_by(ended_at: nil)).to have_attributes(
+          state: 'monitoring', reason: 'toggle_off', started_at: Time.current, changed_by_id: user.id
+        )
+      end
+
+      it 'opens a monitoring period when none exists yet', :sidekiq_inline do
+        update_group(group.reload, user, dependency_firewall_enabled: false)
+
+        expect(periods).to contain_exactly(have_attributes(state: 'monitoring', reason: 'toggle_off', ended_at: nil))
+      end
+
+      it 'leaves the period to the sync job instead of writing it in the request', :aggregate_failures do
+        expect(update_group(group.reload, user, dependency_firewall_enabled: false)).to be(true)
+        expect(periods).to be_empty
+
+        Security::DependencyFirewall::EnforcementPeriods::SyncWorker.drain
+
+        expect(periods).to contain_exactly(have_attributes(state: 'monitoring', changed_by_id: user.id))
+      end
+
+      context 'when dependency_firewall_monitor_mode is disabled' do
+        before do
+          stub_feature_flags(dependency_firewall_monitor_mode: false)
+        end
+
+        it 'records nothing', :sidekiq_inline do
+          expect { update_group(group.reload, user, dependency_firewall_enabled: false) }
+            .not_to change { periods.count }
+        end
+      end
+    end
+
+    context 'when the setting is turned on while monitoring' do
+      it 'closes the monitoring period and opens an enforcing one', :aggregate_failures, :sidekiq_inline do
+        monitoring = create(:dependency_firewall_enforcement_period, :monitoring, namespace_id: group.id,
+          started_at: 1.day.ago)
+
+        update_group(group, user, dependency_firewall_enabled: true)
+
+        expect(monitoring.reload.ended_at).to eq(Time.current)
+        expect(periods.find_by(ended_at: nil)).to have_attributes(state: 'enforcing', reason: nil)
+      end
+    end
+
+    context 'when the setting is saved unchanged' do
+      it 'records nothing', :sidekiq_inline do
+        expect { update_group(group, user, dependency_firewall_enabled: false) }.not_to change { periods.count }
+      end
+    end
+  end
+
+  context 'when updating the Duo Code Review level settings' do
+    let(:params) do
+      {
+        duo_code_review_depth_allowed: true,
+        duo_code_review_default_depth: 'standard'
+      }
+    end
+
+    before do
+      group.add_owner(user)
+      allow(::Gitlab::Duo::CodeReview).to receive(:level_settings_available?).with(group).and_return(available)
+    end
+
+    context 'when the settings are available' do
+      let(:available) { true }
+
+      it 'updates the settings' do
+        update_group(group, user, params)
+
+        expect(group.namespace_settings.reload).to have_attributes(
+          duo_code_review_depth_allowed: true,
+          duo_code_review_default_depth: 'standard'
+        )
+      end
+
+      it 'writes the changed default level to subgroups and projects' do
+        expect(::Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async)
+          .with(group.id, include('duo_code_review_default_depth'), user.id, {})
+
+        update_group(group, user, params)
+      end
+
+      it 'tracks the new default level' do
+        expect { update_group(group, user, params) }
+          .to trigger_internal_events('duo_code_review_default_level_changed')
+          .with(user: user, namespace: group, additional_properties: { label: 'standard', property: 'group' })
+      end
+
+      it 'does not track when the default level is unchanged' do
+        group.namespace_settings.update!(duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard')
+        group.reload
+
+        expect { update_group(group, user, params) }
+          .not_to trigger_internal_events('duo_code_review_default_level_changed')
+      end
+
+      it 'tracks a change between two levels the group sets itself' do
+        group.namespace_settings.update!(duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'lite')
+        group.reload
+
+        expect { update_group(group, user, params) }
+          .to trigger_internal_events('duo_code_review_default_level_changed')
+          .with(user: user, namespace: group, additional_properties: { label: 'standard', property: 'group' })
+      end
+
+      it 'does not track when the group first saves the level it inherits' do
+        expect { update_group(group, user, params.merge(duo_code_review_default_depth: 'lite')) }
+          .not_to trigger_internal_events('duo_code_review_default_level_changed')
+      end
+
+      where(:param, :value) do
+        %i[duo_code_review_depth_allowed duo_code_review_default_depth].product([nil, '', ' '])
+      end
+
+      with_them do
+        it 'ignores a blank value', :aggregate_failures do
+          group.namespace_settings.update!(
+            duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard'
+          )
+          group.reload
+
+          expect(::Namespaces::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+
+          expect(update_group(group, user, { param => value })).to be_truthy
+          expect(group.namespace_settings.reload).to have_attributes(
+            duo_code_review_depth_allowed: true,
+            duo_code_review_default_depth: 'standard'
+          )
+        end
+      end
+
+      context 'when the group is a subgroup' do
+        let(:parent) { create(:group) }
+
+        before do
+          group.update!(parent: parent)
+          parent.namespace_settings.update!(
+            duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard'
+          )
+        end
+
+        it 'tracks a level that differs from the inherited one' do
+          expect { update_group(group, user, params.merge(duo_code_review_default_depth: 'lite')) }
+            .to trigger_internal_events('duo_code_review_default_level_changed')
+            .with(user: user, namespace: group, additional_properties: { label: 'lite', property: 'group' })
+        end
+      end
+    end
+
+    context 'when the settings are not available' do
+      let(:available) { false }
+
+      it 'removes the parameters' do
+        expect { update_group(group, user, params) }
+          .not_to change { group.namespace_settings.reload.duo_code_review_default_depth }
+      end
+    end
+  end
+
   context 'when updating auto_duo_code_review_enabled' do
     let(:params) { { auto_duo_code_review_enabled: true } }
 
     context 'when auto_duo_code_review_settings is not available' do
-      before do
-        allow(group).to receive(:auto_duo_code_review_settings_available?).and_return(false)
+      let(:params) do
+        { auto_duo_code_review_enabled: true, auto_duo_code_review_on_push_enabled: false }
       end
 
-      it 'removes the parameter' do
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(group).and_return(false)
+      end
+
+      it 'removes both parameters' do
         expect { update_group(group, user, params) }
-          .not_to change { group.namespace_settings.reload.auto_duo_code_review_enabled }
+          .to not_change { group.namespace_settings.reload.auto_duo_code_review_enabled }
+          .and not_change { group.namespace_settings.reload.auto_duo_code_review_on_push_enabled }
       end
     end
 
@@ -1512,7 +3809,7 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       context 'when auto_duo_code_review_settings is not available' do
         before do
           group.add_owner(user)
-          allow(group).to receive(:auto_duo_code_review_settings_available?).and_return(false)
+          allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(group).and_return(false)
         end
 
         it 'removes the parameter' do
@@ -1523,7 +3820,7 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
 
       context 'when auto_duo_code_review_settings is available' do
         before do
-          allow_any_instance_of(Group).to receive(:auto_duo_code_review_settings_available?).and_return(true)
+          allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).and_return(true)
         end
 
         it_behaves_like 'when updating duo settings', :auto_duo_code_review_enabled, true
@@ -1532,6 +3829,8 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
   end
 
   context 'when updating duo_namespace_access_rules', :saas do
+    include_context 'with AI features licensed'
+
     let(:through_namespace_a) { create(:group, parent: group) }
     let(:through_namespace_b) { create(:group, parent: group) }
 
@@ -1603,6 +3902,57 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
         update_group(group, user, params)
       end
 
+      it 'builds the rows once and records one audit event', :aggregate_failures do
+        expect(group).to receive(:build_ai_feature_rules).once.and_call_original
+        expect(::Ai::FeatureAccessRuleAuditor).to receive(:new).once.and_call_original
+
+        update_group(group, user, params)
+      end
+
+      context 'when the submitted rules equal the stored rules' do
+        before do
+          create(:ai_namespace_feature_access_rules, :duo_classic,
+            root_namespace: group, through_namespace: through_namespace_a)
+          create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+            root_namespace: group, through_namespace: through_namespace_b)
+        end
+
+        it 'builds the rows once' do
+          expect(group).to receive(:build_ai_feature_rules).once.and_call_original
+
+          update_group(group, user, params)
+        end
+
+        it 'succeeds and keeps the stored rows' do
+          stored_ids = group.ai_feature_rules.pluck(:id)
+
+          expect(update_group(group, user, params)).to be true
+          expect(group.reload.ai_feature_rules.pluck(:id)).to match_array(stored_ids)
+        end
+
+        it 'does not rewrite the rules' do
+          expect(group).not_to receive(:write_ai_feature_rules)
+
+          update_group(group, user, params)
+        end
+
+        it 'does not create an audit event' do
+          expect(::Ai::FeatureAccessRuleAuditor).not_to receive(:new)
+
+          update_group(group, user, params)
+        end
+
+        context 'when the entries arrive in a different order' do
+          let(:params) { { duo_namespace_access_rules: rules.reverse } }
+
+          it 'does not create an audit event' do
+            expect(::Ai::FeatureAccessRuleAuditor).not_to receive(:new)
+
+            update_group(group, user, params)
+          end
+        end
+      end
+
       context 'when duo_namespace_access_rules is empty' do
         let(:rules) { [] }
 
@@ -1617,6 +3967,11 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
         end
 
         it 'audits the update' do
+          create(:ai_namespace_feature_access_rules,
+            through_namespace: through_namespace_a,
+            root_namespace: group
+          )
+
           expect(::Ai::FeatureAccessRuleAuditor).to receive(:new).with(
             current_user: user,
             rules: rules,
@@ -1625,13 +3980,37 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
 
           update_group(group, user, params)
         end
+
+        context 'when no rules are stored' do
+          it 'does not create an audit event' do
+            expect(::Ai::FeatureAccessRuleAuditor).not_to receive(:new)
+
+            update_group(group, user, params)
+          end
+        end
+      end
+    end
+
+    context 'when not on SaaS' do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+        create(:ai_namespace_feature_access_rules, :duo_classic,
+          root_namespace: group, through_namespace: through_namespace_a)
+        create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+          root_namespace: group, through_namespace: through_namespace_b)
+      end
+
+      it 'keeps the previous behaviour: no rewrite and the audit is still written' do
+        expect(::Ai::FeatureAccessRuleAuditor).to receive(:new).and_call_original
+
+        expect { update_group(group, user, params) }.not_to change { group.ai_feature_rules.pluck(:id).sort }
       end
     end
 
     context 'when rules are invalid' do
       let(:rules) do
         [
-          through_namespace: { id: through_namespace_a.id }, features: ['invalid_entity']
+          { through_namespace: { id: through_namespace_a.id }, features: ['invalid_entity'] }
         ]
       end
 
@@ -1640,6 +4019,35 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
 
         expect(result).to be false
         expect(group.ai_feature_rules).to be_empty
+      end
+
+      it 'keeps the existing rules' do
+        existing_rule = create(:ai_namespace_feature_access_rules,
+          through_namespace: through_namespace_a,
+          root_namespace: group
+        )
+
+        result = update_group(group, user, params)
+
+        expect(result).to be false
+        expect(group.ai_feature_rules.reload).to contain_exactly(existing_rule)
+      end
+
+      it 'does not widen access for a user outside the allowed subgroup', :aggregate_failures do
+        create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+          through_namespace: through_namespace_a,
+          root_namespace: group
+        )
+        outsider = create(:user)
+        group.add_developer(outsider)
+
+        expect(::Ai::UserAuthorizer.for(outsider).allowed_to_use_through_namespace?(:duo_agent_platform, group))
+          .to be false
+
+        expect(update_group(group, user, params)).to be false
+
+        expect(::Ai::UserAuthorizer.for(outsider).allowed_to_use_through_namespace?(:duo_agent_platform, group))
+          .to be false
       end
 
       it 'does not create an audit event' do
@@ -1663,6 +4071,32 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
         expect { update_group(group, user, params) }
           .to raise_error(Gitlab::Access::AccessDeniedError)
           .and not_change { group.ai_feature_rules.count }
+      end
+
+      it 'keeps the existing rules' do
+        existing_rule = create(:ai_namespace_feature_access_rules,
+          through_namespace: through_namespace_a,
+          root_namespace: group
+        )
+
+        expect { update_group(group, user, params) }.to raise_error(Gitlab::Access::AccessDeniedError)
+        expect(group.ai_feature_rules.reload).to contain_exactly(existing_rule)
+      end
+    end
+
+    context 'when the same namespace and feature pair is repeated' do
+      let(:rules) do
+        [{ through_namespace: { id: through_namespace_a.id }, features: %w[duo_classic duo_classic] }]
+      end
+
+      it 'raises and keeps the existing rules', :aggregate_failures do
+        existing_rule = create(:ai_namespace_feature_access_rules,
+          through_namespace: through_namespace_b,
+          root_namespace: group
+        )
+
+        expect { update_group(group, user, params) }.to raise_error(ActiveRecord::RecordNotUnique)
+        expect(group.ai_feature_rules.reload).to contain_exactly(existing_rule)
       end
     end
 
@@ -1832,6 +4266,8 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
   end
 
   context 'when updating duo_template_project_id' do
+    include_context 'with AI features licensed'
+
     let_it_be(:user) { create(:user) }
     let_it_be(:root_group) { create(:group, :public) }
     let_it_be(:subgroup) { create(:group, parent: root_group) }
@@ -1849,13 +4285,29 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       root_group.errors.clear
     end
 
-    context 'when group is not root' do
-      it 'does not update the namespace template setting' do
+    context 'when group is a subgroup' do
+      let_it_be(:project_in_subgroup) { create(:project, group: create(:group, parent: subgroup)) }
+
+      before do
+        subgroup.errors.clear
+      end
+
+      it 'sets a project from the subgroup or its descendants' do
         expect do
-          update_group(subgroup, user, { duo_template_project_id: project_in_group.id })
-        end.not_to change {
+          update_group(subgroup, user, { duo_template_project_id: project_in_subgroup.id })
+        end.to change {
           Namespaces::TemplateSetting.find_by(namespace_id: subgroup.id)&.duo_template_project_id
-        }
+        }.from(nil).to(project_in_subgroup.id)
+      end
+
+      it 'adds an error for a project outside the subgroup', :aggregate_failures do
+        result = update_group(subgroup, user, { duo_template_project_id: project_in_group.id })
+
+        expect(result).to be_falsey
+        expect(subgroup.errors[:namespace_template_setting]).to include(
+          a_string_matching(/Duo template project does not belong to this group/)
+        )
+        expect(Namespaces::TemplateSetting.find_by(namespace_id: subgroup.id)).to be_nil
       end
 
       context 'when duo_template_project_id is nil' do
@@ -1944,10 +4396,11 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
         root_group.create_namespace_template_setting!(duo_template_project_id: project_in_group.id)
       end
 
-      it 'does not call check_duo_template_project_id_change! and does not add errors' do
-        expect_any_instance_of(described_class).not_to receive(:check_duo_template_project_id_change!)
+      it 'does not validate the project and does not add errors' do
+        service = described_class.new(root_group, user, { duo_template_project_id: project_in_group.id })
+        expect(service).not_to receive(:duo_template_project)
 
-        result = update_group(root_group, user, { duo_template_project_id: project_in_group.id })
+        result = service.execute
 
         expect(result).to be_truthy
         expect(root_group.errors[:namespace_template_setting]).to be_empty
@@ -1955,8 +4408,10 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
     end
   end
 
-  describe '#handle_code_review_flow_consent_update', feature_category: :duo_code_review do
+  describe '#handle_code_review_flow_consent_update', feature_category: :dap_code_review do
     using RSpec::Parameterized::TableSyntax
+
+    include_context 'with AI features licensed'
 
     let(:root_group) { create(:group) }
     let(:user) { create(:user, owner_of: root_group) }
@@ -2024,6 +4479,52 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
         end
       end
     end
+
+    context 'when the group is a subgroup' do
+      let(:top_level_group) { create(:group) }
+      let(:subgroup) { create(:group, parent: top_level_group) }
+      let(:subgroup_owner) { create(:user, owner_of: subgroup) }
+
+      before do
+        # The spec runs as self-managed, where the add-on belongs to the instance.
+        create(:gitlab_subscription_add_on_purchase, :duo_enterprise, :self_managed)
+      end
+
+      def top_level_consent?
+        ::Namespaces::Consent.exists?(namespace: top_level_group, feature_name: :code_review_flow_dap_routing)
+      end
+
+      def give_top_level_consent
+        ::Namespaces::Consent.give!(
+          namespace: top_level_group, feature_name: :code_review_flow_dap_routing, user: subgroup_owner
+        )
+      end
+
+      it 'keeps the top-level consent when the subgroup saves an empty flow list' do
+        give_top_level_consent
+
+        update_group(subgroup, subgroup_owner, { name: subgroup.name, enabled_foundational_flows: [] })
+
+        expect(top_level_consent?).to be(true)
+      end
+
+      it 'keeps the top-level consent when the subgroup saves a list without Code Review' do
+        give_top_level_consent
+
+        update_group(subgroup, subgroup_owner, { name: subgroup.name, enabled_foundational_flows: ['bug_triage/v1'] })
+
+        expect(top_level_consent?).to be(true)
+      end
+
+      it 'does not give the top-level consent from a subgroup save' do
+        update_group(
+          subgroup, subgroup_owner,
+          { name: subgroup.name, enabled_foundational_flows: ['code_review/v1'], create_code_review_flow_consent: true }
+        )
+
+        expect(top_level_consent?).to be(false)
+      end
+    end
   end
 
   context 'when updating #require_sha_for_merge with a custom role' do
@@ -2074,6 +4575,127 @@ RSpec.describe Groups::UpdateService, '#execute', feature_category: :groups_and_
       expect { update_group(root_group, owner, allow_mfa_for_subgroups: false) }
         .to change { minimal_access_user.reload.require_two_factor_authentication_from_group }
         .from(true).to(false)
+    end
+  end
+
+  context 'when updating Duo settings' do
+    let(:duo_params) do
+      {
+        duo_availability: 'never_on',
+        duo_core_features_enabled: true,
+        duo_foundational_flows_availability: false,
+        enabled_foundational_flows: [],
+        ai_settings_attributes: { ai_usage_data_collection_enabled: true }
+      }
+    end
+
+    let(:stored_duo_settings) do
+      -> {
+        settings = group.reload.namespace_settings
+
+        {
+          duo_features_enabled: settings.duo_features_enabled,
+          lock_duo_features_enabled: settings.lock_duo_features_enabled,
+          duo_core_features_enabled: settings.duo_core_features_enabled,
+          duo_foundational_flows_enabled: settings.duo_foundational_flows_enabled,
+          lock_duo_foundational_flows_enabled: settings.lock_duo_foundational_flows_enabled,
+          ai_usage_data_collection_enabled: group.ai_settings.ai_usage_data_collection_enabled
+        }
+      }
+    end
+
+    before do
+      group.add_owner(user)
+      group.namespace_settings.update!(
+        duo_features_enabled: true, lock_duo_features_enabled: false, duo_core_features_enabled: false,
+        duo_foundational_flows_enabled: true, lock_duo_foundational_flows_enabled: false
+      )
+    end
+
+    context 'when the group has no licensed AI features' do
+      before do
+        stub_licensed_features(ai_features: false, ai_chat: false)
+      end
+
+      it 'ignores the Duo settings and saves the rest of the update' do
+        expect(Namespaces::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+
+        expect { expect(update_group(group, user, duo_params.merge(name: 'Renamed'))).to be(true) }
+          .to not_change(&stored_duo_settings)
+          .and change { group.reload.name }.to('Renamed')
+      end
+
+      it 'does not check Duo access when no Duo settings are submitted' do
+        expect(GitlabSubscriptions::Trials::DuoPro).not_to receive(:show_duo_usage_settings?)
+
+        expect(update_group(group, user, name: 'Renamed')).to be(true)
+      end
+    end
+
+    context 'when the group is on the free plan on GitLab.com', :saas do
+      include_context 'with AI features licensed'
+
+      let!(:group) { create(:group_with_plan, :public, plan: :free_plan).reload }
+
+      before do
+        stub_ee_application_setting(should_check_namespace_plan: true)
+      end
+
+      it 'ignores the Duo settings' do
+        expect(Namespaces::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+
+        expect { update_group(group, user, duo_params) }.not_to change(&stored_duo_settings)
+      end
+
+      it 'ignores the Duo namespace access rules' do
+        subgroup = create(:group, parent: group)
+        rules = [{ through_namespace: { id: subgroup.id }, features: ['duo_classic'] }]
+
+        expect { update_group(group, user, duo_namespace_access_rules: rules) }
+          .not_to change { group.ai_feature_rules.count }
+      end
+
+      context 'when the group has GitLab Credits' do
+        before do
+          create(:gitlab_subscription_add_on_purchase, :gitlab_credits, namespace: group)
+        end
+
+        it 'saves the Duo settings' do
+          expect { update_group(group, user, duo_params) }.to change(&stored_duo_settings)
+        end
+      end
+
+      context 'when the group has a Duo Pro trial' do
+        before do
+          create(:gitlab_subscription_add_on_purchase, :duo_pro, :active_trial, namespace: group)
+        end
+
+        it 'saves the Duo settings' do
+          expect { update_group(group, user, duo_params) }.to change(&stored_duo_settings)
+        end
+
+        it 'saves the Duo settings on a subgroup' do
+          subgroup = create(:group, parent: group)
+          subgroup.add_owner(user)
+
+          expect { update_group(subgroup, user, duo_availability: 'never_on') }
+            .to change { subgroup.reload.namespace_settings.lock_duo_features_enabled }.from(false).to(true)
+        end
+      end
+    end
+
+    context 'when the group has licensed AI features' do
+      include_context 'with AI features licensed'
+
+      it 'saves the Duo settings' do
+        expect { update_group(group, user, duo_params) }
+          .to change(&stored_duo_settings)
+          .to(
+            duo_features_enabled: false, lock_duo_features_enabled: true,
+            duo_core_features_enabled: true, duo_foundational_flows_enabled: false,
+            lock_duo_foundational_flows_enabled: true, ai_usage_data_collection_enabled: true
+          )
+      end
     end
   end
 

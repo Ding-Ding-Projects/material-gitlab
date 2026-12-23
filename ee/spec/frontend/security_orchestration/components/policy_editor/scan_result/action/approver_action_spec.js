@@ -128,26 +128,31 @@ describe('ApproverAction', () => {
       expect(approvalsRequiredInput.attributes('state')).toBe('true');
     });
 
-    it('triggers an update when changing number of approvals required', async () => {
+    describe('when changing number of approvals required', () => {
       const approvalRequestPlusOne = DEFAULT_ACTION.approvals_required + 1;
-      const formInput = findApprovalsRequiredInput();
 
-      await formInput.vm.$emit('update', approvalRequestPlusOne);
+      beforeEach(async () => {
+        await findApprovalsRequiredInput().vm.$emit('update', approvalRequestPlusOne);
+      });
 
-      expect(wrapper.emitted('changed')[0]).toEqual([
-        {
-          approvals_required: approvalRequestPlusOne,
-          type: 'require_approval',
-        },
-      ]);
+      it('triggers an update', () => {
+        expect(wrapper.emitted('changed')[0]).toEqual([
+          {
+            approvals_required: approvalRequestPlusOne,
+            type: 'require_approval',
+          },
+        ]);
+      });
     });
 
     it('renders the correct message for the first type added', () => {
       expect(findSectionLayout().text()).toContain('Require  approval from:');
     });
 
-    it('does not render the popover when the action is not a warn type', () => {
-      expect(findPopover().exists()).toBe(false);
+    describe('when the action is not a warn type', () => {
+      it('does not render the popover', () => {
+        expect(findPopover().exists()).toBe(false);
+      });
     });
   });
 
@@ -254,26 +259,30 @@ describe('ApproverAction', () => {
       expect(findAllApproverSelectionWrapper()).toHaveLength(1);
     });
 
-    it('removes type from payload when selected type is replaced with new type', async () => {
-      await emit('select-type', GROUP_TYPE, 0);
-      await emit('select-items', { group_approvers_ids: [1, 2] });
+    describe('when selected type is replaced with new type', () => {
+      beforeEach(async () => {
+        await emit('select-type', GROUP_TYPE, 0);
+        await emit('select-items', { group_approvers_ids: [1, 2] });
+      });
 
-      const ACTION = {
-        approvals_required: 1,
-        type: 'require_approval',
-        group_approvers_ids: [1, 2],
-      };
-
-      expect(wrapper.emitted('changed')[0]).toEqual([ACTION]);
-
-      await emit('select-type', USER_TYPE, 0);
-
-      expect(wrapper.emitted('changed')[1]).toEqual([
-        {
+      it('removes type from payload', async () => {
+        const ACTION = {
           approvals_required: 1,
           type: 'require_approval',
-        },
-      ]);
+          group_approvers_ids: [1, 2],
+        };
+
+        expect(wrapper.emitted('changed')[0]).toEqual([ACTION]);
+
+        await emit('select-type', USER_TYPE, 0);
+
+        expect(wrapper.emitted('changed')[1]).toEqual([
+          {
+            approvals_required: 1,
+            type: 'require_approval',
+          },
+        ]);
+      });
     });
 
     it.each(['user_approvers_ids', 'user_approvers', 'group_approvers_ids', 'group_approvers'])(
@@ -300,24 +309,33 @@ describe('ApproverAction', () => {
   });
 
   describe('existing user approvers', () => {
-    it('renders the user select when there are existing user approvers', () => {
-      createWrapper({
-        initAction: EXISTING_USER_ACTION,
+    describe('when there are existing user approvers', () => {
+      beforeEach(() => {
+        createWrapper({
+          initAction: EXISTING_USER_ACTION,
+        });
       });
 
-      expect(findAllApproverSelectionWrapper()).toHaveLength(1);
-      expect(findActionApprover().props('selectedType')).toBe(USER_TYPE);
-      expect(findActionApprover().props('selectedItems')).toEqual([1, 2, 3]);
+      it('renders the user select', () => {
+        expect(findAllApproverSelectionWrapper()).toHaveLength(1);
+        expect(findActionApprover().props('selectedType')).toBe(USER_TYPE);
+        expect(findActionApprover().props('selectedItems')).toEqual([1, 2, 3]);
+      });
     });
 
-    it('renders the user select when there are existing group approvers with names', () => {
-      createWrapper({
-        initAction: EXISTING_USER_ACTION_WITH_NAMES,
+    describe('when there are existing user approvers with names', () => {
+      beforeEach(() => {
+        createWrapper({
+          initAction: EXISTING_USER_ACTION_WITH_NAMES,
+        });
       });
-      expect(findAllApproverSelectionWrapper()).toHaveLength(1);
-      expect(findActionApprover().props('selectedType')).toBe(USER_TYPE);
-      expect(findActionApprover().props('selectedItems')).toEqual([]);
-      expect(findActionApprover().props('selectedNames')).toEqual(APPROVERS_NAMES);
+
+      it('renders the user select', () => {
+        expect(findAllApproverSelectionWrapper()).toHaveLength(1);
+        expect(findActionApprover().props('selectedType')).toBe(USER_TYPE);
+        expect(findActionApprover().props('selectedItems')).toEqual([]);
+        expect(findActionApprover().props('selectedNames')).toEqual(APPROVERS_NAMES);
+      });
     });
 
     it.each`
@@ -339,24 +357,34 @@ describe('ApproverAction', () => {
   });
 
   describe('existing group approvers', () => {
-    it('renders the group select when there are existing group approvers', () => {
-      createWrapper({
-        initAction: EXISTING_GROUP_ACTION,
+    describe('when there are existing group approvers', () => {
+      beforeEach(() => {
+        createWrapper({
+          initAction: EXISTING_GROUP_ACTION,
+        });
       });
-      expect(findAllApproverSelectionWrapper()).toHaveLength(1);
-      expect(findActionApprover().props('selectedType')).toBe(GROUP_TYPE);
-      expect(findActionApprover().props('selectedItems')).toEqual([1, 2, 3]);
-      expect(findActionApprover().props('selectedNames')).toEqual([]);
+
+      it('renders the group select', () => {
+        expect(findAllApproverSelectionWrapper()).toHaveLength(1);
+        expect(findActionApprover().props('selectedType')).toBe(GROUP_TYPE);
+        expect(findActionApprover().props('selectedItems')).toEqual([1, 2, 3]);
+        expect(findActionApprover().props('selectedNames')).toEqual([]);
+      });
     });
 
-    it('renders the group select when there are existing group approvers with names', () => {
-      createWrapper({
-        initAction: EXISTING_GROUP_ACTION_WITH_NAMES,
+    describe('when there are existing group approvers with names', () => {
+      beforeEach(() => {
+        createWrapper({
+          initAction: EXISTING_GROUP_ACTION_WITH_NAMES,
+        });
       });
-      expect(findAllApproverSelectionWrapper()).toHaveLength(1);
-      expect(findActionApprover().props('selectedType')).toBe(GROUP_TYPE);
-      expect(findActionApprover().props('selectedItems')).toEqual([]);
-      expect(findActionApprover().props('selectedNames')).toEqual(APPROVERS_NAMES);
+
+      it('renders the group select', () => {
+        expect(findAllApproverSelectionWrapper()).toHaveLength(1);
+        expect(findActionApprover().props('selectedType')).toBe(GROUP_TYPE);
+        expect(findActionApprover().props('selectedItems')).toEqual([]);
+        expect(findActionApprover().props('selectedNames')).toEqual(APPROVERS_NAMES);
+      });
     });
   });
 

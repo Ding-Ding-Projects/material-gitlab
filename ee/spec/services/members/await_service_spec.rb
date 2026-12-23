@@ -22,7 +22,7 @@ RSpec.describe Members::AwaitService, :saas, feature_category: :groups_and_proje
     end
 
     shared_examples 'returns an error' do |error_message|
-      it do
+      it "responds with the error message '#{error_message}'" do
         expect(execute).to be_error
         expect(execute[:message]).to eq error_message
       end
@@ -60,6 +60,18 @@ RSpec.describe Members::AwaitService, :saas, feature_category: :groups_and_proje
     end
 
     context 'when unauthorized' do
+      it_behaves_like 'returns an error', 'You do not have permission to set a member awaiting'
+    end
+
+    context 'when the owner cannot activate group members' do
+      before_all do
+        root_group.add_owner(current_user)
+      end
+
+      before do
+        stub_ability(current_user, root_group, activate_group_member: false)
+      end
+
       it_behaves_like 'returns an error', 'You do not have permission to set a member awaiting'
     end
 

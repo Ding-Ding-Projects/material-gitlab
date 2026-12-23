@@ -1,9 +1,9 @@
 <script>
 import { computed } from 'vue';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
 import { getSlotFunction, normalizeRender } from '~/lib/utils/vue3compat/normalize_render';
 import axios from '~/lib/utils/axios_utils';
-import { normalizeHeaders } from '~/lib/utils/common_utils';
 import { EXTENSION_ICONS } from '~/vue_merge_request_widget/constants';
 import {
   transformNewCodeQualityFinding,
@@ -53,8 +53,8 @@ export default normalizeRender({
       const newErrors = this.responseData?.new_errors || [];
       const resolvedErrors = this.responseData?.resolved_errors || [];
       const children = [
-        ...newErrors.map(transformNewCodeQualityFinding),
-        ...resolvedErrors.map(transformResolvedCodeQualityFinding),
+        ...newErrors.map((finding) => transformNewCodeQualityFinding(finding)),
+        ...resolvedErrors.map((finding) => transformResolvedCodeQualityFinding(finding)),
       ];
       if (!children.length) return [];
       return [{ children }];
@@ -72,7 +72,7 @@ export default normalizeRender({
   mounted() {
     this.fetchData();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.stopAllPolls();
   },
   methods: {

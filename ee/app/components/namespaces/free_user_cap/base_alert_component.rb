@@ -68,7 +68,7 @@ module Namespaces
       end
 
       def namespace_primary_cta
-        render Pajamas::ButtonComponent.new(variant: :confirm, size: :medium,
+        render Pajamas::ButtonComponent.new(variant: :confirm, size: :small,
           href: group_usage_quotas_path(namespace),
           button_options: {
             class: 'gl-alert-action',
@@ -85,7 +85,7 @@ module Namespaces
       end
 
       def namespace_secondary_cta
-        render Pajamas::ButtonComponent.new(size: :medium,
+        render Pajamas::ButtonComponent.new(size: :small,
           href: group_billings_path(namespace, source: 'user-limit-alert-enforcement'),
           button_options: {
             class: 'gl-alert-action',

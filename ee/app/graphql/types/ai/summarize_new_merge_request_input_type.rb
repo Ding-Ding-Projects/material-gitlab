@@ -5,7 +5,7 @@ module Types
     class SummarizeNewMergeRequestInputType < BaseMethodInputType
       graphql_name 'AiSummarizeNewMergeRequestInput'
       description "Summarize a new merge request based on two branches. " \
-                  "Returns `null` if the `add_ai_summary_for_new_mr` feature flag is disabled."
+        "Returns `null` if the `add_ai_summary_for_new_mr` feature flag is disabled."
 
       argument :source_project_id, ::GraphQL::Types::ID,
         required: false,

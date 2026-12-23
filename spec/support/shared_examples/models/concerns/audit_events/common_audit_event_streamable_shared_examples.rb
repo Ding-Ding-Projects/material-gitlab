@@ -44,7 +44,7 @@ RSpec.shared_examples 'streaming audit event model' do
 
         audit_event.stream_to_external_destinations(event_name: event_name, use_json: true)
 
-        expect(captured).to eq(audit_event.streamable_namespace&.full_path_components&.first)
+        expect(captured).to eq(audit_event.streamable_namespace&.root_ancestor&.path)
       end
     end
 
@@ -71,13 +71,6 @@ RSpec.shared_examples 'streaming audit event model' do
 
         audit_event.stream_to_external_destinations(event_name: event_name)
       end
-    end
-  end
-
-  describe '#entity_is_group_or_project?' do
-    it 'returns the expected result' do
-      expected = described_class.name.include?('Group') || described_class.name.include?('Project')
-      expect(audit_event.entity_is_group_or_project?).to eq(expected)
     end
   end
 end

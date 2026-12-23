@@ -1,6 +1,6 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlIcon } from '@gitlab/ui';
+import { GlButton, GlIcon } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -9,6 +9,7 @@ import BoardCardSessionBadgePopover from 'ee/boards/components/board_card_sessio
 import getDuoAgentSessionsOnWorkItemQuery from 'ee/ai/shared/widgets/graphql/get_duo_agent_sessions_on_work_item.query.graphql';
 import { SESSION_AWAITING_INPUT_GROUP } from 'ee/ai/shared/widgets/constants';
 import { eventHub, SHOW_SESSION, SCROLL_TO_SESSIONS } from 'ee/ai/events/panel';
+import { BV_HIDE_POPOVER } from '~/lib/utils/constants';
 
 import {
   MOCK_ITEM,
@@ -34,7 +35,9 @@ describe('BoardCardSessionBadge', () => {
     apolloProvider = createMockApollo([[getDuoAgentSessionsOnWorkItemQuery, handler]]);
     wrapper = shallowMountExtended(BoardCardSessionBadge, {
       apolloProvider,
+      attachTo: document.body,
       propsData: { item },
+      stubs: { GlButton },
       provide: {
         glFeatures: { duoAgentSessionsOnBoard },
       },
@@ -49,6 +52,7 @@ describe('BoardCardSessionBadge', () => {
 
   const findBadge = () => wrapper.findByTestId('board-card-session-badge');
   const findBadgeButton = () => wrapper.findByTestId('session-badge-button');
+  const findTrigger = () => wrapper.findComponent(GlButton);
   const findBadgeCount = () => wrapper.findByTestId('session-badge-count');
   const findBadgeIcon = () => findBadgeButton().findComponent(GlIcon);
   const findPopover = () => wrapper.findComponent(BoardCardSessionBadgePopover);
@@ -106,6 +110,14 @@ describe('BoardCardSessionBadge', () => {
 
     it('has js-no-trigger class', () => {
       expect(findBadge().classes()).toContain('js-no-trigger');
+    });
+
+    it('renders the trigger as a GlButton so Enter and Space activate it', () => {
+      expect(findTrigger().props('category')).toBe('tertiary');
+      expect(findTrigger().attributes('id')).toBe(findPopover().props('target'));
+      expect(findBadgeButton().attributes('aria-label')).toBe(
+        '1 Duo agent session. Activate to view.',
+      );
     });
 
     it('passes correct props to the popover component', () => {
@@ -228,42 +240,95 @@ describe('BoardCardSessionBadge', () => {
   });
 
   describe('popover events', () => {
+    let onHide;
+    let emitSpy;
+
+    const expectPopoverHidden = () => {
+      expect(onHide).toHaveBeenCalledWith(findBadgeButton().attributes('id'));
+    };
+
     beforeEach(async () => {
       await createWithSessions([FINISHED_SESSION]);
+      onHide = jest.fn();
+      wrapper.vm.$root.$on(BV_HIDE_POPOVER, onHide);
+      emitSpy = jest.spyOn(eventHub, '$emit');
     });
 
-    it('emits SHOW_SESSION on the eventHub when popover emits show-session', () => {
-      const emitSpy = jest.spyOn(eventHub, '$emit');
-      findPopover().vm.$emit('show-session', FINISHED_SESSION);
-
-      expect(emitSpy).toHaveBeenCalledWith(SHOW_SESSION, { id: 1 });
+    afterEach(() => {
       emitSpy.mockRestore();
     });
 
-    it('emits view-all-sessions when popover emits view-all', () => {
-      findPopover().vm.$emit('view-all');
+    describe('when the popover emits close', () => {
+      beforeEach(() => {
+        document.body.focus();
+        findPopover().vm.$emit('close');
+      });
 
-      expect(wrapper.emitted('view-all-sessions')).toHaveLength(1);
+      it('hides the popover', () => {
+        expectPopoverHidden();
+      });
+
+      it('returns focus to the badge', () => {
+        expect(document.activeElement).toBe(findBadgeButton().element);
+      });
     });
 
-    it('emits SCROLL_TO_SESSIONS on the eventHub when popover emits view-all', () => {
-      const emitSpy = jest.spyOn(eventHub, '$emit');
-      findPopover().vm.$emit('view-all');
+    describe('when Escape is pressed on the badge', () => {
+      beforeEach(async () => {
+        findBadgeButton().element.focus();
+        await findBadgeButton().trigger('keydown.esc');
+      });
 
-      expect(emitSpy).toHaveBeenCalledWith(SCROLL_TO_SESSIONS);
-      emitSpy.mockRestore();
+      it('hides the popover', () => {
+        expectPopoverHidden();
+      });
+
+      it('keeps focus on the badge', () => {
+        expect(document.activeElement).toBe(findBadgeButton().element);
+      });
     });
 
-    it('refetches the query when popover emits retry', async () => {
-      queryHandler = jest.fn().mockRejectedValue(new Error('fail'));
-      createComponent();
-      await waitForPromises();
+    describe.each`
+      event             | payload
+      ${'show-session'} | ${FINISHED_SESSION}
+      ${'view-all'}     | ${undefined}
+    `('when the popover emits $event', ({ event, payload }) => {
+      beforeEach(() => {
+        document.body.focus();
+        findPopover().vm.$emit(event, payload);
+      });
 
-      queryHandler.mockResolvedValueOnce(buildQueryResponse({ nodes: [FINISHED_SESSION] }));
-      findPopover().vm.$emit('retry');
-      await waitForPromises();
+      it('hides the popover', () => {
+        expectPopoverHidden();
+      });
 
-      expect(queryHandler).toHaveBeenCalledTimes(2);
+      it('does not move focus to the badge', () => {
+        expect(document.activeElement).not.toBe(findBadgeButton().element);
+      });
+    });
+
+    describe('when the popover emits show-session', () => {
+      beforeEach(() => {
+        findPopover().vm.$emit('show-session', FINISHED_SESSION);
+      });
+
+      it('emits SHOW_SESSION on the eventHub', () => {
+        expect(emitSpy).toHaveBeenCalledWith(SHOW_SESSION, { id: 1 });
+      });
+    });
+
+    describe('when the popover emits view-all', () => {
+      beforeEach(() => {
+        findPopover().vm.$emit('view-all');
+      });
+
+      it('emits view-all-sessions', () => {
+        expect(wrapper.emitted('view-all-sessions')).toHaveLength(1);
+      });
+
+      it('emits SCROLL_TO_SESSIONS on the eventHub', () => {
+        expect(emitSpy).toHaveBeenCalledWith(SCROLL_TO_SESSIONS);
+      });
     });
   });
 });

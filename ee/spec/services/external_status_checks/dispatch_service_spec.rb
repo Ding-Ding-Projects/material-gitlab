@@ -7,7 +7,7 @@ RSpec.describe ExternalStatusChecks::DispatchService, feature_category: :source_
 
   let_it_be(:rule) { build_stubbed(:external_status_check, external_url: 'https://test.example.com/callback') }
 
-  subject { described_class.new(rule, {}).execute }
+  subject(:execute_service) { described_class.new(rule, {}).execute }
 
   describe '#execute' do
     context 'service responds with success' do
@@ -16,16 +16,16 @@ RSpec.describe ExternalStatusChecks::DispatchService, feature_category: :source_
       end
 
       it 'is successful' do
-        expect(subject.success?).to be true
+        expect(execute_service.success?).to be true
       end
 
       it 'passes back the http status code' do
-        expect(subject.http_status).to eq(200)
+        expect(execute_service.http_status).to eq(200)
       end
 
       context 'without shared secret' do
         it 'sets correct headers when there is no HMAC secret' do
-          expect(subject).to have_requested(:post, stubbed_hostname(rule.external_url)).with(
+          expect(execute_service).to have_requested(:post, stubbed_hostname(rule.external_url)).with(
             headers: { 'Content-Type' => 'application/json' }
           ).once
         end
@@ -36,10 +36,10 @@ RSpec.describe ExternalStatusChecks::DispatchService, feature_category: :source_
         let_it_be(:request_body_size_limit) { 25.megabytes }
         let_it_be(:rule) { build_stubbed(:external_status_check, external_url: 'https://test.example.com/callback', shared_secret: shared_secret) }
 
-        subject { described_class.new(rule, {}).execute }
+        subject(:execute_service) { described_class.new(rule, {}).execute }
 
         it 'sets correct headers when there is no HMAC secret' do
-          expect(subject).to have_requested(:post, stubbed_hostname(rule.external_url)).with(
+          expect(execute_service).to have_requested(:post, stubbed_hostname(rule.external_url)).with(
             headers: { 'Content-Type' => 'application/json',
                        'X-GitLab-Signature': '6c52a647de5847fc387ead12919dc6a5b9ed08e9538583c83da266d958e33aec' }
           ).once
@@ -53,11 +53,11 @@ RSpec.describe ExternalStatusChecks::DispatchService, feature_category: :source_
       end
 
       it 'is unsuccessful' do
-        expect(subject.success?).to be false
+        expect(execute_service.success?).to be false
       end
 
       it 'passes back the http status code' do
-        expect(subject.http_status).to eq(500)
+        expect(execute_service.http_status).to eq(500)
       end
     end
 
@@ -67,11 +67,11 @@ RSpec.describe ExternalStatusChecks::DispatchService, feature_category: :source_
       end
 
       it 'is unsuccessful' do
-        expect(subject.success?).to be false
+        expect(execute_service.success?).to be false
       end
 
       it 'passes back the bad request http status code' do
-        expect(subject.http_status).to eq(:bad_request)
+        expect(execute_service.http_status).to eq(:bad_request)
       end
     end
   end

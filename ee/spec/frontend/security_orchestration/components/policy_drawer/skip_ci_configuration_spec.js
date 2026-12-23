@@ -113,21 +113,25 @@ describe('SkipCiConfiguration', () => {
     expect(findUserList().text()).toBe('user_1');
   });
 
-  it('does not render user list when skip ci is allowed', async () => {
-    createComponent({
-      propsData: {
-        configuration: {
-          allowed: true,
-          allowlist: {
-            users: [{ id: 1 }],
+  describe('when skip ci is allowed', () => {
+    beforeEach(async () => {
+      createComponent({
+        propsData: {
+          configuration: {
+            allowed: true,
+            allowlist: {
+              users: [{ id: 1 }],
+            },
           },
         },
-      },
+      });
+
+      await waitForPromises();
     });
 
-    await waitForPromises();
-
-    expect(requestHandler).toHaveBeenCalledTimes(0);
-    expect(findUserList().exists()).toBe(false);
+    it('does not render user list', () => {
+      expect(requestHandler).toHaveBeenCalledTimes(0);
+      expect(findUserList().exists()).toBe(false);
+    });
   });
 });

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Ci::Stage, :saas, feature_category: :continuous_integration do
-  let_it_be(:pipeline) { create(:ci_empty_pipeline) }
+  let_it_be(:pipeline) { create(:ci_pipeline) }
 
   describe '#reserved_pre?' do
     subject { stage.reserved_pre? }

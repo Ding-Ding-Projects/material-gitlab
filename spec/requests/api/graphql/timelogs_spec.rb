@@ -105,6 +105,59 @@ RSpec.describe 'Timelogs', feature_category: :team_planning do
     end
   end
 
+  describe 'avoiding N+1 queries across distinct projects' do
+    let_it_be(:nplus1_group) { create(:group, reporters: user) }
+
+    let(:current_user) { user }
+    let(:params) { { group_id: "gid://gitlab/Group/#{nplus1_group.id}" } }
+
+    def full_query
+      nodes = <<~NODE
+        nodes {
+          id
+          timeSpent
+          summary
+          user { id }
+          issue { id }
+          mergeRequest { id }
+          project { id }
+        }
+      NODE
+
+      graphql_query_for(:timelogs, { **params }, nodes)
+    end
+
+    def seed_timelogs_across_projects(count)
+      count.times do
+        project = create(:project, group: nplus1_group)
+        issue = create(:issue, project: project)
+        create(:issue_timelog, issue: issue, user: user)
+        merge_request = create(:merge_request, :skip_diff_creation, source_project: project)
+        create(:merge_request_timelog, merge_request: merge_request, user: user)
+      end
+    end
+
+    # Distinct projects keep the AR query cache from hiding per-project loads. Each node and its
+    # issue, mergeRequest and project fields authorize; the resolver preloads what those checks read.
+    # The control needs 2 projects because some batch preloads only run for more than one project.
+    it 'does not grow the query count as the number of timelogs grows' do
+      seed_timelogs_across_projects(2)
+      post_graphql(full_query, current_user: current_user) # warm up schema and request caches
+
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        post_graphql(full_query, current_user: current_user)
+      end
+      expect(graphql_data_at(:timelogs, :nodes).size).to eq(4)
+
+      seed_timelogs_across_projects(3)
+
+      expect do
+        post_graphql(full_query, current_user: current_user)
+      end.not_to exceed_all_query_limit(control)
+      expect(graphql_data_at(:timelogs, :nodes).size).to eq(10)
+    end
+  end
+
   def query
     timelog_nodes = <<~NODE
       nodes {

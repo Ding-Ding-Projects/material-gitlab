@@ -255,11 +255,15 @@ describe('LdapSyncCrud component', () => {
         );
       });
 
-      it('hides modal when modal is closed', async () => {
-        findDeleteModal().vm.$emit('close');
-        await nextTick();
+      describe('when modal is closed', () => {
+        beforeEach(async () => {
+          findDeleteModal().vm.$emit('close');
+          await nextTick();
+        });
 
-        expect(findDeleteModal().exists()).toBe(false);
+        it('hides modal', () => {
+          expect(findDeleteModal().exists()).toBe(false);
+        });
       });
 
       describe('when modal is confirmed', () => {
@@ -278,16 +282,20 @@ describe('LdapSyncCrud component', () => {
       });
     });
 
-    it.each`
+    describe.each`
       phrase                                        | destroyHandler                                              | error
       ${'mutation throws error'}                    | ${jest.fn().mockRejectedValue(new Error('mutation error'))} | ${'mutation error'}
       ${'mutation succeeds but response has error'} | ${getDestroyHandler('response error')}                      | ${'response error'}
-    `('shows error when $phrase', async ({ destroyHandler, error }) => {
-      await createWrapper({ destroyHandler });
-      await openDeleteModal();
-      await confirmDeleteModal();
+    `('when $phrase', ({ destroyHandler, error }) => {
+      beforeEach(async () => {
+        await createWrapper({ destroyHandler });
+        await openDeleteModal();
+        await confirmDeleteModal();
+      });
 
-      expect(findDeleteModal().findComponent(GlAlert).text()).toBe(error);
+      it('shows error', () => {
+        expect(findDeleteModal().findComponent(GlAlert).text()).toBe(error);
+      });
     });
   });
 
@@ -301,11 +309,15 @@ describe('LdapSyncCrud component', () => {
       expect(findCreateSyncForm().exists()).toBe(true);
     });
 
-    it('hides create sync form when form is canceled', async () => {
-      findCreateSyncForm().vm.$emit('cancel');
-      await nextTick();
+    describe('when form is canceled', () => {
+      beforeEach(async () => {
+        findCreateSyncForm().vm.$emit('cancel');
+        await nextTick();
+      });
 
-      expect(findCreateSyncForm().exists()).toBe(false);
+      it('hides create sync form', () => {
+        expect(findCreateSyncForm().exists()).toBe(false);
+      });
     });
 
     describe.each([{ cn: 'group1' }, { filter: 'cn=group1,ou=groups,dc=example,dc=com' }])(
@@ -366,10 +378,14 @@ describe('LdapSyncCrud component', () => {
         expect(createAlert).toHaveBeenCalledWith({ message: 'some error' });
       });
 
-      it('dismisses existing error message when form is submitted', () => {
-        findCreateSyncForm().vm.$emit('submit');
+      describe('when form is submitted', () => {
+        beforeEach(() => {
+          findCreateSyncForm().vm.$emit('submit');
+        });
 
-        expect(mockAlertDismiss).toHaveBeenCalledTimes(1);
+        it('dismisses existing error message', () => {
+          expect(mockAlertDismiss).toHaveBeenCalledTimes(1);
+        });
       });
     });
   });

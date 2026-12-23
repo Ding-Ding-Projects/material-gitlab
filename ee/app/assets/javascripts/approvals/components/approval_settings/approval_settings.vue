@@ -14,10 +14,12 @@ import { isEmpty } from 'lodash-es';
 import { mapActions, mapGetters, mapState } from 'vuex';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { sprintf } from '~/locale';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   PREVENT_APPROVAL_BY_AUTHOR,
   PREVENT_APPROVAL_BY_COMMIT_AUTHOR,
   REMOVE_APPROVALS_WITH_NEW_COMMIT,
+  REMOVE_CODE_OWNER_APPROVALS_WITH_NEW_COMMIT,
   REQUIRE_PASSWORD_TO_APPROVE,
 } from 'ee/security_orchestration/components/policy_editor/scan_result/lib';
 import { APPROVAL_SETTINGS_I18N, TYPE_GROUP } from '../../constants';
@@ -39,7 +41,7 @@ export default {
     GlFormRadioGroup,
     PolicyOverrideWarningIcon,
   },
-  mixins: [GlToastMixin],
+  mixins: [GlToastMixin, glFeatureFlagsMixin()],
   props: {
     approvalSettingsPath: {
       type: String,
@@ -91,6 +93,26 @@ export default {
     showSelectiveCodeOwnerRemovals() {
       // eslint-disable-next-line @gitlab/no-hardcoded-urls -- False positive, substring check, not constructing a URL
       return this.approvalSettingsPath.includes('/projects/');
+    },
+    commitAddedSettings() {
+      const settings = [REMOVE_APPROVALS_WITH_NEW_COMMIT];
+
+      if (this.canPolicyOverrideCodeOwnerRemovals) {
+        settings.push(REMOVE_CODE_OWNER_APPROVALS_WITH_NEW_COMMIT);
+      }
+
+      return settings;
+    },
+    canPolicyOverrideCodeOwnerRemovals() {
+      if (!this.glFeatures.approvalPolicySelectiveCodeOwnerRemovals) {
+        return false;
+      }
+
+      // Policy settings resolve to the most secure option on conflict, so a project already
+      // removing all approvals - or already selective - is not overridden and enforcement
+      // never reaches the policy's removal. Flagging one would promise what does not happen.
+      // See https://gitlab.com/groups/gitlab-org/-/epics/9696.
+      return !this.removeApprovalsOnPush.value && !this.selectiveCodeOwnerRemovals?.value;
     },
     whenCommitIsAddedRadioGroupValue() {
       if (this.removeApprovalsOnPush.value) {
@@ -172,7 +194,6 @@ export default {
     PREVENT_APPROVAL_BY_COMMIT_AUTHOR,
     REQUIRE_PASSWORD_TO_APPROVE,
   ],
-  commitAddedSettings: [REMOVE_APPROVALS_WITH_NEW_COMMIT],
 };
 </script>
 
@@ -241,7 +262,7 @@ export default {
             class="gl-inline-block"
             data-testid="commit-settings-warning-icon"
             icon-id="policy-override-warning-icon-commit"
-            :settings="$options.commitAddedSettings"
+            :settings="commitAddedSettings"
           />
         </div>
         <gl-form-radio-group

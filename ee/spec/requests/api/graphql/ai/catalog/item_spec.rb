@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'getting an AI catalog item', :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe 'getting an AI catalog item', :with_current_organization, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -169,7 +169,7 @@ RSpec.describe 'getting an AI catalog item', :with_current_organization, feature
   end
 
   context 'with a private catalog item' do
-    let_it_be(:catalog_item, freeze: false) { create(:ai_catalog_item, project: project) }
+    let_it_be_with_reload(:catalog_item) { create(:ai_catalog_item, project: project) }
 
     it_behaves_like 'an unsuccessful query'
 
@@ -192,6 +192,59 @@ RSpec.describe 'getting an AI catalog item', :with_current_organization, feature
         'latestVersion' => a_graphql_entity_for(latest_version)
       )
     )
+  end
+
+  context 'when the item has more versions than the page size limit' do
+    let(:query) do
+      <<~GRAPHQL
+        query {
+          aiCatalogItem(#{query_args}) {
+            versions(first: 100) {
+              nodes { id }
+              pageInfo { hasNextPage }
+            }
+          }
+        }
+      GRAPHQL
+    end
+
+    it 'returns one page of 20 versions' do
+      # rubocop:disable FactoryBot/ExcessiveCreateList -- needs one version more than the page size
+      create_list(:ai_catalog_item_version, 20, item: catalog_item)
+      # rubocop:enable FactoryBot/ExcessiveCreateList
+
+      post_graphql(query, current_user: nil)
+
+      expect(graphql_data_at(:ai_catalog_item, :versions, :nodes).size).to eq(20)
+      expect(graphql_data_at(:ai_catalog_item, :versions, :page_info, :has_next_page)).to be(true)
+    end
+  end
+
+  context 'when versions is nested through a version item' do
+    let(:query) do
+      <<~GRAPHQL
+        query {
+          aiCatalogItem(#{query_args}) {
+            versions {
+              nodes {
+                item {
+                  versions { nodes { id } }
+                }
+              }
+            }
+          }
+        }
+      GRAPHQL
+    end
+
+    it 'does not resolve the nested versions' do
+      post_graphql(query, current_user: nil)
+
+      expect(graphql_data_at(:ai_catalog_item, :versions, :nodes, :item, :versions)).to eq([nil])
+      expect_graphql_errors_to_include(
+        '"versions" field can be requested only for 1 AiCatalogItem(s) at a time.'
+      )
+    end
   end
 
   context 'when requesting latestVersion(released: true)' do
@@ -327,6 +380,75 @@ RSpec.describe 'getting an AI catalog item', :with_current_organization, feature
         expect(data).to match(a_graphql_entity_for(item_consumer, :enabled))
       end
     end
+
+    context 'with a group trigger' do
+      let_it_be(:flow, freeze: false) { create(:ai_catalog_flow, :public, project: project) }
+      let_it_be(:inheritance_consumer, freeze: false) do
+        create(:ai_catalog_item_consumer, :inheritance, item: flow, group: group)
+      end
+
+      let_it_be(:group_trigger, freeze: false) do
+        create(:ai_flow_trigger, :for_inheritance_consumer,
+          group: group, ai_catalog_item_consumer: inheritance_consumer)
+      end
+
+      let_it_be(:subscription_purchase) { create(:gitlab_subscription_add_on_purchase, :duo_core, :self_managed) }
+
+      let(:current_user) { developer_user }
+      let(:query) do
+        <<~GRAPHQL
+          query {
+            aiCatalogItem(id: "#{flow.to_global_id}") {
+              configurationForGroup(groupId: "#{group.to_global_id}") {
+                flowTriggers {
+                  id
+                  group { id }
+                  project { id }
+                }
+              }
+            }
+          }
+        GRAPHQL
+      end
+
+      before do
+        stub_ee_application_setting(duo_features_enabled: true)
+        ::Ai::Setting.for_organization(current_organization).update!(duo_core_features_enabled: true)
+      end
+
+      it 'returns the group trigger' do
+        post_graphql(query, current_user: current_user)
+
+        expect(data['flowTriggers']).to contain_exactly(
+          'id' => group_trigger.to_global_id.to_s,
+          'group' => { 'id' => group.to_global_id.to_s },
+          'project' => nil
+        )
+      end
+
+      context 'when the user is a guest' do
+        let(:current_user) { guest_user }
+
+        it 'does not return the group trigger' do
+          post_graphql(query, current_user: current_user)
+
+          expect(data['flowTriggers']).to eq([])
+        end
+      end
+
+      context 'when ai_catalog_group_inherited_consumers is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+        end
+
+        it 'does not return the group trigger' do
+          post_graphql(query, current_user: current_user)
+
+          expect(data).to be_present
+          expect(data['flowTriggers']).to eq([])
+        end
+      end
+    end
   end
 
   describe 'isEnabledInManagedByProject field' do
@@ -365,6 +487,125 @@ RSpec.describe 'getting an AI catalog item', :with_current_organization, feature
     end
   end
 
+  describe 'acceptsTriggerGoal field' do
+    let(:data) { graphql_data_at(:ai_catalog_item, :accepts_trigger_goal) }
+
+    let(:query) do
+      <<~GRAPHQL
+        query {
+          aiCatalogItem(id: "#{params[:id]}") {
+            ... on AiCatalogFlow {
+              acceptsTriggerGoal
+            }
+            ... on AiCatalogThirdPartyFlow {
+              acceptsTriggerGoal
+            }
+          }
+        }
+      GRAPHQL
+    end
+
+    context 'when the item is a custom flow' do
+      let_it_be(:custom_flow, freeze: false) { create(:ai_catalog_flow, :public, project: project) }
+      let(:params) { { id: custom_flow.to_global_id } }
+
+      it 'returns true' do
+        post_graphql(query, current_user: guest_user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(data).to be(true)
+      end
+    end
+
+    context 'when the item is a foundational flow that reads identity from the goal' do
+      let_it_be(:foundational_flow, freeze: false) do
+        create(:ai_catalog_flow, :public, project: project, foundational_flow_reference: 'code_review/v1')
+      end
+
+      let(:params) { { id: foundational_flow.to_global_id } }
+
+      it 'returns false' do
+        post_graphql(query, current_user: guest_user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(data).to be(false)
+      end
+    end
+
+    context 'when the item is a third-party flow' do
+      let_it_be(:third_party_flow, freeze: false) do
+        create(:ai_catalog_item, :third_party_flow, :public, project: project)
+      end
+
+      let(:params) { { id: third_party_flow.to_global_id } }
+
+      it 'returns true' do
+        post_graphql(query, current_user: guest_user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(data).to be(true)
+      end
+    end
+  end
+
+  describe 'schedulable field' do
+    let(:data) { graphql_data_at(:ai_catalog_item, :schedulable) }
+
+    let(:query) do
+      <<~GRAPHQL
+        query {
+          aiCatalogItem(id: "#{params[:id]}") {
+            ... on AiCatalogFlow {
+              schedulable
+            }
+            ... on AiCatalogThirdPartyFlow {
+              schedulable
+            }
+          }
+        }
+      GRAPHQL
+    end
+
+    let(:params) { { id: foundational_flow.to_global_id } }
+    let(:foundational_flow) do
+      create(:ai_catalog_flow, :public, project: project, foundational_flow_reference: foundational_flow_reference)
+    end
+
+    context 'when the foundational flow opts in' do
+      let(:foundational_flow_reference) { 'developer/v1' }
+
+      it 'returns true' do
+        post_graphql(query, current_user: guest_user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(data).to be(true)
+      end
+    end
+
+    context 'when the foundational flow does not opt in' do
+      let(:foundational_flow_reference) { 'recommend_reviewers/v1' }
+
+      it 'returns false' do
+        post_graphql(query, current_user: guest_user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(data).to be(false)
+      end
+    end
+
+    context 'when the item is a third-party flow' do
+      let(:third_party_flow) { create(:ai_catalog_item, :third_party_flow, :public, project: project) }
+      let(:params) { { id: third_party_flow.to_global_id } }
+
+      it 'returns false' do
+        post_graphql(query, current_user: guest_user)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(data).to be(false)
+      end
+    end
+  end
+
   context 'when item is a flow' do
     let_it_be(:flow, freeze: false) { create(:ai_catalog_flow, :public, project: project) }
     let(:params) { { id: flow.to_global_id } }
@@ -397,16 +638,16 @@ RSpec.describe 'getting an AI catalog item', :with_current_organization, feature
     end
   end
 
-  context 'when item belongs to another organization' do
+  context 'when item belongs to another non-isolated organization' do
     let_it_be(:catalog_item, freeze: false) do
       create(:ai_catalog_item, :public, organization: create(:organization))
     end
 
-    it_behaves_like 'an unsuccessful query'
+    it_behaves_like 'a successful query'
   end
 
   context 'when item has been soft deleted' do
-    let_it_be(:catalog_item, freeze: false) do
+    let_it_be_with_reload(:catalog_item) do
       create(:ai_catalog_item, :public, project: project, deleted_at: 1.day.ago)
     end
 
@@ -463,6 +704,71 @@ RSpec.describe 'getting an AI catalog item', :with_current_organization, feature
         post_graphql(query, current_user: guest_user)
 
         expect(graphql_data_at(:ai_catalog_item, :starred)).to be(true)
+      end
+    end
+  end
+
+  describe 'granular token authorization' do
+    let(:query) { graphql_query_for('aiCatalogItem', { id: granular_item.to_global_id.to_s }, 'id name') }
+
+    %i[ai_catalog_agent ai_catalog_flow ai_catalog_third_party_flow].each do |item_factory|
+      context "with a private #{item_factory}" do
+        let(:granular_item) { create(item_factory, project: project) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :read_ai_catalog_item do
+          let(:user) { developer_user }
+          let(:boundary_object) { :user }
+          let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_ai_catalog_item do
+          let(:user) { developer_user }
+          let(:boundary_object) { :user }
+          let(:query) do
+            graphql_query_for('aiCatalogItem', { id: granular_item.to_global_id.to_s },
+              'userPermissions { readAiCatalogItem }')
+          end
+
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+          let(:skipped_data_path) { %i[ai_catalog_item user_permissions] }
+        end
+      end
+    end
+  end
+
+  describe 'granular token authorization of the MCP servers of a version' do
+    let_it_be(:user) { create(:user, organizations: [current_organization]) }
+
+    let(:boundary_object) { :user }
+    let(:query) do
+      graphql_query_for('aiCatalogItem', { id: catalog_item.to_global_id.to_s },
+        'latestVersion { ... on AiCatalogAgentVersion { id mcpServers { nodes { id } } } }')
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    before do
+      stub_application_setting(instance_level_ai_beta_features_enabled: true)
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_ai_catalog_item do
+      let(:parent_data_path) { %i[ai_catalog_item latest_version] }
+      let(:field_data_path) { %i[ai_catalog_item latest_version mcp_servers] }
+    end
+
+    context 'when a granular token authorizes the item and its MCP servers' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+          permissions: %w[read_ai_catalog_item read_ai_catalog_mcp_server])
+      end
+
+      it 'returns the MCP servers of the version', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:ai_catalog_item, :latest_version, :mcp_servers, :nodes))
+          .to contain_exactly(a_graphql_entity_for(mcp_server))
       end
     end
   end

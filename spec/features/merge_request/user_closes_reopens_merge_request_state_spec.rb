@@ -3,11 +3,14 @@
 require 'spec_helper'
 
 RSpec.describe 'User closes/reopens a merge request', :js, feature_category: :code_review_workflow do
-  let(:project) { create(:project, :repository) }
-  let(:user) { create(:user) }
+  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:user) { create(:user) }
+
+  before_all do
+    project.add_developer(user)
+  end
 
   before do
-    project.add_developer(user)
     sign_in(user)
   end
 
@@ -22,8 +25,8 @@ RSpec.describe 'User closes/reopens a merge request', :js, feature_category: :co
       it 'closes the merge request' do
         expect(page).to have_css('.gl-badge', text: 'Open')
 
-        within '.detail-page-header' do
-          click_button 'Merge request actions'
+        within '.panel-header-inner-actions' do
+          click_button 'More actions'
           click_button 'Close merge request'
         end
 
@@ -55,8 +58,8 @@ RSpec.describe 'User closes/reopens a merge request', :js, feature_category: :co
       it 'reopens the merge request', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/16775' do
         expect(page).to have_css('.gl-badge', text: 'Closed')
 
-        within '.detail-page-header' do
-          click_button 'Merge request actions'
+        within '.panel-header-inner-actions' do
+          click_button 'More actions'
           click_button 'Reopen merge request'
         end
 
@@ -87,7 +90,7 @@ RSpec.describe 'User closes/reopens a merge request', :js, feature_category: :co
 
         find_by_testid('extension-actions-reopen-button').click
 
-        expect(page).to have_content(
+        expect(page).to have_text(
           'Cannot reopen this merge request because the source or target branch no longer exists.'
         )
         expect(page).to have_css('.gl-badge', text: 'Closed')

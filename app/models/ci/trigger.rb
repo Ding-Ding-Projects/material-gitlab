@@ -9,6 +9,7 @@ module Ci
     include TokenAuthenticatable
 
     TRIGGER_TOKEN_PREFIX = 'glptt-'
+    TRIGGER_TOKEN_PREFIX_PATTERN = ::Authn::TokenField::PrefixHelper.optional_instance_prefix_pattern(TRIGGER_TOKEN_PREFIX)
 
     EXPIRED_TOKEN_RETENTION = 30.days
     MAX_DESCRIPTION_LENGTH = 2048
@@ -47,7 +48,7 @@ module Ci
 
     scope :with_token, ->(tokens) {
       tokens = Array.wrap(tokens).reject(&:blank?)
-      encrypted_tokens = tokens.map { |token| Ci::Trigger.encode(token) }
+      encrypted_tokens = tokens.flat_map { |token| Ci::Trigger.encode_candidates(token) }
       where(token_encrypted: encrypted_tokens)
     }
 
@@ -60,7 +61,7 @@ module Ci
     end
 
     def token=(token_value)
-      self.set_token(token_value)
+      set_token(token_value)
     end
 
     def last_used
@@ -73,13 +74,12 @@ module Ci
     def short_token
       return unless token.present?
 
-      token.delete_prefix(Authn::TokenField::PrefixHelper.instance_prefix)
-           .delete_prefix(TRIGGER_TOKEN_PREFIX)[0...4]
+      token.sub(TRIGGER_TOKEN_PREFIX_PATTERN, '')[0...4]
     end
     alias_method :trigger_short_token, :short_token
 
     def can_access_project?
-      Ability.allowed?(self.owner, :create_build, project)
+      Ability.allowed?(owner, :create_build, project)
     end
 
     protected

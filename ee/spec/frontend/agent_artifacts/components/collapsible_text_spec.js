@@ -92,11 +92,13 @@ describe('CollapsibleText', () => {
         expect(findToggle().attributes('title')).toBe('Show less');
       });
 
-      it('collapses again when clicked a second time', async () => {
-        await findToggle().trigger('click');
+      describe('when clicked a second time', () => {
+        it('collapses again', async () => {
+          await findToggle().trigger('click');
 
-        expect(findCollapse().props('visible')).toBe(false);
-        expect(findToggleButton().props('icon')).toBe('chevron-right');
+          expect(findCollapse().props('visible')).toBe(false);
+          expect(findToggleButton().props('icon')).toBe('chevron-right');
+        });
       });
     });
   });
@@ -115,8 +117,10 @@ describe('CollapsibleText', () => {
       expect(findPreview().text()).toBe('line one…');
     });
 
-    it('still reveals every line when expanded', () => {
-      expect(findFull().text()).toBe('line one\n\nline two');
+    describe('when expanded', () => {
+      it('still reveals every line', () => {
+        expect(findFull().text()).toBe('line one\n\nline two');
+      });
     });
   });
 
@@ -125,8 +129,10 @@ describe('CollapsibleText', () => {
       createComponent({ text: '\n\nfirst line\n\nsecond line\n\n', threshold: 500 });
     });
 
-    it('skips them when picking the collapsed line', () => {
-      expect(findPreview().text()).toBe('first line…');
+    describe('when picking the collapsed line', () => {
+      it('skips them', () => {
+        expect(findPreview().text()).toBe('first line…');
+      });
     });
   });
 

@@ -19,16 +19,8 @@ module Security
         all_project_ids = collect_project_ids(group_ids, project_ids, user)
         return if all_project_ids.empty?
 
-        # To ensure all the ids are processed together by the same worker,
-        # we use the first project_id as an indicator for the entire batch
-        root_namespace = Project.id_in(all_project_ids.first).first.root_namespace
-
-        if Feature.enabled?(:security_bulk_operations_notifications, root_namespace)
-          operation_id = create_background_operation(all_project_ids.size, attribute_ids, mode, user)
-          schedule_background_operations_batch_workers(all_project_ids, attribute_ids, mode, user_id, operation_id)
-        else
-          schedule_batch_workers(all_project_ids, attribute_ids, mode, user_id)
-        end
+        operation_id = create_background_operation(all_project_ids.size, attribute_ids, mode, user)
+        schedule_batch_workers(all_project_ids, attribute_ids, mode, user_id, operation_id)
       end
 
       private
@@ -37,12 +29,14 @@ module Security
         result = []
 
         if group_ids.present?
-          authorized_groups = Group.id_in(group_ids).select { |group| user.can?(:read_group, group) }
+          authorized_groups = Group.id_in(group_ids).select { |group| Ability.allowed?(user, :read_group, group) }
           authorized_groups.each { |group| result.concat(all_project_ids(group.id)) }
         end
 
         if project_ids.present?
-          authorized_projects = Project.id_in(project_ids).select { |project| user.can?(:read_project, project) }
+          authorized_projects = Project.id_in(project_ids).select do |project|
+            Ability.allowed?(user, :read_project, project)
+          end
           result.concat(authorized_projects.map(&:id))
         end
 
@@ -55,21 +49,7 @@ module Security
         ).execute
       end
 
-      def schedule_batch_workers(project_ids, attribute_ids, mode, user_id)
-        project_ids.in_groups_of(BATCH_SIZE, false).each_with_index do |ids_batch, index|
-          # Add a small delay between batches to prevent overwhelming the queue
-          delay = index * BATCH_DELAY
-          Security::Attributes::BulkUpdateWorker.perform_in(
-            delay,
-            ids_batch,
-            attribute_ids,
-            mode,
-            user_id
-          )
-        end
-      end
-
-      def schedule_background_operations_batch_workers(project_ids, attribute_ids, mode, user_id, operation_id)
+      def schedule_batch_workers(project_ids, attribute_ids, mode, user_id, operation_id)
         project_ids.in_groups_of(BATCH_SIZE, false).each_with_index do |ids_batch, index|
           # Add a small delay between batches to prevent overwhelming the queue
           delay = index * BATCH_DELAY

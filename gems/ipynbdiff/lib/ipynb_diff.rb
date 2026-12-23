@@ -6,10 +6,12 @@ require 'ipynb_diff/symbol_map'
 
 # Human Readable Jupyter Diffs
 module IpynbDiff
-  def self.diff(from, to, raise_if_invalid_nb: false, include_frontmatter: false, hide_images: false, diffy_opts: {})
-    transformer = Transformer.new(include_frontmatter: include_frontmatter, hide_images: hide_images)
+  def self.diff(
+    from, to, raise_if_invalid_nb: false, include_frontmatter: false, hide_images: false, diffy_opts: {},
+    interruptible: false, limits: {})
+    transformer = Transformer.new(include_frontmatter: include_frontmatter, hide_images: hide_images, **limits)
 
-    Diff.new(transformer.transform(from), transformer.transform(to), diffy_opts)
+    Diff.new(transformer.transform(from), transformer.transform(to), diffy_opts, interruptible: interruptible)
   rescue InvalidNotebookError
     raise if raise_if_invalid_nb
   end

@@ -28,7 +28,7 @@ RSpec.describe 'admin/application_settings/_workspaces_agent_availability', feat
 
       it "#{license_enabled ? 'renders' : 'does not render'} settings" do
         if license_enabled
-          expect(rendered).to have_selector('#js-workspaces-agent-availability-settings')
+          expect(rendered).to have_css('#js-workspaces-agent-availability-settings')
         else
           expect(rendered).to be_nil
         end
@@ -41,7 +41,7 @@ RSpec.describe 'admin/application_settings/_workspaces_agent_availability', feat
       stub_licensed_features(remote_development: true)
     end
 
-    it { is_expected.to have_selector("[data-organization-id='#{organization.id}']") }
-    it { is_expected.to have_selector("[data-default-expanded='true']") }
+    it { is_expected.to have_css("[data-organization-id='#{organization.id}']") }
+    it { is_expected.to have_css("[data-default-expanded='true']") }
   end
 end

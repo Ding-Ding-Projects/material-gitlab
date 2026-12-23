@@ -76,7 +76,9 @@ module Namespaces
           if user.enterprise_user_of_group?(namespace)
             ::Users::DeactivateEnterpriseService.new(admin_bot, group: namespace).execute(user)
           else
-            ::Members::ScheduleDeletionService.new(namespace, assignment.user_id, admin_bot).execute
+            ::Members::ScheduleDeletionService.new(
+              namespace, assignment.user_id, admin_bot, reason: :dormant_member_removal
+            ).execute
           end
         end
 

@@ -20,7 +20,7 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
 
           update_settings
 
-          expect(group.disable_invite_members?).to eq(true)
+          expect(group.disable_invite_members?).to be(true)
         end
       end
 
@@ -32,7 +32,7 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
         it 'changes settings' do
           update_settings
 
-          expect(group.disable_invite_members?).to eq(true)
+          expect(group.disable_invite_members?).to be(true)
         end
       end
 
@@ -104,7 +104,7 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
             update_settings
             group.save!
 
-            expect(group.namespace_settings.reload.prevent_forking_outside_group).to eq(true)
+            expect(group.namespace_settings.reload.prevent_forking_outside_group).to be(true)
           end
         end
       end
@@ -121,7 +121,7 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
         update_settings
 
         expect(group.namespace_settings.attributes["service_access_tokens_expiration_enforced"])
-          .to eq(false)
+          .to be(false)
       end
 
       context 'when group is not top level group' do
@@ -130,6 +130,20 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
         it 'registers an error' do
           update_settings
 
+          expect(group.errors[:service_access_tokens_expiration_enforced])
+            .to include('Service access tokens expiration enforced setting was not saved')
+        end
+      end
+
+      context 'when the user cannot administer service accounts' do
+        let_it_be(:developer) { create(:user, developer_of: group) }
+
+        subject(:update_settings) { NamespaceSettings::AssignAttributesService.new(developer, group, params).execute }
+
+        it 'does not change settings and registers an error', :aggregate_failures do
+          update_settings
+
+          expect(group.namespace_settings.service_access_tokens_expiration_enforced).to be(true)
           expect(group.errors[:service_access_tokens_expiration_enforced])
             .to include('Service access tokens expiration enforced setting was not saved')
         end
@@ -169,8 +183,8 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
         it 'sets web_based_commit_signing_enabled and locks it' do
           update_settings
 
-          expect(group.namespace_settings.web_based_commit_signing_enabled).to eq(true)
-          expect(group.namespace_settings.lock_web_based_commit_signing_enabled).to eq(true)
+          expect(group.namespace_settings.web_based_commit_signing_enabled).to be(true)
+          expect(group.namespace_settings.lock_web_based_commit_signing_enabled).to be(true)
         end
       end
 
@@ -180,8 +194,8 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
         it 'sets web_based_commit_signing_enabled and unlocks it' do
           update_settings
 
-          expect(group.namespace_settings.web_based_commit_signing_enabled).to eq(false)
-          expect(group.namespace_settings.lock_web_based_commit_signing_enabled).to eq(false)
+          expect(group.namespace_settings.web_based_commit_signing_enabled).to be(false)
+          expect(group.namespace_settings.lock_web_based_commit_signing_enabled).to be(false)
         end
       end
 
@@ -214,8 +228,10 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
       let(:params) { { policy_store_experiment_enabled: true } }
 
       before do
+        allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(true)
         stub_licensed_features(security_orchestration_policies: true)
         stub_application_setting(policy_store_experiment_enabled: true)
+        stub_feature_flags(policy_store_v1_coexistence: false)
         # group is shared via let_it_be_with_reload and AR#reload does not clear
         # errors, so reset them to isolate each example from prior blocking messages
         group.errors.clear
@@ -277,6 +293,33 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
           end
         end
 
+        context 'when the policy platform is not configured' do
+          before do
+            allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(false)
+          end
+
+          it 'blocks enabling with a feature-unavailable error' do
+            update_settings
+
+            expect(group.namespace_settings.policy_store_experiment_enabled).to be(false)
+            expect(group.errors[:base].join).to include('feature is not available')
+          end
+
+          context 'when the policy_store_on_policy_platform feature flag is disabled' do
+            before do
+              stub_feature_flags(policy_store_on_policy_platform: false)
+              allow(group).to receive(:all_security_orchestration_policy_configurations).and_return([])
+            end
+
+            it 'enables the experiment' do
+              update_settings
+
+              expect(group.namespace_settings.policy_store_experiment_enabled).to be(true)
+              expect(group.errors[:base]).to be_empty
+            end
+          end
+        end
+
         context 'when the group has security policies configured' do
           let_it_be(:security_policy) { create(:security_policy) }
 
@@ -291,6 +334,76 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
             expect(group.namespace_settings.policy_store_experiment_enabled).to be(false)
             expect(group.errors[:base].join)
               .to include('cannot be enabled while the group has security policies configured')
+          end
+
+          context 'when policy_store_v1_coexistence flag is enabled' do
+            before do
+              stub_feature_flags(policy_store_v1_coexistence: group)
+            end
+
+            it 'enables the experiment despite v1 policies' do
+              update_settings
+
+              expect(group.namespace_settings.policy_store_experiment_enabled).to be(true)
+              expect(group.errors[:base]).to be_empty
+            end
+          end
+        end
+
+        context 'when a sub-group has security policies configured' do
+          before do
+            configuration = create(:security_orchestration_policy_configuration, :namespace, namespace: nested_group)
+            create(:security_policy, security_orchestration_policy_configuration: configuration)
+          end
+
+          it 'blocks enabling the experiment, because sub-groups join with the top-level group' do
+            update_settings
+
+            expect(group.namespace_settings.policy_store_experiment_enabled).to be(false)
+            expect(group.errors[:base].join)
+              .to include('cannot be enabled while the group has security policies configured')
+          end
+
+          context 'when policy_store_v1_coexistence flag is enabled' do
+            before do
+              stub_feature_flags(policy_store_v1_coexistence: group)
+            end
+
+            it 'enables the experiment despite sub-group v1 policies' do
+              update_settings
+
+              expect(group.namespace_settings.policy_store_experiment_enabled).to be(true)
+              expect(group.errors[:base]).to be_empty
+            end
+          end
+        end
+
+        context "when a sub-group's project has security policies configured" do
+          before do
+            configuration = create(:security_orchestration_policy_configuration,
+              project: create(:project, group: nested_group))
+            create(:security_policy, security_orchestration_policy_configuration: configuration)
+          end
+
+          it 'blocks enabling the experiment' do
+            update_settings
+
+            expect(group.namespace_settings.policy_store_experiment_enabled).to be(false)
+            expect(group.errors[:base].join)
+              .to include('cannot be enabled while the group has security policies configured')
+          end
+
+          context 'when policy_store_v1_coexistence flag is enabled' do
+            before do
+              stub_feature_flags(policy_store_v1_coexistence: group)
+            end
+
+            it 'enables the experiment despite project-level v1 policies' do
+              update_settings
+
+              expect(group.namespace_settings.policy_store_experiment_enabled).to be(true)
+              expect(group.errors[:base]).to be_empty
+            end
           end
         end
 
@@ -309,6 +422,20 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
           end
         end
 
+        context 'when the experiment is already enabled and a re-save occurs (#635944)' do
+          before do
+            group.namespace_settings.update!(policy_store_experiment_enabled: true)
+            stub_application_setting(policy_store_experiment_enabled: false)
+          end
+
+          it 'skips the blocking-reason checks entirely' do
+            update_settings
+
+            expect(group.namespace_settings.policy_store_experiment_enabled).to be(true)
+            expect(group.errors[:base]).to be_empty
+          end
+        end
+
         context 'when disabling the experiment' do
           let(:params) { { policy_store_experiment_enabled: false } }
 
@@ -317,9 +444,7 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
             stub_application_setting(policy_store_experiment_enabled: false)
           end
 
-          it 'always succeeds without running the coexistence checks' do
-            expect(group).not_to receive(:all_security_orchestration_policy_configurations)
-
+          it 'always succeeds without running the blocking checks' do
             update_settings
 
             expect(group.namespace_settings.policy_store_experiment_enabled).to be(false)
@@ -371,9 +496,13 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
       end
     end
 
-    context 'when dependency_firewall_enabled param is present' do
+    context 'when dependency_firewall_enabled param is present', :saas_dependency_firewall do
       before_all do
         group.add_owner(user)
+      end
+
+      before do
+        stub_licensed_features(dependency_firewall: true)
       end
 
       let(:params) { { dependency_firewall_enabled: true } }
@@ -382,7 +511,7 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
         it 'sets dependency_firewall_enabled' do
           update_settings
 
-          expect(group.namespace_settings.dependency_firewall_enabled).to eq(true)
+          expect(group.namespace_settings.dependency_firewall_enabled).to be(true)
         end
       end
 
@@ -392,6 +521,16 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
         it_behaves_like 'ignores dependency firewall parameters'
 
         it_behaves_like 'adds dependency firewall error', 'only available on top-level groups.'
+      end
+
+      context 'when the dependency firewall is not available to the group' do
+        before do
+          stub_licensed_features(dependency_firewall: false)
+        end
+
+        it_behaves_like 'ignores dependency firewall parameters'
+
+        it_behaves_like 'adds dependency firewall error', 'can only be changed by a group admin.'
       end
 
       context 'when user is not admin' do
@@ -416,8 +555,22 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
       :lock_duo_remote_flows_enabled | false | true
       :duo_foundational_flows_enabled | false | true
       :lock_duo_foundational_flows_enabled | false | true
+      :duo_scheduled_triggers_enabled | true | false
+      :lock_duo_scheduled_triggers_enabled | false | true
+      :duo_code_suggestions_enabled | true | false
+      :lock_duo_code_suggestions_enabled | false | true
       :ai_audit_events_storage_enabled | false | true
       :lock_ai_audit_events_storage_enabled | false | true
+      :ai_governance_enabled | false | true
+      :lock_ai_governance_enabled | false | true
+      :ai_governance_dap_dashboard_enabled | false | true
+      :lock_ai_governance_dap_dashboard_enabled | false | true
+      :ai_governance_external_agents_dashboard_enabled | false | true
+      :lock_ai_governance_external_agents_dashboard_enabled | false | true
+      :ai_governance_mcp_auditing_enabled | false | true
+      :lock_ai_governance_mcp_auditing_enabled | false | true
+      :ai_agent_governance_enforcement | 0 | 2
+      :lock_ai_agent_governance_enforcement | false | true
     end
 
     with_them do
@@ -452,6 +605,75 @@ RSpec.describe EE::NamespaceSettings::AssignAttributesService, feature_category:
             .to change { group.namespace_settings.public_send(setting_key) }
                   .from(setting_changes_from).to(setting_changes_to)
         end
+      end
+    end
+  end
+
+  describe 'validating AI audit events storage settings for a security manager' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:setting_key) do
+      %i[
+        ai_audit_events_storage_enabled lock_ai_audit_events_storage_enabled
+        ai_governance_dap_dashboard_enabled lock_ai_governance_dap_dashboard_enabled
+        ai_governance_external_agents_dashboard_enabled lock_ai_governance_external_agents_dashboard_enabled
+        ai_governance_mcp_auditing_enabled lock_ai_governance_mcp_auditing_enabled
+      ]
+    end
+
+    with_them do
+      let(:params) { { setting_key => true } }
+
+      before do
+        group.namespace_settings.update_column(setting_key, false)
+        group.add_security_manager(user)
+      end
+
+      it 'changes settings' do
+        expect { update_settings }
+          .to change { group.namespace_settings.public_send(setting_key) }.from(false).to(true)
+      end
+    end
+  end
+
+  describe 'Duo code review decision settings' do
+    let(:params) { { duo_code_review_decisions_enabled: false } }
+
+    before do
+      group.namespace_settings.update_columns(duo_code_review_decisions_enabled: true)
+      allow(::Gitlab::Duo::CodeReview).to receive(:decisions_settings_available?).with(group).and_return(available)
+    end
+
+    context 'when the decisions are available' do
+      let(:available) { true }
+
+      it 'assigns the settings for a group admin' do
+        group.add_owner(user)
+
+        update_settings
+
+        expect(group.namespace_settings).to have_attributes(duo_code_review_decisions_enabled: false)
+      end
+
+      it 'returns the group admin error for a non-admin' do
+        group.add_developer(user)
+
+        update_settings
+
+        expect(group.namespace_settings.errors.messages[:duo_code_review_decisions_enabled])
+          .to include('can only be changed by a group admin.')
+      end
+    end
+
+    context 'when the decisions are not available' do
+      let(:available) { false }
+
+      it 'drops the settings' do
+        group.add_owner(user)
+
+        update_settings
+
+        expect(group.namespace_settings).to have_attributes(duo_code_review_decisions_enabled: true)
       end
     end
   end

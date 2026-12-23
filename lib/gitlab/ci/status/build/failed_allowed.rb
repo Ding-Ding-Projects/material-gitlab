@@ -21,7 +21,7 @@ module Gitlab
             "#{@status.status_tooltip} #{allowed_to_fail_title}"
           end
 
-          def self.matches?(build, user)
+          def self.matches?(build, _user)
             build.failed? && build.allow_failure?
           end
 

@@ -52,7 +52,7 @@ module Ai
       attr_reader :current_user
 
       def agent?(user)
-        user.service_account? && user.composite_identity_enforced?
+        user.composite_ai_service_account?
       end
 
       def reason_for(result)

@@ -136,4 +136,44 @@ RSpec.describe Projects::Settings::AccessTokensController, :saas, feature_catego
       end
     end
   end
+
+  describe 'GET /:namespace/:project/-/settings/access_tokens' do
+    let(:premium_plan) { Hashie::Mash.new(code: ::Plan::PREMIUM, id: 2, name: 'Premium') }
+
+    subject(:request) { get project_settings_access_tokens_path(resource) }
+
+    before_all do
+      group.add_owner(user)
+    end
+
+    before do
+      allow_next_instance_of(GitlabSubscriptions::FetchSubscriptionPlansService) do |service|
+        allow(service).to receive(:execute).and_return([premium_plan])
+      end
+    end
+
+    it 'renders the premium offer card and suppresses the legacy notice' do
+      request
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).to include('Try project access tokens with Premium')
+      expect(response.body).to include('click_upgrade_to_premium_on_project_access_tokens')
+      expect(response.body).to include('click_explore_plans_on_project_access_tokens')
+      expect(response.body).not_to include(s_('AccessTokens|Project access token creation is disabled in this group'))
+    end
+
+    context 'when GitLab.com subscriptions are unavailable' do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+      end
+
+      it 'renders the legacy notice and not the card' do
+        request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include(s_('AccessTokens|Project access token creation is disabled in this group'))
+        expect(response.body).not_to include('Try project access tokens with Premium')
+      end
+    end
+  end
 end

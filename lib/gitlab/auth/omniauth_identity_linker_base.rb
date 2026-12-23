@@ -9,6 +9,7 @@ module Gitlab
         @current_user = current_user
         @oauth = oauth
         @changed = false
+        @already_claimed_message = nil
         @session = session
       end
 
@@ -31,6 +32,8 @@ module Gitlab
       end
 
       def error_message
+        return @already_claimed_message if @already_claimed_message
+
         identity.validate
 
         identity.errors.full_messages.join(', ')
@@ -48,6 +51,10 @@ module Gitlab
 
       def save
         @changed = identity.save
+      rescue ::Cells::TransactionRecord::AlreadyClaimedError
+        # Another cell holds this identity. The failed save left the message on the identity.
+        @already_claimed_message = identity.errors.full_messages.join(', ')
+        @changed = false
       end
 
       def unlinked?

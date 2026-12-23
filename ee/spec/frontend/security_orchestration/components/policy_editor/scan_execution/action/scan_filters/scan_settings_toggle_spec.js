@@ -36,27 +36,37 @@ describe('ScanSettingsToggle', () => {
     );
   });
 
-  it('emits "input" event when toggle is enabled', () => {
-    createComponent();
-    expect(wrapper.emitted('input')).toEqual(undefined);
-    expect(wrapper.emitted('remove')).toEqual(undefined);
+  describe('when toggle is enabled', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    findToggle().vm.$emit('change', true);
+    it('emits "input" event', () => {
+      expect(wrapper.emitted('input')).toEqual(undefined);
+      expect(wrapper.emitted('remove')).toEqual(undefined);
 
-    expect(wrapper.emitted('input')).toEqual([
-      [{ scan_settings: { ignore_default_before_after_script: true } }],
-    ]);
-    expect(wrapper.emitted('remove')).toEqual(undefined);
+      findToggle().vm.$emit('change', true);
+
+      expect(wrapper.emitted('input')).toEqual([
+        [{ scan_settings: { ignore_default_before_after_script: true } }],
+      ]);
+      expect(wrapper.emitted('remove')).toEqual(undefined);
+    });
   });
 
-  it('emits "remove" event when toggle is disabled', () => {
-    createComponent({ selected: true });
-    expect(wrapper.emitted('input')).toEqual(undefined);
-    expect(wrapper.emitted('remove')).toEqual(undefined);
+  describe('when toggle is disabled', () => {
+    beforeEach(() => {
+      createComponent({ selected: true });
+    });
 
-    findToggle().vm.$emit('change', false);
+    it('emits "remove" event', () => {
+      expect(wrapper.emitted('input')).toEqual(undefined);
+      expect(wrapper.emitted('remove')).toEqual(undefined);
 
-    expect(wrapper.emitted('input')).toEqual(undefined);
-    expect(wrapper.emitted('remove')).toEqual([[]]);
+      findToggle().vm.$emit('change', false);
+
+      expect(wrapper.emitted('input')).toEqual(undefined);
+      expect(wrapper.emitted('remove')).toEqual([[]]);
+    });
   });
 });

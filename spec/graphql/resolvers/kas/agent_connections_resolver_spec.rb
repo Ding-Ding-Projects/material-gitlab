@@ -22,7 +22,7 @@ RSpec.describe Resolvers::Kas::AgentConnectionsResolver do
     let(:connected_agents) { [connection1, connection2, connection3] }
     let(:kas_client) { instance_double(Gitlab::Kas::Client, get_connected_agentks_by_agent_ids: connected_agents) }
 
-    subject do
+    subject(:resolved) do
       batch_sync do
         resolve(described_class, obj: agent1, ctx: ctx)
       end
@@ -33,7 +33,7 @@ RSpec.describe Resolvers::Kas::AgentConnectionsResolver do
     end
 
     it 'returns active connections for the agent' do
-      expect(subject).to contain_exactly(connection1, connection2)
+      expect(resolved).to contain_exactly(connection1, connection2)
     end
 
     it 'queries KAS once when multiple agents are requested' do
@@ -53,7 +53,7 @@ RSpec.describe Resolvers::Kas::AgentConnectionsResolver do
       end
 
       it 'raises a graphql error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, 'GRPC::DeadlineExceeded')
+        expect { resolved }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, 'GRPC::DeadlineExceeded')
       end
     end
 

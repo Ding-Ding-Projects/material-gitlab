@@ -1,9 +1,10 @@
+# @feature_category: security_policy_management
 query getProjectPolicies($projectPath: ID!) {
   project(fullPath: $projectPath) {
     id
     approvalPolicies {
       nodes {
-        id @gl_introduced(version: "18.11.0")
+        id
         enabled
         name
         description
@@ -11,13 +12,13 @@ query getProjectPolicies($projectPath: ID!) {
         actionApprovers {
           allGroups {
             id
-            webUrl
+            webPath @gl_introduced(version: "19.7.0")
             fullPath
           }
           roles
           users {
             id
-            webUrl
+            webPath
             name
           }
         }

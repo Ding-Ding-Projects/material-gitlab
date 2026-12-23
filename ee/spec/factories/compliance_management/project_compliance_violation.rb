@@ -6,7 +6,7 @@ FactoryBot.define do
     project { association :project, namespace: namespace }
     compliance_control { association :compliance_requirements_control, namespace: namespace }
     audit_event_table_name { :project_audit_events }
-    audit_event_id { association(:audit_events_project_audit_event, project_id: project.id).id }
+    audit_event_id { association(:audit_events_project_audit_event, target_project: project).id }
 
     status { :detected }
 
@@ -20,6 +20,20 @@ FactoryBot.define do
 
     trait :dismissed do
       status { :dismissed }
+    end
+
+    trait :ai_audit_event do
+      audit_event_table_name { :ai_audit_events }
+      audit_event_id { nil }
+      audit_event_cloud_id { SecureRandom.uuid }
+      audit_event_created_at { Time.current }
+      sequence(:workflow_id)
+    end
+
+    trait :ai_governance_session_audit_event do
+      ai_audit_event
+      workflow_id { nil }
+      sequence(:ai_governance_session_id)
     end
   end
 end

@@ -34,12 +34,12 @@ RSpec.describe Gitlab::Ci::Queue::Metrics, feature_category: :continuous_integra
   end
 
   describe '#observe_queue_time' do
-    subject { metrics.observe_queue_time(:process, :some_runner_type) { 1 } }
+    subject(:observe_queue_time) { metrics.observe_queue_time(:process, :some_runner_type) { 1 } }
 
     specify do
       expect(described_class).to receive(:queue_iteration_duration_seconds).and_call_original
 
-      subject
+      observe_queue_time
     end
 
     context 'with feature flag gitlab_ci_builds_queueing_metrics disabled' do
@@ -50,7 +50,7 @@ RSpec.describe Gitlab::Ci::Queue::Metrics, feature_category: :continuous_integra
       specify do
         expect(described_class).not_to receive(:queue_iteration_duration_seconds)
 
-        subject
+        observe_queue_time
       end
     end
 

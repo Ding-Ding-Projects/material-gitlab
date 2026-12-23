@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Insights
 ---
 
@@ -51,6 +51,23 @@ You can direct users to a specific report in insights by using the deep-linked U
 
 To create a deep link, append the report key to the end of the insights report URL.
 For example, a GitLab report with the key `bugsCharts` has the deep link URL `https://gitlab.com/gitlab-org/gitlab/insights/#/bugsCharts`.
+
+### Rate limit
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267890) in GitLab 19.6.
+
+{{< /history >}}
+
+Each chart in a report loads its data with a separate request.
+On GitLab.com, GitLab limits these requests to 60 every minute for each user in each group or project.
+For unauthenticated users, the limit applies to each IP address.
+When you reach the limit, the chart displays an error. Try again after a minute.
+
+On GitLab Self-Managed and GitLab Dedicated, this limit is off by default.
+Administrators can turn it on with the `insights_query_limit`
+[application setting](../../../api/settings.md).
 
 ## Configuration
 
@@ -346,6 +363,16 @@ weeklyBugsBySeverity:
 
 ###### `query.group_by`
 
+{{< history >}}
+
+- 180-day limit for charts without `query.group_by` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267465) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `insights_query_limits`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
 Use `query.group_by` to define the X-axis of the chart.
 
 **Supported values**:
@@ -354,7 +381,20 @@ Use `query.group_by` to define the X-axis of the chart.
 - `week`: Group data per week.
 - `month`: Group data per month.
 
+Charts without `query.group_by` include only issuables created in the last 180 days.
+This limit applies to every `query.params.issuable_state`, including `closed` and `merged`.
+
 ###### `query.period_limit`
+
+{{< history >}}
+
+- Maximum values [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267465) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `insights_query_limits`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
 
 Use `query.period_limit` to define how far back in time to query issuables (using the `query.period_field`).
 
@@ -363,12 +403,14 @@ defined `query.group_by: 'day'`, and `query.period_limit: 365`, the chart displa
 
 By default, default values are applied depending on the `query.group_by`
 you defined.
+The maximum value is three years.
+If `query.period_limit` is greater than the maximum, the chart displays an error.
 
-| `query.group_by` | Default value |
-| ---------------- | ------------- |
-| `day`            | 30            |
-| `week`           | 4             |
-| `month`          | 12            |
+| `query.group_by` | Default value | Maximum value |
+| ---------------- | ------------- | ------------- |
+| `day`            | 30            | 1095          |
+| `week`           | 12            | 156           |
+| `month`          | 12            | 36            |
 
 ##### `query.period_field`
 
@@ -387,8 +429,8 @@ The `period_field` is automatically set to:
 - `created_at` otherwise
 
 > [!note]
-> Until [this bug](https://gitlab.com/gitlab-org/gitlab/-/issues/26911), is resolved,
-> you may see `created_at` in place of `merged_at`. `created_at` is used instead.
+> Until [this bug](https://gitlab.com/gitlab-org/gitlab/-/issues/26911) is resolved,
+> you might see `created_at` in place of `merged_at`. `created_at` is used instead.
 
 ##### `DORA` query parameters
 
@@ -469,8 +511,20 @@ Use `projects` to limit where issuables are queried from:
 
 ##### `projects.only`
 
+{{< history >}}
+
+- Limit of 100 projects [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267465) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `insights_query_limits`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
 Use `projects.only` to specify the projects from which issuables
 are queried.
+You can specify up to 100 projects.
+If you specify more, the chart displays an error.
 
 Projects listed in this parameter are ignored when:
 

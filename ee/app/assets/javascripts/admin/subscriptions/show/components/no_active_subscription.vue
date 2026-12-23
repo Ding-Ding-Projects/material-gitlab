@@ -1,12 +1,9 @@
 <script>
-import { GlAlert, GlSprintf } from '@gitlab/ui';
-import { minBy } from 'lodash-es';
-import { isInFuture } from '~/lib/utils/datetime/date_calculation_utility';
 import UpgradePlanHeader from 'ee/vue_shared/subscription/components/upgrade_plan_header.vue';
 import CurrentPlanHeader from 'ee/vue_shared/subscription/components/current_plan_header.vue';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
-import { instanceHasFutureLicenseBanner } from '../constants';
 import CreditPurchaseCard from './credit_purchase_card.vue';
+import FutureDatedLicenseAlert from './future_dated_license_alert.vue';
 import SubscriptionActivationCard from './subscription_activation_card.vue';
 import SubscriptionDetailsHistory from './subscription_details_history.vue';
 
@@ -16,16 +13,12 @@ export default {
     CreditPurchaseCard,
     CurrentPlanHeader,
     UpgradePlanHeader,
-    GlAlert,
-    GlSprintf,
+    FutureDatedLicenseAlert,
     SubscriptionActivationCard,
     SubscriptionDetailsHistory,
   },
   mixins: [glListenersMixin],
   inject: ['freeTrialPath', 'groupsCount', 'projectsCount', 'usersCount'],
-  i18n: {
-    instanceHasFutureLicenseBanner,
-  },
   props: {
     subscriptionList: {
       type: Array,
@@ -35,16 +28,6 @@ export default {
   computed: {
     hasItems() {
       return Boolean(this.subscriptionList.length);
-    },
-    nextFutureDatedLicenseDate() {
-      const futureItems = this.subscriptionList.filter((license) =>
-        isInFuture(new Date(license.startsAt)),
-      );
-      const nextFutureDatedItem = minBy(futureItems, (license) => new Date(license.startsAt));
-      return nextFutureDatedItem?.startsAt;
-    },
-    hasFutureDatedLicense() {
-      return Boolean(this.nextFutureDatedLicenseDate);
     },
   },
 };
@@ -74,24 +57,9 @@ export default {
 
     <subscription-activation-card v-on="glListeners()" />
 
-    <gl-alert
-      v-if="hasFutureDatedLicense"
-      :title="$options.i18n.instanceHasFutureLicenseBanner.title"
-      :dismissible="false"
-      class="gl-mt-5"
-      variant="info"
-      data-testid="subscription-future-licenses-alert"
-    >
-      <gl-sprintf :message="$options.i18n.instanceHasFutureLicenseBanner.message">
-        <template #date>{{ nextFutureDatedLicenseDate }}</template>
-      </gl-sprintf>
-    </gl-alert>
+    <future-dated-license-alert :subscription-list="subscriptionList" class="gl-mt-5" />
 
-    <div v-if="hasItems && hasFutureDatedLicense" class="gl-col-12">
-      <subscription-details-history :subscription-list="subscriptionList" />
-    </div>
-
-    <div v-if="hasItems && !hasFutureDatedLicense" class="gl-col-12">
+    <div v-if="hasItems" class="gl-col-12">
       <subscription-details-history :subscription-list="subscriptionList" />
     </div>
   </div>

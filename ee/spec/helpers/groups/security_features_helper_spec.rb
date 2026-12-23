@@ -9,8 +9,7 @@ RSpec.describe Groups::SecurityFeaturesHelper, feature_category: :user_managemen
   let_it_be_with_refind(:user) { create(:user) }
 
   before do
-    allow(helper).to receive(:current_user).and_return(user)
-    allow(helper).to receive(:can?).and_return(false)
+    allow(helper).to receive_messages(current_user: user, can?: false)
 
     allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?)
         .with(group)
@@ -78,8 +77,7 @@ RSpec.describe Groups::SecurityFeaturesHelper, feature_category: :user_managemen
     subject { helper.group_level_security_dashboard_data(group) }
 
     before do
-      allow(helper).to receive(:current_user).and_return(:user)
-      allow(helper).to receive(:can?).and_return(true)
+      allow(helper).to receive_messages(current_user: :user, can?: true)
     end
 
     let(:has_projects) { 'false' }
@@ -98,11 +96,17 @@ RSpec.describe Groups::SecurityFeaturesHelper, feature_category: :user_managemen
         vulnerabilities_export_endpoint: "/api/v4/security/groups/#{group.id}/vulnerability_exports",
         vulnerabilities_pdf_export_endpoint: "/api/v4/security/groups/#{group.id}/vulnerability_exports?export_format=pdf",
         can_admin_vulnerability: 'true',
+        can_confirm_vulnerability: 'true',
+        can_resolve_vulnerability: 'true',
+        can_revert_vulnerability: 'true',
+        can_dismiss_vulnerability: 'true',
+        can_update_vulnerability_severity: 'true',
         can_view_false_positive: 'false',
         has_projects: has_projects,
         dismissal_descriptions: dismissal_descriptions_json,
         show_retention_alert: 'false',
         manage_duo_settings_path: "/groups/#{group.full_path}/-/edit#js-gitlab-duo-settings",
+        scan_profiles_path: "/groups/#{group.full_path}/-/security/configuration?tab=automated-triage-and-remediation",
         experiment_features_enabled: 'false',
         duo_agent_platform_available: 'false'
       }
@@ -122,6 +126,45 @@ RSpec.describe Groups::SecurityFeaturesHelper, feature_category: :user_managemen
       it { is_expected.to eq(expected_data) }
     end
 
+    context 'with a custom role that can dismiss but not admin vulnerabilities' do
+      let(:role) { create(:member_role, :guest, :dismiss_vulnerability, namespace: group) }
+
+      before do
+        create(:group_member, :guest, user: user, source: group, member_role: role)
+        stub_licensed_features(custom_roles: true, security_dashboard: true)
+        allow(helper).to receive(:current_user).and_return(user)
+        allow(helper).to receive(:can?).and_call_original
+      end
+
+      it 'sends only the status permissions the user has' do
+        expect(helper.group_level_security_dashboard_data(group)).to include(
+          can_admin_vulnerability: 'false',
+          can_confirm_vulnerability: 'false',
+          can_resolve_vulnerability: 'false',
+          can_revert_vulnerability: 'false',
+          can_dismiss_vulnerability: 'true'
+        )
+      end
+    end
+
+    context 'with a custom role that can update severity but not admin vulnerabilities' do
+      let(:role) { create(:member_role, :guest, :update_vulnerability_severity, namespace: group) }
+
+      before do
+        create(:group_member, :guest, user: user, source: group, member_role: role)
+        stub_licensed_features(custom_roles: true, security_dashboard: true)
+        allow(helper).to receive(:current_user).and_return(user)
+        allow(helper).to receive(:can?).and_call_original
+      end
+
+      it 'sends the severity permission without admin_vulnerability' do
+        expect(helper.group_level_security_dashboard_data(group)).to include(
+          can_admin_vulnerability: 'false',
+          can_update_vulnerability_severity: 'true'
+        )
+      end
+    end
+
     context 'when it does not have projects but has subgroups that do' do
       let(:subgroup) { create(:group, parent: group) }
       let(:has_projects) { 'true' }
@@ -135,17 +178,26 @@ RSpec.describe Groups::SecurityFeaturesHelper, feature_category: :user_managemen
   end
 
   describe '#group_level_security_inventory_data' do
-    let_it_be(:group) { create(:group) }
+    let(:group) { build_stubbed(:group) }
 
     let(:expected_group_level_security_inventory_data) do
       {
         group_full_path: group.full_path,
         group_id: group.id,
+        root_group_name: group.name,
         can_manage_attributes: 'false',
         can_read_attributes: 'false',
         can_apply_profiles: 'false',
+        can_read_scan_profiles: 'false',
+        show_new_labels: 'true',
+        can_admin_root_group: 'false',
+        duo_settings_path: nil,
+        group_owners_path: group_group_members_path(group.root_ancestor, max_role: "static-#{Gitlab::Access::OWNER}"),
         group_manage_attributes_path: group_security_configuration_path(group.root_ancestor, tab: 'attributes'),
-        new_project_path: new_project_path(namespace_id: group.id)
+        new_project_path: new_project_path(namespace_id: group.id),
+        show_blsa_spotlight: 'false',
+        blsa_model_selection_path: nil,
+        root_group_id: group.root_ancestor.id
       }
     end
 
@@ -153,13 +205,108 @@ RSpec.describe Groups::SecurityFeaturesHelper, feature_category: :user_managemen
       helper.group_level_security_inventory_data(group)
     end
 
+    before do
+      allow(::Security::NavIndicator).to receive(:show_new_labels?).and_return(true)
+      allow(::Ai::Catalog::FoundationalFlow::BlSecurity::Definition)
+        .to receive(:spotlight_eligible_for?).and_return(false)
+    end
+
     it 'builds correct hash' do
       expect(group_level_security_inventory_data).to eq(expected_group_level_security_inventory_data)
+    end
+
+    context 'when the New labels are not shown' do
+      before do
+        allow(::Security::NavIndicator).to receive(:show_new_labels?).and_return(false)
+      end
+
+      it 'turns the New labels off' do
+        expect(group_level_security_inventory_data).to include(show_new_labels: 'false')
+      end
+    end
+
+    context 'when the spotlight is eligible' do
+      before do
+        allow(::Ai::Catalog::FoundationalFlow::BlSecurity::Definition)
+          .to receive(:spotlight_eligible_for?).and_return(true)
+      end
+
+      it 'shows the spotlight' do
+        expect(group_level_security_inventory_data[:show_blsa_spotlight]).to eq('true')
+      end
+
+      context 'when the user already dismissed it at the root group' do
+        before do
+          allow(user).to receive(:dismissed_callout_for_group?)
+            .with(feature_name: :blsa_fable_selection_spotlight, group: group.root_ancestor)
+            .and_return(true)
+        end
+
+        it 'hides the spotlight' do
+          expect(group_level_security_inventory_data[:show_blsa_spotlight]).to eq('false')
+        end
+      end
+    end
+
+    context 'when the Model selection page lists the analyzer' do
+      before do
+        allow(::Ai::Catalog::FoundationalFlow::BlSecurity::Definition).to receive_messages(
+          spotlight_eligible_for?: true,
+          model_selection_available_for?: true
+        )
+      end
+
+      it 'sends no path when the user cannot administer the root group' do
+        expect(group_level_security_inventory_data[:blsa_model_selection_path]).to be_nil
+      end
+
+      context 'when the user can administer the root group' do
+        before do
+          allow(helper).to receive(:can?).with(user, :admin_group, group.root_ancestor).and_return(true)
+        end
+
+        it 'sends the Model selection path of the top-level group' do
+          expect(group_level_security_inventory_data[:blsa_model_selection_path])
+            .to eq(group_settings_gitlab_duo_model_selection_index_path(group.root_ancestor))
+        end
+
+        it 'sends no path when the spotlight is dismissed' do
+          allow(user).to receive(:dismissed_callout_for_group?)
+            .with(feature_name: :blsa_fable_selection_spotlight, group: group.root_ancestor)
+            .and_return(true)
+
+          expect(group_level_security_inventory_data[:blsa_model_selection_path]).to be_nil
+        end
+      end
+    end
+
+    context 'when the user can administer the root group' do
+      before do
+        allow(helper).to receive(:can?).with(user, :admin_group, group.root_ancestor).and_return(true)
+      end
+
+      it 'includes the Duo settings path of the root group' do
+        expect(group_level_security_inventory_data).to include(
+          can_admin_root_group: 'true',
+          duo_settings_path: group.root_ancestor.duo_settings_path
+        )
+      end
+    end
+
+    context 'with a nested subgroup' do
+      let(:subgroup) { build_stubbed(:group, parent: group) }
+      let(:nested_subgroup) { build_stubbed(:group, parent: subgroup) }
+
+      it 'names the root ancestor' do
+        expect(helper.group_level_security_inventory_data(nested_subgroup)).to include(
+          root_group_name: group.name
+        )
+      end
     end
   end
 
   describe '#group_security_discover_data' do
-    let_it_be(:group) { create(:group) }
+    let(:group) { build_stubbed(:group) }
 
     let(:content) { 'discover-group-security' }
 
@@ -179,28 +326,6 @@ RSpec.describe Groups::SecurityFeaturesHelper, feature_category: :user_managemen
 
     it 'builds correct hash' do
       expect(group_security_discover_data).to eq(expected_group_security_discover_data)
-    end
-  end
-
-  describe '#group_security_configuration_data' do
-    let_it_be(:group) { create(:group) }
-
-    subject(:group_security_configuration_data) do
-      helper.group_security_configuration_data(group)
-    end
-
-    it 'builds correct hash' do
-      expect(group_security_configuration_data).to eq({
-        namespace_id: group.root_ancestor.id,
-        group_id: group.id,
-        group_full_path: group.full_path,
-        group_name: group.name,
-        security_inventory_path: group_security_inventory_path(group),
-        can_read_attributes: 'false',
-        can_manage_attributes: 'false',
-        can_read_scan_profiles: 'false',
-        can_apply_profiles: 'false'
-      })
     end
   end
 end

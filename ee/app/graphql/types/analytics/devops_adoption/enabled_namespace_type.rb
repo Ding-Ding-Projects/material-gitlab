@@ -9,6 +9,12 @@ module Types
         graphql_name 'DevopsAdoptionEnabledNamespace'
         description 'Enabled namespace for DevopsAdoption'
 
+        authorize_granular_token permissions: :read_devops_adoption,
+          boundaries: [
+            { boundary: :display_namespace, boundary_type: :group },
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+          ]
+
         field :id, GraphQL::Types::ID,
           null: false, description: "ID of the enabled namespace."
 
@@ -23,7 +29,14 @@ module Types
           description: 'Data snapshots of the namespace.'
 
         field :latest_snapshot, SnapshotType,
-          null: true, description: 'Metrics snapshot for previous month for the enabled namespace.'
+          null: true, description: 'Metrics snapshot for previous month for the enabled namespace.',
+          directives: granular_scope_directive(
+            permissions: :read_devops_adoption,
+            boundaries: [
+              { boundary: :display_namespace, boundary_type: :group },
+              { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+            ]
+          )
 
         def latest_snapshot
           BatchLoader::GraphQL.for(object.namespace_id).batch(key: :devops_adoption_latest_snapshots) do |ids, loader, _args|
@@ -38,3 +51,4 @@ module Types
     end
   end
 end
+# rubocop:enable Graphql/AuthorizeTypes

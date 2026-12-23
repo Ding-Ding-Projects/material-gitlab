@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Global Search
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting Zoekt
 ---
 
@@ -9,11 +9,16 @@ title: Troubleshooting Zoekt
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed
-- Status: Limited availability
 
 {{< /details >}}
 
 When working with Zoekt, you might encounter the following issues.
+
+To understand how the Zoekt components interact when you diagnose an error, see
+[Use Zoekt for code search](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/code_search_with_zoekt/).
+This design document describes the full architecture, including which component
+calls which, and what content each one holds.
+
 For preliminary debugging:
 
 - [Run a health check](_index.md#run-a-health-check) to understand
@@ -42,6 +47,28 @@ In a [Rails console session](../../administration/operations/rails_console.md#st
   ```
 
 To index a namespace manually, see [set up indexing](https://docs.gitlab.com/charts/charts/gitlab/gitlab-zoekt/#configure-zoekt-in-gitlab).
+
+## Group or global code search returns no results
+
+You might get no results or inconsistent results from group and global code searches,
+while project code searches return results. The UI doesn't display an error.
+
+This issue occurs when you run more than one Zoekt node and a node's search URL
+is not reachable from the other Zoekt nodes.
+For group and global searches, one node forwards the search to the other nodes at their search URLs.
+For example, a node that is registered as `http://localhost:6070` cannot be reached
+from a Zoekt node in another container.
+The forwarding node then searches its own data instead.
+
+To resolve this issue:
+
+1. Run the `gitlab-rake gitlab:zoekt:info` Rake task.
+1. In `Node Details`, check `Search URL` for each node.
+   If a node has a loopback address, the `Nodes` section also shows a `Loopback search URLs` line.
+1. Set the search URL of each node to an address that GitLab and every other Zoekt node can reach.
+   For more information, see [search URLs for multiple nodes](_index.md#search-urls-for-multiple-nodes).
+1. Restart the Zoekt nodes.
+   Each node registers its new search URL with GitLab.
 
 ## Error: `SilentModeBlockedError`
 
@@ -316,7 +343,7 @@ They're NGINX proxies that distribute requests across multiple Zoekt webserver i
 and handle routing, load balancing, and optional TLS termination.
 
 For more information about the Zoekt architecture design, see
-[use Zoekt For code search](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/code_search_with_zoekt/).
+[Use Zoekt for code search](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/code_search_with_zoekt/).
 
 ### Verify network reachability
 

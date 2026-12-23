@@ -116,6 +116,12 @@ RSpec.describe Ci::PipelineProcessing::AtomicProcessingService::StatusCollection
       expect(collection.processing_jobs.map { |job| job[:id] })
         .to contain_exactly(build_a.id, build_b.id, test_a.id, test_b.id, deploy.id)
     end
+
+    it 'returns the updated lock version after a job changes status' do
+      collection.set_job_status(test_a.id, 'success', 100, nil)
+
+      expect(collection.processing_jobs).to include({ id: test_a.id, lock_version: 100 })
+    end
   end
 
   describe '#max_finished_at_of_jobs' do

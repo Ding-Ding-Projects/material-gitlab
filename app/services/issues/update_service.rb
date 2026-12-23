@@ -2,6 +2,11 @@
 
 module Issues
   class UpdateService < Issues::BaseService
+    prepend RateLimitedService
+
+    # Work item and legacy epic updates run through this service too, so one key covers every entry point.
+    rate_limit key: :work_item_update, opts: { scope: { user: :current_user } }
+
     # NOTE: For Issues::UpdateService, we default perform_spam_check to false, because spam_checking is not
     # necessary in many cases, and we don't want to require every caller to explicitly pass it
     # to disable spam checking.
@@ -11,6 +16,9 @@ module Issues
     end
 
     def execute(issue)
+      @move_errors = nil
+      @create_merge_request_error = nil
+      prepare_update(issue)
       handle_move_between_ids(issue)
 
       change_issue_duplicate(issue)
@@ -19,8 +27,9 @@ module Issues
 
     def update(issue)
       create_merge_request_from_quick_action
+      @update_failed = false
 
-      super
+      super.tap { |updated_issue| add_deferred_errors(updated_issue) }
     end
 
     def before_update(issue, skip_spam_check: false)
@@ -119,31 +128,84 @@ module Issues
       move_params = {}
       move_params[:target_work_item_type_id] = target_work_item_type_id if target_work_item_type_id
 
-      ::WorkItems::DataSync::MoveService.new(
+      move_service = ::WorkItems::DataSync::MoveService.new(
         work_item: issue, current_user: current_user, target_namespace: move_service_container,
         params: move_params
-      ).execute[:work_item]
+      )
+      return report_data_sync_errors(issue, move_service) if @update_failed
+
+      move_response = move_service.execute
+
+      return move_response[:work_item] unless move_response.error?
+
+      @move_errors = move_response.errors
+      add_deferred_errors(issue)
+      issue
     end
 
     private
 
+    override :transaction_update
+    def transaction_update(issue, opts = {})
+      super.tap { |saved| @update_failed = !saved }
+    end
+
+    # Runs after the rate limit check and before any change. EE promotes the issue to an epic here.
+    def prepare_update(_issue); end
+
+    # The support bot is one shared account acting for every Service Desk email, so its updates
+    # are not charged to the per-user limit.
+    def rate_limit_exempt?
+      current_user.present? && current_user.support_bot?
+    end
+
     attr_reader :perform_spam_check
+
+    # Model validation can regenerate an error also returned by the move.
+    def add_deferred_errors(issue)
+      [*@move_errors, *@create_merge_request_error].each do |message|
+        next if issue.errors.full_messages.include?(message)
+
+        issue.errors.add(:base, message)
+      end
+    end
 
     override :after_update
     def after_update(issue, old_associations)
       super
 
-      GraphqlTriggers.work_item_updated(issue)
+      GraphqlTriggers.work_item_updated(
+        issue,
+        updated_changes: namespace_subscription_changes(issue, old_associations)
+      )
       publish_event(issue, old_associations)
     end
 
+    # previous_changes only reports columns, so label and assignee changes are diffed against the
+    # captured associations, and widget keys cover changes that touch neither (e.g. status).
+    def namespace_subscription_changes(issue, old_associations)
+      changes = issue.previous_changes.keys + updated_widget_keys
+      changes << 'labels' if issue.labels != old_associations[:labels]
+      changes << 'assignees' if issue.assignees != old_associations[:assignees]
+      # The write cutover clears the position change, so it is absent from previous_changes here.
+      changes << 'relative_position' if @repositioned
+      changes
+    end
+
+    def updated_widget_keys
+      @widget_params&.compact_blank&.keys&.map(&:to_s) || []
+    end
+
     def publish_event(work_item, old_associations)
+      updated_attributes = work_item.previous_changes.keys.map(&:to_s)
+      updated_attributes << 'relative_position' if @repositioned
+
       event = WorkItems::WorkItemUpdatedEvent.new(data: {
         id: work_item.id,
         namespace_id: work_item.namespace_id,
         previous_work_item_parent_id: old_associations[:work_item_parent_id],
-        updated_attributes: work_item.previous_changes&.keys&.map(&:to_s),
-        updated_widgets: @widget_params&.compact_blank&.keys&.map(&:to_s)
+        updated_attributes: updated_attributes,
+        updated_widgets: updated_widget_keys
       }.tap(&:compact_blank!))
 
       work_item.run_after_commit_or_now do
@@ -174,10 +236,19 @@ module Issues
       clone_params = { clone_with_notes: with_notes }
       clone_params[:target_work_item_type_id] = target_work_item_type_id if target_work_item_type_id
 
-      ::WorkItems::DataSync::CloneService.new(
+      clone_service = ::WorkItems::DataSync::CloneService.new(
         work_item: issue, current_user: current_user, target_namespace: clone_service_container,
         params: clone_params
-      ).execute[:work_item]
+      )
+      return report_data_sync_errors(issue, clone_service) if @update_failed
+
+      clone_service.execute[:work_item]
+    end
+
+    def report_data_sync_errors(issue, data_sync_service)
+      @move_errors = data_sync_service.verification_error&.errors
+      add_deferred_errors(issue)
+      issue
     end
 
     def create_merge_request_from_quick_action
@@ -185,6 +256,8 @@ module Issues
       return unless create_merge_request_params
 
       MergeRequests::CreateFromIssueService.new(project: project, current_user: current_user, mr_params: create_merge_request_params).execute
+    rescue RateLimitedService::RateLimitedError
+      @create_merge_request_error = _('Merge request creation rate limit exceeded. Try again later.')
     end
 
     def handle_confidential_change(issue)
@@ -199,17 +272,13 @@ module Issues
     def handle_added_labels(issue, old_labels)
       added_labels = issue.labels - old_labels
 
-      if added_labels.present?
-        notification_service.async.relabeled_issue(issue, added_labels, current_user)
-      end
+      notification_service.async.relabeled_issue(issue, added_labels, current_user) if added_labels.present?
     end
 
     def handle_added_mentions(issue, old_mentioned_users)
       added_mentions = issue.mentioned_users(current_user) - old_mentioned_users
 
-      if added_mentions.present?
-        notification_service.async.new_mentions_in_issue(issue, added_mentions, current_user)
-      end
+      notification_service.async.new_mentions_in_issue(issue, added_mentions, current_user) if added_mentions.present?
     end
 
     def handle_severity_change(issue, old_severity)

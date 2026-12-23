@@ -18,7 +18,7 @@ RSpec.describe ::VirtualRegistries::Container::DestroyRegistryUpstreamService, f
 
     before do
       allow(::VirtualRegistries::Container).to receive(:virtual_registry_available?)
-        .with(group, current_user, :destroy_virtual_registry).and_return(available)
+        .with(group, current_user, :delete_virtual_registry).and_return(available)
     end
 
     it 'destroys a registry upstream successfully' do

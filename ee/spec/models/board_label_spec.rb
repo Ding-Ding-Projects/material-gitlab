@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe BoardLabel do
+RSpec.describe BoardLabel, feature_category: :planning_views do
   describe 'validations' do
     it { is_expected.to validate_presence_of(:board) }
     it { is_expected.to validate_presence_of(:label) }

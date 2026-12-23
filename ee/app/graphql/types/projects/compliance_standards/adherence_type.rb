@@ -8,6 +8,8 @@ module Types
         description 'Compliance standards adherence for a project.'
 
         authorize :read_compliance_adherence_report
+        authorize_granular_token permissions: :read_compliance_adherence_report,
+          boundary: :project, boundary_type: :project
 
         field :id, GraphQL::Types::ID,
           null: false, description: 'Compliance standards adherence ID.'

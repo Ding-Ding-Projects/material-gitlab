@@ -9,8 +9,8 @@ module Banzai
     # This filter supports cross-project references.
     class IssuableReferenceExpansionFilter < HTML::Pipeline::Filter
       prepend Concerns::PipelineTimingCheck
-      include Gitlab::Utils::StrongMemoize
       include Concerns::ContextAccessors
+      prepend Concerns::ReferenceScoping
 
       NUMBER_OF_SUMMARY_ASSIGNEES = 2
       VISIBLE_STATES = %w[closed merged].freeze
@@ -20,7 +20,8 @@ module Banzai
         return doc unless context[:issuable_reference_expansion_enabled]
 
         options = { extended_preload: doc.xpath(EXTENDED_FORMAT_XPATH).present? }
-        extractor_context = RenderContext.new(project, current_user, options: options)
+        extractor_context = RenderContext.new(project, current_user, options: options,
+          reference_resolver: reference_resolver)
 
         extractor = Banzai::IssuableExtractor.new(extractor_context)
         issuables = extractor.extract([doc])
@@ -57,7 +58,7 @@ module Banzai
         summary = []
 
         summary << assignees_text(issuable) if issuable.supports_assignee?
-        summary << milestone_text(issuable.milestone) if issuable.supports_milestone?
+        summary << milestone_text(issuable.milestone) if issuable.supports_milestone? && can_read_milestone?(issuable)
         summary << health_status_text(issuable.health_status) if issuable.supports_health_status?
 
         node.content = [node.content, *summary].compact_blank.join(' • ')
@@ -82,12 +83,18 @@ module Banzai
         milestone&.title
       end
 
+      def can_read_milestone?(issuable)
+        Ability.allowed?(current_user, :read_milestone, issuable.milestone)
+      end
+
       def health_status_text(health_status)
         health_status&.humanize
       end
 
       def issuable_state_text(issuable)
-        moved_issue?(issuable) ? s_("IssuableStatus|moved") : issuable.state
+        return s_("IssuableStatus|moved") if moved_issue?(issuable)
+
+        issuable.state == 'merged' ? s_("IssuableStatus|merged") : s_("IssuableStatus|closed")
       end
 
       def moved_issue?(issuable)

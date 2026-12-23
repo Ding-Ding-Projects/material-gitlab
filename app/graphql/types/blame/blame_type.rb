@@ -9,6 +9,8 @@ module Types
 
       present_using Gitlab::BlamePresenter
 
+      authorize_granular_token parent_authorizes: :read_repository_blob
+
       field :first_line, GraphQL::Types::String, null: true,
         description: 'First line of Git Blame for given range.', calls_gitaly: true
       field :groups, [Types::Blame::GroupsType], null: true,

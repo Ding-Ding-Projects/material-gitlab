@@ -172,7 +172,7 @@ export default {
         @keydown-description="handleKeydownDescription"
       >
         <template v-if="glSlots()['edit-form-actions']" #edit-form-actions="{ issuableMeta }">
-          <slot name="edit-form-actions" v-bind="{ issuableMeta }"></slot>
+          <slot name="edit-form-actions" v-bind="{ issuableMeta }" />
         </template>
       </issuable-edit-form>
       <template v-else>
@@ -185,7 +185,7 @@ export default {
           @edit-issuable="$emit('edit-issuable', $event)"
         >
           <template v-if="glSlots()['status-badge']" #status-badge>
-            <slot name="status-badge"></slot>
+            <slot name="status-badge" />
           </template>
         </issuable-title>
         <issuable-description
@@ -195,7 +195,7 @@ export default {
           :can-edit="enableEdit"
           :task-list-update-path="taskListUpdatePath"
         />
-        <slot name="secondary-content"></slot>
+        <slot name="secondary-content" />
         <small v-if="isUpdated" class="edited-text !gl-text-sm gl-text-subtle">
           {{ __('Edited') }}
           <time-ago-tooltip :time="issuable.updatedAt" tooltip-placement="bottom" />

@@ -4,19 +4,14 @@ module Sbom
   class Occurrence < ::SecApplicationRecord
     COMPONENT_NAME_WITH_C_COLLATION = 'sbom_occurrences.component_name COLLATE "C"'
     LICENSE_COLUMNS = [:spdx_identifier, :name, :url].freeze
-    include EachBatch
     include ::Namespaces::Traversal::Traversable
     include Gitlab::Utils::StrongMemoize
     include Ci::Partitionable::AssociationFinder
 
-    attr_writer :policy_dismissals, :malware_vulnerable
+    attr_writer :policy_dismissals
 
     def policy_dismissals
       @policy_dismissals || []
-    end
-
-    def malware_vulnerable
-      @malware_vulnerable || project
     end
 
     belongs_to :component, optional: false, inverse_of: :occurrences
@@ -56,7 +51,7 @@ module Sbom
     validates :uuid, presence: true, uniqueness: { case_sensitive: false }
     validates :package_manager, length: { maximum: 255 }
     validates :component_name, length: { maximum: 255 }
-    validates :input_file_path, length: { maximum: 1024 }
+    validates :input_file_path, length: { maximum: ::Gitlab::Ci::Parsers::Sbom::Normalizer::MAX_PATH_LENGTH }
     validates :licenses, json_schema: { filename: 'sbom_occurrences-licenses' }
 
     delegate :name, to: :component
@@ -110,12 +105,13 @@ module Sbom
     end
 
     scope :unarchived, -> { where(archived: false) }
+    scope :with_archived_other_than, ->(archived) { where.not(archived: archived) }
 
     # This scope helps to use the available index for filter performance
     scope :for_project, ->(project) do
       where(
         traversal_ids: project.namespace.traversal_ids,
-        archived: project.archived,
+        archived: project.self_or_ancestors_archived?,
         project_id: project.id
       )
     end
@@ -216,7 +212,7 @@ module Sbom
         .where.not(sbom_licenses: { spdx_identifier: nil })
     end
     scope :with_project_route, -> { preload(project: :route) }
-    scope :with_project_namespace, -> { includes(project: [namespace: :route]) }
+    scope :with_project_namespace, -> { includes(project: [{ namespace: :route }]) }
     scope :with_source, -> { includes(:source) }
     scope :with_version, -> { includes(:component_version) }
     scope :with_pipeline_project_and_namespace, -> {
@@ -263,20 +259,6 @@ module Sbom
         )
       ]))
     end
-    scope :filter_by_reachability, ->(reachability) do
-      where(reachability: reachability)
-    end
-    scope :for_tracked_context, ->(context) do
-      next all if context.nil?
-
-      refs = Sbom::OccurrenceRef.arel_table
-      exists_subquery = Sbom::OccurrenceRef
-        .by_tracked_context(context.id)
-        .where(refs[:sbom_occurrence_id].eq(arel_table[:id]))
-        .arel.exists
-
-      where(exists_subquery)
-    end
     scope :filter_by_vulnerability_id, ->(vulnerability_id) do
       joins(:occurrences_vulnerabilities)
       .where(occurrences_vulnerabilities: { vulnerability_id: vulnerability_id })
@@ -313,6 +295,98 @@ module Sbom
           .not
       )
     }
+
+    # A ref that ingestion has not written yet, or no matching ref, falls back to the occurrence value.
+    def self.ref_reachability
+      Arel::Nodes::NamedFunction.new('COALESCE',
+        [Sbom::OccurrenceRef.arel_table[:reachability], arel_table[:reachability]])
+    end
+
+    def self.reachability_by_id(ids)
+      return {} if ids.empty?
+
+      id_in(ids).pluck(:id, :reachability).to_h # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by the batch of occurrence ids
+    end
+
+    # Resolves each finding's tracked context once (none means the default branch), so the ref join is a
+    # plain equality on its unique key.
+    def self.vulnerability_reachabilities(vulnerability_ids: nil, finding_ids: nil, reachability: nil)
+      key = finding_ids.nil? ? :vulnerability_id : :vulnerability_occurrence_id
+      contexts = Gitlab::SQL::CTE.new(:vulnerability_contexts,
+        vulnerability_contexts(vulnerability_ids: vulnerability_ids, finding_ids: finding_ids))
+
+      relation = if finding_ids.nil?
+                   filter_by_vulnerability_id(vulnerability_ids)
+                 else
+                   filter_by_vulnerability_occurrence_id(finding_ids)
+                 end
+
+      relation = relation
+        .with(contexts.to_arel)
+        .joins(<<~SQL)
+          LEFT JOIN vulnerability_contexts ON vulnerability_contexts.id = occurrences_vulnerabilities.#{key}
+          LEFT JOIN sbom_occurrence_refs ON sbom_occurrence_refs.sbom_occurrence_id = sbom_occurrences.id
+            AND sbom_occurrence_refs.security_project_tracked_context_id = vulnerability_contexts.tracked_context_id
+        SQL
+
+      relation = relation.where(ref_reachability.in(reachabilities.values_at(*Array(reachability)))) if reachability
+      relation
+        .group("occurrences_vulnerabilities.#{key}")
+        .select(strongest_reachability.as('reachability'), "occurrences_vulnerabilities.#{key}")
+    end
+
+    # in_use wins over not_found, which wins over unknown.
+    def self.strongest_reachability
+      resolved = ref_reachability.to_sql
+      in_use = reachabilities[:in_use]
+      not_found = reachabilities[:not_found]
+
+      Arel.sql(<<~SQL.squish)
+        CASE WHEN bool_or(#{resolved} = #{in_use}) THEN #{in_use}
+          WHEN bool_or(#{resolved} = #{not_found}) THEN #{not_found}
+          ELSE #{reachabilities[:unknown]} END
+      SQL
+    end
+    private_class_method :strongest_reachability
+
+    def self.vulnerability_contexts(vulnerability_ids:, finding_ids:)
+      relation, project_id = if finding_ids.nil?
+                               [::Vulnerability.id_in(vulnerability_ids)
+                                 .joins('LEFT JOIN vulnerability_occurrences ON ' \
+                                   'vulnerability_occurrences.id = vulnerabilities.finding_id')
+                                 .select('vulnerabilities.id'), 'vulnerabilities.project_id']
+                             else
+                               [::Vulnerabilities::Finding.id_in(finding_ids).select('vulnerability_occurrences.id'),
+                                 'vulnerability_occurrences.project_id']
+                             end
+
+      relation
+        .joins(<<~SQL)
+          LEFT JOIN LATERAL (
+            SELECT security_project_tracked_contexts.id
+            FROM security_project_tracked_contexts
+            WHERE security_project_tracked_contexts.project_id = #{project_id}
+              AND security_project_tracked_contexts.is_default
+            ORDER BY security_project_tracked_contexts.id DESC
+            LIMIT 1
+          ) default_context ON vulnerability_occurrences.security_project_tracked_context_id IS NULL
+        SQL
+        .select('COALESCE(vulnerability_occurrences.security_project_tracked_context_id, default_context.id) ' \
+          'AS tracked_context_id')
+    end
+    private_class_method :vulnerability_contexts
+
+    # @note One index probe per project id, so a project with many occurrences costs the same as one with a single
+    #   occurrence.
+    def self.project_ids_with_occurrences(project_ids)
+      return [] if project_ids.empty?
+
+      connection.select_values(sanitize_sql_array([<<~SQL, project_ids.uniq]))
+        SELECT ids.project_id
+        FROM unnest(ARRAY[?]::bigint[]) AS ids(project_id)
+        WHERE EXISTS (SELECT 1 FROM sbom_occurrences WHERE sbom_occurrences.project_id = ids.project_id)
+      SQL
+    end
 
     def self.arel_grouping_by_traversal_ids_and_id
       arel_table.grouping([arel_table['traversal_ids'], arel_table['id']])
@@ -364,8 +438,15 @@ module Sbom
     end
     strong_memoize_attr :has_dependency_paths?
 
+    # Callers rendering more than one occurrence should run Sbom::MalwareAdvisoriesPreloader
+    # over the batch first; the fallback below is correct but issues a query per occurrence.
+    attr_writer :malware_status
+
     def malware_status
-      ::Vulnerability.malware_status_for(vulnerabilities, malware_vulnerable)
+      return @malware_status unless @malware_status.nil?
+
+      ::Sbom::MalwareAdvisoriesPreloader.new([self]).execute
+      @malware_status
     end
 
     private
@@ -375,8 +456,14 @@ module Sbom
       # a project is deleted.
       # Tracked in https://gitlab.com/gitlab-org/gitlab/-/issues/541931
       return unless input_file_path.present? && project.present?
+      return if ::Gitlab::Ci::Parsers::Sbom::Normalizer.default_path?(input_file_path)
+      return unless input_file_in_repository?
 
       Gitlab::Routing.url_helpers.project_blob_path(project, File.join(commit_sha, input_file_path))
+    end
+
+    def input_file_in_repository?
+      source.nil? || source.input_file_in_repository?
     end
 
     def self.highest_severity_arel_nodes(direction)

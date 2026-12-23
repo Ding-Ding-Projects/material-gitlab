@@ -5,10 +5,6 @@ module IncidentManagement
     class BaseService
       include Gitlab::Utils::UsageData
 
-      def allowed?
-        user&.can?(:admin_incident_management_timeline_event, incident)
-      end
-
       def success(timeline_event)
         ServiceResponse.success(payload: { timeline_event: timeline_event })
       end

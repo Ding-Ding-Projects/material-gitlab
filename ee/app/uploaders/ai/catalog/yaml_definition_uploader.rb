@@ -18,9 +18,10 @@ module Ai
       private
 
       def dynamic_segment
-        raise ObjectNotReadyError, "ItemVersion model not ready" unless model.id && model.organization_id
+        raise ObjectNotReadyError, "ItemVersion model not ready" unless model.id && model.ai_catalog_item_id
 
-        Gitlab::HashedPath.new('yaml_definitions', model.id, root_hash: model.organization_id)
+        # Only the filename is persisted, so every segment must be immutable. organization_id moves on transfer.
+        Gitlab::HashedPath.new('yaml_definitions', model.id, root_hash: model.ai_catalog_item_id)
       end
 
       class << self

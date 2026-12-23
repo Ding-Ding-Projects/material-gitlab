@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ログシステム
 description: 包括的なログとモニタリングの機能にアクセスします。
 ---
@@ -82,36 +82,36 @@ GITLAB_LOG_LEVEL=info
 - `logrotate`および`svlogd`
 - または、いずれにも管理されない
 
-次の表に、含まれているサービスのログ管理およびローテーションを担当するデーモンに関する情報を示します:
+次の表は、含まれる各サービスのログの管理とローテーションを担当するデーモンに関する情報です:
 
-- [`svlogd`によって管理される](https://docs.gitlab.com/omnibus/settings/logs/#runit-logs)ログは、`current`というファイルに書き込まれます。アーカイブされたバージョンは、`@<hexadecimal-ID>.s`ファイルに圧縮されます。
-- サービス`logrotate`はGitLabに組み込まれており、[他のすべてのログを管理します](https://docs.gitlab.com/omnibus/settings/logs/#logrotate)。アーカイブされたバージョンは、`<original-name>.<number>.gz`ファイルに圧縮されます。
+- [`svlogd`によって管理される](https://docs.gitlab.com/omnibus/settings/logs/#runit-logs)ログは、`current`というファイルに書き込まれます。アーカイブされたバージョンは`@<hexadecimal-ID>.s`ファイルに圧縮されます。
+- GitLabに組み込まれた`logrotate`サービスが[他のすべてのログを管理します](https://docs.gitlab.com/omnibus/settings/logs/#logrotate)。アーカイブされたバージョンは`<original-name>.<number>.gz`ファイルに圧縮されます。
 
-| ログタイプ                                        | logrotateによる管理    | svlogd/runitによる管理 |
-|:------------------------------------------------|:------------------------|:------------------------|
-| [Alertmanagerのログ](#alertmanager-logs)         | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [Consulログ](#consul-logs)                     | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [crondのログ](#crond-logs)                       | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [Gitaly](#gitaly-logs)                          | {{< icon name="check-circle" >}}はい  | {{< icon name="check-circle" >}}はい  |
-| [LinuxパッケージインストールのGitLab Exporter](#gitlab-exporter-logs) | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [GitLab Pagesのログ](#pages-logs)                | {{< icon name="check-circle" >}}はい  | {{< icon name="check-circle" >}}はい  |
-| GitLab Rails                                    | {{< icon name="check-circle" >}}はい  | {{< icon name="dotted-circle" >}}いいえ  |
-| [GitLab Shellのログ](#gitlab-shelllog)           | {{< icon name="check-circle" >}}はい  | {{< icon name="dotted-circle" >}}いいえ  |
-| [Grafanaのログ](#grafana-logs)                   | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [LogRotateのログ](#logrotate-logs)               | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [Mailroom](#mail_room_jsonlog-default)          | {{< icon name="check-circle" >}}はい  | {{< icon name="check-circle" >}}はい  |
-| [NGINX](#nginx-logs)                            | {{< icon name="check-circle" >}}はい  | {{< icon name="check-circle" >}}はい  |
-| [Patroniのログ](#patroni-logs)                   | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [PgBouncerのログ](#pgbouncer-logs)               | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [PostgreSQLのログ](#postgresql-logs)             | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [Praefectのログ](#praefect-logs)                 | {{< icon name="dotted-circle" >}}はい | {{< icon name="check-circle" >}}はい  |
-| [Prometheusのログ](#prometheus-logs)             | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [Puma](#puma-logs)                              | {{< icon name="check-circle" >}}はい  | {{< icon name="check-circle" >}}はい  |
-| [Redisのログ](#redis-logs)                       | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [レジストリのログ](#registry-logs)                 | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [Sentinelのログ](#sentinel-logs)                 | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [Sidekiqログ](#sidekiq-logs)                   | {{< icon name="dotted-circle" >}}いいえ  | {{< icon name="check-circle" >}}はい  |
-| [Workhorseのログ](#workhorse-logs)               | {{< icon name="check-circle" >}}はい  | {{< icon name="check-circle" >}}はい  |
+| ログタイプ                                                                 | logrotateによる管理 | svlogd/runitによる管理 |
+|:-------------------------------------------------------------------------|:---------------------|:------------------------|
+| [Alertmanagerのログ](#alertmanager-logs)                                  | {{< no >}}           | {{< yes >}} |
+| [Consulログ](#consul-logs)                                              | {{< no >}}           | {{< yes >}} |
+| [crondログ](#crond-logs)                                                | {{< no >}}           | {{< yes >}} |
+| [Gitaly](#gitaly-logs)                                                   | {{< yes >}}          | {{< yes >}} |
+| [LinuxパッケージインストールのGitLab Exporter](#gitlab-exporter-logs) | {{< no >}}           | {{< yes >}} |
+| [GitLab Pagesのログ](#pages-logs)                                         | {{< yes >}}          | {{< yes >}} |
+| GitLab Rails                                                             | {{< yes >}}          | {{< no >}}  |
+| [GitLab Shellのログ](#gitlab-shelllog)                                    | {{< yes >}}          | {{< no >}}  |
+| [Grafanaのログ](#grafana-logs)                                            | {{< no >}}           | {{< yes >}} |
+| [LogRotateのログ](#logrotate-logs)                                        | {{< no >}}           | {{< yes >}} |
+| [Mailroom](#mail_room_jsonlog-default)                                   | {{< yes >}}          | {{< yes >}} |
+| [NGINX](#nginx-logs)                                                     | {{< yes >}}          | {{< yes >}} |
+| [Patroniのログ](#patroni-logs)                                            | {{< no >}}           | {{< yes >}} |
+| [PgBouncerのログ](#pgbouncer-logs)                                        | {{< no >}}           | {{< yes >}} |
+| [PostgreSQLのログ](#postgresql-logs)                                      | {{< no >}}           | {{< yes >}} |
+| [Praefectのログ](#praefect-logs)                                          | {{< yes >}}          | {{< yes >}} |
+| [Prometheusのログ](#prometheus-logs)                                      | {{< no >}}           | {{< yes >}} |
+| [Puma](#puma-logs)                                                       | {{< yes >}}          | {{< yes >}} |
+| [Redisのログ](#redis-logs)                                                | {{< no >}}           | {{< yes >}} |
+| [レジストリのログ](#registry-logs)                                          | {{< no >}}           | {{< yes >}} |
+| [Sentinelのログ](#sentinel-logs)                                          | {{< no >}}           | {{< yes >}} |
+| [Sidekiqログ](#sidekiq-logs)                                            | {{< no >}}           | {{< yes >}} |
+| [Workhorseのログ](#workhorse-logs)                                        | {{< yes >}}          | {{< yes >}} |
 
 これらのログを生成するサービスの詳細については、[GitLabアーキテクチャの概要](../../development/architecture.md)を参照してください。
 
@@ -200,7 +200,9 @@ kubectl logs <pod-name>
 - `duration_s`: リクエストの取得にかかった総時間
 - `queue_duration_s`: GitLab Workhorse内でリクエストがキューに入っていた総時間
 - `view_duration_s`: Railsビュー内の総時間
-- `db_duration_s`: PostgreSQLからのデータの取得ににかかった総時間
+- `db_duration_s`: PostgreSQLからのデータの取得にかかった総時間
+- `db_write_bytes`: 書き込みステートメントでPostgreSQLに送信されたおおよそのバイト数
+- `db_<database>_write_bytes`: `main`や`ci`などのデータベースに書き込みステートメントで送信されたおおよそのバイト数
 - `cpu_s`: CPUで費やされた総時間
 - `gitaly_duration_s`: Gitalyの呼び出しにかかった総時間
 - `gitaly_calls`: Gitalyへの呼び出しの総数
@@ -219,15 +221,54 @@ kubectl logs <pod-name>
 - `pid`: ワーカーのLinuxプロセスID（ワーカーの再起動時に変更される）
 - `worker_id`: ワーカーの論理ID（ワーカーの再起動時に変更されない）
 
+[GitLab 19.6以降](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269663)では、`db_write_bytes`フィールドは、`INSERT`、`UPDATE`、`DELETE`、`SELECT ... FOR UPDATE`など、単純な`SELECT`ではないすべてのステートメントのSQLテキストとバインド値のサイズを合計します。これらは、リクエストまたはSidekiqジョブがPostgreSQLに送信したデータ量を示すものであり、PostgreSQLがディスクに書き込んだデータ量を示すものではありません。多くの行を変更する`UPDATE`は、短いステートメントである場合があります。そのようなステートメントを実行しなかったリクエストまたはジョブには、`db_write_bytes`フィールドがありません。
+
+> [!flag]
+> `db_write_bytes`フィールドの可用性は、`log_db_write_bytes`機能フラグによって制御されます。このフラグはデフォルトで無効になっています。
+
 HTTPトランスポートを使用したユーザーによるクローンとフェッチのアクティビティは、ログでは`action: git_upload_pack`として表示されます。
 
-さらに、ログには、送信元のIPアドレス（`remote_ip`）、ユーザーのID（`user_id`）、ユーザー名（`username`）が含まれています。
+さらに、ログには、発信元のIPアドレス（`remote_ip`）、ユーザーのID（`user_id`）、ユーザー名（`username`）が含まれます。
 
-一部のエンドポイント（例: `/search`）は、[高度な検索](../../user/search/advanced_search.md)を使用している場合にElasticsearchへのリクエストを行うことがあります。これに関連して、`elasticsearch_calls`と`elasticsearch_call_duration_s`もログに記録され、それぞれの意味は次のとおりです。
+一部のエンドポイント（例: `/search`）は、[高度な検索](../../user/search/advanced_search.md)を使用している場合にElasticsearchへのリクエストを行うことがあります。これに関連して、`elasticsearch_calls`と`elasticsearch_duration_s`もログに記録され、それぞれの意味は次のとおりです。
 
 - `elasticsearch_calls`: Elasticsearchへの呼び出しの総数
 - `elasticsearch_duration_s`: Elasticsearchの呼び出しにかかった総時間
 - `elasticsearch_timed_out_count`: タイムアウトにより部分的な結果しか返されなかったElasticsearchへの呼び出しの総数
+
+検索リクエストは、単一の検索リクエストを識別するUUIDである`meta.search.request_id`もログに記録します。同じ値が`perform_search`イベントと`click_search_result`イベントの`property`として送信されるため、結果のクリックをその結果を返した検索に関連付けることができます。`meta.search.request_id`をログに記録しなかったリクエストは、`perform_search`イベントを発生させませんでした。
+
+[GitLab Secrets Manager](../../ci/secrets/secrets_manager/_index.md)でシークレットを読み書きするリクエストは、追加で`openbao_calls`と`openbao_duration_s`をログに記録します。これらは以下に対応します:
+
+- `openbao_calls`: OpenBaoへの呼び出しの総数
+- `openbao_duration_s`: OpenBao呼び出しにかかった合計時間
+
+[GitLab 19.6以降](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267120)では、[ClickHouse](../../integration/clickhouse.md)をクエリするリクエストは追加で以下をログに記録します:
+
+- `clickhouse_queries_count`: ClickHouseクエリの総数
+- `clickhouse_rows_read`: これらのクエリに応答するためにClickHouseが読み取った行の総数
+- `clickhouse_bytes_read`: これらのクエリに応答するためにClickHouseが読み取ったバイトの総数
+- `clickhouse_duration_s`: ClickHouseクエリにかかった合計時間
+- `clickhouse_read_duration_s`: `ClickHouse::Client.select`で実行されたクエリにかかった時間（GitLab 19.7以降）
+- `clickhouse_execute_duration_s`: 挿入や`ClickHouse::Client.execute`呼び出しなど、その他すべてのクエリにかかった時間（GitLab 19.7以降）
+
+[GitLab 19.5以降](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256645)では、LabKitレート制限機能が評価するリクエストは`rate_limit_state`もログに記録します。このフィールドは、`production_json.log`や`api_json.log`を含む、リクエストごとの構造化ログに追加されます。このフィールドは、`<limiter>:<rule>:<result>`の形式の文字列の配列です。この配列には、リクエストをカウントしたか、チェックを終了させた各レート制限ルールのエントリが含まれます。例: 
+
+```json
+"rate_limit_state": ["rack_request:unauthenticated_api:log"]
+```
+
+`<result>`は、次のいずれかです:
+
+- `allow`: リクエストがルールの制限を超えませんでした。
+- `log`: リクエストが、[ドライランモード](../settings/user_and_ip_rate_limits.md#try-out-throttling-settings-before-enforcing-them)のスロットルのように、ログのみを記録するルールの制限を超えました。GitLabはリクエストをブロックしません。
+- `block`: リクエストが、リクエストをブロックできるルールの制限を超えました。この結果は、必ずしもGitLabがリクエストを拒否したことを意味するわけではありません。
+- `banned`: リクエストが、クライアントを禁止するルールの制限を超えました。
+- `skip`: ルールが、リクエストをカウントせずにレート制限のチェックを終了しました（たとえば、リクエストがレート制限機能をバイパスしたため）。
+
+LabKitルールの結果が生成されないリクエストは、`rate_limit_state`をログに記録しません。フィールドが欠落している場合、リクエストに対してどのルールも結果を生成しなかったことを意味し、テレメトリが失敗したことを意味するものではありません。
+
+従来の`Rack::Attack`レート制限機能は`rate_limit_state`をログに記録しません。そのイベントについては、[`auth.log`](#authlog)を参照してください。
 
 ActionCableの接続イベントとサブスクリプションイベントもこのファイルに記録され、前述の形式に従います。`method`、`path`、`format`の各フィールドは該当せず、常に空になります。`controller`として、ActionCableの接続またはチャンネルクラスが使用されます。
 
@@ -251,7 +292,7 @@ ActionCableの接続イベントとサブスクリプションイベントもこ
 ```
 
 > [!note]
-> エラーが発生した場合、`exception`フィールドに`class`、`message`、および`backtrace`が含まれます。以前のバージョンでは、`exception.class`および`exception.message`ではなく`error`フィールドが含まれていました。例: 
+> エラーが発生した場合、`class`、`message`、`backtrace`を含む`exception`フィールドが含まれます。以前のバージョンでは、`exception.class`および`exception.message`ではなく`error`フィールドが含まれていました。例: 
 
 ```json
 {
@@ -371,7 +412,7 @@ Completed 200 OK in 166ms (Views: 117.4ms | ActiveRecord: 27.2ms)
 - `ua`: リクエスタのユーザーエージェント
 
 > [!note]
-> [`Grape Logging`](https://github.com/aserafin/grape_logging) v1.8.4以降、`view_duration_s`は[`duration_s - db_duration_s`](https://github.com/aserafin/grape_logging/blob/v1.8.4/lib/grape_logging/middleware/request_logger.rb#L117-L119)によって計算されます。したがって、`view_duration_s`は、シリアライズプロセスだけでなく、Redisでの読み書きプロセスや外部HTTPなど、複数の異なる要因の影響を受ける可能性があります。
+> [`Grape Logging`](https://github.com/aserafin/grape_logging) v1.8.4時点で、`view_duration_s`は[`duration_s - db_duration_s`](https://github.com/aserafin/grape_logging/blob/v1.8.4/lib/grape_logging/middleware/request_logger.rb#L117-L119)によって計算されます。したがって、`view_duration_s`は、シリアライズプロセスだけでなく、Redisでの読み書きプロセスや外部HTTPなど、複数の異なる要因の影響を受ける可能性があります。
 
 ## `application.log`（非推奨） {#applicationlog-deprecated}
 
@@ -421,6 +462,18 @@ October 07, 2014 11:25: Project "project133" was removed
 }
 ```
 
+## `redacted_search_results.log` {#redacted_search_resultslog}
+
+`redacted_search_results.log`ファイルは、検索ユーザーが読み取れないためにGitLabが削除した検索結果を記録します。GitLabが少なくとも1つの結果をフィルタリングすると、`ERROR`エントリを書き込みます。このログを使用して、検索から除外された結果を調査します。
+
+このログは次の場所にあります。
+
+- Linuxパッケージインストールでは、`/var/log/gitlab/gitlab-rails/redacted_search_results.log`ファイルにあります。
+- セルフコンパイルインストールでは、`/home/git/gitlab/log/redacted_search_results.log`ファイルにあります。
+- Helmインストールでは、Webサービスのポッドの`subcomponent="redacted_search_results"`キーの下にあります。
+
+各JSONエントリには、オブジェクトクラス、ID、チェックされた権限によって除外された結果を識別する`filtered`配列が含まれます。また、検索タイプ、レベル、スコープ、グループID、プロジェクトIDなどの検索`query`と検索コンテキストも含まれます。クエリには機密情報が含まれる可能性があるため、このログへのアクセスを制限し、共有する前に内容を確認してください。
+
 ## `integrations_json.log` {#integrations_jsonlog}
 
 このログは次の場所にあります。
@@ -457,7 +510,7 @@ October 07, 2014 11:25: Project "project133" was removed
 
 {{< history >}}
 
-- GitLab 14.5で[非推奨](https://gitlab.com/groups/gitlab-org/configure/-/epics/8)になりました。
+- GitLab 14.5で[非推奨](https://gitlab.com/groups/gitlab-org/configure/-/work_items/8)になりました。
 
 {{< /history >}}
 
@@ -531,16 +584,12 @@ Linuxパッケージインストールの場合、一部のSidekiqログは`/var
 
 ### `sidekiq.log` {#sidekiqlog}
 
-{{< history >}}
-
-- GitLab 16.0以降、Helmチャートインストールのデフォルトのログ形式が[`text`から`json`に変更](https://gitlab.com/gitlab-org/charts/gitlab/-/merge_requests/3169)されました。
-
-{{< /history >}}
-
 このログは次の場所にあります。
 
 - Linuxパッケージインストールでは、`/var/log/gitlab/sidekiq/current`ファイルにあります。
 - セルフコンパイルインストールでは、`/home/git/gitlab/log/sidekiq.log`ファイルにあります。
+
+GitLab Helmチャートインストールのデフォルトのログ形式は`json`です。
 
 GitLabは、時間がかかる可能性のあるタスクを処理するためにバックグラウンドジョブを使用します。このファイルは、これらのジョブの処理に関するすべての情報が記録されます。例: 
 
@@ -568,6 +617,11 @@ GitLabは、時間がかかる可能性のあるタスクを処理するため�
   "gitaly_calls":0
 }
 ```
+
+リクエストまたは別のジョブによってエンキューされたジョブは、そのリクエストまたはジョブの`correlation_id`を共有します。`correlation_duration_s`フィールドは、そのチェーンのルートリクエストまたはジョブが開始してからの経過秒数であるため、`correlation_duration_s > 3600`のようなフィルターは、長時間実行されているチェーンに属するジョブを検索します。開始時間はHTTPまたはgRPC呼び出しをまたがないため、たとえばジョブがリポジトリにプッシュしてGitalyが内部APIを呼び出す場合など、リクエストを経由するチェーンは、そのリクエストで新しい測定を開始します。`correlation_depth`フィールドは、そのチェーンにおけるジョブの深さです。リクエストによって、または単独でエンキューされたジョブの深さは1であり、別のジョブによってエンキューされたジョブはそのジョブより1段深いため、`correlation_depth > 100`のようなフィルターは、自身を繰り返しエンキューし続けるジョブを検索します。Sidekiqは、再試行、遅延、スケジュールされたジョブを再度プッシュしますが、両方のフィールドはそのようなプッシュをまたいでも値を保持します。そのため、所要時間には再試行のバックオフとスケジュールされたジョブの遅延が含まれ、ジョブの深さは変化しません。
+
+> [!flag]
+> `correlation_duration_s`と`correlation_depth`の可用性は、`log_correlation_duration`機能フラグによって制御されます。このフラグはデフォルトで無効になっています。
 
 JSONログの代わりに、Sidekiqのテキストログを生成することも選択できます。例: 
 
@@ -699,6 +753,7 @@ GitLab Shellは、Gitコマンドの実行やGitリポジトリへのSSHアク�
 
 - Linuxパッケージインストールでは、`/var/log/gitlab/gitlab-rails/repocheck.log`ファイルにあります。
 - セルフコンパイルインストールでは、`/home/git/gitlab/log/repocheck.log`ファイルにあります。
+- Helmインストールでは、Sidekiqのポッドの`subcomponent="repocheck"`キーの下にあります。
 
 プロジェクトで[リポジトリチェックが実行される](../repository_checks.md)たびに、その情報が記録されます。
 
@@ -747,12 +802,6 @@ GitLab Shellは、Gitコマンドの実行やGitリポジトリへのSSHアク�
 
 ## `ci_resource_groups_json.log` {#ci_resource_groups_jsonlog}
 
-{{< history >}}
-
-- GitLab 15.9で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/384180)されました。
-
-{{< /history >}}
-
 このログは次の場所にあります。
 
 - Linuxパッケージインストールでは、`/var/log/gitlab/gitlab-rails/ci_resource_groups_json.log`ファイルにあります。
@@ -799,10 +848,121 @@ GitLab Shellは、Gitコマンドの実行やGitリポジトリへのSSHアク�
     "message":"Rack_Attack",
     "env":"blocklist",
     "remote_ip":"x.x.x.x",
-    "request_method":"GET",
+    "method":"GET",
     "path":"/group/project.git/info/refs?service=git-upload-pack"
 }
 ```
+
+### `Rate_Limit_Block`メッセージ {#rate_limit_block-messages}
+
+{{< history >}}
+
+- GitLab 19.4.8および19.5で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258338)。
+- `remote_ip`、`path`、`method`フィールドは、GitLab 19.4.8、19.5.6、19.6で[追加されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265941)。
+
+{{< /history >}}
+
+LabKitレート制限機能がリクエストをブロックすると、GitLabはコントローラーまたはAPIエンドポイントに到達する前に`429`ステータスコードを返します。`production_json.log`と`api_json.log`には、ブロックされたリクエストのエントリがありません。代わりに、GitLabは`Rate_Limit_Block`メッセージを`auth_json.log`に記録します。
+
+ログ量を制限するため、GitLabはブロックされたすべてのリクエストに対してメッセージを記録するわけではありません。GitLabは、ルールのリクエスト数が次のいずれかの値に達したときのみメッセージを記録します:
+
+- 制限値を1回超えた場合。
+- 制限値の2倍、4倍、8倍、またはそれ以上の2のべき乗倍の場合。
+
+たとえば、1時間あたり60リクエストの制限の場合、GitLabはその時間内の61、120、240、480番目のリクエストに対してメッセージを記録します。カウントは、`counted_by`フィールドに示されているように、ルールがカウントする各クライアントごとに個別に行われます。
+
+例: 
+
+```json
+{
+    "severity":"ERROR",
+    "time":"2026-10-30T09:21:14.512Z",
+    "correlation_id":"01JBRZ6Q7J5Y0T8V2N4K6M8P0R",
+    "message":"Rate_Limit_Block",
+    "status":429,
+    "matched":"throttle_unauthenticated_api",
+    "rule":"unauthenticated_api",
+    "remote_ip":"x.x.x.x",
+    "path":"/api/v4/projects",
+    "method":"GET",
+    "limit":500,
+    "period_s":60,
+    "count":501,
+    "counted_by":{"ip":"x.x.x.x"},
+    "rate_limit_state":["rack_request:unauthenticated_api:block"]
+}
+```
+
+メッセージには次のフィールドがあります:
+
+| フィールド              | 説明 |
+| ------------------ | ----------- |
+| `severity`         | 常に`ERROR`。 |
+| `time`             | GitLabがメッセージを記録した時刻（UTC）。 |
+| `correlation_id`   | GitLabが記録したブロックされたリクエストの相関ID。 |
+| `message`          | 常に`Rate_Limit_Block`。 |
+| `status`           | 常に`429`。 |
+| `matched`          | リクエストをブロックしたスロットルの名前。スロットルがないルールの場合、ルールの名前。`Rack_Attack`メッセージは同じフィールド名を使用します。 |
+| `rule`             | リクエストをブロックしたLabKitルールの名前。 |
+| `remote_ip`        | クライアントのIPアドレス。GitLabは、リクエスト元ごとにリクエストをカウントするルールを含め、すべてのルールに対してこのフィールドを記録します。 |
+| `path`             | クエリ文字列を除いたリクエストのパス。GitLabが相対URLの下にインストールされている場合、パスには相対URLは含まれません。`Rack_Attack`メッセージの`path`フィールドには両方が含まれます。 |
+| `method`           | リクエストのHTTPメソッド。 |
+| `limit`            | ルールが各期間に許可するリクエストの数。 |
+| `period_s`         | 期間の長さ（秒）。 |
+| `count`            | 現在の期間において、このクライアントに対してルールがカウントしたリクエストの数。 |
+| `counted_by`       | ルールがリクエストをカウントする基準となる値。たとえば、IPアドレスでカウントするルールの場合は`ip`。認証されたリクエスト元でカウントするルールの場合、このフィールドには`requester_type`（`user`または`deploy_token`）と`requester_id`が含まれます。一部のルールは、`aid`など、他の値でカウントします。IPv6クライアントの場合、`ip`の値は、クライアントの正確なアドレスではなく、クライアントのネットワークになることがあります。 |
+| `rate_limit_state` | リクエストをカウントしたか、チェックを終了させたレート制限ルール。形式は`production_json.log`の`rate_limit_state`フィールドと同じです。 |
+
+GitLabがユーザーまたはIPアドレスに対してブロックしたリクエストを見つけるには:
+
+1. `auth_json.log`で、問題が発生した期間の`Rate_Limit_Block`メッセージを検索します。
+1. `counted_by`、`remote_ip`、または`path`でメッセージをフィルタリングします。
+
+GitLabはブロックされたリクエストのほとんどを記録しないため、ブロックされたリクエストのほとんどには`Rate_Limit_Block`メッセージがありません。ブロックされたリクエストの`correlation_id`を検索した場合、GitLabがそのリクエストを記録していた場合のみ`Rate_Limit_Block`メッセージが見つかります。
+
+### `rate_limit_block_summary`メッセージ {#rate_limit_block_summary-messages}
+
+{{< history >}}
+
+- GitLab 19.6で`rate_limiter_endpoint_block_summary`という名前の[機能フラグを使用して](../feature_flags/_index.md) [導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268019)されました。デフォルトでは無効になっています。
+- `feature_category`フィールドは、GitLab 19.7で[追加されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270781)。
+
+{{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
+
+各Pumaワーカーは、エンドポイントとルールごとに、LabKitレート制限機能がブロックしたリクエストをカウントします。約15分ごとに、ワーカーはリクエストをブロックした各エンドポイントとルールについて、1つの`rate_limit_block_summary`メッセージを`auth_json.log`に記録します。ワーカーが正常に停止すると、残っているカウントを記録します。
+
+各メッセージには1つのワーカーのカウントのみが含まれます。エンドポイントのブロックされたリクエスト数を取得するには、その期間内のすべてのメッセージの`block_count`値を合計します。
+
+各ワーカーは、各期間に最大5つのエンドポイントとルールのペアをカウントします。ワーカーは、それ以外のペアのブロックを、`endpoint_id`と`rate_limit_rule`を`other`に設定した1つのメッセージでカウントします。
+
+例: 
+
+```json
+{
+    "severity":"INFO",
+    "time":"2026-11-05T09:25:00.104Z",
+    "message":"rate_limit_block_summary",
+    "endpoint_id":"GET /api/:version/projects",
+    "rate_limit_rule":"unauthenticated_api",
+    "feature_category":"groups_and_projects",
+    "block_count":42
+}
+```
+
+メッセージには次のフィールドがあります:
+
+| フィールド              | 説明 |
+| ------------------ | ----------- |
+| `severity`         | 常に`INFO`。 |
+| `time`             | GitLabがメッセージを記録した時刻（UTC）。 |
+| `message`          | 常に`rate_limit_block_summary`。 |
+| `endpoint_id`      | ブロックされたリクエストの対象となるエンドポイント。プロジェクトページやグループページなど、データベースルックアップなしではGitLabがエンドポイントを見つけられない場合、およびエンドポイントのないAPIパスの場合は`unknown`。5つの制限を超えたペアのブロックの場合は`other`。 |
+| `rate_limit_rule`  | リクエストをブロックしたLabKitルールの名前。`Rate_Limit_Block`メッセージの`rule`フィールドと同じ値。5つの制限を超えたペアのブロックの場合は`other`。 |
+| `feature_category` | エンドポイントの機能カテゴリー。エンドポイントに機能カテゴリーがない場合、および`endpoint_id`が`unknown`であるすべてのメッセージの場合は`unknown`。`other`のメッセージには存在しません。 |
+| `block_count`      | ワーカーの前回のメッセージ以降、ルールがこのワーカー上のこのエンドポイントに対してブロックしたリクエストの数。 |
 
 ## `graphql_json.log` {#graphql_jsonlog}
 
@@ -819,12 +979,6 @@ GitLab Shellは、Gitコマンドの実行やGitリポジトリへのSSHアク�
 ```
 
 ## `clickhouse.log` {#clickhouselog}
-
-{{< history >}}
-
-- GitLab 16.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/133371)されました。
-
-{{< /history >}}
 
 このログは次の場所にあります。
 
@@ -847,18 +1001,12 @@ GitLab Shellは、Gitコマンドの実行やGitリポジトリへのSSHアク�
 
 このログは次の場所にあります。
 
-- Linuxパッケージインストールでは、`/var/log/gitlab/mailroom/current`ファイルにあります。
+- Linuxパッケージインストールでは、`/var/log/gitlab/mailroom/mail_room_json.log`ファイルにあります。
 - セルフコンパイルインストールでは、`/home/git/gitlab/log/mail_room_json.log`ファイルにあります。
 
 この構造化されたログファイルには、`mail_room` gemの内部アクティビティが記録されます。名前とパスは設定可能であることから、名前とパスが上記のものと一致しない場合があります。
 
 ## `web_hooks.log` {#web_hookslog}
-
-{{< history >}}
-
-- GitLab 16.3で導入されました。
-
-{{< /history >}}
 
 このログは次の場所にあります。
 
@@ -866,7 +1014,7 @@ GitLab Shellは、Gitコマンドの実行やGitリポジトリへのSSHアク�
 - セルフコンパイルインストールでは、`/home/git/gitlab/log/web_hooks.log`ファイルにあります。
 - Helmインストールでは、Sidekiqのポッドの`subcomponent="web_hooks"`キーの下にあります。
 
-このファイルには、Webhookのバックオフ、無効化、再有効化イベントが記録されます。例: 
+webhookのバックオフ、無効化、再有効化のイベントがこのファイルに記録されます。例: 
 
 ```json
 {"severity":"INFO","time":"2020-11-24T02:30:59.860Z","hook_id":12,"action":"backoff","disabled_until":"2020-11-24T04:30:59.860Z","recent_failures":2}
@@ -878,7 +1026,7 @@ GitLab Shellは、Gitコマンドの実行やGitリポジトリへのSSHアク�
 
 Linuxパッケージインストールの場合、再設定ログファイルは`/var/log/gitlab/reconfigure`にあります。自己コンパイルインストールの場合、再設定ログはありません。`gitlab-ctl reconfigure`を手動で実行した場合、またはアップグレードの一部として実行した場合に、再設定ログが記録されます。
 
-再設定ログファイルの名前は、再設定が開始された時点のUNIXタイムスタンプに基づいて付けられます（例: `1509705644.log`）。
+再設定ログファイルは、たとえば`1509705644.log`のように、再設定が開始されたUNIXタイムスタンプに従って命名されます
 
 ## `sidekiq_exporter.log`と`web_exporter.log` {#sidekiq_exporterlog-and-web_exporterlog}
 
@@ -923,12 +1071,6 @@ GitLabの[データベースロードバランシング](../postgresql/database_
 
 {{< /details >}}
 
-{{< history >}}
-
-- GitLab 15.9で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/110980)されました。
-
-{{< /history >}}
-
 このファイルには、[完全一致コードの検索](../../user/search/exact_code_search.md)に関連する情報が記録されます。
 
 このログは次の場所にあります。
@@ -936,6 +1078,54 @@ GitLabの[データベースロードバランシング](../postgresql/database_
 - Linuxパッケージインストールでは、`/var/log/gitlab/gitlab-rails/zoekt.log`ファイルにあります。
 - セルフコンパイルインストールでは、`/home/git/gitlab/log/zoekt.log`ファイルにあります。
 - Helmインストールでは、SidekiqとWebサービスのポッドの`subcomponent="zoekt"`キーの下にあります。
+
+### `zoekt.log`フィールド {#zoektlog-fields}
+
+定期的なメトリクスcronジョブからのエントリは、`metric`フィールド（`node_metrics`、`indices_metrics`、または`enabled_namespaces_metrics`）によって区別されます。リクエストごとのログエントリには`metric`フィールドは含まれず、代わりにそれらが記録されたRailsリクエストまたはSidekiqジョブのログ行に、以下に説明するZoektフィールドが追加されます。
+
+#### ノードメトリクスエントリ（`metric: node_metrics`） {#node-metrics-entries-metric-node_metrics}
+
+これらのエントリは、定期的なメトリクスcronジョブによって、オンラインのZoektノードごとに1回発行されます。
+
+| フィールド | タイプ | 説明 |
+|:------|:-----|:------------|
+| `enabled_namespaces_count` | 整数 | このノードで完全一致コードの検索が有効になっているネームスペースの数 |
+| `indices_count` | 整数 | このノード上のリポジトリインデックスの数 |
+| `task_count_pending` | 整数 | `pending`状態のインデックス作成タスクの数 |
+| `task_count_failed` | 整数 | `failed`状態のインデックス作成タスクの数 |
+| `task_count_processing_queue` | 整数 | 処理可能なインデックス作成タスクの数（状態が`pending`、または`perform_at <= now`を伴う`processing`） |
+| `task_count_orphaned` | 整数 | `orphaned`状態のインデックス作成タスクの数 |
+| `task_count_done` | 整数 | `done`状態のインデックス作成タスクの数 |
+| `meta` | オブジェクト | ノードIDやURLを含むノードのメタデータ |
+
+#### インデックスメトリクスエントリ（`metric: indices_metrics`） {#indices-metrics-entries-metric-indices_metrics}
+
+これらのエントリは、メトリクス収集サイクルごとに1回発行されます。
+
+キー`meta.zoekt.with_stale_used_storage_bytes_updated_at`は、ネストされたオブジェクトのパスではなく、ドットを含むリテラルなフラットキー名です。
+
+| フィールド | タイプ | 説明 |
+|:------|:-----|:------------|
+| `meta.zoekt.with_stale_used_storage_bytes_updated_at` | 整数 | `used_storage_bytes`の値が最近更新されていないZoektインデックスの数 |
+
+#### 有効化されたネームスペースメトリクスエントリ（`metric: enabled_namespaces_metrics`） {#enabled-namespaces-metrics-entries-metric-enabled_namespaces_metrics}
+
+これらのエントリは、メトリクス収集サイクルごとに1回発行されます。
+
+キー`meta.zoekt.enabled_namespaces_without_replicas`は、ネストされたオブジェクトのパスではなく、ドットを含むリテラルなフラットキー名です。
+
+| フィールド | タイプ | 説明 |
+|:------|:-----|:------------|
+| `meta.zoekt.enabled_namespaces_without_replicas` | 整数 | 完全一致コードの検索が有効になっているが、Zoektレプリカがなくロールアウトを待機しているネームスペースの数 |
+
+#### リクエストごとのフィールド {#per-request-fields}
+
+これらのフィールドは、GitLab RailsからZoektノードへの各HTTPリクエストに対して発行されるログエントリに表示されます。
+
+| フィールド | タイプ | 説明 |
+|:------|:-----|:------------|
+| `zoekt_calls` | 整数 | このRailsリクエスト中に行われたZoekt HTTPリクエストの数 |
+| `zoekt_duration_s` | 浮動小数点数 | このRailsリクエスト中にZoektの応答を待機した合計時間（秒） |
 
 ## `elasticsearch.log` {#elasticsearchlog}
 
@@ -1071,19 +1261,13 @@ GitLabの[データベースロードバランシング](../postgresql/database_
 
 {{< /details >}}
 
-{{< history >}}
-
-- GitLab 16.0で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/120506)されました。
-
-{{< /history >}}
-
 `llm.log`ファイルには、[AI機能](../../user/gitlab_duo/_index.md)に関連する情報が記録されます。ログには、AIイベントに関する情報が含まれています。
 
 ### LLMの入力および出力ログの生成 {#llm-input-and-output-logging}
 
 {{< history >}}
 
-- GitLab 17.2で`expanded_ai_logging`[フラグ](../feature_flags/_index.md)とともに[導入](https://gitlab.com/groups/gitlab-org/-/epics/13401)されました。デフォルトでは無効になっています。
+- GitLab 17.2で、`expanded_ai_logging`という名前の[機能フラグを使用して](../feature_flags/_index.md) [導入されました](https://gitlab.com/groups/gitlab-org/-/work_items/13401)。デフォルトでは無効になっています。
 
 {{< /history >}}
 
@@ -1104,7 +1288,181 @@ LLMプロンプトのインプットとレスポンスのアウトプットを�
 - セルフコンパイルインストールでは、`/home/git/gitlab/log/llm.log`ファイルにあります。
 - Helmインストールでは、Webサービスのポッドの`subcomponent="llm"`キーの下にあります。
 
-## `epic_work_item_sync.log` {#epic_work_item_synclog}
+## `mcp.log` {#mcplog}
+
+{{< details >}}
+
+- プラン: Free、Premium、Ultimate
+- 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated
+
+{{< /details >}}
+
+`mcp.log`ファイルは[GitLab MCPサーバー](../../user/model_context_protocol/mcp_server.md)に関連する情報をログに記録します。
+
+このログは次の場所にあります:
+
+- Linuxパッケージインストールの場合は`/var/log/gitlab/gitlab-rails/mcp.log`ファイル。
+- 自己コンパイルインストールの場合は`/home/git/gitlab/log/mcp.log`ファイル。
+- Helmインストールでは、Webサービスのポッドの`subcomponent="mcp"`キーの下にあります。
+
+### ツール呼び出しフィールド {#tool-call-fields}
+
+{{< history >}}
+
+- ツール呼び出し用の`gitaly_calls`フィールドと`gitaly_duration_s`フィールドは、GitLab 19.7で[追加されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271952)。
+
+{{< /history >}}
+
+各ツール呼び出しは、`event_name`を`tools_call`に、`message`を`MCP tool call`に、`ai_component`を`mcp_server`に設定した1行をログに記録します。
+
+この行には、呼び出しがどのように終了したかを記録する`tool_status`フィールドがあります:
+
+| `tool_status` | フィールドの説明 |
+| --- | --- |
+| `ok` | ツールは正常に実行されました。 |
+| `bad_request` | エージェントが、欠落、不正な形式、または無効な引数やツール要件を送信したか、不明または無効なツールバージョンを要求しました。GitLabは、呼び出しがツールガバナンスルールをチェックするために多すぎるプロジェクトまたはグループを指定している場合にもこれを使用します。 |
+| `unauthorized` | ユーザーがリソースへのアクセス権を持っていないか、[ツールガバナンス](../../user/ai-governance/tool-governance.md)ルールがツールを拒否しました。GitLabは、トークンがバインドされているGitLab Duoセッションを拒否する場合にもこれを使用します。エージェントに返されるメッセージには、リソースが見つからなかったと表示される場合があります。 |
+| `not_found` | ツールまたはリソースが存在しないか、ユーザーが見ることができないリソースと区別できませんでした。 |
+| `rate_limited` | レート制限が呼び出しをスロットルしました。ツール自体の制限か、それが実行されるAPIエンドポイントの制限のいずれかです。これはすべてのツールに適用されます。このステータスが存在する前は、これらの呼び出しは`error`として記録されていました。 |
+| `error` | バックエンドまたは下流の障害、またはツールが分類できなかった障害。 |
+
+REST APIルートを実行するツールへの呼び出しには、そのルートが返したHTTPステータスコード（例: `404`）を含む`status`フィールドも含まれます。結果をカテゴリーにグループ化する`tool_status`とは異なり、`status`は正確なHTTPステータスコードです。このルートはMCPリクエスト内で実行されるため、独自の`api_json.log`行はありません。MCPリクエストは、`/api/:version/mcp`への`POST`として`api_json.log`に1回記録されます。
+
+GitLabは、ツールが実行される前に呼び出しを拒否した場合、またはツールが処理しない例外を発生させた場合に`error_type`を記録します。値は例外の完全なクラス名です。例: `API::Mcp::Handlers::CallTool::ToolDeniedError`。次のエラーが`error_type`を設定します:
+
+- 不明なツール。
+- 不明または無効なツールバージョン、または無効なツール要件。
+- GitLabがツールガバナンスルールをチェックするには多すぎる数のプロジェクトまたはグループを指定している呼び出し。
+- ツールガバナンスルールによる拒否。
+- 拒否されたGitLab Duoセッション。
+- ツールが処理しない例外。
+
+ツールは、ほとんどの無効な引数と予期しない例外を自身で処理し、エラー応答を返します。これらの呼び出しは、`tool_status`が`bad_request`または`error`に設定され、`error_type`はありません。GitLabは、ツールが処理するかどうかにかかわらず、予期しない例外をエラートラッキングサービスに報告します。
+
+ツール呼び出しは、ツール呼び出しが対象とするプロジェクトまたはグループのトップレベルネームスペースのIDを含む`gl_root_namespace_id`フィールドも記録します。ツールがプロジェクトまたはグループを対象としない場合、このフィールドは空になります。GitLabが、たとえば存在しないかルックアップに失敗したなどの理由で、ツール呼び出しが指定するプロジェクトまたはグループを見つけられない場合も、このフィールドは空になります。GitLab Community Editionでは、このフィールドは常に空のままになります。
+
+`initialize`行と`tools_call`行には、MCPクライアントが自身を識別する場合、`mcp_client_name`フィールドと`mcp_client_version`フィールドが含まれます。これらの値は、リクエストの`_meta`内の`clientInfo`から、または`User-Agent`ヘッダーの最初のプロダクトトークン（例: `Cursor/1.0.0`）から取得されます。`initialize`行には、リクエスト内の`clientInfo`から取得される`declared_client_name`フィールドと`declared_client_version`フィールドもあります。これらの値はクライアントによって報告されたものであり、検証されていません。各値は64文字に切り詰められます。
+
+`search`や`save_merge_request`など、複数の基盤となるツールのいずれかを実行するツールへの呼び出しには、`dispatched_tool_name`フィールドも含まれます。これは、どの基盤となるツールが呼び出しを処理したかを記録します。例: `gitlab_search_in_project`。
+
+ツールがデータベースクエリを実行する場合、`tools_call`行には、ツールが実行したクエリのみをカウントするデータベースフィールドが含まれます。認証とツールルックアップのためのクエリは含まれません。これらのフィールドは、たとえば`db_count`、`db_main_count`、`db_main_duration_s`など、`api_json.log`と同じ名前になっています。`db_duration_s`は、すべてのデータベースにわたる合計クエリ時間です。値が変化していないフィールドは省略されます。`*_txn_max_duration_s`フィールドは、リクエスト全体で最も長いトランザクションを保持しているため、常に省略されます。GitLabがツールの実行前に拒否した呼び出しには、データベースフィールドがありません。
+
+ファイル、差分、コミット、マージコンフリクト用のツールなど、Gitalyから読み取るツールは、次のフィールドを追加します:
+
+- `gitaly_calls`: ツールが行ったGitaly呼び出しの数。
+- `gitaly_duration_s`: 合計時間（秒）。
+
+これらのフィールドは`api_json.log`と同じ名前になっています。両方のフィールドは、次の場合には存在しません:
+
+- ツールがGitaly呼び出しを行わなかった場合。
+- GitLabがツールの実行前に呼び出しを拒否した場合。
+
+GitLab Duo Agent Platformセッションからのツール呼び出しの場合、`tools_call`行には、セッションIDを持つ`meta.duo_workflow_id`フィールドがあります。Workhorseがこの値を報告し、GitLabはそれを検証しません。
+
+`tools_call`行には、次のフィールドもあります:
+
+| フィールド | 値 |
+| --- | --- |
+| `tool_name` | クライアントが呼び出したツール名。GitLabは、まず`X-Gitlab-Mcp-Server-Tool-Name-Prefix`ヘッダーが設定するプレフィックスを削除します。 |
+| `canonical_tool_name` | エイリアスが解決するツール。`tool_name`がエイリアスである場合のみ存在します。 |
+| `tool_version` | GitLabがその呼び出し用に選択したツールのバージョン。GitLabがツールまたは要求されたバージョンを見つけられない場合は空になります。 |
+| `requested_tool_version` | クライアントが`_meta["com.gitlab/tool_requirements"]`で固定したバージョン。GitLabはこの値を255文字に切り詰めます。 |
+| `request_id` | JSON-RPCリクエストの`id`。 |
+| `duration_s` | ツールが実行された時間（秒）。GitLabがツールの実行前に拒否した呼び出しの場合、GitLabがそれを拒否するのにかかった時間。 |
+| `argument_keys` | クライアントが送信した引数の名前。このフィールドには値は含まれません。 |
+| `normalized_arguments` | GitLabが古い形式を使用する引数に対して行った変更のリスト。各変更は`from->to`の形式です。例: `["id:gid->work_item_iid"]`。GitLabが引数を変更した場合のみ存在します。 |
+| `gl_user_id` | 呼び出しを行ったユーザーのID。 |
+
+### 拡張ロギング {#expanded-logging}
+
+{{< details >}}
+
+- プラン: Premium、Ultimate
+- 提供形態: GitLab.com、GitLab Self-Managed
+
+{{< /details >}}
+
+拡張ロギングは、ツール呼び出しの`tools_call`行に、引数の値とエラーメッセージを追加します。
+
+前提条件: 
+
+- GitLab Self-Managedでは、管理者がインスタンスに対して拡張ロギングをオンにする必要があります。手順は次のトピックにあります。
+- GitLab.comでは、呼び出しが対象とするプロジェクトまたはグループのトップレベルグループが[使用状況データをGitLabと共有する](../../user/gitlab_duo/data_usage.md#share-group-usage-data-with-gitlab)必要があります。
+
+GitLab.comでは、GitLabはユーザーに対して拡張ロギングをオンにすることもできます。
+
+拡張ロギングがオンの場合、`tools_call`行には次のフィールドがあります:
+
+- `arguments`: 引数の名前と値。
+- `error_message`: エラーメッセージ。GitLabは、`error_type`を設定する同じエラーに対してこれを記録します。
+
+`arguments`では、引数名が機密名の組み込みリストに含まれている場合、GitLabは値を`[FILTERED]`に置き換えます。たとえば、このリストは次に一致します:
+
+- `password`、`secret`、`search`、または`content`を含む名前。
+- `token`または`key`で終わる名前。
+- 名前`title`、`description`、`body`、`query`、`note`、`text`、`message`、`output`。
+
+このリストは、ネストされたキーの名前も含め、名前のみに一致します。GitLabは、値に機密データが含まれている場合でも、他の名前の引数の値を記録します。
+
+`arguments`フィールドには、GitLabが古い形式を使用する引数を変更した後の引数が表示されます。複数の基盤となるツールのいずれかを実行するツールの場合、このフィールドには、GitLabが基盤となるツールに渡した引数が表示されます。名前は`argument_keys`と異なる場合があります。
+
+#### GitLab Self-Managedで拡張ロギングをオンにする {#turn-on-expanded-logging-on-gitlab-self-managed}
+
+引数の値とエラーメッセージを`tools_call`行に追加するには、拡張ロギングをオンにします。{{< ui text="AIログの有効化" >}}の設定は、インスタンス全体に適用されます。この設定は、たとえば`llm.log`内のプロンプトや応答など、他のAI機能の拡張ロギングもオンにします。
+
+前提条件: 
+
+- 管理者アクセス権があること。
+
+拡張ロギングをオンにするには:
+
+1. 右上隅で、{{< ui text="管理者" >}}を選択します。
+1. 左側のサイドバーで、{{< ui text="GitLab Duo" >}}を選択します。
+1. {{< ui text="設定の変更" >}}を選択します。
+1. {{< ui text="AIログの有効化" >}}で、{{< ui text="AIに関連したアクティビティやリクエストの詳細情報を収集する。" >}}チェックボックスを選択します。
+1. {{< ui text="変更を保存" >}}を選択します。
+
+### リクエストとセッションのイベント {#request-and-session-events}
+
+`tools_call`行に加えて、MCPサーバーはこれらのイベントをログに記録します。
+
+#### アクセス拒否 {#access-denied}
+
+MCPサーバーがユーザーに利用できない場合、GitLabは`event_name`を`permission_denied`に、`message`を`MCP server not available`に、`ai_component`を`mcp_server`に設定した行をログに記録します。その後、GitLabはリクエストを拒否します。この行には次のフィールドがあります:
+
+| フィールド | 値 |
+| --- | --- |
+| `denial_reason` | GitLabがリクエストを拒否した理由。GitLab Self-ManagedおよびGitLab Dedicatedでは、インスタンスに対してMCPサーバーがオフになっている場合は`instance_setting_disabled`。GitLab.comでは、ユーザーのトップレベルグループのいずれにもMCPサーバーがオンになっていない場合は`no_enabled_namespace`。 |
+| `gl_user_id` | リクエストを行ったユーザーのID。 |
+
+#### 初期化 {#initialize}
+
+GitLabが`initialize`リクエストを受け入れると、`event_name`を`initialize`に、`message`を`MCP initialize`に、`ai_component`を`mcp_server`に設定した行をログに記録します。GitLabは、たとえばプロトコルバージョンが欠落しているかサポートされていない場合など、リクエストを拒否するときは行をログに記録しません。`mcp_client_name`、`mcp_client_version`、`declared_client_name`、`declared_client_version`フィールドに加えて、この行には次のフィールドがあります:
+
+| フィールド | 値 |
+| --- | --- |
+| `requested_protocol_version` | クライアントが要求したMCPプロトコルバージョン。 |
+| `protocol_version` | GitLabが応答したMCPプロトコルバージョン。 |
+| `server_instructions_sent` | GitLabがクライアントにサーバーの指示を送信した場合はブール値の`true`、そうでない場合は`false`。 |
+| `gl_user_id` | リクエストを行ったユーザーのID。 |
+
+#### ツールリスト {#tool-list}
+
+クライアントが利用可能なツールを一覧表示すると、GitLabは`event_name`を`tools_list`に、`message`を`MCP tools list`に、`ai_component`を`mcp_server`に設定した行をログに記録します。この行には次のフィールドがあります:
+
+| フィールド | 値 |
+| --- | --- |
+| `tool_count` | クライアントに返されたツールの数。 |
+| `gl_user_id` | リクエストを行ったユーザーのID。 |
+| `toolset_source` | クライアントがツールグループを選択した方法。`X-Gitlab-Enabled-Mcp-Server-Toolsets`ヘッダーが空または存在しない場合は`default`、ヘッダーに`all`が含まれている場合は`all`、それ以外のすべての場合は`explicit`。 |
+| `requested_toolsets` | 要求されたツールグループの名前。ソートされ、カンマで区切られています。`toolset_source`が`explicit`の場合のみ存在します。 |
+| `tools_header_present` | `X-Gitlab-Enabled-Mcp-Server-Tools`ヘッダーが少なくとも1つのツールを指定している場合は文字列`true`、そうでない場合は`false`。 |
+
+`toolset_source`が`default`で、`tools_header_present`が`true`の場合、GitLabは`X-Gitlab-Enabled-Mcp-Server-Tools`ヘッダーが指定するツールのみを返します。
+
+拡張ロギングは、この行にフィールドを追加しません。`X-Gitlab-Enabled-Mcp-Server-Tools`ヘッダーがGitLabが認識しないツールを指定している場合、GitLabは`message`を`Unknown MCP tool names in allowed_tools`に設定し、認識されない名前を`names`フィールドに含めた警告もログに記録します。リクエストが`orbit`ツールグループを選択しない限り、GitLabはOrbitツール名を認識しません。
+
+#### GitLab Duoセッションが拒否されました {#gitlab-duo-session-refused}
 
 {{< details >}}
 
@@ -1115,9 +1473,64 @@ LLMプロンプトのインプットとレスポンスのアウトプットを�
 
 {{< history >}}
 
-- GitLab 16.9で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/120506)されました。
+- GitLab 19.6で`duo_mcp_server_governance_rule_enforcement`という名前の[機能フラグを使用して](../feature_flags/_index.md) [導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266252)されました。デフォルトでは有効になっています。
 
 {{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
+
+GitLabは、GitLabが解決または読み取りできないGitLab Duoセッションにバインドされたトークンに対してこのイベントを記録します。GitLabは、ツールガバナンスルールが設定されていない場合でも、セッションをチェックします:
+
+- ツール呼び出しの場合、呼び出しがユーザーが読み取れるプロジェクトまたはグループを対象としている場合。
+- ツールリストの場合、`X-Gitlab-Namespace-Id`ヘッダーがユーザーが読み取れるグループまたはプロジェクトを指定している場合、またはユーザーに[デフォルトのGitLab Duoネームスペース](../../user/profile/preferences.md#set-a-default-gitlab-duo-namespace)がある場合。
+
+この行には、`event_name`を`session_refused`に、`message`を`MCP session refused`に、`ai_component`を`mcp_server`に設定します。この行には次のフィールドがあります:
+
+| フィールド | 値 |
+| --- | --- |
+| `duo_workflow_id` | トークンがバインドされているセッションのID。`refusal_reason`が`invalid_workflow_scope`の場合は空になります。 |
+| `refusal_reason` | GitLabがセッションを拒否した理由。 |
+| `gl_user_id` | リクエストを行ったユーザーのID。 |
+
+`refusal_reason`は次のいずれかの値を持ちます:
+
+| `refusal_reason` | 意味 |
+| --- | --- |
+| `invalid_workflow_scope` | トークンに複数のセッションスコープがあるか、スコープの形式が不正であるため、GitLabはトークンから1つのセッションIDを読み取れません。 |
+| `workflow_not_found` | トークンのIDを持つセッションがありません。 |
+| `workflow_not_readable` | セッションは存在しますが、ユーザーはそれを表示できません。 |
+
+GitLabがセッションを拒否した後:
+
+- ツール呼び出しは、`tool_status`が`unauthorized`に設定され、`error_type`が`EE::API::Mcp::Handlers::CallTool::SessionRefusedError`に設定されて失敗します。
+- ツールリストはツールを返しません。
+
+#### GitLab Duoセッションが作成されました {#gitlab-duo-session-created}
+
+{{< details >}}
+
+- プラン: Premium、Ultimate
+- 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- MCP経由のGitLab Duoセッション作成のロギングは、GitLab 19.5で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/work_items/630113)。
+
+{{< /history >}}
+
+GitLab DuoセッションがMCPサーバーを通じて作成されると、GitLabは`event_name`を`duo_session_created`に、`message`を`Duo session created over MCP`に、`ai_component`を`mcp_server`に設定した行をログに記録します。この行は`source_type`を`mcp`に設定しています。`duo_workflow_id`フィールドにはセッションIDが保持されます。`mcp_client_name`フィールドと`mcp_client_version`フィールドには、クライアントが自身を識別する場合、セッションを作成したMCPクライアントが保持されます。この行には、セッションが実行するフローまたはエージェントが、`item_type`、`flow_name`、`component_name`、`custom_item_id`、`item_version`、`item_schema_version`フィールドに表示されます。適用されないフィールドは省略されます。
+
+## `epic_work_item_sync.log` {#epic_work_item_synclog}
+
+{{< details >}}
+
+- プラン: Premium、Ultimate
+- 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated
+
+{{< /details >}}
 
 `epic_work_item_sync.log`ファイルには、作業アイテムとしてエピックを同期および移行する際の情報が記録されます。
 
@@ -1136,13 +1549,7 @@ LLMプロンプトのインプットとレスポンスのアウトプットを�
 
 {{< /details >}}
 
-{{< history >}}
-
-- GitLab 16.7で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/137812)されました。
-
-{{< /history >}}
-
-`secret_push_protection.log`ファイルには、[シークレットプッシュ保護](../../user/application_security/secret_detection/secret_push_protection/_index.md)機能に関連する情報がログに記録されます。
+`secret_push_protection.log`ファイルは、[シークレットプッシュ保護](../../user/application_security/secret_detection/secret_push_protection/_index.md)機能に関連する情報をログに記録します。
 
 このログは次の場所にあります。
 
@@ -1190,7 +1597,7 @@ GitLabは、`ActiveContext`コードの埋め込みをサポートしていま�
 
 {{< /history >}}
 
-`ai_catalog.log`ファイルには、[AIカタログ](../../user/duo_agent_platform/ai_catalog.md)に関連する情報がログに記録され、AIカタログのフローとエージェントの実行時も含まれます。
+`ai_catalog.log`ファイルは、[AIカタログ](../../user/duo_agent_platform/ai_catalog.md)に関連する情報（AIカタログのフローとエージェントが実行されたときを含む）をログに記録します。
 
 このログは次の場所にあります。
 
@@ -1206,9 +1613,9 @@ GitLabは、`ActiveContext`コードの埋め込みをサポートしていま�
 - セルフコンパイルインストールでは、`/home/git/gitlab/log/user_experience_slis.log`ファイルにあります。
 - Helmインストールでは、Webサービスのポッドの`subcomponent="user_experience_slis"`キーの下にあります。
 
-これは、UX SLIとそのメトリクスに一致するJSON構造化されたログを含みます。
+ユーザーエクスペリエンスSLIと、それに対応するメトリクスのJSON構造化ログが含まれます。
 
-各行には、ElasticsearchなどのサービスでインジェストできるJSONが含まれています。
+各行には、Elasticsearchなどのサービスで取り込み可能なJSONが含まれています。
 
 例:
 
@@ -1248,7 +1655,7 @@ GitLabは、`ActiveContext`コードの埋め込みをサポートしていま�
 }
 ```
 
-利用可能なフィールドは、[UX SLIの設計ドキュメント](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/user_experience_slis/#sdk-requirements)に記載されています。
+利用可能なフィールドは、[ユーザーエクスペリエンスSLIの設計ドキュメント](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/user_experience_slis/#sdk-requirements)に記載されています。
 
 ## レジストリのログ {#registry-logs}
 
@@ -1307,7 +1714,7 @@ Linuxパッケージインストールの場合、Pagesのログは`/var/log/git
 ## Product Usage Dataのログ {#product-usage-data-log}
 
 > [!note]
-> rawログを機能使用状況の分析に使用することはお勧めしません。データ品質の正確性はまだ認定されていません。
+> データの品質がまだ正確性について認定されていないため、機能の使用状況を分析するために生のログを使用することはお勧めしません。
 >
 > イベントのリストは、新しい機能や既存の機能の変更に基づいて、各バージョンで変更される可能性があります。認定製品内アドプションレポートは、データが分析できる状態になった後で利用可能になります。
 
@@ -1400,9 +1807,9 @@ Linuxパッケージインストールの場合、Consulログは`/var/log/gitla
 
 <!-- vale gitlab_base.Spelling = NO -->
 
-## crondのログ {#crond-logs}
+## crondログ {#crond-logs}
 
-Linuxパッケージによるインストールの場合、crondのログは`/var/log/gitlab/crond/`にあります。
+Linuxパッケージインストールの場合、crondログは`/var/log/gitlab/crond/`にあります。
 
 <!-- vale gitlab_base.Spelling = YES -->
 
@@ -1424,7 +1831,7 @@ Linuxパッケージによるインストールの場合、GitLab Exporterのロ
 
 ## Kubernetes向けGitLabエージェントサーバーログ {#gitlab-agent-server-for-kubernetes-logs}
 
-Linuxパッケージによるインストール場合、Kubernetes向けGitLabエージェントサーバーのログは`/var/log/gitlab/gitlab-kas/current`にあります。
+Linuxパッケージによるインストールの場合、Kubernetes向けGitLabエージェントサーバーのログは`/var/log/gitlab/gitlab-kas/current`にあります。
 
 ## Praefectのログ {#praefect-logs}
 
@@ -1454,14 +1861,14 @@ Helm Chartでインストールした場合、バックアップのログはTool
 {"severity":"INFO","time":"2020-12-04T09:29:44.592Z","correlation_id":"33680b1490ccd35981b03639c406a697","filename":"app/models/ci/pipeline.rb","method_path":"app/models/ci/pipeline.rb:each_with_object","request_id":"rYHomD0VJS4","duration_ms":26.889,"count":2,"query_type": "active-record"}
 ```
 
-これらの統計は.comでのみ記録され、セルフデプロイでは無効になっています。
+これらの統計は.comでのみ記録され、セルフデプロイメントでは無効になっています。
 
 ## ログを収集する {#gathering-logs}
 
 前述のいずれかのコンポーネントに限定されない問題を[トラブルシューティング](../troubleshooting/_index.md)する場合、GitLabインスタンスから複数のログや統計を同時に収集すると役立ちます。
 
 > [!note]
-> GitLabサポートはこれらのいずれかを要求することが多く、必要なツールを保守しています。
+> GitLabサポートは、これらのいずれかを求めることが多く、必要なツールを維持しています。
 
 ### メインログを短時間のみ追跡する {#briefly-tail-the-main-logs}
 

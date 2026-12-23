@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = "GitLab HTTP client"
   spec.homepage = "https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/gitlab-http"
   spec.license = 'MIT'
-  spec.required_ruby_version = ">= 3.2"
+  spec.required_ruby_version = ">= 3.3"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files = Dir['lib/**/*.rb']
@@ -26,7 +26,7 @@ Gem::Specification.new do |spec|
   # See lib/net_http/connect_patch.rb
   spec.add_runtime_dependency "net-http", "= 0.6.0"
 
-  spec.add_development_dependency 'gitlab-styles', '~> 13.0.1'
+  spec.add_development_dependency 'gitlab-styles', '~> 15.0'
   spec.add_development_dependency 'rspec-parameterized', '~> 1.0.2'
   spec.add_development_dependency 'rspec-rails', '~> 6.0.3'
   spec.add_development_dependency 'webmock', '~> 3.18.1'

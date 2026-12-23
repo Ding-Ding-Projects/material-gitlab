@@ -5,6 +5,7 @@ module Mutations
     module ApplicationFlowDefinitions
       class Create < ::Mutations::BaseMutation
         graphql_name 'CdApplicationFlowDefinitionCreate'
+        feature_category :continuous_delivery
         description 'Creates a new pipeline version of a continuous deployment ' \
           'application flow definition.'
 

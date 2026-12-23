@@ -8,7 +8,7 @@ RSpec.describe Gitlab::BranchPushMergeCommitAnalyzer do
   let(:newrev) { 'merge-commit-analyze-after' }
   let(:commits) { project.repository.commits_between(oldrev, newrev).reverse }
 
-  subject { described_class.new(commits) }
+  subject(:analyzer) { described_class.new(commits) }
 
   describe '#get_merge_commit' do
     let(:expected_merge_commits) do
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::BranchPushMergeCommitAnalyzer do
 
     it 'returns correct merge commit SHA for each commit' do
       expected_merge_commits.each do |commit, merge_commit|
-        expect(subject.get_merge_commit(commit)).to eq(merge_commit)
+        expect(analyzer.get_merge_commit(commit)).to eq(merge_commit)
       end
     end
 
@@ -42,20 +42,16 @@ RSpec.describe Gitlab::BranchPushMergeCommitAnalyzer do
 
       it 'returns correct merge commit SHA for each commit' do
         expected_merge_commits.each do |commit, merge_commit|
-          expect(subject.get_merge_commit(commit)).to eq(merge_commit)
+          expect(analyzer.get_merge_commit(commit)).to eq(merge_commit)
         end
       end
     end
 
     context 'when relevant_commit_ids is provided' do
-      let(:relevant_commit_id) { '8a994512e8c8f0dfcf22bb16df6e876be7a61036' }
-
-      subject { described_class.new(commits, relevant_commit_ids: [relevant_commit_id]) }
-
       it 'returns correct merge commit' do
         expected_merge_commits.each do |commit, merge_commit|
-          subject = described_class.new(commits, relevant_commit_ids: [commit])
-          expect(subject.get_merge_commit(commit)).to eq(merge_commit)
+          scoped_analyzer = described_class.new(commits, relevant_commit_ids: [commit])
+          expect(scoped_analyzer.get_merge_commit(commit)).to eq(merge_commit)
         end
       end
     end

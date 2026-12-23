@@ -1,7 +1,13 @@
 <script>
-import { GlDisclosureDropdown, GlDisclosureDropdownItem, GlTooltipDirective } from '@gitlab/ui';
+import { GlDisclosureDropdown, GlDisclosureDropdownItem } from '@gitlab/ui';
 import { s__ } from '~/locale';
-import { ACTION_TYPE_BULK_EDIT_ATTRIBUTES, ACTION_TYPE_BULK_EDIT_SCANNERS } from '../constants';
+import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import {
+  ACTION_TYPE_BULK_EDIT_ATTRIBUTES,
+  ACTION_TYPE_BULK_EDIT_SCANNERS,
+  ACTION_TYPE_BULK_EDIT_TRIAGE,
+  ACTION_TYPE_BULK_TURN_OFF_TRIAGE,
+} from '../constants';
 
 export default {
   name: 'BulkEditActionsDropdown',
@@ -9,10 +15,8 @@ export default {
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
-  inject: ['canManageAttributes', 'canApplyProfiles'],
+  mixins: [glFeatureFlagMixin()],
+  inject: ['canManageAttributes', 'canApplyProfiles', 'canReadScanProfiles'],
   emits: ['bulk-edit'],
   computed: {
     availableActions() {
@@ -28,6 +32,20 @@ export default {
         actions.push({
           text: s__('SecurityAttributes|Manage security attributes'),
           type: ACTION_TYPE_BULK_EDIT_ATTRIBUTES,
+        });
+      }
+      if (
+        this.canApplyProfiles &&
+        this.canReadScanProfiles &&
+        this.glFeatures.triageAndRemediationProfilesUi
+      ) {
+        actions.push({
+          text: s__('SecurityInventory|Apply Automated Triage and Remediation profile'),
+          type: ACTION_TYPE_BULK_EDIT_TRIAGE,
+        });
+        actions.push({
+          text: s__('SecurityInventory|Turn off Automated Triage and Remediation'),
+          type: ACTION_TYPE_BULK_TURN_OFF_TRIAGE,
         });
       }
 

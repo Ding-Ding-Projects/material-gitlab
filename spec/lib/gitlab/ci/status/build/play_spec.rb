@@ -36,9 +36,11 @@ RSpec.describe Gitlab::Ci::Status::Build::Play, feature_category: :continuous_in
   describe '#has_action?' do
     context 'when user is allowed to update build' do
       context 'when user is allowed to trigger protected action' do
-        before do
+        before_all do
           project.add_developer(user)
+        end
 
+        before do
           create(:protected_branch, :developers_can_merge, name: build.ref, project: project)
         end
 

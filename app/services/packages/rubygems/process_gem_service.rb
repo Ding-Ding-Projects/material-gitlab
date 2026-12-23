@@ -10,6 +10,8 @@ module Packages
 
       ExtractionError = Class.new(StandardError)
       InvalidMetadataError = Class.new(StandardError)
+      DuplicatePackageError = Class.new(StandardError)
+      ProtectedPackageError = Class.new(StandardError)
 
       DEFAULT_LEASE_TIMEOUT = 1.hour.to_i.freeze
 
@@ -19,6 +21,15 @@ module Packages
 
       def execute
         raise ExtractionError, 'Gem was not processed - package_file is not set' unless package_file
+
+        if package_protected?
+          raise ProtectedPackageError, "Gem '#{gemspec.name}' with version '#{gemspec.version}' is protected"
+        end
+
+        if duplicate_not_allowed?
+          raise DuplicatePackageError, "Gem '#{gemspec.name}' with version '#{gemspec.version}' already exists"
+        end
+
         return success if process_gem
 
         error('Gem was not processed')
@@ -30,6 +41,23 @@ module Packages
       private
 
       attr_reader :package_file
+
+      def duplicate_not_allowed?
+        package != temp_package && !::Namespace::PackageSetting.duplicates_allowed?(package)
+      end
+
+      def package_protected?
+        service_response =
+          ::Packages::Protection::CheckRuleExistenceService.for_push(
+            project: package_file.project,
+            current_user: temp_package.creator,
+            params: { package_name: gemspec.name, package_type: :rubygems }
+          ).execute
+
+        raise ArgumentError, service_response.message if service_response.error?
+
+        service_response[:protection_rule_exists?]
+      end
 
       def process_gem
         try_obtain_lease do

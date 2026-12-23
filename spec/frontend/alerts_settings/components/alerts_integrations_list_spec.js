@@ -26,11 +26,8 @@ describe('AlertIntegrationsList', () => {
   let wrapper;
   const { trigger: triggerIntersection } = useMockIntersectionObserver();
 
-  function mountComponent({ data = {}, props = {} } = {}) {
+  function mountComponent({ props = {} } = {}) {
     wrapper = mount(AlertIntegrationsList, {
-      data() {
-        return { ...data };
-      },
       propsData: {
         integrations: mockIntegrations,
         ...props,
@@ -53,9 +50,11 @@ describe('AlertIntegrationsList', () => {
     expect(findTableComponent().exists()).toBe(true);
   });
 
-  it('renders an empty state when no integrations provided', () => {
-    mountComponent({ props: { integrations: [] } });
-    expect(findTableComponent().text()).toContain(i18n.emptyState);
+  describe('when no integrations provided', () => {
+    it('renders an empty state', () => {
+      mountComponent({ props: { integrations: [] } });
+      expect(findTableComponent().text()).toContain(i18n.emptyState);
+    });
   });
 
   it('renders an an edit and delete button for each integration', () => {
@@ -86,20 +85,24 @@ describe('AlertIntegrationsList', () => {
       jest.spyOn(Tracking, 'event');
     });
 
-    it('should NOT track alert list page views when list is collapsed', () => {
-      triggerIntersection(wrapper.vm.$el, { entry: { isIntersecting: false } });
+    describe('when list is collapsed', () => {
+      it('should NOT track alert list page views', () => {
+        triggerIntersection(wrapper.vm.$el, { entry: { isIntersecting: false } });
 
-      expect(Tracking.event).not.toHaveBeenCalled();
+        expect(Tracking.event).not.toHaveBeenCalled();
+      });
     });
 
-    it('should track alert list page views only once when list is expanded', () => {
-      triggerIntersection(wrapper.vm.$el, { entry: { isIntersecting: true } });
-      triggerIntersection(wrapper.vm.$el, { entry: { isIntersecting: true } });
-      triggerIntersection(wrapper.vm.$el, { entry: { isIntersecting: true } });
+    describe('when list is expanded', () => {
+      it('should track alert list page views only once', () => {
+        triggerIntersection(wrapper.vm.$el, { entry: { isIntersecting: true } });
+        triggerIntersection(wrapper.vm.$el, { entry: { isIntersecting: true } });
+        triggerIntersection(wrapper.vm.$el, { entry: { isIntersecting: true } });
 
-      const { category, action } = trackAlertIntegrationsViewsOptions;
-      expect(Tracking.event).toHaveBeenCalledTimes(1);
-      expect(Tracking.event).toHaveBeenCalledWith(category, action);
+        const { category, action } = trackAlertIntegrationsViewsOptions;
+        expect(Tracking.event).toHaveBeenCalledTimes(1);
+        expect(Tracking.event).toHaveBeenCalledWith(category, action);
+      });
     });
   });
 });

@@ -6,14 +6,14 @@ RSpec.describe Gitlab::CycleAnalytics::StageSummary, feature_category: :devops_r
   include CycleAnalyticsHelpers
 
   let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:user) { create(:user, :admin) }
 
   let(:options) { { from: 1.day.ago } }
   let(:args) { { options: options, current_user: user } }
-  let(:user) { create(:user, :admin) }
 
   let(:stage_summary) { described_class.new(project, **args).data }
 
-  before do
+  before_all do
     project.add_maintainer(user)
   end
 
@@ -25,7 +25,7 @@ RSpec.describe Gitlab::CycleAnalytics::StageSummary, feature_category: :devops_r
   end
 
   describe "#new_issues" do
-    subject { stage_summary.first }
+    subject(:new_issues) { stage_summary.first }
 
     context 'when from date is given' do
       before do
@@ -34,12 +34,12 @@ RSpec.describe Gitlab::CycleAnalytics::StageSummary, feature_category: :devops_r
       end
 
       it "finds the number of issues created after the 'from date'" do
-        expect(subject[:value]).to eq('1')
+        expect(new_issues[:value]).to eq('1')
       end
 
       it 'returns the localized title' do
         Gitlab::I18n.with_locale(:ru) do
-          expect(subject[:title]).to eq(n_('New issue', 'New issues', 1))
+          expect(new_issues[:title]).to eq(n_('New issue', 'New issues', 1))
         end
       end
     end
@@ -47,7 +47,7 @@ RSpec.describe Gitlab::CycleAnalytics::StageSummary, feature_category: :devops_r
     it "doesn't find issues from other projects" do
       travel_to(5.days.from_now) { create(:issue, project: create(:project)) }
 
-      expect(subject[:value]).to eq('-')
+      expect(new_issues[:value]).to eq('-')
     end
 
     context 'when `to` parameter is given' do
@@ -57,16 +57,16 @@ RSpec.describe Gitlab::CycleAnalytics::StageSummary, feature_category: :devops_r
       end
 
       it "doesn't find any record" do
-        options[:to] = Time.now
+        options[:to] = Time.current
 
-        expect(subject[:value]).to eq('-')
+        expect(new_issues[:value]).to eq('-')
       end
 
       it "finds records created between `from` and `to` range" do
         options[:from] = 10.days.ago
         options[:to] = 10.days.from_now
 
-        expect(subject[:value]).to eq('2')
+        expect(new_issues[:value]).to eq('2')
       end
     end
   end
@@ -74,7 +74,11 @@ RSpec.describe Gitlab::CycleAnalytics::StageSummary, feature_category: :devops_r
   describe "#commits" do
     let!(:project) { create(:project, :repository) }
 
-    subject { stage_summary.second }
+    subject(:commits) { stage_summary.second }
+
+    before do
+      project.add_maintainer(user)
+    end
 
     context 'when from date is given' do
       before do
@@ -83,12 +87,12 @@ RSpec.describe Gitlab::CycleAnalytics::StageSummary, feature_category: :devops_r
       end
 
       it "finds the number of commits created after the 'from date'" do
-        expect(subject[:value]).to eq('1')
+        expect(commits[:value]).to eq('1')
       end
 
       it 'returns the localized title' do
         Gitlab::I18n.with_locale(:ru) do
-          expect(subject[:title]).to eq(n_('Commit', 'Commits', 1))
+          expect(commits[:title]).to eq(n_('Commit', 'Commits', 1))
         end
       end
     end
@@ -96,13 +100,13 @@ RSpec.describe Gitlab::CycleAnalytics::StageSummary, feature_category: :devops_r
     it "doesn't find commits from other projects" do
       travel_to(5.days.from_now) { create_commit("Test message", create(:project, :repository), user, 'master') }
 
-      expect(subject[:value]).to eq('-')
+      expect(commits[:value]).to eq('-')
     end
 
     it "finds a large (> 100) number of commits if present" do
       travel_to(5.days.from_now) { create_commit("Test message", project, user, 'master', count: 100) }
 
-      expect(subject[:value]).to eq('100')
+      expect(commits[:value]).to eq('100')
     end
 
     context 'when `to` parameter is given' do
@@ -112,16 +116,16 @@ RSpec.describe Gitlab::CycleAnalytics::StageSummary, feature_category: :devops_r
       end
 
       it "doesn't find any record" do
-        options[:to] = Time.now
+        options[:to] = Time.current
 
-        expect(subject[:value]).to eq('-')
+        expect(commits[:value]).to eq('-')
       end
 
       it "finds records created between `from` and `to` range" do
         options[:from] = 10.days.ago
         options[:to] = 10.days.from_now
 
-        expect(subject[:value]).to eq('2')
+        expect(commits[:value]).to eq('2')
       end
     end
 

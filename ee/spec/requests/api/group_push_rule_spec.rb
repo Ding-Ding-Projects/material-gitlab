@@ -50,7 +50,7 @@ RSpec.describe API::GroupPushRule, 'GroupPushRule', :aggregate_failures, :api, f
   shared_examples 'requires a license' do
     let(:push_rules_enabled) { false }
 
-    it do
+    it 'returns not found' do
       subject
 
       expect(response).to have_gitlab_http_status(:not_found)
@@ -93,6 +93,17 @@ RSpec.describe API::GroupPushRule, 'GroupPushRule', :aggregate_failures, :api, f
     end
   end
 
+  shared_examples 'returns a validation error for an invalid regex' do
+    let(:params) { { commit_message_regex: '(unclosed' } }
+
+    it 'returns 400 with the validation errors and persists nothing' do
+      expect { subject }.not_to change { group.reload.group_push_rule&.attributes }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['message']).to have_key('commit_message_regex')
+    end
+  end
+
   shared_examples 'retrieves a group push rule' do
     subject(:get_push_rule) { get api("/groups/#{group.id}/push_rule", user) }
 
@@ -100,6 +111,14 @@ RSpec.describe API::GroupPushRule, 'GroupPushRule', :aggregate_failures, :api, f
       let(:user) { maintainer }
 
       it_behaves_like 'requires a license'
+
+      it 'returns 404 without read_push_rule' do
+        stub_ability(maintainer, group, read_push_rule: false)
+
+        get_push_rule
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
 
       it 'returns group push rule' do
         get_push_rule
@@ -211,13 +230,21 @@ RSpec.describe API::GroupPushRule, 'GroupPushRule', :aggregate_failures, :api, f
 
       it_behaves_like 'requires a license'
 
+      it 'returns 404 without create_push_rule' do
+        stub_ability(maintainer, group, create_push_rule: false)
+
+        create_push_rule
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
       it 'returns success', :aggregate_failures do
         create_push_rule
 
         expect(response).to have_gitlab_http_status(:created)
       end
 
-      it do
+      it 'increases the group push rule count by one' do
         expect { create_push_rule }.to change { GroupPushRule.count }.by(1)
       end
 
@@ -258,6 +285,10 @@ RSpec.describe API::GroupPushRule, 'GroupPushRule', :aggregate_failures, :api, f
           expect(response).to have_gitlab_http_status(:unprocessable_entity)
           expect(json_response['message']).to eq('Group push rule exists, try updating')
         end
+      end
+
+      context 'when a regex param is invalid' do
+        it_behaves_like 'returns a validation error for an invalid regex'
       end
 
       context 'when no params are provided' do
@@ -331,6 +362,14 @@ RSpec.describe API::GroupPushRule, 'GroupPushRule', :aggregate_failures, :api, f
 
       it_behaves_like 'requires a license'
 
+      it 'returns 404 without update_push_rule' do
+        stub_ability(maintainer, group, update_push_rule: false)
+
+        update_push_rule
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
       it 'returns success' do
         update_push_rule
 
@@ -365,6 +404,10 @@ RSpec.describe API::GroupPushRule, 'GroupPushRule', :aggregate_failures, :api, f
           expect(response).to have_gitlab_http_status(:not_found)
           expect(json_response['message']).to include('Push rule Not Found')
         end
+      end
+
+      context 'when a regex param is invalid' do
+        it_behaves_like 'returns a validation error for an invalid regex'
       end
 
       context 'when no params are provided' do
@@ -425,6 +468,14 @@ RSpec.describe API::GroupPushRule, 'GroupPushRule', :aggregate_failures, :api, f
       let(:user) { maintainer }
 
       it_behaves_like 'requires a license'
+
+      it 'returns 404 without delete_push_rule' do
+        stub_ability(maintainer, group, delete_push_rule: false)
+
+        delete_push_rule
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
 
       context 'when the push rule exists' do
         it 'deletes push rule from group', :aggregate_failures do

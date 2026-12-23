@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::UserClassicChatAccessResolver, feature_category: :duo_chat do
+RSpec.describe Resolvers::Ai::UserClassicChatAccessResolver, feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -21,7 +21,7 @@ RSpec.describe Resolvers::Ai::UserClassicChatAccessResolver, feature_category: :
     context 'when user is logged in' do
       context 'when user has access to classic chat' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :access_duo_classic_chat, :global).and_return(true)
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_classic_chat).and_return(true)
         end
 
         it 'returns true' do
@@ -31,7 +31,7 @@ RSpec.describe Resolvers::Ai::UserClassicChatAccessResolver, feature_category: :
 
       context 'when user does not have access to classic chat' do
         before do
-          allow(Ability).to receive(:allowed?).with(user, :access_duo_classic_chat, :global).and_return(false)
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_classic_chat).and_return(false)
         end
 
         it 'returns false' do

@@ -14,6 +14,8 @@ module EE
       has_one :progress, class_name: 'WorkItems::Progress', foreign_key: 'issue_id', inverse_of: :work_item
       has_one :color, class_name: 'WorkItems::Color', foreign_key: 'issue_id', inverse_of: :work_item
 
+      has_many :decisions, class_name: 'WorkItems::Decision', inverse_of: :work_item
+
       has_many :duo_workflow_links,
         class_name: '::Ai::DuoWorkflows::WorkflowWorkItem',
         foreign_key: :work_item_id,
@@ -48,6 +50,7 @@ module EE
         )
       end
       scope :grouped_by_work_item, -> { group(:id) }
+      scope :iid_after, ->(iid) { where(arel_table[:iid].gt(iid)) }
 
       scope :preload_indexing_data, -> do
         preloaded_data = includes(
@@ -75,6 +78,11 @@ module EE
 
       def with_api_entity_associations
         super.preload(:sync_object)
+      end
+
+      override :inc_relations_for_permission_check
+      def inc_relations_for_permission_check
+        super.includes(:synced_epic)
       end
 
       override :work_item_children_keyset_order
@@ -131,6 +139,19 @@ module EE
       (::WorkItems::Progress.where(work_item: children).sum(:progress).to_i / child_count).to_i
     end
 
+    # Whether a user enabled AI planning for the work item. This marks a Software Factory work item.
+    #
+    # @return [Boolean] false when the work item has no agent plan
+    def ai_planning_enabled?
+      agent_plan&.ai_planning_enabled || false
+    end
+
+    def moved_in_database?
+      ::Gitlab::Database::LoadBalancing::SessionMap
+        .current(self.class.load_balancer)
+        .use_primary { self.class.id_in(id).where.not(moved_to_id: nil).exists? }
+    end
+
     override :skip_metrics?
     def skip_metrics?
       super || group_epic_work_item?
@@ -146,14 +167,6 @@ module EE
     override :supported_quick_action_commands
     def supported_quick_action_commands
       super + EE_COMMON_QUICK_ACTIONS_COMMANDS
-    end
-
-    override :supports_parent?
-    def supports_parent?
-      return false if work_item_type.issue? && !licensed_feature_available?(:epics)
-      return false if work_item_type.epic? && !licensed_feature_available?(:subepics)
-
-      hierarchy_supports_parent?
     end
 
     override :custom_notification_target_name

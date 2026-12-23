@@ -133,7 +133,7 @@ gcloud iam workload-identity-pools providers create-oidc "${this.identityProvide
             :text="gCloudCommands"
             :title="__('Copy command')"
             category="tertiary"
-            class="position-top-0 position-right-0 !gl-absolute gl-m-3 gl-hidden @md/panel:gl-flex"
+            class="!gl-absolute gl-right-0 gl-top-0 gl-m-3 gl-hidden @md/panel:gl-flex"
           />
         </div>
       </li>

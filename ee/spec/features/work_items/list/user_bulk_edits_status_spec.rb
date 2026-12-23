@@ -25,7 +25,7 @@ RSpec.describe 'Bulk edit status', :js, feature_category: :planning_views do
     context 'when bulk editing' do
       before do
         sign_in(user)
-        stub_licensed_features(group_bulk_edit: true, work_item_status: true)
+        stub_licensed_features(work_item_status: true)
         visit work_items_path
       end
 

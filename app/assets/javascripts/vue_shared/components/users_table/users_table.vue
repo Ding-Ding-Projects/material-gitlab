@@ -151,7 +151,7 @@ export default {
     </template>
 
     <template v-if="glSlots()['organization-role']" #cell(organizationRole)="{ item: user }">
-      <slot name="organization-role" :user="user"></slot>
+      <slot name="organization-role" :user="user" />
     </template>
 
     <template #cell(createdAt)="{ item: { createdAt } }">
@@ -177,7 +177,7 @@ export default {
     </template>
 
     <template v-if="glSlots()['user-actions']" #cell(settings)="{ item: user }">
-      <slot name="user-actions" :user="user"></slot>
+      <slot name="user-actions" :user="user" />
     </template>
   </gl-table>
   <empty-result v-else />

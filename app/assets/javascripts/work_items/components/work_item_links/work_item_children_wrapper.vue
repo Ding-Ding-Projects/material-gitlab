@@ -12,7 +12,6 @@ import { s__ } from '~/locale';
 import { defaultSortableOptions, DRAG_DELAY } from '~/sortable/constants';
 import { sortableStart, sortableEnd } from '~/sortable/utils';
 import Draggable from '~/lib/utils/vue3compat/draggable_compat.vue';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 import { optimisticUserPermissions, WIDGET_TYPE_HIERARCHY } from 'ee_else_ce/work_items/constants';
 import { findHierarchyWidget, findHierarchyWidgetChildren, getItems } from '../../utils';
@@ -29,7 +28,7 @@ export default {
   components: {
     WorkItemLinkChild,
   },
-  mixins: [glFeatureFlagsMixin(), GlToastMixin],
+  mixins: [GlToastMixin],
   inject: ['getWorkItemTypeConfiguration'],
   props: {
     fullPath: {
@@ -191,7 +190,9 @@ export default {
       try {
         const { data } = await this.$apollo.mutate({
           mutation: updateWorkItemMutation,
-          variables: { input: { id: child.id, hierarchyWidget: { parentId: null } } },
+          variables: {
+            input: { id: child.id, hierarchyWidget: { parentId: null } },
+          },
           update: (cache) =>
             removeHierarchyChild({
               cache,
@@ -223,7 +224,9 @@ export default {
         this.updateInProgress = true;
         const { data } = await this.$apollo.mutate({
           mutation: updateWorkItemMutation,
-          variables: { input: { id: child.id, hierarchyWidget: { parentId: this.workItemId } } },
+          variables: {
+            input: { id: child.id, hierarchyWidget: { parentId: this.workItemId } },
+          },
           update: (cache) =>
             addHierarchyChild({
               cache,
@@ -251,7 +254,6 @@ export default {
           variables: {
             fullPath: this.fullPath,
             iid,
-            useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
           },
           update(data) {
             return data.namespace?.workItem;
@@ -277,7 +279,6 @@ export default {
         query: getWorkItemTreeQuery,
         variables: {
           id,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         },
         update: (data) => findHierarchyWidgetChildren(data?.workItem),
         result({ data }) {
@@ -399,7 +400,6 @@ export default {
               id: targetItem.id,
               ...hierarchyWidgetParams,
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
           update: async (
             cache,
@@ -424,7 +424,6 @@ export default {
                 query: getWorkItemTreeQuery,
                 variables: {
                   id: fromParentId,
-                  useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
                 },
               };
               const sourceData = cache.readQuery(queryArgs);
@@ -443,7 +442,6 @@ export default {
             }
           },
           optimisticResponse: (() => {
-            const useFeatures = Boolean(this.glFeatures?.workItemFeaturesField);
             const targetHierarchy = {
               __typename: 'WorkItemWidgetHierarchy',
               type: 'HIERARCHY',
@@ -482,15 +480,10 @@ export default {
                 workItem: {
                   ...targetItem,
                   userPermissions: optimisticUserPermissions,
-                  widgets: useFeatures ? [] : [targetHierarchy],
-                  ...(useFeatures
-                    ? {
-                        features: {
-                          __typename: 'WorkItemFeatures',
-                          hierarchy: targetHierarchy,
-                        },
-                      }
-                    : {}),
+                  features: {
+                    __typename: 'WorkItemFeatures',
+                    hierarchy: targetHierarchy,
+                  },
                 },
                 parentWorkItem: {
                   __typename: 'WorkItem',
@@ -499,15 +492,10 @@ export default {
                   confidential: this.toParent.confidential || this.parent.confidential,
                   title: toParentTitle,
                   workItemType: this.toParent.workItemType || this.parent.workItemType,
-                  widgets: useFeatures ? [] : [parentHierarchy],
-                  ...(useFeatures
-                    ? {
-                        features: {
-                          __typename: 'WorkItemFeatures',
-                          hierarchy: parentHierarchy,
-                        },
-                      }
-                    : {}),
+                  features: {
+                    __typename: 'WorkItemFeatures',
+                    hierarchy: parentHierarchy,
+                  },
                 },
                 errors: [],
               },

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::Group::TreeSaver do
+RSpec.describe Gitlab::ImportExport::Group::TreeSaver, feature_category: :importers do
   describe 'saves the group tree into a json object' do
     let_it_be(:user) { create(:user) }
     let_it_be(:group) { setup_groups }
@@ -74,12 +74,12 @@ RSpec.describe Gitlab::ImportExport::Group::TreeSaver do
         it 'has a file for each group with its attributes' do
           expect(group_attributes['description']).to eq(group.description)
           expect(group_attributes['parent_id']).to eq(group.parent_id)
+          expect(group_attributes['created_at']).to eq(group.created_at.as_json)
         end
 
         shared_examples 'excluded attributes' do
           excluded_attributes = %w[
             owner_id
-            created_at
             updated_at
             runners_token
             runners_token_encrypted
@@ -107,7 +107,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeSaver do
             milestones
           ].each do |association|
             path = exported_path_for(g.id.to_s, "#{association}.ndjson")
-            expect(File.exist?(path)).to eq(true), "#{path} does not exist"
+            expect(File.exist?(path)).to be(true), "#{path} does not exist"
           end
         end
       end

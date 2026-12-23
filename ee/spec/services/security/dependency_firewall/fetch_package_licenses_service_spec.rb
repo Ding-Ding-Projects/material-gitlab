@@ -4,7 +4,9 @@ require 'spec_helper'
 
 RSpec.describe Security::DependencyFirewall::FetchPackageLicensesService,
   feature_category: :dependency_firewall do
-  subject(:result) { described_class.new(name: name, purl_type: purl_type, version: version).execute }
+  subject(:result) { service.execute }
+
+  let(:service) { described_class.new(name: name, purl_type: purl_type, version: version) }
 
   let(:purl_type) { 'maven' }
   let(:version) { '1.0.0' }
@@ -191,6 +193,82 @@ RSpec.describe Security::DependencyFirewall::FetchPackageLicensesService,
 
       it 'resolves licenses' do
         expect(result).to contain_exactly(a_hash_including(spdx_identifier: 'MIT'))
+      end
+    end
+  end
+
+  describe '#coverage' do
+    subject(:coverage) { service.coverage }
+
+    context 'when the package is not found in the package metadata database' do
+      let(:name) { 'com.example/unknown-lib' }
+
+      it 'reports the package, version and license as unknown' do
+        expect(coverage).to eq(package_found: false, version_found: false, version_parseable: false,
+          license_known: false)
+      end
+    end
+
+    context 'for a package with a known version range' do
+      let(:name) { 'com.example/coverage-versioned-lib' }
+
+      let_it_be(:pm_package) do
+        create(:pm_package,
+          name: 'com.example/coverage-versioned-lib',
+          purl_type: 'maven',
+          other_licenses: [{ license_names: ['Apache-2.0'], versions: ['1.0.0'] }],
+          lowest_version: '1.0.0',
+          highest_version: '2.0.0')
+      end
+
+      context 'with a version above the highest known version of the package' do
+        let(:version) { '99.99.99' }
+
+        it 'reports the package as found and the version as not found' do
+          expect(coverage).to eq(package_found: true, version_found: false, version_parseable: true,
+            license_known: false)
+        end
+      end
+
+      context 'with a version that cannot be parsed' do
+        let(:version) { 'not-a-version' }
+
+        it 'reports the package as found and the version as not found or parseable' do
+          expect(coverage).to eq(package_found: true, version_found: false, version_parseable: false,
+            license_known: false)
+        end
+      end
+    end
+
+    context 'with a known version whose only license is unknown' do
+      let(:name) { 'com.example/coverage-unlicensed-lib' }
+
+      let_it_be(:pm_package) do
+        create(:pm_package,
+          name: 'com.example/coverage-unlicensed-lib',
+          purl_type: 'maven',
+          default_license_names: [],
+          other_licenses: [])
+      end
+
+      it 'reports the license as unknown', :aggregate_failures do
+        expect(coverage).to eq(package_found: true, version_found: true, version_parseable: true, license_known: false)
+        expect(result).to eq([])
+      end
+    end
+
+    context 'with a known version that has a license' do
+      let(:name) { 'com.example/coverage-licensed-lib' }
+
+      let_it_be(:pm_package) do
+        create(:pm_package,
+          name: 'com.example/coverage-licensed-lib',
+          purl_type: 'maven',
+          other_licenses: [{ license_names: ['Apache-2.0'], versions: ['1.0.0'] }])
+      end
+
+      it 'reports the package, version and license as known' do
+        expect(coverage).to eq(package_found: true, version_found: true, version_parseable: true, license_known: true)
       end
     end
   end

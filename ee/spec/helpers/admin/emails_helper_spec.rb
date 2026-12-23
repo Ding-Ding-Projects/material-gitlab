@@ -9,7 +9,7 @@ RSpec.describe Admin::EmailsHelper, :clean_gitlab_redis_shared_state, feature_ca
   let(:timeout) { Admin::EmailService::DEFAULT_LEASE_TIMEOUT }
 
   describe '#send_emails_from_admin_area_feature_available?' do
-    subject { helper.send_emails_from_admin_area_feature_available? }
+    subject(:feature_available) { helper.send_emails_from_admin_area_feature_available? }
 
     context 'when `send_emails_from_admin_area` feature is enabled' do
       before do
@@ -40,7 +40,7 @@ RSpec.describe Admin::EmailsHelper, :clean_gitlab_redis_shared_state, feature_ca
         end
 
         it 'returns true' do
-          expect(subject).to be(true)
+          expect(feature_available).to be(true)
         end
       end
 
@@ -50,63 +50,63 @@ RSpec.describe Admin::EmailsHelper, :clean_gitlab_redis_shared_state, feature_ca
         end
 
         it 'returns false' do
-          expect(subject).to be(false)
+          expect(feature_available).to be(false)
         end
       end
     end
   end
 
   describe '#admin_emails_are_currently_rate_limited?' do
-    subject { helper.admin_emails_are_currently_rate_limited? }
+    subject(:rate_limited) { helper.admin_emails_are_currently_rate_limited? }
 
     context 'when the lease key exists' do
       it 'returns true' do
         stub_exclusive_lease(lease_key, timeout: timeout)
 
-        expect(subject).to be(true)
+        expect(rate_limited).to be(true)
       end
     end
 
     context 'when the lease key does not exist' do
       it 'returns false' do
-        expect(subject).to be(false)
+        expect(rate_limited).to be(false)
       end
     end
   end
 
   describe '#admin_emails_rate_limit_ttl' do
-    subject { helper.admin_emails_rate_limit_ttl }
+    subject(:rate_limit_ttl) { helper.admin_emails_rate_limit_ttl }
 
     context 'when the lease key exists' do
       it 'returns the time remaining till the key expires' do
         stub_exclusive_lease(lease_key, timeout: timeout)
 
-        expect(subject).to eq(timeout)
+        expect(rate_limit_ttl).to eq(timeout)
       end
     end
 
     context 'when the lease key does not exist' do
       it 'returns nil' do
-        expect(subject).to be_nil
+        expect(rate_limit_ttl).to be_nil
       end
     end
   end
 
   describe '#admin_emails_rate_limited_alert' do
-    subject { helper.admin_emails_rate_limited_alert }
+    subject(:rate_limited_alert) { helper.admin_emails_rate_limited_alert }
 
     context 'when the lease key exists' do
       it 'returns the alert' do
         stub_exclusive_lease(lease_key, timeout: timeout)
 
-        expect(subject).to \
+        expect(rate_limited_alert).to \
           eq('An email notification was recently sent from the admin panel. Please wait 10 minutes before attempting to send another message.')
       end
     end
 
     context 'when the lease key does not exist' do
       it 'returns empty string' do
-        expect(subject).to eq('')
+        expect(rate_limited_alert).to eq('')
       end
     end
   end

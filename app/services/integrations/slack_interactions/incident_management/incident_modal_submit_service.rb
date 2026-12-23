@@ -95,9 +95,13 @@ module Integrations
         end
 
         def incident_link_text(incident)
-          "#{_('New incident has been created')}: " \
-            "<#{issue_url(incident)}|#{incident.to_reference} " \
-            "- #{strip_markup(incident.title)}>. #{@additional_message}"
+          link = "<#{issue_url(incident)}|#{incident.to_reference} - #{strip_markup(incident.title)}>"
+
+          format(
+            _('New incident has been created: %{link}. %{additional_message}'),
+            link: link,
+            additional_message: @additional_message
+          )
         end
 
         def project
@@ -149,7 +153,7 @@ module Integrations
           unless member
             @additional_message =
               "However, " \
-              "#{user.name} was not assigned to the incident as they are not a member in #{project.name}."
+                "#{user.name} was not assigned to the incident as they are not a member in #{project.name}."
 
             return
           end

@@ -49,10 +49,10 @@ module API
               external_registry_url_field = :"#{package_format}_external_registry_url"
               return unless setting.enabled && setting[external_registry_url_field]
 
-              return setting if can?(current_user, :read_package, setting)
+              return setting if Ability.allowed?(current_user, :read_package, setting)
 
               # guest users can have :read_project but not :read_package
-              wrap_error_response { forbidden! } if can?(current_user, :read_project, project)
+              wrap_error_response { forbidden! } if Ability.allowed?(current_user, :read_project, project)
             end
             strong_memoize_attr :dependency_proxy_setting
 
@@ -74,8 +74,8 @@ module API
               if result.success? || (result.error? && result.reason != :wrong_etag)
                 track_file_pulled_event(from_cache: true)
                 present_package_file!(package_file)
-              elsif can?(current_user, :destroy_package, dependency_proxy_setting) &&
-                  can?(current_user, :create_package, dependency_proxy_setting)
+              elsif Ability.allowed?(current_user, :delete_package, dependency_proxy_setting) &&
+                  Ability.allowed?(current_user, :create_package, dependency_proxy_setting)
                 destroy_package_file(package_file) if package_file
 
                 send_and_upload_remote_url
@@ -172,7 +172,8 @@ module API
             end
 
             def handle_new_file(callbacks:)
-              if can?(current_user, :create_package, dependency_proxy_setting) && !callbacks.skip_upload&.call
+              if Ability.allowed?(current_user, :create_package, dependency_proxy_setting) &&
+                  !callbacks.skip_upload&.call
                 send_and_upload_remote_url
               else
                 send_remote_url

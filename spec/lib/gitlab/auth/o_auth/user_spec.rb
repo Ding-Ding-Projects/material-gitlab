@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category: :system_access do
   include LdapHelpers
 
-  let_it_be_with_reload(:organization) { create(:organization) }
+  let_it_be(:organization) { create(:organization) }
   let(:oauth_user) { described_class.new(auth_hash, organization_id: organization.id) }
   let(:oauth_user_2) { described_class.new(auth_hash_2, organization_id: organization.id) }
   let(:gl_user) { oauth_user.gl_user }
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
 
     context 'when user does not exist for given uid and provider' do
       it 'returns nil' do
-        expect(described_class.find_by_uid_and_provider('unknown-uid', provider)).to eq nil
+        expect(described_class.find_by_uid_and_provider('unknown-uid', provider)).to be_nil
       end
     end
 
@@ -178,6 +178,81 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
 
   describe '#save' do
     let(:provider) { 'twitter' }
+
+    context 'when another cell holds a claim of the save' do
+      include_context 'with claiming tools'
+
+      let(:account_exists_message) do
+        format(
+          _('An account with this username, email, or %{provider} account already exists.'),
+          provider: 'Twitter'
+        )
+      end
+
+      before do
+        stub_omniauth_config(allow_single_sign_on: [provider])
+        allow(claim_service).to receive(:begin_update).and_raise(GRPC::AlreadyExists)
+      end
+
+      it 'creates no user' do
+        expect { oauth_user.save }.not_to change { User.count } # rubocop:disable Rails/SaveBang -- not an ActiveRecord save
+      end
+
+      it 'makes the sign-in invalid' do
+        oauth_user.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord save
+
+        expect(oauth_user).not_to be_valid_sign_in
+      end
+
+      it 'leaves one message about an existing account on a new user' do
+        oauth_user.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord save
+        oauth_user.valid_sign_in?
+
+        expect(gl_user.errors.full_messages).to eq([account_exists_message])
+      end
+
+      context 'when the save connects the provider account to an existing user' do
+        let_it_be(:existing_user) { create(:user, email: 'john@mail.com') }
+
+        before do
+          stub_omniauth_config(auto_link_user: true)
+        end
+
+        it 'leaves one message about an existing account on the user' do
+          oauth_user.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord save
+          oauth_user.valid_sign_in?
+
+          expect(gl_user.errors.full_messages).to eq([account_exists_message])
+        end
+      end
+
+      context 'when the save takes a new email from the provider for an existing user' do
+        let_it_be(:existing_user) { create(:omniauth_user, extern_uid: 'my-uid', provider: 'twitter') }
+
+        before do
+          stub_omniauth_config(sync_profile_from_provider: [provider], sync_profile_attributes: true)
+        end
+
+        it 'leaves one message about an existing account on the user' do
+          oauth_user.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord save
+          oauth_user.valid_sign_in?
+
+          expect(gl_user.errors.full_messages).to eq([account_exists_message])
+        end
+      end
+
+      it 'logs the provider, and neither the email nor the uid of the person' do
+        allow(Gitlab::AppLogger).to receive(:info)
+
+        oauth_user.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord save
+
+        expect(Gitlab::AppLogger).to have_received(:info).with(
+          Labkit::Fields::CLASS_NAME => described_class.name,
+          'message' => 'Error saving user: another cell holds a claim',
+          'provider' => provider
+        )
+      end
+    end
 
     describe 'when account exists on server' do
       it 'does not mark the user as external' do
@@ -533,14 +608,18 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
             before do
               allow(ldap_user).to receive(:uid) { uid }
               allow(ldap_user).to receive(:username) { uid }
-              allow(ldap_user).to receive(:name).and_return('John Doe')
-              allow(ldap_user).to receive(:email).and_return(['johndoe@example.com', 'john2@example.com'])
+              allow(ldap_user).to receive_messages(
+                name: 'John Doe',
+                email: ['johndoe@example.com', 'john2@example.com']
+              )
               allow(ldap_user).to receive(:dn) { dn }
 
               allow(ldap_user_2).to receive(:uid) { uid_2 }
               allow(ldap_user_2).to receive(:username) { uid_2 }
-              allow(ldap_user_2).to receive(:name).and_return('Beck Potter')
-              allow(ldap_user_2).to receive(:email).and_return(['beckpotter@example.com', 'beck2@example.com'])
+              allow(ldap_user_2).to receive_messages(
+                name: 'Beck Potter',
+                email: ['beckpotter@example.com', 'beck2@example.com']
+              )
               allow(ldap_user_2).to receive(:dn) { dn }
             end
 
@@ -659,8 +738,7 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
 
             context 'when an LDAP person is not found by uid' do
               it 'tries to find an LDAP person by email and adds the omniauth identity to the user' do
-                allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_uid).and_return(nil)
-                allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_email).and_return(ldap_user)
+                allow(Gitlab::Auth::Ldap::Person).to receive_messages(find_by_uid: nil, find_by_email: ldap_user)
 
                 oauth_user.save # rubocop:disable Rails/SaveBang
 
@@ -672,9 +750,11 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
 
               context 'when also not found by email' do
                 it 'tries to find an LDAP person by DN and adds the omniauth identity to the user' do
-                  allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_uid).and_return(nil)
-                  allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_email).and_return(nil)
-                  allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_dn).and_return(ldap_user)
+                  allow(Gitlab::Auth::Ldap::Person).to receive_messages(
+                    find_by_uid: nil,
+                    find_by_email: nil,
+                    find_by_dn: ldap_user
+                  )
 
                   oauth_user.save # rubocop:disable Rails/SaveBang
 
@@ -713,8 +793,7 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
             before do
               allow(ldap_user).to receive(:uid) { uid }
               allow(ldap_user).to receive(:username) { uid }
-              allow(ldap_user).to receive(:name).and_return(nil)
-              allow(ldap_user).to receive(:email).and_return(nil)
+              allow(ldap_user).to receive_messages(name: nil, email: nil)
               allow(ldap_user).to receive(:dn) { dn }
 
               allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_uid).and_return(ldap_user)
@@ -743,8 +822,10 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
           context 'and a corresponding LDAP person with a non-default username' do
             before do
               allow(ldap_user).to receive(:uid) { uid }
-              allow(ldap_user).to receive(:username).and_return('johndoe@example.com')
-              allow(ldap_user).to receive(:email).and_return(%w[johndoe@example.com john2@example.com])
+              allow(ldap_user).to receive_messages(
+                username: 'johndoe@example.com',
+                email: %w[johndoe@example.com john2@example.com]
+              )
               allow(ldap_user).to receive(:dn) { dn }
             end
 
@@ -762,9 +843,11 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
 
           context "and no corresponding LDAP person" do
             before do
-              allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_uid).and_return(nil)
-              allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_email).and_return(nil)
-              allow(Gitlab::Auth::Ldap::Person).to receive(:find_by_dn).and_return(nil)
+              allow(Gitlab::Auth::Ldap::Person).to receive_messages(
+                find_by_uid: nil,
+                find_by_email: nil,
+                find_by_dn: nil
+              )
             end
 
             include_examples "to verify compliance with allow_single_sign_on"
@@ -872,106 +955,6 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
                 expect(gl_user.read_only_attribute?(:email)).to be_truthy
               end
             end
-          end
-        end
-      end
-    end
-
-    describe 'organization read-only enforcement' do
-      let(:provider) { 'twitter' }
-
-      before do
-        stub_omniauth_config(allow_single_sign_on: [provider])
-      end
-
-      context 'when the organization is in read-only state' do
-        before do
-          organization.start_read_only!(read_only_reason: 'migration')
-        end
-
-        context 'when the organization_read_only_enforcement feature flag is enabled' do
-          before do
-            stub_feature_flags(organization_read_only_enforcement: organization)
-          end
-
-          context 'when the user does not yet exist (new-user INSERT)' do
-            it 'raises NewUserOrganizationReadOnlyError and does not persist the user' do
-              expect { oauth_user.save }.to raise_error( # rubocop:disable Rails/SaveBang -- not an ActiveRecord object
-                Gitlab::Auth::OAuth::User::NewUserOrganizationReadOnlyError
-              )
-
-              expect(oauth_user.gl_user).not_to be_persisted
-            end
-          end
-
-          context 'when the user already exists (existing-user sign-in)' do
-            let!(:existing_user) { create(:omniauth_user, extern_uid: uid, provider: provider) }
-
-            it 'does not raise and saves the user' do
-              expect { oauth_user.save }.not_to raise_error # rubocop:disable Rails/SaveBang -- not an ActiveRecord object
-            end
-
-            it 'keeps the user persisted' do
-              oauth_user.save # rubocop:disable Rails/SaveBang -- not an ActiveRecord object
-
-              expect(oauth_user.gl_user).to be_persisted
-            end
-          end
-        end
-
-        context 'when the organization_read_only_enforcement feature flag is disabled' do
-          before do
-            stub_feature_flags(organization_read_only_enforcement: false)
-          end
-
-          it 'does not raise and creates the user' do
-            expect { oauth_user.save }.not_to raise_error # rubocop:disable Rails/SaveBang -- not an ActiveRecord object
-
-            expect(oauth_user.gl_user).to be_persisted
-          end
-        end
-      end
-
-      context 'when the organization is active (not read-only)' do
-        it 'does not raise and creates the user' do
-          expect { oauth_user.save }.not_to raise_error # rubocop:disable Rails/SaveBang -- not an ActiveRecord object
-
-          expect(oauth_user.gl_user).to be_persisted
-        end
-      end
-
-      describe '#new_user_blocked_by_read_only_organization?' do
-        subject(:blocked?) { oauth_user.send(:new_user_blocked_by_read_only_organization?) }
-
-        context 'when no organization_id is provided' do
-          let(:oauth_user) { described_class.new(auth_hash) }
-
-          it 'returns false without looking up an organization' do
-            # Force user construction first: building the user itself calls
-            # Organizations::Organization.find_by_id, so the expectation below must
-            # only cover the guard invocation, not construction.
-            oauth_user.gl_user
-
-            expect(::Organizations::Organization).not_to receive(:find_by_id)
-
-            expect(blocked?).to be(false)
-          end
-        end
-
-        context 'when the organization cannot be found' do
-          let(:oauth_user) { described_class.new(auth_hash, organization_id: non_existing_record_id) }
-
-          it 'returns false without checking the feature flag' do
-            # Force user construction first: building the user itself calls
-            # Organizations::Organization.find_by_id, so the expectations below must
-            # only cover the guard invocation, not construction.
-            oauth_user.gl_user
-
-            expect(::Organizations::Organization)
-              .to receive(:find_by_id).with(non_existing_record_id).and_return(nil)
-            expect(Feature).not_to receive(:enabled?).with(:organization_read_only_enforcement, anything)
-
-            expect(blocked?).to be(false)
           end
         end
       end
@@ -1241,6 +1224,35 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
         expect(gl_user.username).to eq('opie.the_opossum')
       end
     end
+
+    context 'when username is at the maximum length' do
+      let(:info_hash) do
+        {
+          nickname: 'a' * 255,
+          name: 'Test Name',
+          email: 'admin@othermail.com'
+        }
+      end
+
+      it 'creates a valid user' do
+        expect(gl_user).to be_valid
+        expect(gl_user.username).to eq('a' * 255)
+      end
+    end
+
+    context 'when username exceeds the maximum length' do
+      let(:info_hash) do
+        {
+          nickname: 'a' * 256,
+          name: 'Test Name',
+          email: 'admin@othermail.com'
+        }
+      end
+
+      it 'raises UsernameTooLongError' do
+        expect { gl_user }.to raise_error(Gitlab::Auth::OAuth::User::UsernameTooLongError)
+      end
+    end
   end
 
   describe 'updating email with sync profile' do
@@ -1326,6 +1338,19 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
       it "updates the user location" do
         expect(gl_user.location).to eq(info_hash[:address][:locality] + ', ' + info_hash[:address][:country])
         expect(gl_user.user_synced_attributes_metadata.location_synced).to be(true)
+      end
+    end
+
+    context "when provider sets a location in the location attribute instead of the address attribute" do
+      before do
+        info_hash.delete(:address)
+        info_hash[:location] = 'some city, some country'
+      end
+
+      it "does not update the user location" do
+        expect(gl_user.location).to be_blank
+        expect(gl_user.user_synced_attributes_metadata.location_synced).to be(false)
+        expect(gl_user.read_only_attribute?(:location)).to be(false)
       end
     end
 
@@ -1487,6 +1512,46 @@ RSpec.describe Gitlab::Auth::OAuth::User, :aggregate_failures, feature_category:
         hash = OmniAuth::AuthHash.new(uid: 'whatever', provider: 'ldapmain')
 
         expect(oauth_user.send(:find_ldap_person, hash, adapter)).to be_nil
+      end
+    end
+
+    context 'when the omniauth uid contains LDAP filter metacharacters' do
+      let(:adapter) { ldap_adapter }
+      let(:email_attributes) { %w[mail email userPrincipalName] }
+
+      before do
+        stub_ldap_config(
+          options: {
+            'uid' => 'uid',
+            'attributes' => { 'email' => email_attributes }
+          }
+        )
+      end
+
+      # Reusing a raw wildcard uid as an LDAP email search built a presence/substring
+      # filter (mail=*) that matched an arbitrary victim; it must be escaped first.
+      # Records the value used for each email-attribute lookup, tolerating both the
+      # FOSS (array of fields) and EE (one field per call) adapter call shapes.
+      %w[* admin* *@example.com].each do |malicious_uid|
+        it "escapes #{malicious_uid.inspect} before the LDAP email lookup" do
+          hash = Gitlab::Auth::OAuth::AuthHash.new(
+            OmniAuth::AuthHash.new(uid: malicious_uid, provider: 'ldapmain', info: { email: 'attacker@example.com' })
+          )
+
+          escaped = Net::LDAP::Filter.escape(malicious_uid)
+          expect(escaped).not_to eq(malicious_uid)
+
+          email_lookups = []
+          allow(adapter).to receive(:user) do |fields, value|
+            email_lookups << value if (Array(fields).map(&:to_s) & email_attributes).any?
+            nil
+          end
+
+          oauth_user.send(:find_ldap_person, hash, adapter)
+
+          expect(email_lookups).to include(escaped)
+          expect(email_lookups).not_to include(malicious_uid)
+        end
       end
     end
   end

@@ -19,16 +19,24 @@ describe('Empty Rule', () => {
     const findBranches = () => wrapper.findComponent(RuleBranches);
     const defaultProps = { allowMultiRule: true, isMrEdit: false, canEdit: true };
 
-    it('does not render branches when `true`', () => {
-      createComponent({ ...defaultProps, isBranchRulesEdit: true });
+    describe('when `true`', () => {
+      beforeEach(() => {
+        createComponent({ ...defaultProps, isBranchRulesEdit: true });
+      });
 
-      expect(findBranches().exists()).toBe(false);
+      it('does not render branches', () => {
+        expect(findBranches().exists()).toBe(false);
+      });
     });
 
-    it('renders branches when `false`', () => {
-      createComponent({ ...defaultProps, isBranchRulesEdit: false });
+    describe('when `false`', () => {
+      beforeEach(() => {
+        createComponent({ ...defaultProps, isBranchRulesEdit: false });
+      });
 
-      expect(findBranches().exists()).toBe(true);
+      it('renders branches', () => {
+        expect(findBranches().exists()).toBe(true);
+      });
     });
   });
 

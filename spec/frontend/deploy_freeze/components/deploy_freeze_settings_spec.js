@@ -1,27 +1,26 @@
 import { shallowMount } from '@vue/test-utils';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import DeployFreezeModal from '~/deploy_freeze/components/deploy_freeze_modal.vue';
 import DeployFreezeSettings from '~/deploy_freeze/components/deploy_freeze_settings.vue';
 import DeployFreezeTable from '~/deploy_freeze/components/deploy_freeze_table.vue';
-import createStore from '~/deploy_freeze/store';
+import { useDeployFreeze } from '~/deploy_freeze/store';
 import { timezoneDataFixture } from '../../vue_shared/components/timezone_dropdown/helpers';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('Deploy freeze settings', () => {
   let wrapper;
-  let store;
+  let pinia;
 
   beforeEach(() => {
-    store = createStore({
-      projectId: '8',
-      timezoneData: timezoneDataFixture,
-    });
-    jest.spyOn(store, 'dispatch').mockImplementation();
+    pinia = createTestingPinia();
+    const store = useDeployFreeze();
+    store.projectId = '8';
+    store.timezoneData = timezoneDataFixture;
     wrapper = shallowMount(DeployFreezeSettings, {
-      store,
+      global: { plugins: [pinia] },
     });
   });
 

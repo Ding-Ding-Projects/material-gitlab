@@ -77,58 +77,74 @@ describe('ChangeLifecycleStepper', () => {
     });
   });
 
-  describe('Step Navigation', () => {
+  describe('when not on last step', () => {
     beforeEach(() => {
       createWrapper();
     });
 
-    it('shows next button when not on last step', () => {
+    it('shows next button', () => {
       expect(findNextButton().exists()).toBe(true);
       expect(findNextButton().text()).toBe('Next');
     });
 
-    it('does not show finish button when not on last step', () => {
+    it('does not show finish button', () => {
       expect(findFinishButton().exists()).toBe(false);
     });
   });
 
-  describe('Final Step', () => {
+  describe('when on the last step', () => {
     beforeEach(() => {
       createWrapper({ initialStep: 2 });
     });
 
-    it('shows finish button on last step', () => {
+    it('shows finish button', () => {
       expect(findFinishButton().text()).toBe('Save');
     });
 
-    it('does not show next button on last step', () => {
+    it('does not show next button', () => {
       expect(findNextButton().exists()).toBe(false);
     });
   });
 
   describe('Button Visibility Props', () => {
-    it('hides next button when showNextButton is false', () => {
-      createWrapper({ showNextButton: false });
+    describe('when showNextButton is false', () => {
+      beforeEach(() => {
+        createWrapper({ showNextButton: false });
+      });
 
-      expect(findNextButton().exists()).toBe(false);
+      it('hides next button', () => {
+        expect(findNextButton().exists()).toBe(false);
+      });
     });
 
-    it('hides finish button when showFinishButton is false', () => {
-      createWrapper({ initialStep: 2, showFinishButton: false });
+    describe('when showFinishButton is false', () => {
+      beforeEach(() => {
+        createWrapper({ initialStep: 2, showFinishButton: false });
+      });
 
-      expect(findFinishButton().exists()).toBe(false);
+      it('hides finish button', () => {
+        expect(findFinishButton().exists()).toBe(false);
+      });
     });
 
-    it('hides cancel button when showCancelButton is false', () => {
-      createWrapper({ showCancelButton: false });
+    describe('when showCancelButton is false', () => {
+      beforeEach(() => {
+        createWrapper({ showCancelButton: false });
+      });
 
-      expect(findCancelButton().exists()).toBe(false);
+      it('hides cancel button', () => {
+        expect(findCancelButton().exists()).toBe(false);
+      });
     });
 
-    it('shows loading on the finish button when is updating', () => {
-      createWrapper({ isUpdating: true, initialStep: 2 });
+    describe('when is updating', () => {
+      beforeEach(() => {
+        createWrapper({ isUpdating: true, initialStep: 2 });
+      });
 
-      expect(findFinishButton().props('loading')).toBe(true);
+      it('shows loading on the finish button', () => {
+        expect(findFinishButton().props('loading')).toBe(true);
+      });
     });
   });
 
@@ -137,7 +153,7 @@ describe('ChangeLifecycleStepper', () => {
       createWrapper();
     });
 
-    it('emits step-change event when progressing forward', async () => {
+    it('emits step-change event on moving to the next step', async () => {
       findNextButton().vm.$emit('click');
       await nextTick();
 
@@ -159,7 +175,7 @@ describe('ChangeLifecycleStepper', () => {
       });
     });
 
-    it('emits finish event when finish button clicked', async () => {
+    it('emits finish event on finish button click', async () => {
       createWrapper({ initialStep: 2 });
 
       findFinishButton().vm.$emit('click');
@@ -172,7 +188,7 @@ describe('ChangeLifecycleStepper', () => {
       });
     });
 
-    it('emits cancel event when cancel button clicked', async () => {
+    it('emits cancel event on cancel button click', async () => {
       await findCancelButton().vm.$emit('click');
 
       expect(wrapper.emitted('cancel')).toHaveLength(1);
@@ -180,13 +196,17 @@ describe('ChangeLifecycleStepper', () => {
   });
 
   describe('Slots', () => {
-    it('renders default content when no slot provided', () => {
-      createWrapper();
+    describe('when no slot provided', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      const defaultContent = wrapper.findByTestId('default-content');
-      expect(defaultContent.exists()).toBe(true);
-      expect(defaultContent.find('h2').text()).toBe('Step 1');
-      expect(defaultContent.find('p').text()).toBe('First step');
+      it('renders default content', () => {
+        const defaultContent = wrapper.findByTestId('default-content');
+        expect(defaultContent.exists()).toBe(true);
+        expect(defaultContent.find('h2').text()).toBe('Step 1');
+        expect(defaultContent.find('p').text()).toBe('First step');
+      });
     });
   });
 });

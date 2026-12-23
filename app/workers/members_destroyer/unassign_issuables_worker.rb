@@ -44,7 +44,8 @@ module MembersDestroyer
       user = User.find(user_id)
       entity = entity_type.constantize.find(entity_id)
 
-      ::Members::UnassignIssuablesService.new(user, entity, requesting_user).execute
+      result = ::Members::UnassignIssuablesService.new(user, entity, requesting_user).execute
+      log_hash_metadata_on_done(result.payload)
     end
   end
 end

@@ -4,19 +4,18 @@ require 'spec_helper'
 
 RSpec.describe "User views milestones", feature_category: :team_planning do
   let_it_be(:user) { create(:user) }
-  let_it_be(:project, freeze: false) { create(:project) }
+  let_it_be(:project, freeze: false) { create(:project, developers: user) }
   let_it_be(:milestone, freeze: false) { create(:milestone, project: project) }
 
   before do
-    project.add_developer(user)
     sign_in(user)
 
     visit(project_milestones_path(project))
   end
 
   it "shows milestone" do
-    expect(page).to have_content(milestone.title)
-      .and have_content(milestone.expires_at)
+    expect(page).to have_text(milestone.title)
+      .and have_text(milestone.expires_at)
     expect(first('.milestone').text).to match(%r{\d/\d complete})
     expect(first('.milestone').text).to match(%r{\d%})
   end
@@ -29,10 +28,10 @@ RSpec.describe "User views milestones", feature_category: :team_planning do
       click_link(milestone.title)
 
       expect(page).to have_current_path(project_milestone_path(project, milestone), ignore_query: true)
-      expect(page).to have_content(milestone.title)
-        .and have_selector("#tab-issues li", count: 2)
-        .and have_content(issue.title)
-        .and have_content(closed_issue.title)
+      expect(page).to have_text(milestone.title)
+        .and have_css("#tab-issues li", count: 2)
+        .and have_text(issue.title)
+        .and have_text(closed_issue.title)
     end
   end
 
@@ -41,7 +40,7 @@ RSpec.describe "User views milestones", feature_category: :team_planning do
 
     context "with a single associated release" do
       it "shows the associated release" do
-        expect(page).to have_content(first_release.name)
+        expect(page).to have_text(first_release.name)
       end
     end
 
@@ -52,7 +51,7 @@ RSpec.describe "User views milestones", feature_category: :team_planning do
       let_it_be(:fifth_release) { create(:release, project: project, name: "The fifth release", milestones: [milestone], released_at: fourth_release.released_at + 1.day) }
 
       it "shows the associated releases and the truncation text" do
-        expect(page).to have_content("5 releases")
+        expect(page).to have_text("5 releases")
       end
     end
   end

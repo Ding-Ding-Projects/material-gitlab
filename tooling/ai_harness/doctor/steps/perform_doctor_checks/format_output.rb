@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# rubocop:disable Gitlab/NoCodeCoverageComment -- see check_parity.rb for explanation
-# of :nocov: on rightward assignment lines (SimpleCov #1033).
+# rubocop:disable Gitlab/NoCodeCoverageComment -- see check_ai_references.rb for explanation
+# of simplecov:disable on rightward assignment lines (SimpleCov #1033).
 
 module AiHarness
   module Doctor
@@ -11,14 +11,14 @@ module AiHarness
           # @param context [Hash] the ROP chain context
           # @return [Hash]
           def self.format(context)
-            # :nocov:
+            # simplecov:disable
             context => { results: Array => results }
-            # :nocov:
+            # simplecov:enable
 
             lines = results.map do |result|
-              # :nocov:
+              # simplecov:disable
               result => { name: String => name, status: String => status, details: Array => details }
-              # :nocov:
+              # simplecov:enable
 
               line = "Check: #{name} #{dots_for(name)} #{status}"
               detail_lines = details.map { |d| "  #{d}" }

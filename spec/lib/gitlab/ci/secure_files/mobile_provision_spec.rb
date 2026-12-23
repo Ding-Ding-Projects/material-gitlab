@@ -36,7 +36,8 @@ RSpec.describe Gitlab::Ci::SecureFiles::MobileProvision do
 
   context 'when the supplied profile can be parsed' do
     let(:sample_file) { fixture_file('ci_secure_files/sample.mobileprovision') }
-    let(:subject) { described_class.new(sample_file) }
+
+    subject { described_class.new(sample_file) }
 
     describe '#decoded_plist' do
       it 'returns an XML string' do

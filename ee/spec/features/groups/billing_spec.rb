@@ -9,8 +9,7 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
 
   let_it_be(:user) { create(:user, :with_namespace, company: 'GitLab') }
   let(:current_organization) { user.organization }
-  let_it_be(:auditor) { create(:auditor) }
-  let_it_be(:group) { create(:group, owners: user, guests: auditor) }
+  let_it_be(:group) { create(:group, owners: user) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:bronze_plan) { create(:bronze_plan) }
 
@@ -33,7 +32,7 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
     it 'does not have search settings' do
       visit group_billings_path(group)
 
-      expect(page).not_to have_field(placeholder: SearchHelpers::INPUT_PLACEHOLDER)
+      expect(page).to have_no_field(placeholder: SearchHelpers::INPUT_PLACEHOLDER)
     end
   end
 
@@ -70,17 +69,12 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
         stub_subscription_monthly_commitment_request
       end
 
-      it_behaves_like 'targeted message interactions' do
-        let(:non_owner) { auditor }
-        let(:path) { group_billings_path(group) }
-      end
-
       it 'displays the manage seats billing page' do
         visit group_billings_path(group)
 
-        expect(page).to have_content('Your group is on GitLab Free')
+        expect(page).to have_text('Your group is on GitLab Free')
         expect(page).to have_link('Manage seats')
-        expect(page).to have_content('GitLab Credits')
+        expect(page).to have_text('GitLab Credits')
         expect(page).to have_link('Purchase credits')
         expect(page).to have_link('Learn more')
       end
@@ -93,8 +87,8 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
         it 'displays the monthly commitment credit card with purchased credits' do
           visit group_billings_path(group)
 
-          expect(page).to have_content('100')
-          expect(page).to have_content('Your monthly credit commitment is shared across all members of the group.')
+          expect(page).to have_text('100')
+          expect(page).to have_text('Your monthly credit commitment is shared across all members of the group.')
           expect(page).to have_link('Increase credits')
         end
 
@@ -121,9 +115,9 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
       it 'displays the manage seats billing page' do
         visit group_billings_path(group)
 
-        expect(page).to have_content('Your group is on a trial of GitLab Ultimate')
+        expect(page).to have_text('Your group is on a trial of GitLab Ultimate')
         expect(page).to have_link('Manage seats')
-        expect(page).to have_content('GitLab Credits')
+        expect(page).to have_text('GitLab Credits')
         expect(page).to have_link('Purchase credits')
         expect(page).to have_link('Learn more')
       end
@@ -136,8 +130,8 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
         it 'displays the monthly commitment credit card with purchased credits' do
           visit group_billings_path(group)
 
-          expect(page).to have_content('100')
-          expect(page).to have_content('Your monthly credit commitment is shared across all members of the group.')
+          expect(page).to have_text('100')
+          expect(page).to have_text('Your monthly credit commitment is shared across all members of the group.')
           expect(page).to have_link('Increase credits')
         end
 
@@ -155,7 +149,7 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
       let(:plan) { 'bronze' }
 
       let_it_be(:subscription) do
-        create(:gitlab_subscription, end_date: Date.today + 14.days, namespace: group, hosted_plan: bronze_plan, seats: 15)
+        create(:gitlab_subscription, end_date: Date.current + 14.days, namespace: group, hosted_plan: bronze_plan, seats: 15)
       end
 
       context 'with all available management activities' do
@@ -175,10 +169,10 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
 
           visit group_billings_path(group)
 
-          expect(page).to have_content("#{group.name} is currently using the Bronze Plan")
+          expect(page).to have_text("#{group.name} is currently using the Bronze Plan")
           within subscription_table do
-            expect(page).to have_content("start date #{formatted_date(subscription.start_date)}")
-            expect(page).to have_content("end date #{formatted_date(subscription.end_date)}")
+            expect(page).to have_text("start date #{formatted_date(subscription.start_date)}")
+            expect(page).to have_text("end date #{formatted_date(subscription.end_date)}")
             expect(page).to have_link("Manage", href: manage_url)
             expect(page).to have_link("Add seats", href: extra_seats_url)
             expect(page).to have_link("Renew", href: renew_url)
@@ -197,8 +191,8 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
           visit group_billings_path(group)
 
           within subscription_table do
-            expect(page).not_to have_link("Add seats")
-            expect(page).not_to have_link("Renew")
+            expect(page).to have_no_link("Add seats")
+            expect(page).to have_no_link("Renew")
           end
         end
       end
@@ -221,7 +215,7 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
 
         manage_url = "#{subscription_portal_url}/subscriptions"
 
-        expect(page).to have_content("#{group.name} is currently using the Bronze Plan")
+        expect(page).to have_text("#{group.name} is currently using the Bronze Plan")
         within subscription_table do
           expect(page).to have_link("Manage", href: manage_url)
         end
@@ -243,7 +237,7 @@ RSpec.describe 'Groups > Billing', :js, :saas, feature_category: :subscription_m
     it 'renders an error page' do
       visit group_billings_path(group)
 
-      expect(page).to have_content("Subscription service outage")
+      expect(page).to have_text("Subscription service outage")
     end
   end
 end

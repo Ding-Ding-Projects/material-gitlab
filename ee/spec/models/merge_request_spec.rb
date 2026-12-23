@@ -2,11 +2,8 @@
 
 require 'spec_helper'
 
-# Store feature-specific specs in `ee/spec/models/merge_request instead of
-# making this file longer.
-#
-# For instance, `ee/spec/models/merge_request/blocking_spec.rb` tests the
-# "blocking MRs" feature.
+# Store feature-specific specs in `ee/spec/models/merge_request/` instead of making this file longer
+# (e.g. `ee/spec/models/merge_request/blocking_spec.rb`).
 RSpec.describe MergeRequest, feature_category: :code_review_workflow do
   using RSpec::Parameterized::TableSyntax
   include ReactiveCachingHelpers
@@ -33,13 +30,14 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
     it { is_expected.to have_many(:approvals).dependent(:delete_all) }
     it { is_expected.to have_many(:approved_by_users) }
+    it { is_expected.to have_one(:code_owner_rule_sync).class_name('MergeRequests::CodeOwnerRuleSync').inverse_of(:merge_request) }
     it { is_expected.to have_one(:merge_train_car) }
     it { is_expected.to have_many(:approval_rules) }
     it { is_expected.to have_many(:approval_policy_merge_request_bypass_events) }
     it { is_expected.to have_many(:approval_merge_request_rule_sources).through(:approval_rules) }
     it { is_expected.to have_many(:approval_project_rules).through(:approval_merge_request_rule_sources) }
 
-    it do
+    it 'has many `status_check_responses`' do
       is_expected
         .to(
           have_many(:status_check_responses)
@@ -56,7 +54,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
     it { is_expected.to have_many(:linked_duo_workflows).through(:duo_workflow_links).source(:workflow) }
 
-    it do
+    it 'has many `scan_result_policy_reads_through_violations`' do
       is_expected
         .to(
           have_many(:scan_result_policy_reads_through_violations)
@@ -65,7 +63,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         )
     end
 
-    it do
+    it 'has many `scan_result_policy_reads_through_approval_rules`' do
       is_expected
         .to(
           have_many(:scan_result_policy_reads_through_approval_rules)
@@ -74,7 +72,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         )
     end
 
-    it do
+    it 'has many `security_policies_through_violations`' do
       is_expected
         .to(
           have_many(:security_policies_through_violations)
@@ -163,7 +161,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         let!(:rule) { create(:approval_merge_request_rule, merge_request: merge_request) }
         let(:branch) { 'stable' }
 
-        subject { merge_request.approval_rules.applicable_to_branch(branch) }
+        subject(:applicable_rules) { merge_request.approval_rules.applicable_to_branch(branch) }
 
         shared_examples_for 'with applicable rules to specified branch' do
           it { is_expected.to eq([rule]) }
@@ -236,7 +234,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
               end
 
               it 'does not find applicable rules' do
-                expect(subject).to be_empty
+                expect(applicable_rules).to be_empty
               end
             end
           end
@@ -248,13 +246,13 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         let!(:rule_1) { create(:approval_merge_request_rule, merge_request: merge_request, applicable_post_merge: nil) }
         let(:ids) { [rule_2.id] }
 
-        subject { merge_request.approval_rules.set_applicable_when_copying_rules(ids) }
+        subject(:set_rules_result) { merge_request.approval_rules.set_applicable_when_copying_rules(ids) }
 
         it 'sets all the ids to true and others to false' do
           pre_set = merge_request.approval_rules.all? { |rule| rule.applicable_post_merge.nil? }
           expect(pre_set).to be(true)
 
-          subject
+          set_rules_result
 
           expect(rule_1.reload.applicable_post_merge).to be(false)
           expect(rule_2.reload.applicable_post_merge).to be(true)
@@ -552,22 +550,6 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
               end
 
               it { is_expected.to be_empty }
-
-              context 'when deprecate_scan_result_policies is disabled' do
-                before do
-                  stub_feature_flags(deprecate_scan_result_policies: false)
-                end
-
-                it { is_expected.to be_empty }
-              end
-            end
-
-            context 'when deprecate_scan_result_policies is disabled' do
-              before do
-                stub_feature_flags(deprecate_scan_result_policies: false)
-              end
-
-              it { is_expected.to eq(overrides) }
             end
           end
 
@@ -809,6 +791,60 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       context 'when not violated' do
         it { is_expected.to be_empty }
       end
+
+      context 'with remove_code_owner_approvals_with_new_commit' do
+        let(:policy) do
+          create(:security_policy,
+            content: { approval_settings: { remove_code_owner_approvals_with_new_commit: true } },
+            security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+        end
+
+        before do
+          create(:scan_result_policy_violation, project: project, merge_request: merge_request,
+            scan_result_policy_read: nil, approval_policy_rule: policy_rule)
+        end
+
+        it 'reports the setting as overriding', :aggregate_failures do
+          expect(overriding_policies.keys).to contain_exactly(policy)
+          expect(overriding_policies[policy]).to eq({ remove_code_owner_approvals_with_new_commit: true })
+        end
+      end
+
+      context 'when approval_policy_selective_code_owner_removals flag is disabled' do
+        before do
+          stub_feature_flags(approval_policy_selective_code_owner_removals: false)
+          create(:scan_result_policy_violation, project: project, merge_request: merge_request,
+            scan_result_policy_read: nil, approval_policy_rule: policy_rule)
+        end
+
+        context 'when policy only sets remove_code_owner_approvals_with_new_commit' do
+          let(:policy) do
+            create(:security_policy,
+              content: { approval_settings: { remove_code_owner_approvals_with_new_commit: true } },
+              security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+          end
+
+          it { is_expected.to be_empty }
+        end
+
+        context 'when policy sets remove_code_owner_approvals_with_new_commit and other settings' do
+          let(:policy) do
+            create(:security_policy,
+              content: {
+                approval_settings: {
+                  remove_code_owner_approvals_with_new_commit: true,
+                  prevent_approval_by_author: true
+                }
+              },
+              security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+          end
+
+          it 'returns the policy with only the other settings', :aggregate_failures do
+            expect(overriding_policies.keys).to contain_exactly(policy)
+            expect(overriding_policies[policy]).to eq({ prevent_approval_by_author: true })
+          end
+        end
+      end
     end
 
     context 'when approval_policy_rule is not populated' do
@@ -882,10 +918,10 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
   end
 
   it_behaves_like 'an editable mentionable with EE-specific mentions' do
-    subject { create(:merge_request, :simple) }
+    subject(:mentionable_mr) { create(:merge_request, :simple) }
 
-    let(:backref_text) { "merge request #{subject.to_reference}" }
-    let(:set_mentionable_text) { ->(txt) { subject.description = txt } }
+    let(:backref_text) { "merge request #{mentionable_mr.to_reference}" }
+    let(:set_mentionable_text) { ->(txt) { mentionable_mr.description = txt } }
   end
 
   describe '#allow_external_status_checks?' do
@@ -918,19 +954,10 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     subject { merge_request.can_resolve_with_ai?(user) }
 
     before do
-      stub_feature_flags(mr_ai_resolve_conflicts: project)
       merge_request.merge_status = :cannot_be_merged
     end
 
     it { is_expected.to be true }
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(mr_ai_resolve_conflicts: false)
-      end
-
-      it { is_expected.to be false }
-    end
 
     context 'when the merge request can be merged' do
       before do
@@ -978,7 +1005,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       include ProjectForksHelper
 
       # `fork_project` stubs a worker, so it cannot run in a `let_it_be` block.
-      let(:forked_project) { fork_project(project) }
+      let(:forked_project) { fork_project(project, user) }
 
       let(:merge_request) do
         build_stubbed(:merge_request, source_project: forked_project, target_project: project)
@@ -1009,22 +1036,26 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
     subject { merge_request.can_resolve_discussions_with_ai?(user) }
 
-    before do
-      stub_feature_flags(resolve_discussion_with_duo: user)
-    end
-
     it { is_expected.to be true }
 
-    context 'when the feature flag is disabled' do
+    context 'when user is nil' do
+      subject { merge_request.can_resolve_discussions_with_ai?(nil) }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when Duo features are disabled for the project' do
       before do
-        stub_feature_flags(resolve_discussion_with_duo: false)
+        allow(project).to receive(:duo_features_enabled).and_return(false)
       end
 
       it { is_expected.to be false }
     end
 
-    context 'when user is nil' do
-      subject { merge_request.can_resolve_discussions_with_ai?(nil) }
+    context 'when Duo remote flows are disabled for the project' do
+      before do
+        allow(project).to receive(:duo_remote_flows_enabled).and_return(false)
+      end
 
       it { is_expected.to be false }
     end
@@ -1036,6 +1067,33 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
       before_all do
         project.add_guest(guest)
+      end
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the merge request comes from a fork' do
+      include ProjectForksHelper
+
+      # `fork_project` stubs a worker, so it cannot run in a `let_it_be` block.
+      let(:forked_project) { fork_project(project, user) }
+
+      let(:merge_request) do
+        build_stubbed(:merge_request, source_project: forked_project, target_project: project)
+      end
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the source branch is protected against the user' do
+      let_it_be(:developer) { create(:user) }
+
+      subject { merge_request.can_resolve_discussions_with_ai?(developer) }
+
+      before_all do
+        project.add_developer(developer)
+        # 'master' is the source branch of the factory-built merge request.
+        create(:protected_branch, :maintainers_can_push, project: project, name: 'master')
       end
 
       it { is_expected.to be false }
@@ -1059,147 +1117,6 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
   end
 
-  describe '#has_denied_policies?', feature_category: :software_composition_analysis do
-    include_context 'with a security orchestration policy configuration'
-
-    let_it_be(:shared_approval_policy_rule) do
-      create(:approval_policy_rule,
-        security_policy: create(:security_policy,
-          security_orchestration_policy_configuration: security_orchestration_policy_configuration))
-    end
-
-    let(:merge_request) { create(:ee_merge_request, :with_license_scanning_reports, source_project: project) }
-
-    let!(:head_pipeline) do
-      create(
-        :ee_ci_pipeline,
-        :with_license_scanning_feature_branch,
-        project: project,
-        ref: merge_request.source_branch,
-        sha: merge_request.diff_head_sha
-      )
-    end
-
-    let!(:base_pipeline) do
-      create(
-        :ee_ci_pipeline,
-        project: project,
-        ref: merge_request.target_branch,
-        sha: merge_request.diff_base_sha
-      )
-    end
-
-    before do
-      allow_any_instance_of(Vulnerabilities::CompareSecurityReportsService)
-        .to receive(:execute).with(base_pipeline, head_pipeline).and_call_original
-    end
-
-    subject { merge_request.has_denied_policies? }
-
-    context 'without existing pipeline' do
-      it { is_expected.to be_falsey }
-    end
-
-    context 'with existing pipeline' do
-      before do
-        stub_licensed_features(license_scanning: true)
-      end
-
-      context 'without license_scanning report' do
-        let(:merge_request) { create(:ee_merge_request, :with_dependency_scanning_reports, source_project: project) }
-
-        it { is_expected.to be_falsey }
-      end
-
-      context 'with license_scanning report' do
-        context 'without denied policy' do
-          it { is_expected.to be_falsey }
-        end
-
-        context 'with allowed policy' do
-          let(:allowed_policy) do
-            create(:software_license_policy, :allowed, :with_apache_license, project: project,
-              approval_policy_rule: shared_approval_policy_rule)
-          end
-
-          before do
-            allowed_policy
-            synchronous_reactive_cache(merge_request)
-          end
-
-          it { is_expected.to be_falsey }
-        end
-
-        context 'with denied policy' do
-          let_it_be(:denied_policy) do
-            create(:software_license_policy, :denied, :with_apache_license, project: project,
-              approval_policy_rule: shared_approval_policy_rule)
-          end
-
-          let_it_be(:merge_request) { create(:ee_merge_request, :with_cyclonedx_reports, source_project: project) }
-
-          before do
-            synchronous_reactive_cache(merge_request)
-
-            create(:pm_package, name: "nokogiri", purl_type: "gem",
-              other_licenses: [{ license_names: ["Apache-2.0"], versions: ["1.8.0"] }])
-          end
-
-          it { is_expected.to be_truthy }
-
-          context 'with disabled licensed feature' do
-            before do
-              stub_licensed_features(license_scanning: false)
-            end
-
-            it { is_expected.to be_falsey }
-          end
-
-          context 'with License-Check enabled' do
-            let_it_be(:license_check) do
-              create(:report_approver_rule, :license_scanning, merge_request: merge_request)
-            end
-
-            context 'when rule is not approved' do
-              before do
-                allow_any_instance_of(ApprovalWrappedRule).to receive(:approved?).and_return(false)
-              end
-
-              it { is_expected.to be_truthy }
-            end
-
-            context 'when rule is approved' do
-              before do
-                allow_any_instance_of(ApprovalWrappedRule).to receive(:approved?).and_return(true)
-              end
-
-              it { is_expected.to be_falsey }
-            end
-          end
-        end
-      end
-    end
-
-    context 'without license_scanning report in base pipeline' do
-      before do
-        stub_licensed_features(license_scanning: true)
-        synchronous_reactive_cache(merge_request)
-      end
-
-      let(:merge_request) { create(:ee_merge_request, :with_cyclonedx_reports, source_project: project) }
-
-      context 'when the base pipeline is nil' do
-        let!(:base_pipeline) { nil }
-
-        it { is_expected.to be_falsey }
-      end
-
-      context 'when the base pipeline does not have license reports' do
-        it { is_expected.to be_falsey }
-      end
-    end
-  end
-
   describe '#enabled_reports' do
     # rubocop:disable Layout/LineLength -- Table syntax
     where(:report_type, :with_reports, :feature, :artifact_report) do
@@ -1208,7 +1125,6 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       :dast                | [:with_dast_reports]                | :dast                | :dast_feature_branch
       :dependency_scanning | [:with_dependency_scanning_reports] | :dependency_scanning | :dependency_scanning_feature_branch
       :dependency_scanning | [:with_cyclonedx_reports]           | :dependency_scanning | :cyclonedx_with_matching_dependency_files
-      :license_scanning    | [:with_cyclonedx_reports]           | :license_scanning    | :license_scanning_feature_branch
       :coverage_fuzzing    | [:with_coverage_fuzzing_reports]    | :coverage_fuzzing    | :coverage_fuzzing_report
       :secret_detection    | [:with_secret_detection_reports]    | :secret_detection    | :secret_detection_feature_branch
       :api_fuzzing         | [:with_api_fuzzing_reports]         | :api_fuzzing         | :api_fuzzing_report
@@ -1233,7 +1149,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
         it { is_expected.to be_falsy }
 
-        context "but the child pipeline has reports" do
+        context "and the child pipeline has reports" do
           let(:pipeline) do
             create(:ee_ci_pipeline, :success, project: project, sha: merge_request.diff_head_sha,
               merge_requests_as_head_pipeline: [merge_request])
@@ -1251,6 +1167,64 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
               is_expected.to be_falsy
             end
           end
+        end
+      end
+    end
+
+    context 'for license scanning SBOM reports' do
+      let_it_be_with_refind(:merge_request) { create(:ee_merge_request, source_project: project) }
+
+      let!(:pipeline) do
+        create(:ee_ci_pipeline, :success, project: project, sha: merge_request.diff_head_sha,
+          merge_requests_as_head_pipeline: [merge_request])
+      end
+
+      subject { merge_request.enabled_reports[:license_scanning] }
+
+      before do
+        stub_licensed_features(license_scanning: true)
+      end
+
+      it { is_expected.to be_falsy }
+
+      context 'when the SBOM report is in the head pipeline' do
+        before do
+          create(:ee_ci_build, :cyclonedx, pipeline: pipeline)
+        end
+
+        it { is_expected.to be_truthy }
+
+        context 'when the head pipeline is still running' do
+          before do
+            pipeline.update!(status: :running)
+          end
+
+          it { is_expected.to be_falsy }
+        end
+
+        context 'when the head pipeline is blocked on a manual job' do
+          before do
+            pipeline.update!(status: :manual)
+          end
+
+          it { is_expected.to be_truthy }
+        end
+      end
+
+      context 'when the SBOM report is only in a child pipeline' do
+        before do
+          create(:ee_ci_build, :cyclonedx,
+            pipeline: create(:ee_ci_pipeline, :success, project: project, child_of: pipeline))
+        end
+
+        it { is_expected.to be_truthy }
+
+        context 'when include_child_pipeline_sboms_in_pipeline_licenses is disabled' do
+          before do
+            stub_feature_flags(include_child_pipeline_sboms_in_pipeline_licenses: false)
+          end
+
+          it { is_expected.to be_falsy }
         end
       end
     end
@@ -1306,7 +1280,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
   end
 
   describe '#has_metrics_reports?' do
-    subject { merge_request.has_metrics_reports? }
+    subject(:metrics_reports_present) { merge_request.has_metrics_reports? }
 
     before do
       stub_licensed_features(metrics_reports: true)
@@ -1321,7 +1295,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         it 'does not return any metrics reports' do
           merge_request.head_pipeline.update!(status: 'running')
 
-          expect(subject).to be_falsey
+          expect(metrics_reports_present).to be_falsey
         end
       end
     end
@@ -1339,7 +1313,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         it 'returns child report' do
           create(:ee_ci_pipeline, :success, :with_metrics_report, child_of: merge_request.head_pipeline)
 
-          expect(subject).to be_truthy
+          expect(metrics_reports_present).to be_truthy
         end
       end
     end
@@ -1349,21 +1323,23 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     let(:current_user) { project.users.take }
     let(:merge_request) { create(:merge_request, source_project: project) }
 
-    subject { merge_request.calculate_reactive_cache(service_class_name, current_user&.id) }
+    subject(:reactive_cache_result) { merge_request.calculate_reactive_cache(service_class_name, current_user&.id) }
 
     context 'when given a known service class name' do
       let(:service_class_name) { 'Ci::CompareTestReportsService' }
 
       it 'does not raises a NameError exception' do
-        allow_any_instance_of(service_class_name.constantize).to receive(:execute).and_return(nil)
+        allow_next_instance_of(service_class_name.constantize) do |instance|
+          allow(instance).to receive(:execute).and_return(nil)
+        end
 
-        expect { subject }.not_to raise_error
+        expect { reactive_cache_result }.not_to raise_error
       end
     end
   end
 
   describe '#compare_license_scanning_reports', feature_category: :software_composition_analysis do
-    subject { merge_request.compare_license_scanning_reports(current_user) }
+    subject(:license_report) { merge_request.compare_license_scanning_reports(current_user) }
 
     include_context 'with a merge request'
 
@@ -1396,7 +1372,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
       context 'when reactive cache worker is parsing asynchronously' do
         it 'returns status' do
-          expect(subject[:status]).to eq(:parsing)
+          expect(license_report[:status]).to eq(:parsing)
         end
       end
 
@@ -1406,13 +1382,20 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         end
 
         it 'returns status and data' do
-          expect_any_instance_of(Ci::CompareLicenseScanningReportsService)
-            .to receive(:execute).with(base_pipeline, head_pipeline).and_call_original
+          executions = []
+          allow_next_instance_of(Ci::CompareLicenseScanningReportsService) do |instance|
+            allow(instance).to receive(:execute).and_wrap_original do |original, *args|
+              executions << args
+              original.call(*args)
+            end
+          end
 
-          subject
+          license_report
+
+          expect(executions).to eq([[base_pipeline, head_pipeline]])
         end
 
-        context 'cache key includes software license policies' do
+        context 'when cache key includes software license policies' do
           let!(:license_1) do
             create(:software_license_policy, :with_apache_license, project: project, approval_policy_rule: nil)
           end
@@ -1422,23 +1405,30 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
           end
 
           it 'returns key with license information' do
-            expect_any_instance_of(Ci::CompareLicenseScanningReportsService)
-              .to receive(:execute).with(base_pipeline, head_pipeline).and_call_original
+            executions = []
+            allow_next_instance_of(Ci::CompareLicenseScanningReportsService) do |instance|
+              allow(instance).to receive(:execute).and_wrap_original do |original, *args|
+                executions << args
+                original.call(*args)
+              end
+            end
 
-            expect(subject[:key].last).to include("software_license_policies/query-")
-            expect(subject[:data]['existing_licenses'].last.dig('classification',
+            expect(license_report[:key]).to include(a_string_including("software_license_policies/query-"))
+            expect(executions).to eq([[base_pipeline, head_pipeline]])
+            expect(license_report[:data]['existing_licenses'].last.dig('classification',
               'approval_status')).to eq('unclassified')
           end
         end
 
         context 'when cached results is not latest' do
           before do
-            allow_any_instance_of(Ci::CompareLicenseScanningReportsService)
-              .to receive(:latest?).and_return(false)
+            allow_next_instance_of(Ci::CompareLicenseScanningReportsService) do |instance|
+              allow(instance).to receive(:latest?).and_return(false)
+            end
           end
 
           it 'raises and InvalidateReactiveCache error' do
-            expect { subject }.to raise_error(ReactiveCaching::InvalidateReactiveCache)
+            expect { license_report }.to raise_error(ReactiveCaching::InvalidateReactiveCache)
           end
         end
       end
@@ -1455,8 +1445,35 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       end
 
       it 'returns status and error message' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:status_reason]).to eq('This merge request does not have license scanning reports.')
+        expect(license_report[:status]).to eq(:error)
+        expect(license_report[:status_reason]).to eq('This merge request does not have license scanning reports.')
+      end
+    end
+
+    context 'when the cyclonedx report is only in a child pipeline of the head pipeline' do
+      let!(:head_pipeline) do
+        create(:ee_ci_pipeline, :success, project: project, ref: merge_request.source_branch,
+          sha: merge_request.diff_head_sha)
+      end
+
+      before do
+        create(:ee_ci_build, :cyclonedx,
+          pipeline: create(:ee_ci_pipeline, :success, project: project, child_of: head_pipeline))
+        synchronous_reactive_cache(merge_request)
+      end
+
+      it 'compares the reports' do
+        expect(license_report[:status]).to eq(:parsed)
+      end
+
+      context 'when include_child_pipeline_sboms_in_pipeline_licenses is disabled' do
+        before do
+          stub_feature_flags(include_child_pipeline_sboms_in_pipeline_licenses: false)
+        end
+
+        it 'returns status and error message' do
+          expect(license_report[:status]).to eq(:error)
+        end
       end
     end
 
@@ -1496,7 +1513,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
           synchronous_reactive_cache(merge_request)
         end
 
-        specify { expect(subject[:status]).to eq(expected_status) }
+        specify { expect(license_report[:status]).to eq(expected_status) }
       end
     end
   end
@@ -1543,13 +1560,13 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
     context 'when head pipeline does not have license scanning reports' do
       it 'returns status and error message' do
-        expect(subject[:status]).to eq(:error)
+        expect(report[:status]).to eq(:error)
       end
     end
   end
 
   describe '#compare_metrics_reports' do
-    subject { merge_request.compare_metrics_reports }
+    subject(:metrics_report) { merge_request.compare_metrics_reports }
 
     include_context 'with a merge request'
 
@@ -1580,7 +1597,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
       context 'when reactive cache worker is parsing asynchronously' do
         it 'returns status' do
-          expect(subject[:status]).to eq(:parsing)
+          expect(metrics_report[:status]).to eq(:parsing)
         end
       end
 
@@ -1590,20 +1607,28 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         end
 
         it 'returns status and data' do
-          expect_any_instance_of(Ci::CompareMetricsReportsService)
-            .to receive(:execute).with(base_pipeline, head_pipeline).and_call_original
+          executions = []
+          allow_next_instance_of(Ci::CompareMetricsReportsService) do |instance|
+            allow(instance).to receive(:execute).and_wrap_original do |original, *args|
+              executions << args
+              original.call(*args)
+            end
+          end
 
-          subject
+          metrics_report
+
+          expect(executions).to eq([[base_pipeline, head_pipeline]])
         end
 
         context 'when cached results is not latest' do
           before do
-            allow_any_instance_of(Ci::CompareMetricsReportsService)
-              .to receive(:latest?).and_return(false)
+            allow_next_instance_of(Ci::CompareMetricsReportsService) do |instance|
+              allow(instance).to receive(:latest?).and_return(false)
+            end
           end
 
           it 'raises and InvalidateReactiveCache error' do
-            expect { subject }.to raise_error(ReactiveCaching::InvalidateReactiveCache)
+            expect { metrics_report }.to raise_error(ReactiveCaching::InvalidateReactiveCache)
           end
         end
       end
@@ -1620,8 +1645,8 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       end
 
       it 'returns status and error message' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:status_reason]).to eq('This merge request does not have metrics reports.')
+        expect(metrics_report[:status]).to eq(:error)
+        expect(metrics_report[:status_reason]).to eq('This merge request does not have metrics reports.')
       end
     end
   end
@@ -1654,7 +1679,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
           create(:approval_merge_request_rule, merge_request: merge_request, approvals_required: 1, users: [approver])
         end
 
-        context 'that has been approved' do
+        context 'when it has been approved' do
           it 'includes variable CI_MERGE_REQUEST_APPROVED=true' do
             create(:approval, merge_request: merge_request, user: approver)
 
@@ -1662,7 +1687,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
           end
         end
 
-        context 'that has not been approved' do
+        context 'when it has not been approved' do
           it 'does not include variable CI_MERGE_REQUEST_APPROVED' do
             expect(merge_request.predefined_variables.to_hash.keys).not_to include('CI_MERGE_REQUEST_APPROVED')
           end
@@ -1684,8 +1709,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
   describe '#mergeable?' do
     context 'with skip_approved_check option' do
       before do
-        allow(subject).to receive_messages(mergeable_ci_state?: true,
-          mergeable_discussions_state?: true,
+        allow(merge_request).to receive_messages(mergeable_discussions_state?: true,
           check_mergeability: nil,
           can_be_merged?: true,
           broken?: false)
@@ -1702,14 +1726,15 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         it 'overrides mergeable?' do
           allow(merge_request).to receive(:approved?) { approved_state }
 
-          expect(merge_request.mergeable?(skip_approved_check: skip_approved_check)).to eq(expected_mergeable)
+          expect(merge_request.mergeable?(skip_approved_check: skip_approved_check, skip_ci_check: true))
+            .to eq(expected_mergeable)
         end
       end
     end
   end
 
   describe '#skipped_auto_merge_checks' do
-    subject { merge_request.skipped_auto_merge_checks(options) }
+    subject(:skipped) { merge_request.skipped_auto_merge_checks(options) }
 
     let_it_be(:ee_checks) do
       %i[skip_approved_check skip_draft_check skip_blocked_check skip_discussions_check skip_external_status_check
@@ -1723,18 +1748,18 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       let(:auto_merge_strategy) { '' }
 
       it 'does not skip any checks, including EE checks' do
-        expect(subject.keys).to include(*ee_checks)
-        expect(subject.values).to all(be_falsey)
+        expect(skipped.keys).to include(*ee_checks)
+        expect(skipped.values).to all(be_falsey)
       end
     end
 
     context 'when auto_merge_strategy is STRATEGY_MERGE_WHEN_CHECKS_PASS' do
       let(:auto_merge_strategy) { AutoMergeService::STRATEGY_MERGE_WHEN_CHECKS_PASS }
 
-      it 'skips all the checks except skip_rebase_check and skip_conflict_check' do
-        expect(subject.keys).to include(*ee_checks)
-        expect(subject.except(:skip_rebase_check, :skip_conflict_check).values).to all(be_truthy)
-        expect(subject[:skip_rebase_check]).to be_falsy
+      it 'skips all the checks except skip_rebase_check, skip_conflict_check and skip_commits_check' do
+        expect(skipped.keys).to include(*ee_checks)
+        expect(skipped.except(:skip_rebase_check, :skip_conflict_check, :skip_commits_check).values).to all(be_truthy)
+        expect(skipped[:skip_rebase_check]).to be_falsy
       end
     end
 
@@ -1742,8 +1767,8 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       let(:auto_merge_strategy) { AutoMergeService::STRATEGY_MERGE_TRAIN }
 
       it 'skips only the rebase check by default' do
-        expect(subject.except(:skip_rebase_check).values).to all(be_falsy)
-        expect(subject[:skip_rebase_check]).to be_truthy
+        expect(skipped.except(:skip_rebase_check).values).to all(be_falsy)
+        expect(skipped[:skip_rebase_check]).to be_truthy
       end
 
       context 'when the diff head pipeline is a merge train pipeline' do
@@ -1758,8 +1783,8 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
           end
 
           it 'skips only the rebase check' do
-            expect(subject.except(:skip_rebase_check).values).to all(be_falsy)
-            expect(subject[:skip_rebase_check]).to be_truthy
+            expect(skipped.except(:skip_rebase_check).values).to all(be_falsy)
+            expect(skipped[:skip_rebase_check]).to be_truthy
           end
         end
 
@@ -1774,9 +1799,9 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
             end
 
             it 'skips the CI check and rebase check' do
-              expect(subject).to include(skip_ci_check: true)
-              expect(subject.except(:skip_ci_check, :skip_rebase_check).values).to all(be_falsy)
-              expect(subject[:skip_rebase_check]).to be_truthy
+              expect(skipped).to include(skip_ci_check: true)
+              expect(skipped.except(:skip_ci_check, :skip_rebase_check).values).to all(be_falsy)
+              expect(skipped[:skip_rebase_check]).to be_truthy
             end
           end
 
@@ -1786,8 +1811,8 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
             end
 
             it 'skips only the rebase check' do
-              expect(subject.except(:skip_rebase_check).values).to all(be_falsy)
-              expect(subject[:skip_rebase_check]).to be_truthy
+              expect(skipped.except(:skip_rebase_check).values).to all(be_falsy)
+              expect(skipped[:skip_rebase_check]).to be_truthy
             end
           end
         end
@@ -1869,9 +1894,8 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
       before do
         allow(merge_request).to receive(:only_allow_merge_if_all_status_checks_passed_enabled?).and_return(true)
-        allow(merge_request.project).to receive(:only_allow_merge_if_all_status_checks_passed).and_return(true)
-        allow(merge_request.project).to receive(:any_external_status_checks_not_passed?)
-                            .and_return(any_external_status_checks_not_passed?)
+        allow(merge_request.project).to receive_messages(only_allow_merge_if_all_status_checks_passed: true,
+          any_external_status_checks_not_passed?: any_external_status_checks_not_passed?)
         stub_licensed_features(external_status_checks: true)
       end
 
@@ -2023,7 +2047,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     let(:reviewer2) { create(:user) }
     let(:reviewer3) { create(:user) }
 
-    subject { create(:merge_request, source_project: project, target_project: project) }
+    subject(:mr) { create(:merge_request, source_project: project, target_project: project) }
 
     before do
       stub_const("Issuable::MAX_NUMBER_OF_ASSIGNEES_OR_REVIEWERS", 2)
@@ -2031,7 +2055,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
     it 'does not exceed the reviewer limit' do
       expect do
-        subject.update!(reviewers: [reviewer1, reviewer2, reviewer3])
+        mr.update!(reviewers: [reviewer1, reviewer2, reviewer3])
       end.to raise_error(ActiveRecord::RecordInvalid)
     end
   end
@@ -2172,6 +2196,115 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
   end
 
+  describe '#missing_policy_approval_rules?' do
+    let_it_be_with_reload(:merge_request) do
+      create(:ee_merge_request, target_project: project, source_project: project)
+    end
+
+    let_it_be(:protected_branch) { create(:protected_branch, project: project, name: merge_request.target_branch) }
+
+    let_it_be(:policy_rule) { create(:approval_policy_rule) }
+
+    let_it_be_with_reload(:project_rule) do
+      create(:approval_project_rule, :scan_finding, project: project,
+        approval_policy_rule: policy_rule, approvals_required: 2)
+    end
+
+    let_it_be_with_reload(:project_link) do
+      create(:approval_policy_rule_project_link, approval_policy_rule: policy_rule, project: project)
+    end
+
+    subject(:missing_policy_approval_rules) { merge_request.missing_policy_approval_rules? }
+
+    context 'when an applicable policy project rule has no merge request rule' do
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the merge request rule was synced' do
+      before do
+        project_rule.apply_report_approver_rules_to(merge_request)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when only some applicable policy project rules have a synced merge request rule' do
+      let_it_be(:other_policy_rule) { create(:approval_policy_rule) }
+
+      let_it_be(:other_project_rule) do
+        create(:approval_project_rule, :scan_finding, project: project,
+          approval_policy_rule: other_policy_rule, approvals_required: 1)
+      end
+
+      let_it_be(:other_project_link) do
+        create(:approval_policy_rule_project_link, approval_policy_rule: other_policy_rule, project: project)
+      end
+
+      before do
+        project_rule.apply_report_approver_rules_to(merge_request)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the target branch is not protected' do
+      let(:merge_request) do
+        create(:ee_merge_request, target_project: project, source_project: project,
+          source_branch: 'feature', target_branch: 'unprotected-branch')
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the policy rule is not linked to the project' do
+      before do
+        project_link.destroy!
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the project has only non-policy report approver rules' do
+      before do
+        project_rule.destroy!
+        create(:approval_project_rule, :code_coverage, project: project, approvals_required: 2)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when only a legacy project rule without an approval policy rule is not synced' do
+      before do
+        project_rule.apply_report_approver_rules_to(merge_request)
+        create(:approval_project_rule, :scan_finding, project: project, approval_policy_rule: nil,
+          approvals_required: 2)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the synced merge request rule has lost its source' do
+      before do
+        project_rule.apply_report_approver_rules_to(merge_request)
+        ApprovalMergeRequestRuleSource.where(approval_project_rule_id: project_rule.id).delete_all
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    it 'does not produce additional queries as the number of policy rules grows' do
+      control = ActiveRecord::QueryRecorder.new { merge_request.missing_policy_approval_rules? }
+
+      create_list(:approval_policy_rule, 3).each do |other_policy_rule|
+        create(:approval_project_rule, :scan_finding, project: project,
+          approval_policy_rule: other_policy_rule, approvals_required: 1)
+        create(:approval_policy_rule_project_link, approval_policy_rule: other_policy_rule, project: project)
+      end
+
+      expect { merge_request.missing_policy_approval_rules? }.not_to exceed_query_limit(control)
+    end
+  end
+
   describe '#sync_project_approval_rules_for_approval_policy_rules' do
     include_context 'with a security orchestration policy configuration'
 
@@ -2229,7 +2362,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       end
 
       it 'updates approval rule' do
-        subject
+        sync_project_approval_rules
 
         expect(mr_approval_rule.reload.approvals_required).to eq(2)
       end
@@ -2239,7 +2372,83 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       let_it_be(:merge_request) { create(:ee_merge_request, source_project: project, state: :merged) }
 
       it 'does not create or update approval rule' do
-        subject
+        sync_project_approval_rules
+
+        expect(merge_request.approval_rules).to be_empty
+      end
+    end
+  end
+
+  describe '#sync_project_approval_rules_for_policy_configuration' do
+    include_context 'with a security orchestration policy configuration'
+
+    let_it_be(:merge_request) { create(:ee_merge_request, source_project: project) }
+    let_it_be(:protected_branch) { create(:protected_branch, project: project, name: merge_request.target_branch) }
+
+    let_it_be(:security_policy) do
+      create(:security_policy, security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+    end
+
+    let_it_be(:approval_policy_rule) { create(:approval_policy_rule, security_policy: security_policy) }
+
+    let_it_be(:scan_result_policy_read) do
+      create(:scan_result_policy_read, project: project,
+        security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+    end
+
+    let_it_be(:project_approval_rule_1) do
+      create(:approval_project_rule, :scan_finding, project: project, approvals_required: 2,
+        approval_policy_rule: approval_policy_rule, scan_result_policy_read: scan_result_policy_read,
+        security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+    end
+
+    let_it_be(:project_approval_rule_2) do
+      create(:approval_project_rule, :scan_finding, project: project, approvals_required: 2,
+        approval_policy_rule: approval_policy_rule,
+        scan_result_policy_read: create(:scan_result_policy_read, project: project,
+          security_orchestration_policy_configuration: security_orchestration_policy_configuration),
+        security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+    end
+
+    let_it_be(:other_configuration_rule) do
+      create(:approval_project_rule, :scan_finding, project: project, approvals_required: 1,
+        security_orchestration_policy_configuration: create(:security_orchestration_policy_configuration))
+    end
+
+    # Legacy rule without an approval_policy_rule, which the per-policy sync never copies either
+    let_it_be(:legacy_project_approval_rule) do
+      create(:approval_project_rule, :scan_finding, project: project, approvals_required: 1,
+        approval_policy_rule: nil, scan_result_policy_read: scan_result_policy_read,
+        security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+    end
+
+    let_it_be(:approval_policy_rule_project_link) do
+      create(:approval_policy_rule_project_link, project: project, approval_policy_rule: approval_policy_rule)
+    end
+
+    subject(:sync_project_approval_rules) do
+      merge_request.sync_project_approval_rules_for_policy_configuration(security_orchestration_policy_configuration.id)
+    end
+
+    it 'syncs only the rules of the given configuration that belong to an approval policy rule' do
+      sync_project_approval_rules
+
+      expect(merge_request.approval_rules.map(&:approval_project_rule))
+        .to contain_exactly(project_approval_rule_1, project_approval_rule_2)
+    end
+
+    it 'creates a single violation per approval policy rule' do
+      sync_project_approval_rules
+
+      expect(merge_request.scan_result_policy_violations.where(approval_policy_rule_id: approval_policy_rule.id).count)
+        .to eq(1)
+    end
+
+    context 'when merge request is already merged' do
+      let_it_be(:merge_request) { create(:ee_merge_request, source_project: project, state: :merged) }
+
+      it 'does not create approval rules' do
+        sync_project_approval_rules
 
         expect(merge_request.approval_rules).to be_empty
       end
@@ -2298,6 +2507,141 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
     it 'excludes merge requests without a policy bot comment' do
       expect(scope).not_to include(merge_request_without_comment)
+    end
+  end
+
+  describe '.with_latest_diff_head_sha' do
+    let_it_be_with_refind(:head_sha_merge_request) do
+      create(:ee_merge_request, source_project: project, source_branch: 'markdown', target_branch: 'master')
+    end
+
+    let(:sha) { project.commit('markdown').sha }
+
+    let(:limit) { 20 }
+
+    subject(:scope) { described_class.with_latest_diff_head_sha(project, sha, limit: limit) }
+
+    shared_examples 'matching merge requests by latest diff head SHA' do
+      it 'includes merge requests whose latest diff head is the SHA' do
+        expect(scope).to contain_exactly(head_sha_merge_request)
+      end
+
+      it 'excludes merge requests where the SHA is only on an older diff' do
+        head_sha_merge_request.update_column(:latest_merge_request_diff_id, create(:merge_request_diff).id)
+
+        expect(scope).to be_empty
+      end
+    end
+
+    it_behaves_like 'matching merge requests by latest diff head SHA'
+
+    shared_examples 'excluding merge requests of other projects at the SHA' do
+      it 'excludes merge requests of other projects at the SHA', :aggregate_failures do
+        other_merge_request = create(:merge_request, source_project: create(:project, :repository),
+          source_branch: 'markdown', target_branch: 'master')
+
+        expect(other_merge_request.diff_head_sha).to eq(sha)
+        expect(scope).to include(head_sha_merge_request)
+        expect(scope).not_to include(other_merge_request)
+      end
+    end
+
+    it_behaves_like 'excluding merge requests of other projects at the SHA'
+
+    context 'when diffs of other projects push the SHA past the pluck cap' do
+      before do
+        stub_const('EE::MergeRequest::LATEST_DIFF_HEAD_SHA_MAX_DIFF_IDS', 1)
+        create(:merge_request, source_project: create(:project, :repository),
+          source_branch: 'markdown', target_branch: 'master')
+      end
+
+      it 'pages over the merge requests of the project', :aggregate_failures do
+        expect(described_class).to receive(:ids_with_latest_diff_head_sha_by_page).and_call_original
+
+        expect(scope).to contain_exactly(head_sha_merge_request)
+      end
+    end
+
+    it 'does not reference merge_requests in the diff-table statements', :aggregate_failures do
+      recorder = ActiveRecord::QueryRecorder.new { scope.load }
+
+      diff_table_statements = recorder.log.grep(/\bmerge_request_diffs\b/)
+
+      expect(diff_table_statements).not_to be_empty
+      expect(diff_table_statements.grep(/\bmerge_requests\b/)).to be_empty
+    end
+
+    context 'when more diffs are at the SHA than can be plucked' do
+      let_it_be_with_refind(:newer_merge_request) do
+        create(:ee_merge_request, source_project: project, source_branch: 'markdown', target_branch: 'fix')
+      end
+
+      before do
+        stub_const('EE::MergeRequest::LATEST_DIFF_HEAD_SHA_MAX_DIFF_IDS', 1)
+        stub_const('EE::MergeRequest::LATEST_DIFF_HEAD_SHA_PAGE_SIZE', 1)
+      end
+
+      it 'pages over the merge requests and checks their latest diffs' do
+        expect(scope).to contain_exactly(head_sha_merge_request, newer_merge_request)
+      end
+
+      it_behaves_like 'excluding merge requests of other projects at the SHA'
+
+      it 'excludes merge requests where the SHA is only on an older diff' do
+        head_sha_merge_request.update_column(:latest_merge_request_diff_id, create(:merge_request_diff).id)
+
+        expect(scope).to contain_exactly(newer_merge_request)
+      end
+
+      it 'does not reference merge_requests in the diff-table statements', :aggregate_failures do
+        recorder = ActiveRecord::QueryRecorder.new { scope.load }
+
+        diff_table_statements = recorder.log.grep(/\bmerge_request_diffs\b/)
+
+        expect(diff_table_statements).not_to be_empty
+        expect(diff_table_statements.grep(/\bmerge_requests\b/)).to be_empty
+      end
+
+      context 'when the limit is reached' do
+        let(:limit) { 1 }
+
+        it 'stops at the newest matching merge request' do
+          expect(scope).to contain_exactly(newer_merge_request)
+        end
+      end
+
+      context 'when the page cap is reached' do
+        before do
+          stub_const('EE::MergeRequest::LATEST_DIFF_HEAD_SHA_MAX_PAGES', 1)
+        end
+
+        it 'returns the matches found so far' do
+          expect(scope).to contain_exactly(newer_merge_request)
+        end
+      end
+    end
+
+    context 'when feature flag merge_request_with_latest_diff_head_sha_without_cross_join is disabled' do
+      before do
+        stub_feature_flags(merge_request_with_latest_diff_head_sha_without_cross_join: false)
+      end
+
+      it_behaves_like 'matching merge requests by latest diff head SHA'
+    end
+  end
+
+  describe '.not_authored_by_user_id' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:authored) { create(:merge_request, author: user, source_branch: 'authored-by-user') }
+    let_it_be(:other) { create(:merge_request, source_branch: 'authored-by-other') }
+    let_it_be(:authorless) do
+      create(:merge_request, source_branch: 'author-deleted').tap { |mr| mr.update_column(:author_id, nil) }
+    end
+
+    subject(:scope) { described_class.id_in([authored, other, authorless]).not_authored_by_user_id(user.id) }
+
+    it 'excludes merge requests by the user and keeps ones whose author was deleted' do
+      expect(scope).to contain_exactly(other, authorless)
     end
   end
 
@@ -2372,7 +2716,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
   end
 
-  context 'scopes' do
+  context 'with scopes' do
     let_it_be(:merge_request) { create(:ee_merge_request) }
     let_it_be(:merge_request_with_head_pipeline) { create(:ee_merge_request, :with_metrics_reports) }
 
@@ -2420,11 +2764,11 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       end
 
       it 'returns MRs that have applied scan result policies' do
-        expect(described_class.with_applied_scan_result_policies).to eq([
+        expect(described_class.with_applied_scan_result_policies).to contain_exactly(
           scan_finding_approval_rule.merge_request,
           license_scanning_approval_rule.merge_request,
           any_merge_request_approval_rule.merge_request
-        ])
+        )
       end
     end
 
@@ -2483,7 +2827,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
   end
 
-  context 'after_commit hooks' do
+  context 'with after_commit hooks' do
     describe 'create_pending_status_check_responses' do
       subject(:create_merge_request) do
         create :merge_request, :opened, source_project: project, target_project: project
@@ -2518,34 +2862,6 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
           create_merge_request
         end
-      end
-    end
-  end
-
-  context 'after_update hooks' do
-    describe 'sync_merge_request_compliance_violation' do
-      let_it_be_with_reload(:merge_request) do
-        create(:merge_request, source_project: project, target_project: project, state: :merged, title: 'old MR title')
-      end
-
-      let_it_be(:compliance_violation) do
-        create(:compliance_violation, :approved_by_committer, severity_level: :low, merge_request: merge_request,
-          title: 'old MR title')
-      end
-
-      it "calls sync_merge_request_compliance_violation when the MR title is updated" do
-        expect(merge_request.compliance_violations.pluck(:title)).to contain_exactly('old MR title')
-        expect(merge_request).to receive(:sync_merge_request_compliance_violation).and_call_original
-
-        merge_request.update_attribute(:title, "new MR title")
-
-        expect(merge_request.compliance_violations.pluck(:title)).to contain_exactly('new MR title')
-      end
-
-      it "does not call sync_merge_request_compliance_violation when the MR title is not updated" do
-        expect(merge_request).not_to receive(:sync_merge_request_compliance_violation)
-
-        merge_request.update_attribute(:milestone, Milestone.last)
       end
     end
   end
@@ -3017,6 +3333,12 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
         it 'returns the most recent merge base pipeline' do
           expect(pipeline).to eq(most_recent_merge_base_pipeline)
         end
+
+        it 'does not query again when called repeatedly' do
+          merge_request.latest_scan_finding_comparison_pipeline
+
+          expect { merge_request.latest_scan_finding_comparison_pipeline }.not_to exceed_query_limit(0)
+        end
       end
 
       context 'when the most recent pipeline does not have security reports' do
@@ -3215,28 +3537,6 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
   end
 
-  describe '#license_scanning_feature_available?' do
-    let(:merge_request) { build_stubbed(:merge_request) }
-
-    subject(:result) { merge_request.license_scanning_feature_available? }
-
-    before do
-      stub_licensed_features(license_scanning: license_scanning_enabled)
-    end
-
-    context 'when license_scanning feature is enabled' do
-      let(:license_scanning_enabled) { true }
-
-      it { is_expected.to be(true) }
-    end
-
-    context 'when license_scanning feature is disabled' do
-      let(:license_scanning_enabled) { false }
-
-      it { is_expected.to be(false) }
-    end
-  end
-
   describe '#notify_approvers' do
     let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
     let_it_be_with_reload(:approvers) { create_list(:user, 2) }
@@ -3245,8 +3545,10 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
 
     it 'calls NotificationService.added_as_approver' do
-      expect_any_instance_of(EE::NotificationService).to receive(:added_as_approver)
-        .with(merge_request.wrapped_approval_rules.flat_map(&:approvers), merge_request)
+      expect_next_instance_of(::NotificationService) do |instance|
+        expect(instance).to receive(:added_as_approver)
+          .with(merge_request.wrapped_approval_rules.flat_map(&:approvers), merge_request)
+      end
 
       merge_request.notify_approvers
     end
@@ -3313,33 +3615,6 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
   end
 
-  describe '#ai_review_merge_request_allowed?' do
-    let_it_be(:merge_request) do
-      create(:merge_request, source_project: project, target_project: project)
-    end
-
-    let_it_be(:current_user) { create(:user, developer_of: project) }
-
-    subject(:ai_review_merge_request_allowed?) { merge_request.ai_review_merge_request_allowed?(current_user) }
-
-    it 'delegates to Ai::DuoCodeReview and checks create_note ability' do
-      expect(Ai::DuoCodeReview).to receive(:enabled?).with(user: current_user, container: project).and_return(true)
-      expect(Ability).to receive(:allowed?).with(current_user, :create_note, merge_request).and_return(true)
-
-      expect(ai_review_merge_request_allowed?).to be(true)
-    end
-
-    context 'when user cannot create note' do
-      let(:current_user) { create(:user, guest_of: project) }
-
-      it 'returns false even if Duo Code Review is enabled' do
-        allow(Ai::DuoCodeReview).to receive(:enabled?).and_return(true)
-
-        expect(ai_review_merge_request_allowed?).to be(false)
-      end
-    end
-  end
-
   describe '#temporarily_unapproved?' do
     subject(:temporarily_unapproved) { merge_request.temporarily_unapproved? }
 
@@ -3366,14 +3641,84 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     let(:diff_file_b) { instance_double(Gitlab::Diff::File, ai_reviewable?: false) }
     let(:diff_file_c) { instance_double(Gitlab::Diff::File, ai_reviewable?: true) }
     let(:diff_files) { [diff_file_a, diff_file_b, diff_file_c] }
-    let(:diffs) { instance_double(Gitlab::Diff::FileCollection::MergeRequestDiff, diff_files: diff_files) }
+    let(:diffs) { instance_double(Gitlab::Diff::FileCollection::MergeRequestDiff, raw_diff_files: diff_files) }
 
     before do
-      allow(merge_request).to receive(:diffs).and_return(diffs)
+      allow(merge_request).to receive(:diffs).with(expanded: true).and_return(diffs)
     end
 
     it 'returns only AI reviewable diff files' do
       expect(merge_request.ai_reviewable_diff_files).to match_array([diff_file_a, diff_file_c])
+    end
+
+    it 'fetches expanded diffs, so a collapsed file still has its diff lines to match comments against' do
+      merge_request.ai_reviewable_diff_files
+
+      expect(merge_request).to have_received(:diffs).with(expanded: true)
+    end
+
+    context 'with patch_only' do
+      let(:diff_file_a) { instance_double(Gitlab::Diff::File, ai_reviewable_patch?: true) }
+      let(:diff_file_b) { instance_double(Gitlab::Diff::File, ai_reviewable_patch?: false) }
+      let(:diff_file_c) { instance_double(Gitlab::Diff::File, ai_reviewable_patch?: true) }
+
+      it 'selects files by their patch' do
+        expect(merge_request.ai_reviewable_diff_files(patch_only: true)).to match_array([diff_file_a, diff_file_c])
+      end
+    end
+  end
+
+  describe '#ai_reviewable_diff_files with a repository', :aggregate_failures do
+    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+
+    it 'does not decorate files from the highlight cache' do
+      expect(Gitlab::Diff::HighlightCache).not_to receive(:new)
+
+      expect(merge_request.ai_reviewable_diff_files(patch_only: true)).to be_present
+    end
+
+    shared_examples 'selects the same files from the patch alone' do
+      it 'without loading blobs' do
+        from_blobs = merge_request.ai_reviewable_diff_files.map(&:file_path)
+
+        allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+        from_patch = merge_request.reload.ai_reviewable_diff_files(patch_only: true).map(&:file_path)
+
+        # CHANGELOG and wm.svg are text files; .DS_Store is binary.
+        expect(from_patch).to include('CHANGELOG', 'files/images/wm.svg')
+        expect(from_patch).not_to include(a_string_ending_with('.DS_Store'))
+        expect(from_patch).to eq(from_blobs)
+        # The oversized blob check requests metadata only (`limit: 0`), which does not load blob content.
+        expect(Gitlab::GitalyClient).not_to have_received(:call)
+          .with(anything, :blob_service, :get_blobs, having_attributes(limit: satisfy { |limit| limit != 0 }), any_args)
+      end
+    end
+
+    context 'when LFS is enabled' do
+      before do
+        stub_lfs_setting(enabled: true)
+      end
+
+      it_behaves_like 'selects the same files from the patch alone'
+
+      it 'skips LFS pointers' do
+        expect(merge_request.ai_reviewable_diff_files(patch_only: true).map(&:file_path))
+          .not_to include('files/lfs/lfs_object.iso')
+      end
+    end
+
+    context 'when LFS is disabled' do
+      before do
+        stub_lfs_setting(enabled: false)
+      end
+
+      it_behaves_like 'selects the same files from the patch alone'
+
+      it 'reviews LFS pointers as text files' do
+        expect(merge_request.ai_reviewable_diff_files(patch_only: true).map(&:file_path))
+          .to include('files/lfs/lfs_object.iso')
+      end
     end
   end
 
@@ -3591,6 +3936,60 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       it 'returns security policies with bypass settings' do
         expect(merge_request.security_policies_with_bypass_settings).to contain_exactly(security_policy_with_bypass)
       end
+
+      it 'preloads the bypass events of the policies' do
+        policy = merge_request.security_policies_with_bypass_settings.first
+
+        expect(policy.association(:approval_policy_merge_request_bypass_events)).to be_loaded
+      end
+
+      context 'when the policy is bypassed on this and another merge request' do
+        let_it_be(:other_merge_request) do
+          create(:merge_request, source_project: project, target_project: project, source_branch: 'other-feature',
+            target_branch: 'main')
+        end
+
+        let_it_be(:bypass_event) do
+          create(:approval_policy_merge_request_bypass_event, security_policy: security_policy_with_bypass,
+            project: project, merge_request: merge_request)
+        end
+
+        let_it_be(:other_bypass_event) do
+          create(:approval_policy_merge_request_bypass_event, security_policy: security_policy_with_bypass,
+            project: project, merge_request: other_merge_request)
+        end
+
+        it 'preloads only the bypass events of this merge request' do
+          policy = merge_request.security_policies_with_bypass_settings.first
+
+          expect(policy.approval_policy_merge_request_bypass_events).to contain_exactly(bypass_event)
+        end
+      end
+
+      context 'when preload_bypass_events is false' do
+        it 'does not preload the bypass events of the policies', :aggregate_failures do
+          policies = merge_request.security_policies_with_bypass_settings(preload_bypass_events: false)
+
+          expect(policies).to contain_exactly(security_policy_with_bypass)
+          expect(policies.first.association(:approval_policy_merge_request_bypass_events)).not_to be_loaded
+        end
+      end
+    end
+
+    context 'when a security policy has several approval rules on the merge request' do
+      let_it_be(:another_approval_policy_rule_with_bypass) do
+        create(:approval_policy_rule, security_policy: security_policy_with_bypass)
+      end
+
+      let_it_be(:approval_rules_with_bypass) do
+        [approval_policy_rule_with_bypass, another_approval_policy_rule_with_bypass].map do |policy_rule|
+          create(:approval_merge_request_rule, merge_request: merge_request, approval_policy_rule: policy_rule)
+        end
+      end
+
+      it 'returns the security policy once' do
+        expect(merge_request.security_policies_with_bypass_settings).to contain_exactly(security_policy_with_bypass)
+      end
     end
 
     context 'when merge request has approval rules with security policies without bypass settings' do
@@ -3642,6 +4041,23 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
       it 'returns only security policies with bypass settings' do
         expect(merge_request.security_policies_with_bypass_settings).to contain_exactly(security_policy_with_bypass)
+      end
+    end
+
+    context 'when project has a dependency_firewall policy with bypass_settings' do
+      let_it_be(:dependency_firewall_policy) do
+        create(:security_policy, :dependency_firewall_policy, linked_projects: [project],
+          bypass_user_ids: [user.id])
+      end
+
+      let_it_be(:approval_rule_with_bypass) do
+        create(:approval_merge_request_rule, merge_request: merge_request,
+          approval_policy_rule: approval_policy_rule_with_bypass)
+      end
+
+      it 'excludes the dependency_firewall policy' do
+        expect(merge_request.security_policies_with_bypass_settings)
+          .to contain_exactly(security_policy_with_bypass)
       end
     end
   end
@@ -3760,6 +4176,98 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
   end
 
+  describe '#duo_code_review_startable?' do
+    subject(:startable) { merge_request.duo_code_review_startable? }
+
+    let_it_be_with_reload(:merge_request) do
+      create(:merge_request, source_project: project, target_project: project)
+    end
+
+    it { is_expected.to be(true) }
+
+    context 'when the merge request is merged' do
+      before do
+        merge_request.mark_as_merged!
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the merge request is closed' do
+      before do
+        merge_request.close!
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    # Diffs are generated asynchronously, so an unpersisted diff means "not ready yet"
+    # rather than "nothing to review".
+    context 'when the diff is not persisted yet' do
+      before do
+        allow(merge_request).to receive(:merge_request_diff).and_return(MergeRequestDiff.new)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the diff is empty' do
+      before do
+        allow(merge_request).to receive(:merge_request_diff)
+          .and_return(instance_double(MergeRequestDiff, persisted?: true, empty?: true))
+      end
+
+      it { is_expected.to be(false) }
+    end
+  end
+
+  describe '#duo_code_review_in_flight?' do
+    subject(:in_flight) { merge_request.duo_code_review_in_flight? }
+
+    let_it_be_with_reload(:merge_request) do
+      create(:merge_request, source_project: project, target_project: project)
+    end
+
+    def link_workflow(status, definition: ::Ai::Catalog::FoundationalFlow.code_review_v1.foundational_flow_reference)
+      value = ::Ai::DuoWorkflows::Workflow.state_machines[:status].states[status].value
+      create(:duo_workflows_workflow, project: project, status: value,
+        workflow_definition: definition, merge_request_id: merge_request.id)
+    end
+
+    it { is_expected.to be(false) }
+
+    %i[created running].each do |status|
+      context "when a code review flow is #{status}" do
+        before do
+          link_workflow(status)
+        end
+
+        it { is_expected.to be(true) }
+      end
+    end
+
+    # The point of keying on status rather than the progress note: a cancelled flow must
+    # not block the next request. Paused and awaiting-input flows are excluded too, since
+    # CleanStuckWorkflowsService only reaps created/running and they would never clear.
+    %i[finished failed stopped paused input_required].each do |status|
+      context "when the only code review flow is #{status}" do
+        before do
+          link_workflow(status)
+        end
+
+        it { is_expected.to be(false) }
+      end
+    end
+
+    context 'when a running flow is not a code review flow' do
+      before do
+        link_workflow(:running, definition: 'developer/v1')
+      end
+
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe '#duo_code_review_progress_note' do
     subject(:progress_note) { merge_request.duo_code_review_progress_note }
 
@@ -3783,6 +4291,118 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
 
       it 'returns the progress note' do
         expect(progress_note.id).to eq(note.id)
+      end
+    end
+  end
+
+  describe '#merge_request_diff_current_at' do
+    let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+    let_it_be(:first_diff) { merge_request.merge_request_diff }
+    let_it_be(:second_diff) do
+      create(:merge_request_diff, merge_request: merge_request, created_at: first_diff.created_at + 1.hour)
+    end
+
+    it 'returns the version that was current at the given time' do
+      expect(merge_request.merge_request_diff_current_at(first_diff.created_at + 30.minutes)).to eq(first_diff)
+      expect(merge_request.merge_request_diff_current_at(second_diff.created_at)).to eq(second_diff)
+    end
+
+    it 'returns nil before the first version' do
+      expect(merge_request.merge_request_diff_current_at(first_diff.created_at - 1.minute)).to be_nil
+    end
+
+    it 'leaves the current version in place when the result reads its merge request' do
+      fresh_merge_request = described_class.find(merge_request.id)
+
+      fresh_merge_request.merge_request_diff_current_at(first_diff.created_at).merge_request
+
+      expect(fresh_merge_request.merge_request_diff).to eq(second_diff)
+    end
+  end
+
+  describe '#merge_request_diffs_after' do
+    let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+    let_it_be(:first_diff) { merge_request.merge_request_diff }
+    let_it_be(:second_diff) { create(:merge_request_diff, merge_request: merge_request) }
+    let_it_be(:third_diff) { create(:merge_request_diff, merge_request: merge_request) }
+    let_it_be(:merge_head_diff) { create(:merge_request_diff, :merge_head, merge_request: merge_request) }
+
+    it 'returns the regular versions created after the given one' do
+      expect(merge_request.merge_request_diffs_after(first_diff)).to contain_exactly(second_diff, third_diff)
+      expect(merge_request.merge_request_diffs_after(third_diff)).to be_empty
+    end
+  end
+
+  describe '#duo_code_review_last_reviewed_head_sha' do
+    subject(:last_reviewed_head_sha) { merge_request.duo_code_review_last_reviewed_head_sha(review_bot) }
+
+    let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+    let_it_be(:review_bot) { create(:user, :duo_code_review_bot) }
+
+    context 'when there is no duo code review bot' do
+      let(:review_bot) { nil }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the bot published no review diff notes' do
+      before do
+        create(:diff_note_on_merge_request, noteable: merge_request, project: project, author: review_bot)
+        create(:note_on_merge_request, noteable: merge_request, project: project, author: review_bot,
+          review: create(:review, merge_request: merge_request, project: project, author: review_bot))
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the bot published review diff notes' do
+      let(:current_head_sha) { merge_request.diff_refs.head_sha }
+      let(:sha_at_last_review) { project.commit(current_head_sha).parent_id }
+      let(:sha_at_first_review) { project.commit(sha_at_last_review).parent_id }
+
+      def diff_refs_at(head_sha)
+        Gitlab::Diff::DiffRefs.new(
+          base_sha: merge_request.diff_refs.base_sha,
+          start_sha: merge_request.diff_refs.start_sha,
+          head_sha: head_sha
+        )
+      end
+
+      def position_at(head_sha)
+        build(:text_diff_position, file: 'files/ruby/popen.rb', old_line: nil, new_line: 14,
+          diff_refs: diff_refs_at(head_sha))
+      end
+
+      def create_review_note(head_sha)
+        create(
+          :diff_note_on_merge_request,
+          noteable: merge_request, project: project, author: review_bot,
+          review: create(:review, merge_request: merge_request, project: project, author: review_bot),
+          diff_refs: diff_refs_at(head_sha)
+        )
+      end
+
+      before do
+        create_review_note(sha_at_first_review)
+
+        create_review_note(sha_at_last_review).update!(position: position_at(current_head_sha))
+
+        create(
+          :diff_note_on_merge_request,
+          noteable: merge_request, project: project, author: review_bot,
+          diff_refs: diff_refs_at(current_head_sha)
+        )
+
+        create(
+          :diff_note_on_merge_request,
+          noteable: merge_request, project: project, author: create(:user),
+          review: create(:review, merge_request: merge_request, project: project),
+          diff_refs: diff_refs_at(current_head_sha)
+        )
+      end
+
+      it 'returns the head sha the last review was created against' do
+        expect(last_reviewed_head_sha).to eq(sha_at_last_review)
       end
     end
   end
@@ -3827,13 +4447,17 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       end
     end
 
-    context 'when the bot has reviewed the MR' do
-      before do
-        merge_request.merge_request_reviewers.create!(reviewer: duo_code_review_bot, state: :reviewed)
-      end
+    context 'when the bot has submitted a review' do
+      where(:state) { %i[reviewed requested_changes approved review_failed] }
 
-      it 'returns true' do
-        expect(duo_code_reviewed).to be(true)
+      with_them do
+        before do
+          merge_request.merge_request_reviewers.create!(reviewer: duo_code_review_bot, state: state)
+        end
+
+        it 'returns true' do
+          expect(duo_code_reviewed).to be(true)
+        end
       end
     end
   end
@@ -4005,23 +4629,25 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
                                                           ).and_return(additional_commits)
     end
 
-    subject { merge_request.target_branch_comparison_pipelines.to_a }
+    subject(:pipelines) { merge_request.target_branch_comparison_pipelines.to_a }
 
     it 'includes pipelines from additional target branch commits' do
-      expect(subject).to include(base_new, base_old, start_new, start_old, additional_pipeline_1, additional_pipeline_2)
+      expect(pipelines).to include(
+        base_new, base_old, start_new, start_old, additional_pipeline_1, additional_pipeline_2
+      )
     end
 
     it 'uses the batch loading method for retrieving pipelines' do
       expect(merge_request).to receive(:batch_loaded_recent_target_branch_pipelines_for_shas).and_call_original
 
-      subject
+      pipelines
     end
 
     it 'only includes pipelines for the target branch shas' do
       unrelated = create(:ci_pipeline, :success, project: project, ref: merge_request.target_branch,
         sha: project.commit.id)
 
-      expect(subject).not_to include(unrelated)
+      expect(pipelines).not_to include(unrelated)
     end
 
     context 'when batch_loaded_recent_target_branch_pipelines_for_shas raises an error' do
@@ -4033,11 +4659,164 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       it 'falls back to lazy_loaded_recent_target_branch_pipelines_for_shas' do
         expect(merge_request).to receive(:lazy_loaded_recent_target_branch_pipelines_for_shas).and_call_original
 
-        subject
+        pipelines
       end
 
       it 'returns pipelines from the lazy loaded query' do
-        expect(subject).to contain_exactly(base_new, base_old, start_new, start_old)
+        expect(pipelines).to contain_exactly(base_new, base_old, start_new, start_old)
+      end
+    end
+
+    context 'with more recent pipelines that have not completed' do
+      let(:max_pipelines) { MergeRequest::MAX_CHECKED_PIPELINES_FOR_SECURITY_REPORT_COMPARISON }
+
+      let!(:running_pipelines) do
+        create_list(:ci_pipeline, max_pipelines, :running, project: project, ref: merge_request.target_branch,
+          sha: merge_request.diff_base_sha)
+      end
+
+      let!(:manual_pipeline) do
+        create(:ci_pipeline, :blocked, project: project, ref: merge_request.target_branch,
+          sha: merge_request.diff_base_sha)
+      end
+
+      it 'keeps the completed and manual pipelines in the candidates' do
+        expect(pipelines).to include(base_new, base_old, manual_pipeline)
+      end
+
+      it 'excludes the pipelines that have not completed' do
+        expect(pipelines).not_to include(*running_pipelines)
+      end
+
+      context 'when a running parent pipeline has a completed child pipeline with security reports' do
+        let!(:running_parent) do
+          create(:ee_ci_pipeline, :running, project: project, ref: merge_request.target_branch,
+            sha: merge_request.diff_base_sha)
+        end
+
+        before do
+          create(:ee_ci_pipeline, :success, :with_dependency_scanning_report, child_of: running_parent)
+        end
+
+        it 'keeps the parent pipeline selectable' do
+          expect(pipelines).to include(running_parent)
+          expect(merge_request.latest_scan_finding_comparison_pipeline).to eq(running_parent)
+        end
+
+        context 'when the batch loading raises an error' do
+          before do
+            allow(merge_request).to receive(:batch_loaded_recent_target_branch_pipelines_for_shas)
+                                      .and_raise(ActiveRecord::QueryCanceled.new("statement timeout"))
+          end
+
+          it 'keeps the parent pipeline in the candidates' do
+            expect(pipelines).to include(running_parent)
+          end
+        end
+      end
+
+      context 'when a running parent pipeline has only a running child pipeline' do
+        let!(:running_parent) do
+          create(:ee_ci_pipeline, :running, project: project, ref: merge_request.target_branch,
+            sha: merge_request.diff_base_sha)
+        end
+
+        before do
+          create(:ee_ci_pipeline, :with_dependency_scanning_report, status: :running, child_of: running_parent)
+        end
+
+        it 'excludes the parent pipeline' do
+          expect(pipelines).not_to include(running_parent)
+        end
+
+        context 'when the batch loading raises an error' do
+          before do
+            allow(merge_request).to receive(:batch_loaded_recent_target_branch_pipelines_for_shas)
+                                      .and_raise(ActiveRecord::QueryCanceled.new("statement timeout"))
+          end
+
+          it 'excludes the parent pipeline' do
+            expect(pipelines).not_to include(running_parent)
+          end
+        end
+      end
+
+      context 'when more recent pipelines than the scan limit have not completed' do
+        before do
+          stub_const('EE::MergeRequest::MAX_SCANNED_PIPELINES_FOR_SECURITY_REPORT_COMPARISON', max_pipelines)
+        end
+
+        it 'only checks the most recent pipelines of each SHA' do
+          expect(pipelines).to include(manual_pipeline, start_new)
+          expect(pipelines).not_to include(base_new, *running_pipelines)
+        end
+
+        context 'when the batch loading raises an error' do
+          before do
+            allow(merge_request).to receive(:batch_loaded_recent_target_branch_pipelines_for_shas)
+                                      .and_raise(ActiveRecord::QueryCanceled.new("statement timeout"))
+          end
+
+          it 'only checks the most recent pipelines of each SHA' do
+            expect(pipelines).to include(manual_pipeline, start_new)
+            expect(pipelines).not_to include(base_new, *running_pipelines)
+          end
+        end
+      end
+
+      context 'when the batch loading raises an error' do
+        before do
+          allow(merge_request).to receive(:batch_loaded_recent_target_branch_pipelines_for_shas)
+                                    .and_raise(ActiveRecord::QueryCanceled.new("statement timeout"))
+        end
+
+        it 'keeps the completed and manual pipelines and excludes the rest' do
+          expect(pipelines).to include(base_new, base_old, manual_pipeline)
+          expect(pipelines).not_to include(*running_pipelines)
+        end
+      end
+
+      context 'when security_comparison_completed_pipelines_only is disabled' do
+        before do
+          stub_feature_flags(security_comparison_completed_pipelines_only: false)
+        end
+
+        it 'lets the pipelines that have not completed displace the completed ones' do
+          expect(pipelines).to include(running_pipelines.last, manual_pipeline)
+          expect(pipelines).not_to include(base_new, base_old)
+        end
+
+        context 'when the batch loading raises an error' do
+          before do
+            allow(merge_request).to receive(:batch_loaded_recent_target_branch_pipelines_for_shas)
+                                      .and_raise(ActiveRecord::QueryCanceled.new("statement timeout"))
+          end
+
+          it 'lets the pipelines that have not completed displace the completed ones' do
+            expect(pipelines).to include(running_pipelines.last, manual_pipeline)
+            expect(pipelines).not_to include(base_new, base_old)
+          end
+        end
+      end
+    end
+
+    context 'when Gitaly fails to list the additional target branch commits' do
+      where(error: [
+        Gitlab::Git::ResourceExhaustedError.new('Upstream Gitaly has been exhausted'),
+        Gitlab::Git::CommandError.new('connections to all backends failing')
+      ])
+
+      with_them do
+        before do
+          allow(merge_request.target_project.repository).to receive(:commits).and_raise(error)
+        end
+
+        it 'falls back to the base and start SHA pipelines' do
+          expect(Gitlab::ErrorTracking).to receive(:log_exception)
+            .with(error, hash_including(merge_request_id: merge_request.id))
+
+          expect(pipelines).to contain_exactly(base_new, base_old, start_new, start_old)
+        end
       end
     end
 
@@ -4048,13 +4827,11 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
                                                               merge_request.target_branch,
                                                               limit: max_shas
                                                             ).and_return([])
-        allow(merge_request).to receive(:diff_head_pipeline).and_return(nil)
-        allow(merge_request).to receive(:diff_base_sha).and_return(nil)
-        allow(merge_request).to receive(:diff_start_sha).and_return(nil)
+        allow(merge_request).to receive_messages(diff_head_pipeline: nil, diff_base_sha: nil, diff_start_sha: nil)
       end
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(pipelines).to be_empty
       end
     end
   end
@@ -4069,7 +4846,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
       end
     end
 
-    subject { merge_request.additional_target_branch_commit_shas_for_comparison }
+    subject(:additional_shas) { merge_request.additional_target_branch_commit_shas_for_comparison }
 
     before do
       allow(merge_request.target_project.repository).to receive(:commits)
@@ -4079,13 +4856,34 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
 
     it 'respects the maximum limit' do
-      expect(subject.size).to be <= max_shas
+      expect(additional_shas.size).to be <= max_shas
+    end
+
+    context 'when Gitaly is exhausted' do
+      let(:error) { Gitlab::Git::ResourceExhaustedError.new('Upstream Gitaly has been exhausted') }
+
+      before do
+        allow(merge_request.target_project.repository).to receive(:commits).and_raise(error)
+      end
+
+      it 'logs the error with the project and branch and returns no additional SHAs' do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+          error,
+          {
+            merge_request_id: merge_request.id,
+            Labkit::Fields::GL_PROJECT_ID => merge_request.project_id,
+            target_branch: merge_request.target_branch
+          }
+        )
+
+        expect(additional_shas).to eq([])
+      end
     end
 
     it 'returns commit SHAs from the target branch' do
-      expect(subject).to be_an(Array)
-      expect(subject.size).to eq(max_shas)
-      expect(subject).to match_array(commits.uniq.map(&:id).first(max_shas))
+      expect(additional_shas).to be_an(Array)
+      expect(additional_shas.size).to eq(max_shas)
+      expect(additional_shas).to match_array(commits.uniq.map(&:id).first(max_shas))
     end
 
     it 'returns unique commit SHAs' do
@@ -4094,7 +4892,7 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
                                                             limit: max_shas)
                                                           .and_return([commits[0], commits[1], commits[1]])
 
-      expect(subject).to eq(subject.uniq)
+      expect(additional_shas).to eq(additional_shas.uniq)
     end
   end
 
@@ -4391,7 +5189,8 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
           ::MergeRequests::Mergeability::CheckOpenStatusService,
           ::MergeRequests::Mergeability::CheckDraftStatusService,
           ::MergeRequests::Mergeability::CheckExternalStatusChecksPassedService,
-          ::MergeRequests::Mergeability::CheckJiraStatusService
+          ::MergeRequests::Mergeability::CheckJiraStatusService,
+          ::MergeRequests::Mergeability::CheckLinkedWorkItemService
         ],
         light: [
           ::MergeRequests::Mergeability::CheckMergeTimeService,
@@ -4423,12 +5222,85 @@ RSpec.describe MergeRequest, feature_category: :code_review_workflow do
     end
   end
 
+  describe '.likely_to_fail_first_checks_by_group' do
+    it 'appends EE checks after CE checks within each group' do
+      expect(described_class.likely_to_fail_first_checks_by_group).to eq(
+        likely_light: [
+          ::MergeRequests::Mergeability::CheckOpenStatusService,
+          ::MergeRequests::Mergeability::CheckDraftStatusService,
+          ::MergeRequests::Mergeability::CheckDiscussionsStatusService,
+          ::MergeRequests::Mergeability::CheckBlockedByOtherMrsService,
+          ::MergeRequests::Mergeability::CheckRequestedChangesService
+        ],
+        likely_heavy: [
+          ::MergeRequests::Mergeability::CheckCiStatusService
+        ],
+        light: [
+          ::MergeRequests::Mergeability::CheckMergeTimeService,
+          ::MergeRequests::Mergeability::CheckExternalStatusChecksPassedService,
+          ::MergeRequests::Mergeability::CheckJiraStatusService,
+          ::MergeRequests::Mergeability::CheckLinkedWorkItemService,
+          ::MergeRequests::Mergeability::CheckMergeRequestTitleRegexService,
+          ::MergeRequests::Mergeability::CheckSecurityPolicyViolationsService
+        ],
+        heavy: [
+          ::MergeRequests::Mergeability::CheckLfsFileLocksService,
+          ::MergeRequests::Mergeability::CheckCommitsStatusService,
+          ::MergeRequests::Mergeability::CheckPathLocksService,
+          ::MergeRequests::Mergeability::CheckApprovedService,
+          ::MergeRequests::Mergeability::CheckSecurityPolicyPipelineStatusService
+        ]
+      )
+    end
+
+    it 'lists the same CE checks as the CE tiers and the same EE checks as the EE tiers' do
+      # super_method skips the EE override, giving the CE lists.
+      ce_tiers = described_class.method(:mergeable_state_checks_by_tier).super_method.call.values.flatten
+      ce_groups = described_class.method(:likely_to_fail_first_checks_by_group).super_method.call.values.flatten
+      ee_tiers = described_class.mergeable_state_checks_by_tier.values.flatten - ce_tiers
+      ee_groups = described_class.likely_to_fail_first_checks_by_group.values.flatten - ce_groups
+
+      expect(ce_groups).to match_array(ce_tiers)
+      expect(ee_groups).to match_array(ee_tiers)
+    end
+
+    it 'runs the policy pipeline status last' do
+      checks = described_class.mergeable_state_checks(order: :likely_to_fail_first)
+      expect(checks.last).to eq(::MergeRequests::Mergeability::CheckSecurityPolicyPipelineStatusService)
+    end
+  end
+
   describe '.mergeable_state_checks' do
     it 'returns all checks flattened in tier order' do
       checks = described_class.mergeable_state_checks
       tiers = described_class.mergeable_state_checks_by_tier
 
       expect(checks).to eq(tiers.values.flatten)
+    end
+  end
+
+  describe '#issues_mentioned_but_not_closing' do
+    let_it_be(:author) { create(:user) }
+    let(:mentioned_issue) { create(:issue, project: project) }
+    let(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: author) }
+
+    before_all do
+      project.add_developer(author)
+    end
+
+    before do
+      merge_request.description = "Is related to #{mentioned_issue.to_reference}"
+
+      allow(merge_request).to receive(:commits).and_return([])
+      allow(merge_request.project).to receive(:default_branch).and_return(merge_request.target_branch)
+      merge_request.persist_merge_request_issues!
+    end
+
+    it 'does not return saved issues that are now an excluded work item type' do
+      mentioned_issue.update_column(:work_item_type_id, WorkItems::TypesFramework::Provider.new
+        .find_by_base_type(:objective).id)
+
+      expect(merge_request.issues_mentioned_but_not_closing(merge_request.author)).to be_empty
     end
   end
 end

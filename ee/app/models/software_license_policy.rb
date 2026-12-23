@@ -5,10 +5,7 @@
 # For use in the License Management feature.
 class SoftwareLicensePolicy < ApplicationRecord
   include Presentable
-  include EachBatch
   include FromUnion
-
-  ignore_column :software_license_id, remove_with: '18.4', remove_after: '2025-08-21'
 
   # Only allows modification of the approval status
   FORM_EDITABLE = %i[approval_status].freeze
@@ -45,10 +42,11 @@ class SoftwareLicensePolicy < ApplicationRecord
   scope :including_scan_result_policy_read, -> { includes(:scan_result_policy_read) }
   scope :including_approval_policy_rule, -> { includes(:approval_policy_rule) }
   scope :unreachable_limit, -> { limit(1_000) }
-  scope :with_scan_result_policy_read, -> { where.not(scan_result_policy_id: nil) }
 
+  # Allow-list policies only: deny-list `licenses` rules can also store match_on_inclusion_license: false.
   scope :exclusion_allowed, -> do
-    joins(:scan_result_policy_read)
+    allowed
+      .joins(:scan_result_policy_read)
       .where(scan_result_policy_read: { match_on_inclusion_license: false })
   end
 

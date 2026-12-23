@@ -10,24 +10,22 @@ RSpec.describe Sidebars::Projects::Menus::PackagesRegistriesMenu, feature_catego
   let(:user) { project.first_owner }
   let(:context) { Sidebars::Projects::Context.new(current_user: user, container: project) }
 
-  subject { described_class.new(context) }
+  subject(:menu) { described_class.new(context) }
 
-  it_behaves_like 'not serializable as super_sidebar_menu_args' do
-    let(:menu) { subject }
-  end
+  it_behaves_like 'not serializable as super_sidebar_menu_args'
 
   describe '#render?' do
     context 'when menu does not have any menu item to show' do
       it 'returns false' do
-        allow(subject).to receive(:has_renderable_items?).and_return(false)
+        allow(menu).to receive(:has_renderable_items?).and_return(false)
 
-        expect(subject.render?).to eq false
+        expect(menu.render?).to be false
       end
     end
 
     context 'when menu has menu items to show' do
       it 'returns true' do
-        expect(subject.render?).to eq true
+        expect(menu.render?).to be true
       end
     end
   end
@@ -43,7 +41,7 @@ RSpec.describe Sidebars::Projects::Menus::PackagesRegistriesMenu, feature_catego
 
     context 'when Packages Registry is visible' do
       it 'menu link points to Packages Registry page' do
-        expect(subject.link).to eq described_class.new(context).renderable_items.find { |i| i.item_id == :packages_registry }.link
+        expect(menu.link).to eq described_class.new(context).renderable_items.find { |i| i.item_id == :packages_registry }.link
       end
     end
 
@@ -51,21 +49,21 @@ RSpec.describe Sidebars::Projects::Menus::PackagesRegistriesMenu, feature_catego
       let(:packages_enabled) { false }
 
       it 'menu link points to Container Registry page' do
-        expect(subject.link).to eq described_class.new(context).renderable_items.find { |i| i.item_id == :container_registry }.link
+        expect(menu.link).to eq described_class.new(context).renderable_items.find { |i| i.item_id == :container_registry }.link
       end
 
       context 'when Container Registry is not visible' do
         let(:registry_enabled) { false }
 
         it 'displays menu link' do
-          expect(subject.render?).to eq true
+          expect(menu.render?).to be true
         end
       end
     end
   end
 
   describe 'Menu items' do
-    subject { described_class.new(context).renderable_items.find { |i| i.item_id == item_id } }
+    subject(:item) { described_class.new(context).renderable_items.find { |i| i.item_id == item_id } }
 
     describe 'Packages Registry' do
       let(:item_id) { :packages_registry }
@@ -156,7 +154,7 @@ RSpec.describe Sidebars::Projects::Menus::PackagesRegistriesMenu, feature_catego
 
       it 'the menu item is added to list of menu items' do
         is_expected.not_to be_nil
-        expect(subject.active_routes[:controller]).to eq('projects/harbor/repositories')
+        expect(item.active_routes[:controller]).to eq('projects/harbor/repositories')
       end
 
       context 'when config harbor registry setting is not activated' do

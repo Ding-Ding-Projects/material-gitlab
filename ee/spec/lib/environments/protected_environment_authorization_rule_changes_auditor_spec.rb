@@ -66,7 +66,7 @@ RSpec.describe Environments::ProtectedEnvironmentAuthorizationRuleChangesAuditor
     allow(::Gitlab::Audit::Auditor).to receive(:audit)
   end
 
-  subject do
+  subject(:audit) do
     protected_environment.update!(params)
 
     described_class.new(
@@ -79,7 +79,7 @@ RSpec.describe Environments::ProtectedEnvironmentAuthorizationRuleChangesAuditor
   end
 
   it 'stores and logs the audit events for the changes in deploy_access_levels', :aggregate_failures do
-    subject
+    audit
 
     expected_audit_context = {
       author: user,
@@ -110,7 +110,7 @@ RSpec.describe Environments::ProtectedEnvironmentAuthorizationRuleChangesAuditor
   end
 
   it 'stores and logs the audit events for the changes in approval_rules', :aggregate_failures do
-    subject
+    audit
 
     expected_audit_context = {
       author: user,

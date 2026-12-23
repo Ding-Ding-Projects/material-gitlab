@@ -4,7 +4,7 @@ module Gitlab
   module Diff
     class SuggestionsParser
       # Matches for instance "-1", "+1" or "-1+2".
-      SUGGESTION_CONTEXT = /^(?:\-(?<above>\d+))?(?:\+(?<below>\d+))?$/
+      SUGGESTION_CONTEXT = /^(?:-(?<above>\d+))?(?:\+(?<below>\d+))?$/
 
       CSS   = 'pre.language-suggestion'
       XPATH = Gitlab::Utils::Nokogiri.css_to_xpath(CSS).freeze
@@ -31,7 +31,9 @@ module Gitlab
 
             lines_above, lines_below = nil
 
-            if lang_param && suggestion_params = fetch_suggestion_params(lang_param)
+            suggestion_params = fetch_suggestion_params(lang_param) if lang_param
+
+            if suggestion_params
               lines_above = suggestion_params[:above]
               lines_below = suggestion_params[:below]
             end

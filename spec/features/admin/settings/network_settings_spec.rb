@@ -101,6 +101,58 @@ RSpec.describe 'Admin updates network settings', :request_store, :enable_admin_m
     end
   end
 
+  it 'changes authenticated MCP server rate limits settings', :aggregate_failures do
+    within_testid('mcp-limits-settings') do
+      click_unchecked_field(s_('AdminSettings|Enable authenticated MCP server request rate limit'))
+      fill_field_with_new_value(
+        s_('AdminSettings|Max authenticated MCP server requests per period per user'),
+        '42'
+      )
+      fill_field_with_new_value(
+        s_('AdminSettings|Authenticated MCP server rate limit period in seconds'),
+        '24'
+      )
+
+      expect_save_settings
+
+      expect_field_checked(s_('AdminSettings|Enable authenticated MCP server request rate limit'))
+      expect_field_value(
+        s_('AdminSettings|Max authenticated MCP server requests per period per user'),
+        '42'
+      )
+      expect_field_value(
+        s_('AdminSettings|Authenticated MCP server rate limit period in seconds'),
+        '24'
+      )
+    end
+  end
+
+  it 'changes authenticated dependency proxy rate limits settings', :aggregate_failures do
+    within_testid('dependency-proxy-limits-settings') do
+      click_unchecked_field(_('Enable authenticated dependency proxy request rate limit'))
+      fill_field_with_new_value(
+        _('Max authenticated dependency proxy requests per period per user'),
+        (ApplicationSetting::DEFAULT_AUTHENTICATED_DEPENDENCY_PROXY_LIMIT + 1).to_s
+      )
+      fill_field_with_new_value(
+        _('Authenticated dependency proxy rate limit period in seconds'),
+        (ApplicationSetting::DEFAULT_AUTHENTICATED_DEPENDENCY_PROXY_PERIOD + 2).to_s
+      )
+
+      expect_save_settings
+
+      expect_field_checked(_('Enable authenticated dependency proxy request rate limit'))
+      expect_field_value(
+        _('Max authenticated dependency proxy requests per period per user'),
+        (ApplicationSetting::DEFAULT_AUTHENTICATED_DEPENDENCY_PROXY_LIMIT + 1).to_s
+      )
+      expect_field_value(
+        _('Authenticated dependency proxy rate limit period in seconds'),
+        (ApplicationSetting::DEFAULT_AUTHENTICATED_DEPENDENCY_PROXY_PERIOD + 2).to_s
+      )
+    end
+  end
+
   it 'changes Issues rate limits settings' do
     within_testid('issue-limits-settings') do
       fill_field_with_new_value(_('Maximum number of requests per minute'), '0')
@@ -123,13 +175,29 @@ RSpec.describe 'Admin updates network settings', :request_store, :enable_admin_m
     end
   end
 
-  it 'changes gitlab shell operation limits settings' do
+  it 'changes gitlab shell operation limits settings', :aggregate_failures do
     within_testid('gitlab-shell-operation-limits') do
       fill_field_with_new_value(s_('ShellOperations|Maximum number of Git operations per minute'), '100')
+      fill_field_with_new_value(s_(
+        'ShellOperations|Maximum number of Git operations each user can perform every minute'), '7000'
+      )
 
       expect_save_settings
 
       expect_field_value(s_('ShellOperations|Maximum number of Git operations per minute'), '100')
+      expect_field_value(s_(
+        'ShellOperations|Maximum number of Git operations each user can perform every minute'), '7000'
+      )
+    end
+  end
+
+  it 'changes git push rate limit settings' do
+    within_testid('git-push-limits') do
+      fill_field_with_new_value(s_('PushRateLimits|Maximum number of pushes every minute for each project'), '100')
+
+      expect_save_settings
+
+      expect_field_value(s_('PushRateLimits|Maximum number of pushes every minute for each project'), '100')
     end
   end
 

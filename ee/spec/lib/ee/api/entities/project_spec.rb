@@ -14,14 +14,14 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
     ::API::Entities::Project.new(project, options)
   end
 
-  subject { entity.as_json }
+  subject(:json) { entity.as_json }
 
-  context 'compliance_frameworks' do
+  context 'with compliance_frameworks' do
     context 'when project has a compliance framework' do
       let(:project) { create(:project, :with_sox_compliance_framework) }
 
       it 'is an array containing all the compliance frameworks' do
-        expect(subject[:compliance_frameworks]).to match_array(['SOX'])
+        expect(json[:compliance_frameworks]).to match_array(['SOX'])
       end
     end
 
@@ -29,7 +29,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       let_it_be(:project) { create(:project, :with_multiple_compliance_frameworks) }
 
       it 'is an array containing all the compliance frameworks' do
-        expect(subject[:compliance_frameworks]).to contain_exactly('SOX', 'GDPR')
+        expect(json[:compliance_frameworks]).to contain_exactly('SOX', 'GDPR')
       end
     end
 
@@ -37,7 +37,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       let(:project) { create(:project) }
 
       it 'is empty array when project has no compliance framework' do
-        expect(subject[:compliance_frameworks]).to eq([])
+        expect(json[:compliance_frameworks]).to eq([])
       end
     end
   end
@@ -53,11 +53,11 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
           mock_available
         end
 
-        it { expect(subject[:ci_restrict_pipeline_cancellation_role]).to eq 'developer' }
+        it { expect(json[:ci_restrict_pipeline_cancellation_role]).to eq 'developer' }
       end
 
       context 'when not available' do
-        it { expect(subject[:ci_restrict_pipeline_cancellation_role]).to be_nil }
+        it { expect(json[:ci_restrict_pipeline_cancellation_role]).to be_nil }
       end
     end
 
@@ -69,11 +69,11 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
           mock_available
         end
 
-        it { expect(subject[:ci_restrict_pipeline_cancellation_role]).to be_nil }
+        it { expect(json[:ci_restrict_pipeline_cancellation_role]).to be_nil }
       end
 
       context 'when not available' do
-        it { expect(subject[:ci_restrict_pipeline_cancellation_role]).to be_nil }
+        it { expect(json[:ci_restrict_pipeline_cancellation_role]).to be_nil }
       end
     end
 
@@ -94,7 +94,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
 
     shared_examples 'returning nil' do
       it 'returns nil' do
-        expect(subject[:secret_push_protection_enabled]).to be_nil
+        expect(json[:secret_push_protection_enabled]).to be_nil
       end
     end
 
@@ -120,15 +120,15 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       let(:current_user) { developer }
 
       it 'returns a boolean' do
-        expect(subject[:secret_push_protection_enabled]).to be_in([true, false])
+        expect(json[:secret_push_protection_enabled]).to be_in([true, false])
       end
     end
   end
 
   describe 'auto_duo_code_review_enabled' do
-    let!(:duo_enterprise_add_on) { create(:gitlab_subscription_add_on, :duo_enterprise) }
-    let!(:duo_core_add_on) { create(:gitlab_subscription_add_on, :duo_core) }
-    let!(:duo_pro_add_on) { create(:gitlab_subscription_add_on, :duo_pro) }
+    let_it_be_with_reload(:duo_enterprise_add_on) { create(:gitlab_subscription_add_on, :duo_enterprise) }
+    let_it_be_with_reload(:duo_core_add_on) { create(:gitlab_subscription_add_on, :duo_core) }
+    let_it_be_with_reload(:duo_pro_add_on) { create(:gitlab_subscription_add_on, :duo_pro) }
     let_it_be(:group) { create(:group) }
     let_it_be(:project_in_group) { create(:project, group: group) }
     let_it_be(:code_review_foundational_flow) { create(:ai_catalog_item, :with_foundational_flow_reference) }
@@ -152,8 +152,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
               duo_features_enabled: true,
               duo_foundational_flows_enabled: true
             )
-            allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-              .with('code_review/v1')
+            allow(::Ai::Catalog::FoundationalFlow).to receive(:code_review_v1)
               .and_return(
                 instance_double(::Ai::Catalog::FoundationalFlow,
                   catalog_item: code_review_foundational_flow)
@@ -179,7 +178,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
         end
 
         it 'returns nil' do
-          expect(subject[:auto_duo_code_review_enabled]).to be_nil
+          expect(json[:auto_duo_code_review_enabled]).to be_nil
         end
       end
 
@@ -189,7 +188,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
         end
 
         it 'returns nil' do
-          expect(subject[:auto_duo_code_review_enabled]).to be_nil
+          expect(json[:auto_duo_code_review_enabled]).to be_nil
         end
       end
 
@@ -219,8 +218,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
             duo_features_enabled: true,
             duo_foundational_flows_enabled: true
           )
-          allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-            .with('code_review/v1')
+          allow(::Ai::Catalog::FoundationalFlow).to receive(:code_review_v1)
             .and_return(
               instance_double(::Ai::Catalog::FoundationalFlow, catalog_item: code_review_foundational_flow)
             )
@@ -243,8 +241,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
             duo_features_enabled: true,
             duo_foundational_flows_enabled: true
           )
-          allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-            .with('code_review/v1')
+          allow(::Ai::Catalog::FoundationalFlow).to receive(:code_review_v1)
             .and_return(
               instance_double(::Ai::Catalog::FoundationalFlow, catalog_item: code_review_foundational_flow)
             )
@@ -269,7 +266,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns a boolean value' do
-        expect(subject[:duo_remote_flows_enabled]).to be_in([true, false])
+        expect(json[:duo_remote_flows_enabled]).to be_in([true, false])
       end
     end
 
@@ -281,7 +278,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns nil' do
-        expect(subject[:duo_remote_flows_enabled]).to be_nil
+        expect(json[:duo_remote_flows_enabled]).to be_nil
       end
     end
   end
@@ -293,7 +290,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns a boolean value' do
-        expect(subject[:duo_foundational_flows_enabled]).to be_in([true, false])
+        expect(json[:duo_foundational_flows_enabled]).to be_in([true, false])
       end
     end
 
@@ -305,7 +302,32 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns nil' do
-        expect(subject[:duo_foundational_flows_enabled]).to be_nil
+        expect(json[:duo_foundational_flows_enabled]).to be_nil
+      end
+    end
+  end
+
+  describe 'duo_scheduled_automations_enabled' do
+    context 'when project is licensed to use duo_agent_platform' do
+      before do
+        stub_licensed_features(ai_workflows: true)
+      end
+
+      it 'exposes the duo_scheduled_triggers_enabled column under the automations name' do
+        expect(json[:duo_scheduled_automations_enabled]).to be_in([true, false])
+        expect(json).not_to have_key(:duo_scheduled_triggers_enabled)
+      end
+    end
+
+    context 'when project is not licensed to use duo_agent_platform' do
+      let(:current_user) { developer }
+
+      before do
+        stub_licensed_features(ai_workflows: false)
+      end
+
+      it 'returns nil' do
+        expect(json[:duo_scheduled_automations_enabled]).to be_nil
       end
     end
   end
@@ -317,7 +339,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns a boolean value' do
-        expect(subject[:duo_sast_fp_detection_enabled]).to be_in([true, false])
+        expect(json[:duo_sast_fp_detection_enabled]).to be_in([true, false])
       end
     end
 
@@ -329,31 +351,19 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns nil' do
-        expect(subject[:duo_sast_fp_detection_enabled]).to be_nil
+        expect(json[:duo_sast_fp_detection_enabled]).to be_nil
       end
     end
   end
 
   describe 'duo_secret_detection_fp_enabled' do
-    context 'when project is licensed to use ai_features and feature flag is enabled' do
+    context 'when project is licensed to use ai_features' do
       before do
         stub_licensed_features(ai_features: true)
-        stub_feature_flags(duo_secret_detection_false_positive: true)
       end
 
       it 'returns a boolean value' do
-        expect(subject[:duo_secret_detection_fp_enabled]).to be_in([true, false])
-      end
-    end
-
-    context 'when project is licensed to use ai_features but feature flag is disabled' do
-      before do
-        stub_licensed_features(ai_features: true)
-        stub_feature_flags(duo_secret_detection_false_positive: false)
-      end
-
-      it 'returns nil' do
-        expect(subject[:duo_secret_detection_fp_enabled]).to be_nil
+        expect(json[:duo_secret_detection_fp_enabled]).to be_in([true, false])
       end
     end
 
@@ -362,35 +372,22 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
 
       before do
         stub_licensed_features(ai_features: false)
-        stub_feature_flags(duo_secret_detection_false_positive: true)
       end
 
       it 'returns nil' do
-        expect(subject[:duo_secret_detection_fp_enabled]).to be_nil
+        expect(json[:duo_secret_detection_fp_enabled]).to be_nil
       end
     end
   end
 
   describe 'duo_dependency_bump_breaking_changes_enabled' do
-    context 'when project is licensed to use ai_features and feature flag is enabled' do
+    context 'when project is licensed to use ai_features' do
       before do
         stub_licensed_features(ai_features: true)
-        stub_feature_flags(enable_dependency_bump_breaking_changes: true)
       end
 
       it 'returns a boolean value' do
-        expect(subject[:duo_dependency_bump_breaking_changes_enabled]).to be_in([true, false])
-      end
-    end
-
-    context 'when project is licensed to use ai_features but feature flag is disabled' do
-      before do
-        stub_licensed_features(ai_features: true)
-        stub_feature_flags(enable_dependency_bump_breaking_changes: false)
-      end
-
-      it 'returns nil' do
-        expect(subject[:duo_dependency_bump_breaking_changes_enabled]).to be_nil
+        expect(json[:duo_dependency_bump_breaking_changes_enabled]).to be_in([true, false])
       end
     end
 
@@ -399,11 +396,10 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
 
       before do
         stub_licensed_features(ai_features: false)
-        stub_feature_flags(enable_dependency_bump_breaking_changes: true)
       end
 
       it 'returns nil' do
-        expect(subject[:duo_dependency_bump_breaking_changes_enabled]).to be_nil
+        expect(json[:duo_dependency_bump_breaking_changes_enabled]).to be_nil
       end
     end
   end
@@ -415,7 +411,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns a boolean value' do
-        expect(subject[:duo_sast_vr_workflow_enabled]).to be_in([true, false])
+        expect(json[:duo_sast_vr_workflow_enabled]).to be_in([true, false])
       end
     end
 
@@ -427,7 +423,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns nil' do
-        expect(subject[:duo_sast_vr_workflow_enabled]).to be_nil
+        expect(json[:duo_sast_vr_workflow_enabled]).to be_nil
       end
     end
   end
@@ -441,7 +437,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       let(:repositories_web_based_commit_signing) { false }
 
       it 'does not serialize web_based_commit_signing_enabled' do
-        expect(subject.keys).not_to include(
+        expect(json.keys).not_to include(
           :web_based_commit_signing_enabled
         )
       end
@@ -454,7 +450,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
         let(:options) { { current_user: developer } }
 
         it 'does not serialize web_based_commit_signing_enabled' do
-          expect(subject.keys).not_to include(
+          expect(json.keys).not_to include(
             :web_based_commit_signing_enabled
           )
         end
@@ -464,7 +460,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
         let(:options) { { current_user: maintainer } }
 
         it 'returns expected data' do
-          expect(subject.keys).to include(
+          expect(json.keys).to include(
             :web_based_commit_signing_enabled
           )
         end
@@ -481,7 +477,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns true by default' do
-        expect(subject[:spp_repository_pipeline_access]).to be(true)
+        expect(json[:spp_repository_pipeline_access]).to be(true)
       end
 
       context 'when the setting is disabled' do
@@ -490,7 +486,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
         end
 
         it 'returns false' do
-          expect(subject[:spp_repository_pipeline_access]).to be(false)
+          expect(json[:spp_repository_pipeline_access]).to be(false)
         end
       end
     end
@@ -501,7 +497,7 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns nil' do
-        expect(subject[:spp_repository_pipeline_access]).to be_nil
+        expect(json[:spp_repository_pipeline_access]).to be_nil
       end
     end
   end
@@ -516,11 +512,11 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns the merge_request_title_regex' do
-        expect(subject[:merge_request_title_regex]).to eq('/test/')
+        expect(json[:merge_request_title_regex]).to eq('/test/')
       end
 
       it 'returns the merge_request_title_regex_description' do
-        expect(subject[:merge_request_title_regex_description]).to eq('Must match test')
+        expect(json[:merge_request_title_regex_description]).to eq('Must match test')
       end
     end
 
@@ -530,11 +526,11 @@ RSpec.describe ::EE::API::Entities::Project, feature_category: :shared do
       end
 
       it 'returns nil for merge_request_title_regex' do
-        expect(subject[:merge_request_title_regex]).to be_nil
+        expect(json[:merge_request_title_regex]).to be_nil
       end
 
       it 'returns nil for merge_request_title_regex_description' do
-        expect(subject[:merge_request_title_regex_description]).to be_nil
+        expect(json[:merge_request_title_regex_description]).to be_nil
       end
     end
   end

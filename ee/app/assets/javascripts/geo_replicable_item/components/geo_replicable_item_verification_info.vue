@@ -1,7 +1,7 @@
 <script>
 import { GlSprintf, GlBadge, GlCard, GlPopover, GlButton } from '@gitlab/ui';
-import { VERIFICATION_STATUS_STATES } from 'ee/geo_shared/constants';
-import { __, s__ } from '~/locale';
+import { VERIFICATION_STATUS_STATES } from 'ee/geo_domain/constants';
+import { __ } from '~/locale';
 import TimeAgo from '~/vue_shared/components/time_ago_tooltip.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
@@ -29,21 +29,6 @@ export default {
   emits: ['reverify'],
   i18n: {
     copy: __('Copy'),
-    verificationInformation: s__('Geo|Verification information'),
-    verificationHelpText: s__(
-      'Geo|Shows the current verification status between the Primary and Secondary Geo site for this registry and whether it has encountered any issues during the verification process.',
-    ),
-    learnMore: __('Learn more'),
-    reverify: s__('Geo|Reverify'),
-    verificationChecksum: s__('Geo|Checksum: %{verificationChecksum}'),
-    expectedVerificationChecksum: s__('Geo|Expected checksum: %{verificationChecksum}'),
-    lastVerifiedAt: s__('Geo|Last verified: %{timeAgo}'),
-    verificationStartedAt: s__('Geo|Verification started: %{timeAgo}'),
-    statusBadge: s__('Geo|Status: %{badge}'),
-    verificationRetryAt: s__(
-      'Geo|%{noBoldStart}Next verification retry:%{noBoldEnd} Retry #%{retryCount} scheduled %{timeAgo}',
-    ),
-    geoFailure: s__('Geo|Error: %{message}'),
     unknown: __('Unknown'),
   },
   computed: {
@@ -70,7 +55,7 @@ export default {
   <gl-card>
     <template #header>
       <div class="gl-flex gl-items-center">
-        <h5 class="gl-my-0">{{ $options.i18n.verificationInformation }}</h5>
+        <h5 class="gl-my-0">{{ s__('Geo|Verification information') }}</h5>
         <help-icon id="verification-information-help-icon" class="gl-ml-2" />
         <gl-popover
           target="verification-information-help-icon"
@@ -78,21 +63,25 @@ export default {
           triggers="hover focus"
         >
           <p>
-            {{ $options.i18n.verificationHelpText }}
+            {{
+              s__(
+                'Geo|Shows the current verification status between the Primary and Secondary Geo site for this registry and whether it has encountered any issues during the verification process.',
+              )
+            }}
           </p>
           <help-page-link href="administration/geo/disaster_recovery/background_verification">{{
-            $options.i18n.learnMore
+            __('Learn more')
           }}</help-page-link>
         </gl-popover>
         <gl-button class="gl-ml-auto" @click="$emit('reverify')">{{
-          $options.i18n.reverify
+          s__('Geo|Reverify')
         }}</gl-button>
       </div>
     </template>
 
     <div class="gl-flex gl-flex-col gl-gap-4">
       <p class="gl-mb-0">
-        <gl-sprintf :message="$options.i18n.statusBadge">
+        <gl-sprintf :message="s__('Geo|Status: %{badge}')">
           <template #badge>
             <gl-badge :variant="verificationStatus.variant">{{
               verificationStatus.title
@@ -103,7 +92,7 @@ export default {
 
       <template v-if="verificationFailure">
         <p class="gl-mb-0">
-          <gl-sprintf :message="$options.i18n.geoFailure">
+          <gl-sprintf :message="s__('Geo|Error: %{message}')">
             <template #message>
               <span class="gl-font-bold gl-text-red-700">{{
                 replicableItem.verificationFailure || $options.i18n.unknown
@@ -126,7 +115,13 @@ export default {
         </p>
 
         <p class="gl-mb-0 gl-font-bold">
-          <gl-sprintf :message="$options.i18n.verificationRetryAt">
+          <gl-sprintf
+            :message="
+              s__(
+                'Geo|%{noBoldStart}Next verification retry:%{noBoldEnd} Retry #%{retryCount} scheduled %{timeAgo}',
+              )
+            "
+          >
             <template #noBold="{ content }">
               <span class="gl-font-normal">{{ content }}</span>
             </template>
@@ -144,7 +139,7 @@ export default {
       </template>
 
       <p v-if="showVerificationStartedAt" class="gl-mb-0">
-        <gl-sprintf :message="$options.i18n.verificationStartedAt">
+        <gl-sprintf :message="s__('Geo|Verification started: %{timeAgo}')">
           <template #timeAgo>
             <time-ago
               :time="replicableItem.verificationStartedAt"
@@ -156,7 +151,7 @@ export default {
       </p>
 
       <p class="gl-mb-0">
-        <gl-sprintf :message="$options.i18n.lastVerifiedAt">
+        <gl-sprintf :message="s__('Geo|Last verified: %{timeAgo}')">
           <template #timeAgo>
             <time-ago
               :time="replicableItem.verifiedAt"
@@ -168,7 +163,7 @@ export default {
       </p>
 
       <p class="gl-mb-0" data-testid="local-verification-checksum">
-        <gl-sprintf :message="$options.i18n.verificationChecksum">
+        <gl-sprintf :message="s__('Geo|Checksum: %{verificationChecksum}')">
           <template #verificationChecksum>
             <span class="gl-font-bold">{{
               replicableItem.verificationChecksum || $options.i18n.unknown
@@ -189,7 +184,7 @@ export default {
         class="gl-mb-0"
         data-testid="expected-verification-checksum"
       >
-        <gl-sprintf :message="$options.i18n.expectedVerificationChecksum">
+        <gl-sprintf :message="s__('Geo|Expected checksum: %{verificationChecksum}')">
           <template #verificationChecksum>
             <span class="gl-font-bold gl-text-red-700">{{
               replicableItem.verificationChecksumMismatched || $options.i18n.unknown

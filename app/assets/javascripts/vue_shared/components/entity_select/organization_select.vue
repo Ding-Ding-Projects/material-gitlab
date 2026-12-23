@@ -172,7 +172,7 @@ export default {
     v-on="glListeners()"
   >
     <template v-if="glSlots().label" #label>
-      <slot name="label"></slot>
+      <slot name="label" />
     </template>
 
     <template #error>

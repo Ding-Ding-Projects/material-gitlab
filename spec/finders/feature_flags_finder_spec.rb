@@ -18,7 +18,7 @@ RSpec.describe FeatureFlagsFinder do
   end
 
   describe '#execute' do
-    subject { finder.execute(**args) }
+    subject(:execute) { finder.execute(**args) }
 
     let!(:feature_flag_1) { create(:operations_feature_flag, name: 'flag-a', project: project) }
     let!(:feature_flag_2) { create(:operations_feature_flag, name: 'flag-b', project: project) }
@@ -31,7 +31,7 @@ RSpec.describe FeatureFlagsFinder do
     it 'preloads relations by default' do
       expect(Operations::FeatureFlag).to receive(:preload_relations).and_call_original
 
-      subject
+      execute
     end
 
     context 'when user is a reporter' do
@@ -69,7 +69,7 @@ RSpec.describe FeatureFlagsFinder do
       it 'does not preload relations' do
         expect(Operations::FeatureFlag).not_to receive(:preload_relations)
 
-        subject
+        execute
       end
     end
   end

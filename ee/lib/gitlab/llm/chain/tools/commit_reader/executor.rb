@@ -10,7 +10,6 @@ module Gitlab
 
             RESOURCE_NAME = 'commit'
             NAME = "CommitReader"
-            HUMAN_NAME = 'Commit Search'
 
             PROVIDER_PROMPT_CLASSES = {
               ai_gateway: ::Gitlab::Llm::Chain::Tools::CommitReader::Prompts::Anthropic
@@ -20,10 +19,6 @@ module Gitlab
               'url' => Commit.link_reference_pattern,
               'reference' => Commit.reference_pattern
             }.freeze
-
-            def use_ai_gateway_agent_prompt?
-              true
-            end
 
             def unit_primitive
               'commit_reader'

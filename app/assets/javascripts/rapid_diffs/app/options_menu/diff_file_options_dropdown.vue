@@ -3,6 +3,7 @@ import {
   GlDisclosureDropdown,
   GlDisclosureDropdownItem,
   GlDisclosureDropdownGroup,
+  GlIcon,
   GlSprintf,
 } from '@gitlab/ui';
 import { sprintf, __ } from '~/locale';
@@ -16,6 +17,7 @@ export default {
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,
     GlDisclosureDropdownGroup,
+    GlIcon,
     GlSprintf,
   },
   props: {
@@ -42,6 +44,7 @@ export default {
         ...this.items,
         {
           text: __('Copy link to the file'),
+          icon: 'link',
           action: this.onFileLinkCopyClick,
         },
       ];
@@ -106,22 +109,37 @@ export default {
           :bordered="dropdownItem.bordered"
         >
           <template #list-item="{ item }">
-            <gl-sprintf :message="transformMessage(item)">
-              <template #code="{ content }">
-                <code v-text="content"></code>
-              </template>
-            </gl-sprintf>
+            <span class="gl-flex gl-gap-3">
+              <gl-icon v-if="item.icon" :name="item.icon" variant="current" class="gl-shrink-0" />
+              <span>
+                <gl-sprintf :message="transformMessage(item)">
+                  <template #code="{ content }">
+                    <code v-text="content"></code>
+                  </template>
+                </gl-sprintf>
+              </span>
+            </span>
           </template>
         </gl-disclosure-dropdown-group>
       </template>
       <template v-else>
         <gl-disclosure-dropdown-item :key="index" :item="dropdownItem">
           <template #list-item>
-            <gl-sprintf :message="transformMessage(dropdownItem)">
-              <template #code="{ content }">
-                <code v-text="content"></code>
-              </template>
-            </gl-sprintf>
+            <span class="gl-flex gl-gap-3">
+              <gl-icon
+                v-if="dropdownItem.icon"
+                :name="dropdownItem.icon"
+                variant="current"
+                class="gl-shrink-0"
+              />
+              <span>
+                <gl-sprintf :message="transformMessage(dropdownItem)">
+                  <template #code="{ content }">
+                    <code v-text="content"></code>
+                  </template>
+                </gl-sprintf>
+              </span>
+            </span>
           </template>
         </gl-disclosure-dropdown-item>
       </template>

@@ -75,17 +75,75 @@ RSpec.describe SessionsHelper, feature_category: :system_access do
   end
 
   describe '#session_expire_modal_data' do
-    before do
-      allow(Gitlab::Auth::SessionExpireFromInitEnforcer).to receive(:session_expires_at).and_return(5)
-    end
-
     subject { helper.session_expire_modal_data }
+
+    let(:user) { build_stubbed(:user) }
+
+    before do
+      allow(helper).to receive(:current_user).and_return(user)
+      allow(Gitlab::Sessions::Expiry).to receive_messages(reported?: true, expires_at: 5)
+    end
 
     it 'returns the expected data' do
       expect(subject).to match(a_hash_including({
         session_timeout: 5000,
         sign_in_url: a_string_including(/^http/)
       }))
+    end
+
+    it 'measures the deadline from the timestamp this request will commit, for the current user', :aggregate_failures do
+      allow(Gitlab::Sessions::CacheStore).to receive(:last_write_at_after_commit).and_return(42)
+
+      subject
+
+      expect(Gitlab::Sessions::Expiry).to have_received(:reported?).with(user)
+      expect(Gitlab::Sessions::Expiry).to have_received(:expires_at).with(anything, last_write_at: 42, user: user)
+    end
+
+    context 'when the session expiry cannot be derived' do
+      before do
+        allow(Gitlab::Sessions::Expiry).to receive(:expires_at).and_return(nil)
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the instance reports no session expiry' do
+      before do
+        allow(Gitlab::Sessions::Expiry).to receive(:reported?).and_return(false)
+        allow(Gitlab::Sessions::CacheStore).to receive(:last_write_at_after_commit)
+      end
+
+      it 'returns nil without predicting the deadline', :aggregate_failures do
+        expect(subject).to be_nil
+        expect(Gitlab::Sessions::CacheStore).not_to have_received(:last_write_at_after_commit)
+      end
+    end
+
+    describe 'remember me deadline' do
+      before do
+        allow(Gitlab::Sessions::RememberMe).to receive(:expires_at).and_return(7)
+      end
+
+      it 'includes when the remember me cookie stops signing the user back in' do
+        expect(subject).to include(remember_me_expires_at: 7000)
+      end
+
+      context 'without a valid remember me cookie' do
+        before do
+          allow(Gitlab::Sessions::RememberMe).to receive(:expires_at).and_return(nil)
+        end
+
+        it { is_expected.not_to have_key(:remember_me_expires_at) }
+      end
+
+      context 'when sessions expire from the time of sign-in' do
+        before do
+          stub_application_setting(session_expire_from_init: true)
+        end
+
+        it { is_expected.not_to have_key(:remember_me_expires_at) }
+      end
     end
   end
 
@@ -114,46 +172,6 @@ RSpec.describe SessionsHelper, feature_category: :system_access do
       end
 
       it { is_expected.to be false }
-    end
-  end
-
-  describe '#render_email_otp_fallback_for_totp?' do
-    let(:user) { build_stubbed(:user) }
-
-    context 'when fallback_to_email_otp is not permitted' do
-      before do
-        allow(helper).to receive(:fallback_to_email_otp_permitted?).with(user).and_return(false)
-      end
-
-      it 'returns false' do
-        expect(helper.render_email_otp_fallback_for_totp?(user)).to be false
-      end
-    end
-
-    context 'when fallback_to_email_otp is permitted' do
-      before do
-        allow(helper).to receive(:fallback_to_email_otp_permitted?).with(user).and_return(true)
-      end
-
-      context 'when user has webauthn enabled' do
-        before do
-          allow(user).to receive(:two_factor_webauthn_enabled?).and_return(true)
-        end
-
-        it 'returns false' do
-          expect(helper.render_email_otp_fallback_for_totp?(user)).to be false
-        end
-      end
-
-      context 'when user does not have webauthn enabled' do
-        before do
-          allow(user).to receive(:two_factor_webauthn_enabled?).and_return(false)
-        end
-
-        it 'returns true' do
-          expect(helper.render_email_otp_fallback_for_totp?(user)).to be true
-        end
-      end
     end
   end
 
@@ -217,6 +235,26 @@ RSpec.describe SessionsHelper, feature_category: :system_access do
         it 'returns true' do
           expect(helper.fallback_to_email_otp_permitted?(user)).to be true
         end
+
+        context 'when user is not allowed to use password authentication for web' do
+          before do
+            allow(user).to receive(:allow_password_authentication_for_web?).and_return(false)
+          end
+
+          it 'returns false' do
+            expect(helper.fallback_to_email_otp_permitted?(user)).to be false
+          end
+        end
+
+        context 'when the password was automatically set for user' do
+          before do
+            allow(user).to receive(:password_automatically_set?).and_return(true)
+          end
+
+          it 'returns false' do
+            expect(helper.fallback_to_email_otp_permitted?(user)).to be false
+          end
+        end
       end
     end
   end
@@ -228,8 +266,7 @@ RSpec.describe SessionsHelper, feature_category: :system_access do
           remember_me: '1'
         })).to match(a_hash_including({
           path: users_passkeys_sign_in_path,
-          remember_me: '1',
-          sign_in_path: root_path
+          remember_me: '1'
         }))
       end
     end
@@ -238,63 +275,91 @@ RSpec.describe SessionsHelper, feature_category: :system_access do
       it 'returns correct data' do
         expect(helper.passkey_authentication_data({})).to match(a_hash_including({
           path: users_passkeys_sign_in_path,
-          remember_me: '0',
-          sign_in_path: root_path
+          remember_me: '0'
         }))
       end
     end
   end
 
-  describe '#webauthn_authentication_data' do
+  describe '#two_factor_authentication_app_data' do
     let(:user) { build_stubbed(:user) }
     let(:params) { { user: { remember_me: 1 } } }
     let(:remember_me_enabled) { true }
 
     before do
-      allow(helper).to receive(:remember_me_enabled?).and_return(remember_me_enabled)
+      allow(helper).to receive_messages(
+        remember_me_enabled?: remember_me_enabled,
+        fallback_to_email_otp_permitted?: false
+      )
     end
 
     context 'when admin_mode is false' do
-      it 'returns correct target_path' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
+      it 'returns the user session path' do
+        data = helper.two_factor_authentication_app_data(user: user, params: params)
 
-        expect(data[:target_path]).to eq(user_session_path)
+        expect(data[:path]).to eq(user_session_path)
       end
 
-      it 'returns render_remember_me as true when remember_me is enabled' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
+      it 'returns remember_me_enabled as true when remember_me is enabled' do
+        data = helper.two_factor_authentication_app_data(user: user, params: params)
 
-        expect(data[:render_remember_me]).to eq('true')
+        expect(data[:remember_me_enabled]).to eq('true')
       end
 
       it 'returns remember_me value from params' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
+        data = helper.two_factor_authentication_app_data(user: user, params: params)
 
         expect(data[:remember_me]).to eq(1)
       end
     end
 
-    context 'when admin_mode is true' do
-      it 'returns admin session path as target_path' do
-        data = helper.webauthn_authentication_data(user: user, params: params, admin_mode: true)
+    describe 'active_method' do
+      it 'reflects the submitted two_factor_method hint' do
+        data = helper.two_factor_authentication_app_data(user: user, params: { two_factor_method: 'webauthn' })
 
-        expect(data[:target_path]).to eq(admin_session_path)
+        expect(data[:active_method]).to eq('webauthn')
       end
 
-      it 'returns render_remember_me as false' do
-        data = helper.webauthn_authentication_data(user: user, params: params, admin_mode: true)
+      it 'reflects a recovery two_factor_method hint' do
+        data = helper.two_factor_authentication_app_data(user: user, params: { two_factor_method: 'recovery' })
 
-        expect(data[:render_remember_me]).to eq('false')
+        expect(data[:active_method]).to eq('recovery')
+      end
+
+      it 'is nil when nothing was submitted' do
+        data = helper.two_factor_authentication_app_data(user: user, params: {})
+
+        expect(data[:active_method]).to be_nil
+      end
+    end
+
+    context 'when admin_mode is true' do
+      it 'returns the admin session path' do
+        data = helper.two_factor_authentication_app_data(user: user, params: params, admin_mode: true)
+
+        expect(data[:path]).to eq(admin_session_path)
+      end
+
+      it 'flags admin_mode as true' do
+        data = helper.two_factor_authentication_app_data(user: user, params: params, admin_mode: true)
+
+        expect(data[:admin_mode]).to eq('true')
+      end
+
+      it 'returns remember_me_enabled as false' do
+        data = helper.two_factor_authentication_app_data(user: user, params: params, admin_mode: true)
+
+        expect(data[:remember_me_enabled]).to eq('false')
       end
     end
 
     context 'when remember_me is disabled' do
       let(:remember_me_enabled) { false }
 
-      it 'returns render_remember_me as false' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
+      it 'returns remember_me_enabled as false' do
+        data = helper.two_factor_authentication_app_data(user: user, params: params)
 
-        expect(data[:render_remember_me]).to eq('false')
+        expect(data[:remember_me_enabled]).to eq('false')
       end
     end
 
@@ -302,10 +367,33 @@ RSpec.describe SessionsHelper, feature_category: :system_access do
       let(:params) { {} }
 
       it 'returns default remember_me value of 0' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
+        data = helper.two_factor_authentication_app_data(user: user, params: params)
 
         expect(data[:remember_me]).to eq(0)
       end
+    end
+
+    it 'includes the enabled second-factor methods' do
+      allow(user).to receive_messages(two_factor_otp_enabled?: true,
+        can_use_existing_webauthn_authenticator_for_2fa?: false)
+
+      data = helper.two_factor_authentication_app_data(user: user, params: params)
+
+      expect(data[:totp_enabled]).to eq('true')
+      expect(data[:webauthn_enabled]).to eq('false')
+      expect(data[:email_enabled]).to eq('false')
+      expect(data[:admin_mode]).to eq('false')
+    end
+
+    it 'treats a passkey usable for 2FA as webauthn_enabled, even without a second-factor device' do
+      # webauthn_enabled mirrors can_use_existing_webauthn_authenticator_for_2fa? (passkey-inclusive),
+      # matching the controller's challenge setup, not the narrower two_factor_webauthn_enabled?.
+      allow(user).to receive_messages(two_factor_webauthn_enabled?: false,
+        can_use_existing_webauthn_authenticator_for_2fa?: true)
+
+      data = helper.two_factor_authentication_app_data(user: user, params: params)
+
+      expect(data[:webauthn_enabled]).to eq('true')
     end
 
     context 'when fallback_to_email_otp is permitted' do
@@ -320,47 +408,41 @@ RSpec.describe SessionsHelper, feature_category: :system_access do
         })
       end
 
+      it 'sets email_enabled to true' do
+        data = helper.two_factor_authentication_app_data(user: user, params: params)
+
+        expect(data[:email_enabled]).to eq('true')
+      end
+
       it 'includes send_email_otp_path' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
+        data = helper.two_factor_authentication_app_data(user: user, params: params)
 
         expect(data[:send_email_otp_path]).to eq(users_fallback_to_email_otp_path)
       end
 
-      it 'includes username' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
-
-        expect(data[:username]).to eq(user.username)
-      end
-
-      it 'includes email_verification_data as JSON' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
+      it 'includes email_verification_data as JSON with only the fields the Vue screen reads' do
+        data = helper.two_factor_authentication_app_data(user: user, params: params)
 
         expect(data[:email_verification_data]).to be_present
         parsed_data = Gitlab::Json.parse(data[:email_verification_data])
-        expect(parsed_data['username']).to eq(user.username)
+        expect(parsed_data.keys)
+          .to contain_exactly('obfuscated_email', 'verify_path', 'resend_path', 'username')
         expect(parsed_data['obfuscated_email']).to eq('u***@example.com')
+      end
+
+      context 'and admin_mode is true' do
+        it 'disables email OTP (unsupported for admin re-authentication)' do
+          data = helper.two_factor_authentication_app_data(user: user, params: params, admin_mode: true)
+
+          expect(data[:email_enabled]).to eq('false')
+          expect(data.key?(:email_verification_data)).to be false
+        end
       end
     end
 
     context 'when fallback_to_email_otp is not permitted' do
-      before do
-        allow(helper).to receive(:fallback_to_email_otp_permitted?).and_return(false)
-      end
-
-      it 'does not include send_email_otp_path' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
-
-        expect(data[:send_email_otp_path]).to be_nil
-      end
-
-      it 'includes username' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
-
-        expect(data[:username]).to eq(user.username)
-      end
-
       it 'does not include email_verification_data' do
-        data = helper.webauthn_authentication_data(user: user, params: params)
+        data = helper.two_factor_authentication_app_data(user: user, params: params)
 
         expect(data.key?(:email_verification_data)).to be false
       end

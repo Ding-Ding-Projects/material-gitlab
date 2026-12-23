@@ -36,9 +36,9 @@ module Security
           approval_rule = project_approval_rules_map.dig(approval_policy_rule.id, action_index)
 
           return if approval_rule.present?
-          return if scan_result_policy_reads_map.dig(approval_policy_rule.id, action_index).present?
 
-          scan_result_policy_read = create_scan_result_policy(approval_policy_rule, action_index, approval_action)
+          scan_result_policy_read =
+            find_or_create_scan_result_policy(approval_policy_rule, action_index, approval_action)
 
           return unless create_approval_rule?(approval_policy_rule)
 
@@ -56,6 +56,17 @@ module Security
           log_service_failure(
             'approval_rule_creation_failed', approval_policy_rule, scan_result_policy_read,
             action_index, result.errors)
+        end
+
+        # A read left behind by an interrupted delete has no approval_project_rule. Returning early on it
+        # (as before) meant the rule was never recreated, so refresh and reuse it instead.
+        # See https://gitlab.com/gitlab-org/gitlab/-/issues/625031
+        def find_or_create_scan_result_policy(approval_policy_rule, action_index, approval_action)
+          existing_read = scan_result_policy_reads_map.dig(approval_policy_rule.id, action_index)
+          return create_scan_result_policy(approval_policy_rule, action_index, approval_action) unless existing_read
+
+          existing_read.update!(scan_result_policy_read_params(approval_policy_rule, action_index, approval_action))
+          existing_read
         end
 
         def create_scan_result_policy(approval_policy_rule, action_index = 0, approval_action = nil)

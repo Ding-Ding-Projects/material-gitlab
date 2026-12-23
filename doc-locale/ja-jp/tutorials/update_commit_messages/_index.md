@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 'チュートリアル: Gitコミットメッセージを更新する'
 ---
 
@@ -36,7 +36,7 @@ title: 'チュートリアル: Gitコミットメッセージを更新する'
 - Gitが[ローカルマシンにインストール](../../topics/git/how_to_install_git/_index.md)されていること。
 - ローカルマシンのコマンドラインインターフェース（CLI）へのアクセス。macOSでは、ターミナルを使用できます。Windowsでは、PowerShellを使用できます。Linuxユーザーはおそらく、システムのCLIをよくご存じでしょう。
 - システムのデフォルトのエディタに精通していること。このチュートリアルでは、エディタがVimであることを前提としていますが、どのテキストエディタでも動作するはずです。Vimに慣れていない場合は、[Getting started with Vim](https://opensource.com/article/19/3/getting-started-vim)（Vimの使用を開始する）の手順1–2を参照してください。このチュートリアルの後半で使用するすべてのコマンドについて説明されています。
-- コミットメッセージを上書きする権限。同じブランチで複数の人と共同作業している場合は、コミットを更新しても問題ないことを最初に他の作業者に確認する必要があります。一部の組織では、コミットの書き換えは破壊的な変更と見なされるため、禁止されている場合があります。
+- コミットメッセージを上書きする権限。同じブランチで複数の人と共同作業している場合は、コミットを更新しても問題ないことを最初に他の作業者に確認する必要があります。一部の組織では、コミットの書き換えは破壊的変更と見なされるため、禁止されている場合があります。
 
 最後の手順でコミットメッセージを上書きするには、GitLabで認証する必要があります。GitLabアカウントでユーザー名とパスワードによる基本的な認証を使用している場合は、[2要素認証（2FA）](../../user/profile/account/two_factor_authentication.md)を無効にして、CLIから認証を行う必要があります。または、[SSHキーを使用してGitLabで認証する](../../user/ssh.md)こともできます。
 

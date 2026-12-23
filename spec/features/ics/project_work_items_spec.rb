@@ -31,7 +31,7 @@ RSpec.describe 'Project Work Items Calendar Feed', feature_category: :planning_v
           sign_in user
           visit project_work_items_path(project, :ics)
 
-          expect(response_headers['Content-Type']).to have_content('text/calendar')
+          expect(response_headers['Content-Type']).to have_text('text/calendar')
           expect(body).to have_text('BEGIN:VCALENDAR')
         end
       end
@@ -42,7 +42,7 @@ RSpec.describe 'Project Work Items Calendar Feed', feature_category: :planning_v
           page.driver.header('Referer', project_work_items_url(project, host: Settings.gitlab.base_url))
           visit project_work_items_path(project, :ics)
 
-          expect(response_headers['Content-Type']).to have_content('text/plain')
+          expect(response_headers['Content-Type']).to have_text('text/plain')
           expect(body).to have_text('BEGIN:VCALENDAR')
         end
       end
@@ -54,7 +54,7 @@ RSpec.describe 'Project Work Items Calendar Feed', feature_category: :planning_v
 
         visit project_work_items_path(project, :ics, private_token: personal_access_token.token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end
@@ -63,7 +63,7 @@ RSpec.describe 'Project Work Items Calendar Feed', feature_category: :planning_v
       it 'renders calendar feed' do
         visit project_work_items_path(project, :ics, feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end
@@ -107,7 +107,7 @@ RSpec.describe 'Project Work Items Calendar Feed', feature_category: :planning_v
       it 'does not include work item without due date' do
         visit project_work_items_path(project, :ics, feed_token: user.feed_token)
 
-        expect(body).not_to have_text('work item without due date')
+        expect(body).to have_no_text('work item without due date')
       end
     end
 
@@ -115,7 +115,7 @@ RSpec.describe 'Project Work Items Calendar Feed', feature_category: :planning_v
       it 'renders calendar feed' do
         visit project_work_items_path(project, :ics, sort: 'priority', feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end
@@ -148,17 +148,17 @@ RSpec.describe 'Project Work Items Calendar Feed', feature_category: :planning_v
           feed_token: user.feed_token
         )
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
         expect(body).to have_text('work item with iid search')
-        expect(body).not_to have_text('other work item')
+        expect(body).to have_no_text('other work item')
         expect(body.scan(/BEGIN:VEVENT/).count).to eq(1)
       end
 
       it 'includes all work items when search does not match iid format' do
         visit project_work_items_path(project, :ics, search: 'work item', feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
         expect(body).to have_text('work item with iid search')
         expect(body).to have_text('other work item')
@@ -192,29 +192,29 @@ RSpec.describe 'Project Work Items Calendar Feed', feature_category: :planning_v
       it 'applies default sort for opened state (created_date)' do
         visit project_work_items_path(project, :ics, state: 'opened', feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
         expect(body).to have_text('opened work item')
-        expect(body).not_to have_text('closed work item')
+        expect(body).to have_no_text('closed work item')
       end
 
       it 'applies default sort for closed state (updated_desc)' do
         visit project_work_items_path(project, :ics, state: 'closed', feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
         expect(body).to have_text('closed work item')
-        expect(body).not_to have_text('opened work item')
+        expect(body).to have_no_text('opened work item')
       end
 
       it 'handles all states when no state filter is applied' do
         visit project_work_items_path(project, :ics, feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
         # Only opened items should appear by default (closed should be filtered out)
         expect(body).to have_text('opened work item')
-        expect(body).not_to have_text('closed work item')
+        expect(body).to have_no_text('closed work item')
       end
     end
 

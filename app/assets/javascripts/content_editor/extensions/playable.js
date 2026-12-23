@@ -37,6 +37,11 @@ export default Node.create({
         parseHTML: (element) =>
           queryPlayableElement(element, this.options.mediaType).getAttribute('height'),
       },
+      controlsList: {
+        default: null,
+        parseHTML: (element) =>
+          queryPlayableElement(element, this.options.mediaType).getAttribute('controlslist'),
+      },
     };
   },
 
@@ -59,6 +64,7 @@ export default Node.create({
           controls: true,
           'data-setup': '{}',
           'data-title': node.attrs.alt,
+          controlslist: node.attrs.controlsList,
         },
       ],
       [

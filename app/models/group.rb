@@ -12,10 +12,10 @@ class Group < Namespace
   include LoadedInGroupList
   include GroupDescendant
   include TokenAuthenticatable
+  include Ci::RunnersTokenAuthenticatable
   include WithUploads
   include Gitlab::Utils::StrongMemoize
   include GroupAPICompatibility
-  include EachBatch
   include BulkMemberAccessLoad
   include BulkUsersByEmailLoad
   include ChronicDurationAttribute
@@ -145,9 +145,6 @@ class Group < Namespace
 
   has_one :deletion_schedule, class_name: 'GroupDeletionSchedule'
   delegate :deleting_user, :marked_for_deletion_on, to: :deletion_schedule, allow_nil: true
-  delegate :mcp_server_enabled, :mcp_server_enabled=, to: :namespace_settings, allow_nil: true
-
-  scope :with_mcp_server_enabled, -> { joins(:namespace_settings).where(namespace_settings: { mcp_server_enabled: true }) }
 
   scope :aimed_for_deletion, -> { where.associated(:deletion_schedule) }
   scope :self_or_ancestors_aimed_for_deletion, -> { where(self_or_ancestors_deletion_schedule_subquery.exists) }
@@ -164,6 +161,17 @@ class Group < Namespace
   end
 
   scope :with_integrations, -> { joins(:integrations) }
+  scope :with_user_membership_in_lineage, ->(user) do
+    where(user.group_members.where('members.source_id = ANY (namespaces.traversal_ids)').arel.exists)
+  end
+  scope :with_user_share_in_lineage, ->(user) do
+    memberships = user.group_members.where('members.source_id = group_group_links.shared_with_group_id')
+
+    where(
+      GroupGroupLink.where('group_group_links.shared_group_id = ANY (namespaces.traversal_ids)')
+        .where(memberships.arel.exists).arel.exists
+    )
+  end
   scope :excluding_self_and_ancestors_archived, -> {
     where(
       "NOT (namespaces.traversal_ids::bigint[] && ARRAY(?)::bigint[])",
@@ -177,13 +185,15 @@ class Group < Namespace
   # debian_distributions and associated component_files must be destroyed by ruby code in order to properly remove carrierwave uploads
   has_many :debian_distributions, class_name: 'Packages::Debian::GroupDistribution', dependent: :destroy # rubocop:disable Cop/ActiveRecordDependent
 
-  has_many :group_callouts, class_name: 'Users::GroupCallout', foreign_key: :group_id
+  has_many :group_callouts, class_name: 'Users::GroupCallout'
 
   has_many :protected_branches, inverse_of: :group, foreign_key: :namespace_id
 
   has_one :group_feature, inverse_of: :group, class_name: 'Groups::FeatureSetting'
 
   delegate(
+    :ai_custom_instructions,
+    :ai_custom_instructions=,
     :default_branch_name,
     :jobs_to_be_done,
     :new_user_signups_cap,
@@ -222,10 +232,7 @@ class Group < Namespace
   accepts_nested_attributes_for :variables, allow_destroy: true
   accepts_nested_attributes_for :group_feature, update_only: true
 
-  validate :visibility_level_allowed_by_projects
-  validate :visibility_level_allowed_by_sub_groups
-  validate :visibility_level_allowed_by_organization, if: :should_validate_visibility_level?
-  validate :visibility_level_allowed_by_parent
+  validates_with Namespaces::Groups::VisibilityLevelValidator
   validate :two_factor_authentication_allowed
   validates :variables, nested_attributes_duplicates: { scope: :environment_scope }
 
@@ -243,10 +250,7 @@ class Group < Namespace
 
   validate :top_level_group_name_not_assigned_to_pages_unique_domain, if: :path_changed?
 
-  add_authentication_token_field :runners_token,
-    encrypted: :required,
-    format_with_prefix: :runners_token_prefix,
-    require_prefix_for_validation: true
+  add_runners_token_field g: ->(group) { group.id }
 
   after_create :post_create_hook
   after_create -> { create_or_load_association(:group_feature) }
@@ -294,11 +298,6 @@ class Group < Namespace
       .where("access_level >= ?", Gitlab::Access::GUEST)
   end
 
-  scope :for_authorized_project_members, ->(user_ids) do
-    joins(projects: :project_authorizations)
-      .where(project_authorizations: { user_id: user_ids })
-  end
-
   scope :with_project_creation_levels, ->(project_creation_levels) do
     where(project_creation_level: project_creation_levels)
   end
@@ -322,15 +321,8 @@ class Group < Namespace
   end
 
   scope :project_creation_allowed, ->(user) do
-    project_creation_levels_for_user = project_creation_levels_for_user(user)
-
-    with_project_creation_levels(project_creation_levels_for_user)
+    with_project_creation_levels(::Projects::CreationLevels.for_user(user))
       .excluding_restricted_visibility_levels_for_user(user)
-  end
-
-  scope :shared_into_ancestors, ->(group) do
-    joins(:shared_group_links)
-      .where(group_group_links: { shared_group_id: group.self_and_ancestors })
   end
 
   # Returns all groups that are shared with the given group (see :shared_with_group)
@@ -364,7 +356,7 @@ class Group < Namespace
     if user
       Preloaders::GroupPolicyPreloader.new(self, user).execute
 
-      select { |group| user.can?(:read_group, group) }
+      select { |group| Ability.allowed?(user, :read_group, group) }
     else
       public_to_user
     end
@@ -420,9 +412,25 @@ class Group < Namespace
     with_statistics.order(order)
   end
 
-  scope :order_path_asc, -> { reorder(self.arel_table['path'].asc) }
-  scope :order_path_desc, -> { reorder(self.arel_table['path'].desc) }
+  scope :order_path_asc, -> { reorder(arel_table['path'].asc) }
+  scope :order_path_desc, -> { reorder(arel_table['path'].desc) }
   scope :in_organization, ->(organization) { where(organization: organization) }
+  scope :in_organization_or_linked_group, ->(organization) do
+    linked_group_id = ::Organizations::LinkedGroup.group_id_linked_to(organization)
+    next in_organization(organization) unless linked_group_id
+
+    in_organization(organization).or(by_root_id(linked_group_id))
+  end
+  # Each side of the UNION is limited so it walks its index in id order instead of sorting the whole tree.
+  scope :latest_in_organization_or_linked_group, ->(organization, limit:) do
+    organization_groups = in_organization(organization).order_id_desc.limit(limit)
+    linked_group_id = ::Organizations::LinkedGroup.group_id_linked_to(organization)
+    next organization_groups unless linked_group_id
+
+    linked_groups = by_root_id(linked_group_id).order_id_desc.limit(limit)
+
+    from_union(organization_groups, linked_groups, remove_order: false).order_id_desc.limit(limit)
+  end
   scope :by_min_access_level, ->(user, access_level) { joins(:group_members).where(members: { user: user }).where('members.access_level >= ?', access_level) }
   scope :requiring_two_factor_authentication, ->(enabled) { where(require_two_factor_authentication: enabled) }
 
@@ -475,22 +483,14 @@ class Group < Namespace
         .where("#{Integration.table_name}.group_id = namespaces.id")
         .where(type: integration.type)
 
-      where('NOT EXISTS (?)', integrations)
+      scope = where('NOT EXISTS (?)', integrations)
+      integration.instance_level? ? scope.in_organization(integration.organization_id) : scope
     end
 
     def groups_user_can(groups, user, action, same_root: false)
       DeclarativePolicy.user_scope do
         groups.select { |group| Ability.allowed?(user, action, group) }
       end
-    end
-
-    # This method can be used only if all groups have the same top-level
-    # group
-    def preset_root_ancestor_for(groups)
-      return groups if groups.size < 2
-
-      root = groups.first.root_ancestor
-      groups.drop(1).each { |group| group.root_ancestor = root }
     end
 
     # Returns the ids of the passed group models where the `emails_enabled`
@@ -513,22 +513,6 @@ class Group < Namespace
       Set.new(group_ids)
     end
 
-    def get_ids_by_ids_or_paths(ids, paths)
-      by_ids_or_paths(ids, paths).pluck(:id)
-    end
-
-    def descendant_groups_counts
-      left_joins(:children).group(:id).count(:children_namespaces)
-    end
-
-    def projects_counts
-      left_joins(:non_archived_projects).group(:id).count(:projects)
-    end
-
-    def group_members_counts
-      left_joins(:group_members).group(:id).count(:members)
-    end
-
     def with_api_scopes
       preload(
         :namespace_settings,
@@ -538,43 +522,6 @@ class Group < Namespace
         :parent,
         :deletion_schedule
       )
-    end
-
-    # Handle project creation permissions based on application setting and group setting. The `default_project_creation`
-    # application setting is the default value and can be overridden by the `project_creation_level` group setting.
-    # `nil` value of namespaces.project_creation_level` means that allowed creation level has not been explicitly set by
-    # the group owner and is a placeholder value for inheriting the value from the ApplicationSetting.
-    def project_creation_levels_for_user(user)
-      project_creation_allowed_on_levels = [
-        ::Gitlab::Access::DEVELOPER_PROJECT_ACCESS,
-        ::Gitlab::Access::MAINTAINER_PROJECT_ACCESS,
-        ::Gitlab::Access::OWNER_PROJECT_ACCESS,
-        nil
-      ]
-
-      if user.can_admin_all_resources?
-        project_creation_allowed_on_levels << ::Gitlab::Access::ADMINISTRATOR_PROJECT_ACCESS
-      end
-
-      default_project_creation = ::Gitlab::CurrentSettings.default_project_creation
-      prevent_project_creation_by_default = prevent_project_creation?(user, default_project_creation)
-
-      # Remove nil (i.e. inherited `default_project_creation`) when the application setting is:
-      # 1. NO_ONE_PROJECT_ACCESS
-      # 2. ADMINISTRATOR_PROJECT_ACCESS and the user is not an admin
-      #
-      # To prevent showing groups in the namespaces dropdown on the project creation page that have no explicit group
-      # setting for `project_creation_level`.
-      project_creation_allowed_on_levels.delete(nil) if prevent_project_creation_by_default
-
-      project_creation_allowed_on_levels
-    end
-
-    def prevent_project_creation?(user, project_creation_setting)
-      return true if project_creation_setting == ::Gitlab::Access::NO_ONE_PROJECT_ACCESS
-      return false if Ability.allowed?(user, :admin_all_resources)
-
-      project_creation_setting == ::Gitlab::Access::ADMINISTRATOR_PROJECT_ACCESS
     end
 
     def self_or_ancestors_deletion_schedule_subquery
@@ -593,12 +540,12 @@ class Group < Namespace
     private
 
     def public_to_user_arel(user)
-      self.arel_table[:visibility_level]
+      arel_table[:visibility_level]
         .in(Gitlab::VisibilityLevel.levels_for_user(user))
     end
 
     def visible_to_user_arel(user)
-      groups_table = self.arel_table
+      groups_table = arel_table
       authorized_groups = user.authorized_groups.arel.as('authorized')
 
       groups_table.project(1)
@@ -660,27 +607,27 @@ class Group < Namespace
     human_name
   end
 
-  def visibility_level_allowed_by_organization?(level = self.visibility_level)
+  def visibility_level_allowed_by_organization?(level = visibility_level)
     return true unless organization
 
     level <= organization.visibility_level
   end
 
-  def visibility_level_allowed_by_parent?(level = self.visibility_level)
+  def visibility_level_allowed_by_parent?(level = visibility_level)
     return true unless parent_id && parent_id.nonzero?
 
     level <= parent.visibility_level
   end
 
-  def visibility_level_allowed_by_projects?(level = self.visibility_level)
+  def visibility_level_allowed_by_projects?(level = visibility_level)
     !projects.not_aimed_for_deletion.with_visibility_level_greater_than(level).exists?
   end
 
-  def visibility_level_allowed_by_sub_groups?(level = self.visibility_level)
+  def visibility_level_allowed_by_sub_groups?(level = visibility_level)
     !children.with_visibility_level_greater_than(level).exists?
   end
 
-  def visibility_level_allowed?(level = self.visibility_level)
+  def visibility_level_allowed?(level = visibility_level)
     visibility_level_allowed_by_organization?(level) &&
       visibility_level_allowed_by_parent?(level) &&
       visibility_level_allowed_by_projects?(level) &&
@@ -727,8 +674,6 @@ class Group < Namespace
   end
 
   def add_security_manager(user, current_user = nil)
-    return unless Gitlab::Security::SecurityManagerConfig.enabled?
-
     add_member(user, :security_manager, current_user: current_user)
   end
 
@@ -744,10 +689,10 @@ class Group < Namespace
     add_member(user, :owner, current_user: current_user, **args)
   end
 
-  def member?(user, min_access_level = Gitlab::Access::GUEST)
+  def member?(user, min_access_level = Gitlab::Access::GUEST, only_concrete_membership: false)
     return false unless user
 
-    max_member_access_for_user(user) >= min_access_level
+    max_member_access_for_user(user, only_concrete_membership: only_concrete_membership) >= min_access_level
   end
 
   def member_of_self_or_descendant?(user)
@@ -760,16 +705,6 @@ class Group < Namespace
     return false unless user
 
     members_with_parents.all_owners.exists?(user_id: user)
-  end
-
-  def blocked_owners
-    members.blocked.where(access_level: Gitlab::Access::OWNER)
-  end
-
-  def has_maintainer?(user)
-    return false unless user
-
-    members_with_parents.maintainers.exists?(user_id: user)
   end
 
   def has_container_repository_including_subgroups?
@@ -862,11 +797,6 @@ class Group < Namespace
     members_with_parents.pluck(Arel.sql('DISTINCT members.user_id'))
   end
 
-  def self_and_hierarchy_intersecting_with_user_groups(user)
-    user_groups = GroupsFinder.new(user).execute.unscope(:order)
-    self_and_hierarchy.unscope(:order).where(id: user_groups)
-  end
-
   def self_and_ancestors_ids
     strong_memoize(:self_and_ancestors_ids) do
       self_and_ancestors.pluck(:id)
@@ -912,13 +842,6 @@ class Group < Namespace
     GroupMember
       .active_without_invites_and_requests
       .where(source_id: self_and_descendants.without_order.select(:id))
-  end
-
-  # Returns all members that are part of the group, it's subgroups, and ancestor groups
-  def hierarchy_members
-    GroupMember
-      .active_without_invites_and_requests
-      .where(source_id: self_and_hierarchy.without_order.select(:id))
   end
 
   def hierarchy_members_with_inactive
@@ -1059,7 +982,9 @@ class Group < Namespace
   end
 
   def find_or_initialize_integration(integration)
-    Integration.find_or_initialize_non_project_specific_integration(integration, group_id: id)
+    found = Integration.find_or_initialize_non_project_specific_integration(integration, group_id: id)
+
+    found if found&.class&.available_for_group?(self)
   end
 
   def execute_integrations(data, hooks_scope)
@@ -1071,7 +996,7 @@ class Group < Namespace
   def preload_shared_group_links
     ActiveRecord::Associations::Preloader.new(
       records: [self],
-      associations: { shared_with_group_links: [shared_with_group: :route] }
+      associations: { shared_with_group_links: [{ shared_with_group: :route }] }
     ).call
   end
 
@@ -1098,6 +1023,15 @@ class Group < Namespace
 
     ancestor_settings = ancestors.find_top_level.namespace_settings
     ancestor_settings.allow_mfa_for_subgroups
+  end
+
+  # `require_two_factor_authentication` is this group's own setting. Members
+  # of the group must also set up 2FA when any ancestor requires it, which
+  # this answers.
+  def require_two_factor_authentication_from_ancestor?
+    return false unless has_parent?
+
+    ancestors.requiring_two_factor_authentication(true).exists?
   end
 
   def has_project_with_service_desk_enabled?
@@ -1153,27 +1087,7 @@ class Group < Namespace
   end
 
   def work_item_tasks_on_boards_feature_flag_enabled?
-    feature_flag_enabled_for_self_or_ancestor?(:work_item_tasks_on_boards, type: :wip)
-  end
-
-  def markdown_placeholders_feature_flag_enabled?
-    feature_flag_enabled_for_self_or_ancestor?(:markdown_placeholders, type: :gitlab_com_derisk)
-  end
-
-  def glql_load_on_click_feature_flag_enabled?
-    feature_flag_enabled_for_self_or_ancestor?(:glql_load_on_click, type: :ops)
-  end
-
-  def allow_iframes_in_markdown_feature_flag_enabled?
-    feature_flag_enabled_for_self_or_ancestor?(:allow_iframes_in_markdown, type: :wip)
-  end
-
-  def sscs_malware_detection_feature_flag_enabled?
-    feature_flag_enabled_for_self_or_ancestor?(:sscs_malware_detection, type: :wip)
-  end
-
-  def use_work_item_url?
-    !feature_flag_enabled_for_self_or_ancestor?(:work_item_legacy_url, type: :gitlab_com_derisk)
+    ::Namespaces::FeatureFlagActors.new(self).enabled?(:work_item_tasks_on_boards, type: :wip)
   end
 
   # overridden in EE
@@ -1186,17 +1100,8 @@ class Group < Namespace
     false
   end
 
-  # SaaS only feature, overridden in EE
-  def mcp_server_setting_available?
-    false
-  end
-
-  def mcp_server_enabled?
-    root? && !!namespace_settings&.mcp_server_enabled?
-  end
-
   def supports_lock_on_merge?
-    feature_flag_enabled_for_self_or_ancestor?(:enforce_locked_labels_on_merge, type: :ops)
+    ::Namespaces::FeatureFlagActors.new(self).enabled?(:enforce_locked_labels_on_merge, type: :ops)
   end
 
   def usage_quotas_enabled?
@@ -1233,10 +1138,6 @@ class Group < Namespace
 
   def dependency_proxy_for_containers_policy_subject
     ::Packages::Policies::DependencyProxy::Group.new(self)
-  end
-
-  def update_two_factor_requirement_for_members
-    hierarchy_members.find_each(&:update_two_factor_requirement)
   end
 
   def readme_project
@@ -1303,30 +1204,7 @@ class Group < Namespace
     self_deletion_scheduled_deletion_created_on.future?
   end
 
-  def unarchive_descendants!
-    NamespaceSetting.where(namespace_id: descendant_ids, archived: true).update_all(archived: false)
-    Namespace.where(id: descendant_ids, state: :archived).update_all(state: :ancestor_inherited)
-  end
-
-  def unarchive_all_projects!
-    archived_projects = Project
-      .joins(:namespace)
-      .where("namespaces.traversal_ids @> '{?}'", id)
-
-    archived_projects.where(archived: true).update_all(archived: false)
-    Namespace.where(id: archived_projects.select(:project_namespace_id), state: :archived).update_all(state: :ancestor_inherited)
-  end
-
   private
-
-  def feature_flag_enabled_for_self_or_ancestor?(feature_flag, type: :development)
-    actors = [root_ancestor]
-    actors << self if root_ancestor != self
-
-    actors.any? do |actor|
-      ::Feature.enabled?(feature_flag, actor, type: type)
-    end
-  end
 
   def max_member_access(user)
     Gitlab::SafeRequestLoader.execute(
@@ -1343,39 +1221,11 @@ class Group < Namespace
   def update_two_factor_requirement
     return unless saved_change_to_require_two_factor_authentication? || saved_change_to_two_factor_grace_period?
 
-    Groups::UpdateTwoFactorRequirementForMembersWorker.perform_async(self.id)
+    Groups::UpdateTwoFactorRequirementForMembersWorker.perform_async(id)
   end
 
   def path_changed_hook
     system_hook_service.execute_hooks_for(self, :rename)
-  end
-
-  def should_validate_visibility_level?
-    new_record? || changes.has_key?(:visibility_level)
-  end
-
-  def visibility_level_allowed_by_organization
-    return if visibility_level_allowed_by_organization?
-
-    errors.add(:visibility_level, "#{visibility} is not allowed since the organization has a #{organization.visibility} visibility.")
-  end
-
-  def visibility_level_allowed_by_parent
-    return if visibility_level_allowed_by_parent?
-
-    errors.add(:visibility_level, "#{visibility} is not allowed since the parent group has a #{parent.visibility} visibility.")
-  end
-
-  def visibility_level_allowed_by_projects
-    return if visibility_level_allowed_by_projects?
-
-    errors.add(:visibility_level, "#{visibility} is not allowed since this group contains projects with higher visibility.")
-  end
-
-  def visibility_level_allowed_by_sub_groups
-    return if visibility_level_allowed_by_sub_groups?
-
-    errors.add(:visibility_level, "#{visibility} is not allowed since there are sub-groups with higher visibility.")
   end
 
   def two_factor_authentication_allowed
@@ -1403,6 +1253,8 @@ class Group < Namespace
   # Overriding of Namespaces::AdjournedDeletable method
   override :ancestors_scheduled_for_deletion
   def ancestors_scheduled_for_deletion
+    return [] if preloaded_self_or_ancestors_deletion_scheduled == false
+
     cache_key = "ancestors_scheduled_for_deletion:#{ancestor_ids(hierarchy_order: :desc).join(',')}"
 
     Gitlab::SafeRequestStore.fetch(cache_key) do

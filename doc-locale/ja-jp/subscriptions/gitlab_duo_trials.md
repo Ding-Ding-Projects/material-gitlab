@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: シートの割り当て、GitLab Duoサブスクリプションアドオン。
 title: GitLab Duoのトライアル
 ---
@@ -15,16 +15,16 @@ title: GitLab Duoのトライアル
 
 GitLab Duoをお試しいただくには、無料トライアルで期間限定でアクセスできます。
 
-トライアル期間中は、選択したアドオンのすべての機能セットにアクセスできます。トライアル期間が終了した後、アクセスを維持するには、アドオンを購入してください。
+トライアル期間中は、選択したアドオンのすべての機能にアクセスできます。トライアル期間の終了後、アクセスを維持するにはアドオンをご購入ください。
 
 GitLab Duoアドオンのトライアル期間は次のとおりです:
 
-- GitLab.comのFreeプランをご利用の場合、30日間。
-- PremiumまたはUltimateプランをご利用の場合、60日間。
+- GitLab.comのFreeプランをご契約中の場合、30日間。
+- PremiumまたはUltimateプランをご契約中の場合、60日間。
 
-トライアルは、アクティベーションコードを含む確認メールを受信したときに開始され、アクティブ化したときには開始されません。
+トライアル期間は、アドオンをアクティブ化した時点ではなく、アクティベーションコードが記載された確認メールが届いた時点で開始されます。
 
-## GitLab Duo CoreでUltimateトライアルを開始 {#start-ultimate-trial-with-gitlab-duo-core}
+## GitLab Duo Core搭載のUltimateのトライアルを開始する {#start-ultimate-trial-with-gitlab-duo-core}
 
 ### GitLab Self-Managed {#on-gitlab-self-managed}
 
@@ -49,17 +49,17 @@ GitLab Duo CoreでUltimateトライアルを開始し、AIネイティブ機能�
 
 トライアルがアクティブ化されました。
 
-## GitLab Duo Proトライアルを開始 {#start-gitlab-duo-pro-trial}
+## GitLab Duo Proのトライアルを開始する {#start-gitlab-duo-pro-trial}
 
-トライアルを入手して、期間限定で[GitLab Duo Proの機能](../user/gitlab_duo/feature_summary.md)をお試しください。
+GitLab Duo Proのトライアルを通じて、期間限定で[GitLab Duo Proの機能](../user/gitlab_duo/feature_summary.md)をお試しいただけます。
 
-GitLab.com、GitLab Self-Managed、またはGitLab DedicatedのPremiumプランをお持ちの場合、トライアルを入手できます。
+GitLab.com、GitLab Self-Managed、またはGitLab DedicatedのPremiumプランをご契約中の場合、GitLab Duo Proのトライアルをご利用いただけます。
 
 ### GitLab.com {#on-gitlabcom}
 
 前提条件: 
 
-- アクティブな有料Premiumサブスクリプションをお持ちのトップレベルグループのオーナーロールが必要です。グループメンバーシップによる間接的な所有権では十分ではありません。
+- アクティブな有料Premiumサブスクリプションを持つトップレベルグループのオーナーロールが必要です。グループメンバーシップによる間接的な所有権では不十分です。
 
 GitLab.comでGitLab Duo Proトライアルを開始するには:
 
@@ -77,7 +77,7 @@ GitLab.comでGitLab Duo Proトライアルを開始するには:
 前提条件: 
 
 - アクティブな有料Premiumサブスクリプションが必要です。
-- GitLab 16.8以降が必要であり、インスタンスがGitLabと[サブスクリプションデータを同期できる](manage_subscription.md#subscription-data-synchronization)必要があります。
+- GitLab 16.8以降を使用しており、インスタンスがGitLabと[サブスクリプションデータを同期できる](manage_subscription.md#subscription-data-synchronization)必要があります。
 - GitLab Duoで最適なユーザーエクスペリエンスと結果を得るには、GitLab 17.2以降が必要です。それ以前のバージョンでも動作する可能性はありますが、エクスペリエンスが低下するおそれがあります。
 
 GitLab Self-ManagedまたはGitLab DedicatedでGitLab Duo Proトライアルを開始するには:
@@ -93,15 +93,15 @@ GitLab Self-ManagedまたはGitLab DedicatedでGitLab Duo Proトライアルを�
    - トライアル登録のために送信するメールアドレスが、[サブスクリプションの担当者](billing_account.md#change-your-subscription-contact)のメールアドレスと一致していることを確認してください。
 1. **送信**を選択します。
 
-トライアルは24時間以内にお客様のインスタンスに自動的に同期されます。トライアルの同期後、GitLab Duoへのアクセスを必要とするユーザーに[席を割り当て](subscription-add-ons.md#assign-gitlab-duo-seats)ます。
+トライアルは24時間以内にお客様のインスタンスに自動的に同期されます。トライアルの同期後、GitLab Duoへのアクセスを必要とするユーザーに[シートを割り当て](subscription-add-ons.md#assign-gitlab-duo-seats)ます。
 
 ### GitLab Dedicatedの場合 {#on-gitlab-dedicated}
 
 トライアルにご興味のある方は、営業担当者にお問い合わせください。
 
-## GitLab Duo Enterpriseのトライアルを開始 {#start-gitlab-duo-enterprise-trial}
+## GitLab Duo Enterpriseのトライアルを開始する {#start-gitlab-duo-enterprise-trial}
 
-トライアルを入手して、期間限定で[GitLab Duo Enterpriseの機能](../user/gitlab_duo/feature_summary.md)をお試しください。
+GitLab Duo Enterpriseのトライアルを通じて、期間限定で[GitLab Duo Enterpriseの機能](../user/gitlab_duo/feature_summary.md)をお試しいただけます。
 
 次の場合、GitLab Duo Enterpriseトライアルを入手できます:
 
@@ -114,7 +114,7 @@ GitLab Self-ManagedでFreeプランをご利用の場合、トライアルはご
 
 前提条件: 
 
-- アクティブな有料Ultimateサブスクリプションをお持ちのトップレベルグループのオーナーロールが必要です。
+- アクティブな有料Ultimateサブスクリプションを持つトップレベルグループのオーナーロールが必要です。
 
 GitLab.comでGitLab Duo Enterpriseトライアルを開始するには:
 
@@ -147,7 +147,7 @@ GitLab Self-ManagedまたはGitLab DedicatedでGitLab Duo Enterpriseトライア
    - トライアル登録のために送信するメールアドレスが、[サブスクリプションの担当者](billing_account.md#change-your-subscription-contact)のメールアドレスと一致していることを確認してください。
 1. **送信**を選択します。
 
-トライアルは24時間以内にお客様のインスタンスに自動的に同期されます。トライアルの同期後、GitLab Duoへのアクセスを必要とするユーザーに[席を割り当て](subscription-add-ons.md#assign-gitlab-duo-seats)ます。
+トライアルは24時間以内にお客様のインスタンスに自動的に同期されます。トライアルの同期後、GitLab Duoへのアクセスを必要とするユーザーに[シートを割り当て](subscription-add-ons.md#assign-gitlab-duo-seats)ます。
 
 ### GitLab Dedicatedの場合 {#on-gitlab-dedicated-1}
 

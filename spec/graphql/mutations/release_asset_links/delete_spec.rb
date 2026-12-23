@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Mutations::ReleaseAssetLinks::Delete, feature_category: :release_orchestration do
   include GraphqlHelpers
 
-  let_it_be(:project, freeze: false) { create(:project, :private, :repository) }
+  let_it_be_with_reload(:project) { create(:project, :private) }
   let_it_be_with_reload(:release) { create(:release, project: project) }
   let_it_be(:reporter) { create(:user, reporter_of: project) }
   let_it_be(:developer) { create(:user, developer_of: project) }
@@ -20,7 +20,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Delete, feature_category: :release_
       mutation.resolve(**mutation_arguments)
     end
 
-    let(:deleted_link) { subject[:link] }
+    let(:deleted_link) { resolve[:link] }
 
     context 'when the current user has access to delete the link' do
       let(:current_user) { developer }
@@ -36,7 +36,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Delete, feature_category: :release_
           let!(:protected_tag) { create(:protected_tag, :developers_can_create, name: '*', project: project) }
 
           it 'does not have errors' do
-            subject
+            resolve
 
             expect(resolve).to include(errors: [])
           end
@@ -46,7 +46,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Delete, feature_category: :release_
           let!(:protected_tag) { create(:protected_tag, :maintainers_can_create, name: '*', project: project) }
 
           it 'raises a resource access error' do
-            expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+            expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
           end
         end
       end
@@ -57,7 +57,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Delete, feature_category: :release_
         end
 
         it 'raises an error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -78,7 +78,7 @@ RSpec.describe Mutations::ReleaseAssetLinks::Delete, feature_category: :release_
       let(:current_user) { reporter }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

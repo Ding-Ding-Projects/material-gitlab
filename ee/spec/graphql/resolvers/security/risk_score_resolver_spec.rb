@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Resolvers::Security::RiskScoreResolver, :elastic_delete_by_query, :sidekiq_inline, feature_category: :vulnerability_management do
+  before do
+    allow(Ability).to receive(:allowed?).and_call_original
+  end
+
   include GraphqlHelpers
 
   subject(:resolved_risk_score) do
@@ -540,7 +544,7 @@ RSpec.describe Resolvers::Security::RiskScoreResolver, :elastic_delete_by_query,
         it_behaves_like 'validates advanced vulnerability management'
       end
 
-      it 'maps parameters as expected' do
+      it 'maps the has_resolution argument' do
         group.add_developer(user)
 
         context = {
@@ -552,7 +556,7 @@ RSpec.describe Resolvers::Security::RiskScoreResolver, :elastic_delete_by_query,
           project_id: project1.id,
           group_by: :project,
           security_project_tracked_context_id: 123,
-          has_resolution: false
+          has_resolution: true
         }
 
         expect(Search::AdvancedFinders::Security::Vulnerability::RiskScoresFinder)
@@ -560,7 +564,7 @@ RSpec.describe Resolvers::Security::RiskScoreResolver, :elastic_delete_by_query,
           .with(group, expected_params)
           .and_call_original
 
-        resolve(described_class, obj: operate_on, args: {}, ctx: context)
+        resolve(described_class, obj: operate_on, args: { has_resolution: true }, ctx: context)
       end
     end
 
@@ -589,7 +593,7 @@ RSpec.describe Resolvers::Security::RiskScoreResolver, :elastic_delete_by_query,
         it_behaves_like 'validates advanced vulnerability management'
       end
 
-      it 'maps parameters as expected' do
+      it 'defaults has_resolution to false' do
         project1.add_developer(user)
 
         context = {
@@ -609,6 +613,28 @@ RSpec.describe Resolvers::Security::RiskScoreResolver, :elastic_delete_by_query,
           .and_call_original
 
         resolve(described_class, obj: operate_on, args: {}, ctx: context)
+      end
+
+      it 'treats an explicit null has_resolution as false' do
+        project1.add_developer(user)
+
+        context = {
+          current_user: user,
+          project_id: project1.id,
+          tracked_ref_ids: 123
+        }
+        expected_params = {
+          project_id: project1.id,
+          security_project_tracked_context_id: 123,
+          has_resolution: false
+        }
+
+        expect(Search::AdvancedFinders::Security::Vulnerability::RiskScoresFinder)
+          .to receive(:new)
+          .with(project1, expected_params)
+          .and_call_original
+
+        resolve(described_class, obj: operate_on, args: { has_resolution: nil }, ctx: context)
       end
     end
 

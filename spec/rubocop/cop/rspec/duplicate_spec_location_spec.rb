@@ -95,4 +95,72 @@ RSpec.describe RuboCop::Cop::RSpec::DuplicateSpecLocation, feature_category: :to
       end
     end
   end
+
+  context 'for a domain EE spec file for EE only code' do
+    let(:spec_file_path) { full_path('domains/cd/ee/spec/models/foo_spec.rb') }
+
+    it 'registers no offenses' do
+      expect_no_offenses(<<~RUBY, spec_file_path)
+        describe 'Foo' do
+        end
+      RUBY
+    end
+
+    context 'when there is a duplicate file' do
+      before do
+        allow(File).to receive(:exist?).and_call_original
+
+        allow(File).to receive(:exist?)
+          .with(full_path('domains/cd/ee/spec/models/ee/foo_spec.rb'))
+          .and_return(true)
+      end
+
+      it 'marks the describe as offending' do
+        expect_offense(<<~RUBY, spec_file_path)
+          describe 'Foo' do
+          ^^^^^^^^^^^^^^ Duplicate spec location in `domains/cd/ee/spec/models/ee/foo_spec.rb`.
+          end
+        RUBY
+      end
+    end
+
+    context 'when only the top-level EE spec exists' do
+      before do
+        allow(File).to receive(:exist?).and_call_original
+
+        allow(File).to receive(:exist?)
+          .with(full_path('ee/spec/models/ee/foo_spec.rb'))
+          .and_return(true)
+      end
+
+      it 'registers no offenses' do
+        expect_no_offenses(<<~RUBY, spec_file_path)
+          describe 'Foo' do
+          end
+        RUBY
+      end
+    end
+  end
+
+  context 'for a domain EE spec file for EE extension' do
+    let(:spec_file_path) { full_path('domains/cd/ee/spec/models/ee/foo_spec.rb') }
+
+    context 'when there is a duplicate file' do
+      before do
+        allow(File).to receive(:exist?).and_call_original
+
+        allow(File).to receive(:exist?)
+          .with(full_path('domains/cd/ee/spec/models/foo_spec.rb'))
+          .and_return(true)
+      end
+
+      it 'marks the describe as offending' do
+        expect_offense(<<~RUBY, spec_file_path)
+          describe 'Foo' do
+          ^^^^^^^^^^^^^^ Duplicate spec location in `domains/cd/ee/spec/models/foo_spec.rb`.
+          end
+        RUBY
+      end
+    end
+  end
 end

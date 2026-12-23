@@ -13,7 +13,6 @@ describe('ZentaoIssuesSidebar', () => {
   let wrapper;
 
   const defaultProps = {
-    sidebarExpanded: false,
     issue: mockZentaoIssue,
   };
 

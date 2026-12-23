@@ -59,7 +59,7 @@ RSpec.shared_examples 'project features apply to issuables' do |klass|
     context 'non-member' do
       let(:user) { user_outside_group }
 
-      it { expect(page).not_to have_content(issuable.title) }
+      it { expect(page).to have_no_content(issuable.title) }
     end
   end
 end

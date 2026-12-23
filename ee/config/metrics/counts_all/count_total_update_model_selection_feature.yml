@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_total_update_model_selection_feature
 description: Count of model selection features that has been updated
-product_group: custom_models
+product_group: ai_model_services
 product_categories:
 - self-hosted_models
 performance_indicator_type: []

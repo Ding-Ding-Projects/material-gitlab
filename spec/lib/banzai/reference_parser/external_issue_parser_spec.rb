@@ -9,7 +9,7 @@ RSpec.describe Banzai::ReferenceParser::ExternalIssueParser, feature_category: :
   let(:user) { create(:user) }
   let(:link) { empty_html_link }
 
-  subject { described_class.new(Banzai::RenderContext.new(project, user)) }
+  subject(:parser) { described_class.new(Banzai::RenderContext.new(project, user)) }
 
   describe '#nodes_visible_to_user' do
     context 'when the link has a data-issue attribute' do
@@ -23,7 +23,7 @@ RSpec.describe Banzai::ReferenceParser::ExternalIssueParser, feature_category: :
         it "creates reference when the feature is #{level}" do
           project.project_feature.update!(issues_access_level: level)
 
-          visible_nodes = subject.nodes_visible_to_user(user, [link])
+          visible_nodes = parser.nodes_visible_to_user(user, [link])
 
           expect(visible_nodes).to include(link)
         end
@@ -41,7 +41,7 @@ RSpec.describe Banzai::ReferenceParser::ExternalIssueParser, feature_category: :
         it 'returns an Array of ExternalIssue instances' do
           link['data-external-issue'] = '123'
 
-          refs = subject.referenced_by([link])
+          refs = parser.referenced_by([link])
 
           expect(refs).to eq([ExternalIssue.new('123', project)])
         end
@@ -49,14 +49,14 @@ RSpec.describe Banzai::ReferenceParser::ExternalIssueParser, feature_category: :
 
       context 'when the link does not have a data-external-issue attribute' do
         it 'returns an empty Array' do
-          expect(subject.referenced_by([link])).to eq([])
+          expect(parser.referenced_by([link])).to eq([])
         end
       end
     end
 
     context 'when the link does not have a data-project attribute' do
       it 'returns an empty Array' do
-        expect(subject.referenced_by([link])).to eq([])
+        expect(parser.referenced_by([link])).to eq([])
       end
     end
   end
@@ -69,7 +69,7 @@ RSpec.describe Banzai::ReferenceParser::ExternalIssueParser, feature_category: :
     it 'returns a Hash containing range IDs per project' do
       link['data-external-issue'] = '123'
 
-      hash = subject.issue_ids_per_project([link])
+      hash = parser.issue_ids_per_project([link])
 
       expect(hash).to be_an_instance_of(Hash)
 
@@ -77,7 +77,7 @@ RSpec.describe Banzai::ReferenceParser::ExternalIssueParser, feature_category: :
     end
 
     it 'does not add a project when the data-external-issue attribute is empty' do
-      hash = subject.issue_ids_per_project([link])
+      hash = parser.issue_ids_per_project([link])
 
       expect(hash).to be_empty
     end

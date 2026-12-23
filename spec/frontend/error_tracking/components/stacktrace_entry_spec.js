@@ -78,29 +78,54 @@ describe('Stacktrace Entry', () => {
   describe('entry caption', () => {
     const findFileHeaderContent = () => wrapper.find('.file-header-content').text();
 
-    it('should hide collapse icon and render error fn name and error line when there is no code block', () => {
-      const extraInfo = { errorLine: 34, errorFn: 'errorFn', errorColumn: 77 };
-      mountComponent({ expanded: false, lines: [], ...extraInfo });
-      expect(wrapper.findComponent(GlIcon).exists()).toBe(false);
-      expect(trimText(findFileHeaderContent())).toContain(
-        `in ${extraInfo.errorFn} at line ${extraInfo.errorLine}:${extraInfo.errorColumn}`,
-      );
+    describe('when there is no code block', () => {
+      let extraInfo;
+
+      beforeEach(() => {
+        extraInfo = { errorLine: 34, errorFn: 'errorFn', errorColumn: 77 };
+        mountComponent({ expanded: false, lines: [], ...extraInfo });
+      });
+
+      it('should hide collapse icon and render error fn name and error line', () => {
+        expect(wrapper.findComponent(GlIcon).exists()).toBe(false);
+        expect(trimText(findFileHeaderContent())).toContain(
+          `in ${extraInfo.errorFn} at line ${extraInfo.errorLine}:${extraInfo.errorColumn}`,
+        );
+      });
     });
 
-    it('should render only lineNo:columnNO when there is no errorFn', () => {
-      const extraInfo = { errorLine: 34, errorFn: null, errorColumn: 77 };
-      mountComponent({ expanded: false, lines: [], ...extraInfo });
-      const fileHeaderContent = trimText(findFileHeaderContent());
-      expect(fileHeaderContent).not.toContain(`in ${extraInfo.errorFn}`);
-      expect(fileHeaderContent).toContain(`${extraInfo.errorLine}:${extraInfo.errorColumn}`);
+    describe('when there is no errorFn', () => {
+      let extraInfo;
+      let fileHeaderContent;
+
+      beforeEach(() => {
+        extraInfo = { errorLine: 34, errorFn: null, errorColumn: 77 };
+        mountComponent({ expanded: false, lines: [], ...extraInfo });
+        fileHeaderContent = trimText(findFileHeaderContent());
+      });
+
+      it('should render only lineNo:columnNO', () => {
+        expect(fileHeaderContent).not.toContain(`in ${extraInfo.errorFn}`);
+        expect(fileHeaderContent).toContain(`${extraInfo.errorLine}:${extraInfo.errorColumn}`);
+      });
     });
 
-    it('should render only lineNo when there is no errorColumn', () => {
-      const extraInfo = { errorLine: 34, errorFn: 'errorFn', errorColumn: null };
-      mountComponent({ expanded: false, lines: [], ...extraInfo });
-      const fileHeaderContent = trimText(findFileHeaderContent());
-      expect(fileHeaderContent).toContain(`in ${extraInfo.errorFn} at line ${extraInfo.errorLine}`);
-      expect(fileHeaderContent).not.toContain(`:${extraInfo.errorColumn}`);
+    describe('when there is no errorColumn', () => {
+      let extraInfo;
+      let fileHeaderContent;
+
+      beforeEach(() => {
+        extraInfo = { errorLine: 34, errorFn: 'errorFn', errorColumn: null };
+        mountComponent({ expanded: false, lines: [], ...extraInfo });
+        fileHeaderContent = trimText(findFileHeaderContent());
+      });
+
+      it('should render only lineNo', () => {
+        expect(fileHeaderContent).toContain(
+          `in ${extraInfo.errorFn} at line ${extraInfo.errorLine}`,
+        );
+        expect(fileHeaderContent).not.toContain(`:${extraInfo.errorColumn}`);
+      });
     });
   });
 });

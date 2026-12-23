@@ -31,7 +31,7 @@ module GitlabSubscriptions
       def add_on_purchase
         @add_on_purchase ||= GitlabSubscriptions::AddOnPurchase.find_by(
           namespace: namespace,
-          add_on: add_on
+          subscription_add_on_uid: add_on.id
         )
       end
       # rubocop: enable CodeReuse/ActiveRecord

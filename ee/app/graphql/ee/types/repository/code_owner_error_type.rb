@@ -7,6 +7,8 @@ module EE
       class CodeOwnerErrorType < ::Types::BaseObject
         graphql_name 'RepositoryCodeownerError'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         field :code, GraphQL::Types::String,
           null: false,
           description: 'Linting error code.'

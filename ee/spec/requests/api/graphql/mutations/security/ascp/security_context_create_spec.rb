@@ -22,6 +22,7 @@ RSpec.describe 'AscpSecurityContextCreate', feature_category: :static_applicatio
       authenticationModel: 'JWT tokens',
       authorizationModel: 'RBAC',
       dataSensitivity: 'high',
+      securityBoundary: %w[NETWORK_ACCESS USER_INPUT],
       guidelines: [
         {
           name: 'SQL Injection Prevention',
@@ -45,6 +46,7 @@ RSpec.describe 'AscpSecurityContextCreate', feature_category: :static_applicatio
         authenticationModel
         authorizationModel
         dataSensitivity
+        securityBoundary
         scan {
           id
         }
@@ -78,6 +80,32 @@ RSpec.describe 'AscpSecurityContextCreate', feature_category: :static_applicatio
 
   describe 'GraphQL mutation' do
     context 'when user has permissions' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:create_ascp_security_context, :read_ascp_security_context, :read_ascp_scan] do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'when a granular token can create and read ASCP data' do
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+            permissions: [:create_ascp, :read_ascp])
+        end
+
+        it 'returns the created security context with its guidelines', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect(mutation_result['errors']).to be_empty
+          expect(mutation_result['securityContext']).to include(
+            'summary' => 'Threat model summary',
+            'scan' => { 'id' => scan.to_global_id.to_s }
+          )
+          expect(mutation_result.dig('securityContext', 'securityGuidelines', 'nodes'))
+            .to contain_exactly(a_hash_including('name' => 'SQL Injection Prevention'))
+        end
+      end
+
       it 'creates a security context with guidelines' do
         expect { post_graphql_mutation(mutation, current_user: current_user) }
           .to change { Security::Ascp::SecurityContext.count }.by(1)
@@ -89,7 +117,8 @@ RSpec.describe 'AscpSecurityContextCreate', feature_category: :static_applicatio
           'summary' => 'Threat model summary',
           'authenticationModel' => 'JWT tokens',
           'authorizationModel' => 'RBAC',
-          'dataSensitivity' => 'high'
+          'dataSensitivity' => 'high',
+          'securityBoundary' => %w[NETWORK_ACCESS USER_INPUT]
         )
         expect(mutation_result['securityContext']['scan']).to include(
           'id' => scan.to_global_id.to_s
@@ -103,6 +132,24 @@ RSpec.describe 'AscpSecurityContextCreate', feature_category: :static_applicatio
             'severityIfViolated' => 'HIGH'
           )
         )
+      end
+
+      context 'when securityBoundary is omitted' do
+        let(:input) do
+          {
+            projectPath: project.full_path,
+            componentId: component.to_global_id.to_s,
+            scanId: scan.to_global_id.to_s,
+            guidelines: [{ name: 'Test', operation: 'test' }]
+          }
+        end
+
+        it 'creates the security context with no boundaries' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(mutation_result['errors']).to be_empty
+          expect(mutation_result.dig('securityContext', 'securityBoundary')).to eq([])
+        end
       end
 
       context 'when component does not belong to the project' do

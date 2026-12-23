@@ -17,7 +17,6 @@ const tdClassHighlight = '!gl-bg-blue-50';
 export default {
   i18n: {
     subscriptionHistoryTitle: subscriptionTable.title,
-    detailsLabels,
   },
   name: 'SubscriptionDetailsHistory',
   components: {

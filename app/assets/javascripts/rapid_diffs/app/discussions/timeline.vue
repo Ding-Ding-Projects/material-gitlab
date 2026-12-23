@@ -1,8 +1,7 @@
 <script>
 import { isLoggedIn } from '~/lib/utils/common_utils';
 import { detectAndConfirmSensitiveTokens } from '~/lib/utils/secret_detection';
-import { createAlert } from '~/alert';
-import { COMMENT_FORM } from '~/notes/i18n';
+import { showQuickActionMessages } from './quick_actions';
 import DiffDiscussions from './diff_discussions.vue';
 import NoteForm from './note_form.vue';
 import NoteSignedOutWidget from './note_signed_out_widget.vue';
@@ -30,13 +29,7 @@ export default {
       const confirmSubmit = await detectAndConfirmSensitiveTokens({ content: noteText });
       if (!confirmSubmit) return;
 
-      try {
-        await this.store.createNewDiscussion({ note: noteText });
-      } catch {
-        createAlert({
-          message: COMMENT_FORM.GENERIC_UNSUBMITTABLE_NETWORK,
-        });
-      }
+      showQuickActionMessages(await this.store.createNewDiscussion({ note: noteText }));
     },
   },
 };

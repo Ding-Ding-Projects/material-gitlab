@@ -50,7 +50,7 @@ RSpec.describe Integrations::GoogleCloudPlatform::ArtifactRegistry, feature_cate
   describe '.description' do
     subject { described_class.description }
 
-    it do
+    it 'returns the Artifact Registry description' do
       is_expected.to eq(s_('GoogleCloud|Manage your artifacts in Google Artifact Registry.'))
     end
   end
@@ -114,7 +114,7 @@ RSpec.describe Integrations::GoogleCloudPlatform::ArtifactRegistry, feature_cate
       end
 
       context 'when integration is active' do
-        it do
+        it 'returns the project ID, repository name and repository location variables' do
           is_expected.to contain_exactly(
             { key: 'GOOGLE_ARTIFACT_REGISTRY_PROJECT_ID',
               value: integration.artifact_registry_project_id },
@@ -141,7 +141,7 @@ RSpec.describe Integrations::GoogleCloudPlatform::ArtifactRegistry, feature_cate
       create(:google_cloud_platform_workload_identity_federation_integration, project: integration.project)
     end
 
-    let(:client_double) { instance_double('::GoogleCloud::ArtifactRegistry::Client') }
+    let(:client_double) { instance_double(::GoogleCloud::ArtifactRegistry::Client) }
     let(:user) { integration.project.first_owner }
     let(:data) { { current_user: user } }
 

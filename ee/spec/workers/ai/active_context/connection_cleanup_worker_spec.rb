@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::ConnectionCleanupWorker, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::ConnectionCleanupWorker, feature_category: :semantic_code_search do
   let(:worker) { described_class.new }
   let(:executor) { instance_double(::ActiveContext::Databases::Elasticsearch::Executor, drop_collection: nil) }
   let(:adapter) do
@@ -14,6 +14,11 @@ RSpec.describe Ai::ActiveContext::ConnectionCleanupWorker, feature_category: :gl
   before do
     allow(::ActiveContext::Adapter).to receive(:for_connection).and_return(adapter)
     allow(::ActiveContext).to receive(:adapter).and_return(adapter)
+  end
+
+  it 'has the `until_executing` deduplicate strategy' do
+    expect(described_class.get_deduplicate_strategy).to eq(:until_executing)
+    expect(described_class.get_deduplication_options).to eq({})
   end
 
   describe '#perform' do
@@ -52,6 +57,12 @@ RSpec.describe Ai::ActiveContext::ConnectionCleanupWorker, feature_category: :gl
 
       it 'destroys the connection' do
         expect { worker.perform(connection.id) }.to change { Ai::ActiveContext::Connection.count }.by(-1)
+      end
+
+      it 'closes the adapter client' do
+        expect(adapter.client).to receive(:close)
+
+        worker.perform(connection.id)
       end
 
       context 'when adapter is not available' do
@@ -96,6 +107,12 @@ RSpec.describe Ai::ActiveContext::ConnectionCleanupWorker, feature_category: :gl
         it 'does not destroy the connection' do
           expect { worker.perform(connection.id) }.to raise_error(StandardError)
           expect(Ai::ActiveContext::Connection.find_by_id(connection.id)).to be_present
+        end
+
+        it 'still closes the adapter client' do
+          expect(adapter.client).to receive(:close)
+
+          expect { worker.perform(connection.id) }.to raise_error(StandardError)
         end
       end
     end

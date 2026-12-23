@@ -87,6 +87,65 @@ RSpec.describe Repositories::ProtectedBranchesChangesAuditor, :request_store, fe
     include_examples 'settings', :allow_force_push, 'protected_branch_allow_force_push_updated'
     include_examples 'settings', :code_owner_approval_required, 'protected_branch_code_owner_approval_required_updated'
 
+    context 'when a private group the author cannot read is added to the access levels #security' do
+      let_it_be(:private_group) { create(:group, :private, name: 'private group 1234') }
+
+      before do
+        stub_licensed_features(
+          admin_audit_log: true, external_audit_events: true, protected_refs_for_users: true
+        )
+        create(:project_group_link, project: entity, group: private_group, group_access: Gitlab::Access::DEVELOPER)
+      end
+
+      where(:type, :change_text) do
+        :push  | 'allowed to push and merge'
+        :merge | 'allowed to merge'
+      end
+
+      with_them do
+        it 'stores the real group name in the audit event', :aggregate_failures do
+          old_levels = { push: old_push_access_levels, merge: old_merge_access_levels }
+          protected_branch.public_send(:"#{type}_access_levels").create!(group: private_group)
+          auditor = described_class.new(author, protected_branch, old_levels[:merge], old_levels[:push])
+
+          expect(Ability.allowed?(author, :read_group, private_group)).to be(false)
+          expect { auditor.execute }.to change { AuditEventReader.count }.by(1)
+
+          event = AuditEventReader.last
+
+          expect(event.details[:change]).to eq(change_text)
+          expect(event.details[:to]).to include(private_group.name)
+          expect(event.details[:custom_message]).to include(private_group.name)
+        end
+      end
+    end
+
+    context 'when a deploy key the author cannot read is added to the access levels #security' do
+      let_it_be(:key_owner) { create(:user) }
+      let_it_be(:outsider_author) { create(:user, :with_sign_ins) }
+      let_it_be(:deploy_key) do
+        entity.add_maintainer(key_owner)
+        create(:deploy_keys_project, :write_access, project: entity, deploy_key: create(:deploy_key, user: key_owner))
+          .deploy_key
+      end
+
+      it 'stores the real deploy key title in the audit event', :aggregate_failures do
+        old_merge = old_merge_access_levels
+        old_push = old_push_access_levels
+        protected_branch.push_access_levels.create!(deploy_key: deploy_key)
+        auditor = described_class.new(outsider_author, protected_branch, old_merge, old_push)
+
+        expect(Ability.allowed?(outsider_author, :read_deploy_key, deploy_key)).to be(false)
+        expect { auditor.execute }.to change { AuditEventReader.count }.by(1)
+
+        event = AuditEventReader.last
+
+        expect(event.details[:change]).to eq('allowed to push and merge')
+        expect(event.details[:to]).to include(deploy_key.title)
+        expect(event.details[:custom_message]).to include(deploy_key.title)
+      end
+    end
+
     where(:type, :old_access_levels, :new_access_levels, :change_text) do
       :push  | ref(:old_push_access_levels)  | ref(:new_push_access_levels)  | 'allowed to push and merge'
       :merge | ref(:old_merge_access_levels) | ref(:new_merge_access_levels) | 'allowed to merge'

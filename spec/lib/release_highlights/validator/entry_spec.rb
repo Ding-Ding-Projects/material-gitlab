@@ -33,7 +33,7 @@ RSpec.describe ReleaseHighlights::Validator::Entry, type: :model, feature_catego
       it { is_expected.to validate_presence_of(:gitlab_com).with_message(/must be a boolean/) }
       it { is_expected.to allow_value(nil).for(:image_url) }
 
-      it do
+      it 'rejects a missing available_in with the list of allowed tiers' do
         is_expected.to validate_presence_of(:available_in)
           .with_message(/must be one of \["Free", "Premium", "Ultimate"\]/)
       end
@@ -45,26 +45,26 @@ RSpec.describe ReleaseHighlights::Validator::Entry, type: :model, feature_catego
         allow(entry).to receive(:value_for).with(:image_url).and_return('https://foobar.x/images/ci/gitlab-ci-cd-logo_2x.png')
         allow(entry).to receive(:value_for).with(:documentation_link).and_return('')
 
-        subject.valid?
+        entry.valid?
 
-        expect(subject.errors[:documentation_link]).to include(/must be a valid URL/)
-        expect(subject.errors[:image_url]).to include(/is blocked: Host cannot be resolved or invalid/)
+        expect(entry.errors[:documentation_link]).to include(/must be a valid URL/)
+        expect(entry.errors[:image_url]).to include(/is blocked: Host cannot be resolved or invalid/)
       end
 
       it 'validates published_at is a date' do
         allow(entry).to receive(:published_at).and_return('christmas day')
 
-        subject.valid?
+        entry.valid?
 
-        expect(subject.errors[:published_at]).to include(/must be valid Date/)
+        expect(entry.errors[:published_at]).to include(/must be valid Date/)
       end
 
       it 'validates available_in are included in list' do
         allow(entry).to receive(:available_in).and_return(['ALL'])
 
-        subject.valid?
+        entry.valid?
 
-        expect(subject.errors[:available_in].first).to include("must be one of", "Free", "Premium", "Ultimate")
+        expect(entry.errors[:available_in].first).to include("must be one of", "Free", "Premium", "Ultimate")
       end
     end
   end

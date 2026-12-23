@@ -86,6 +86,16 @@ RSpec.describe WorkItems::Statuses::SystemDefined::Status, feature_category: :te
 
       it { is_expected.to be false }
     end
+
+    context 'when a lifecycle-masked work item has no resource parent' do
+      let(:work_item) { build_stubbed(:work_item, :epic) }
+
+      before do
+        allow(work_item).to receive(:resource_parent).and_return(nil)
+      end
+
+      it { is_expected.to be false }
+    end
   end
 
   describe '#converted_status_in_namespace' do
@@ -167,6 +177,38 @@ RSpec.describe WorkItems::Statuses::SystemDefined::Status, feature_category: :te
     context 'when system-defined status is not in use' do
       it 'returns false' do
         expect(status.in_use_in_namespace?(namespace)).to be_falsy
+      end
+    end
+
+    context 'with an open epic that falls back to the default open status' do
+      let_it_be(:epic) { create(:work_item, :epic, namespace: group) }
+
+      it 'returns true' do
+        expect(status.in_use_in_namespace?(namespace)).to be(true)
+      end
+
+      context 'when a custom lifecycle uses a default open status not converted from the status' do
+        before do
+          new_default = create(:work_item_custom_status, :triage, namespace: group)
+          lifecycle = create(:work_item_custom_lifecycle, namespace: group, default_open_status: new_default)
+          issue_type = build(:work_item_system_defined_type, :issue)
+          build(:work_item_type_custom_lifecycle, namespace: group, work_item_type: issue_type, lifecycle: lifecycle)
+            .save!(validate: false)
+        end
+
+        it 'returns false' do
+          expect(status.in_use_in_namespace?(namespace)).to be(false)
+        end
+      end
+
+      context 'when the epic status flag is disabled' do
+        before do
+          stub_feature_flags(work_item_status_for_epics: false)
+        end
+
+        it 'returns false' do
+          expect(status.in_use_in_namespace?(namespace)).to be(false)
+        end
       end
     end
 

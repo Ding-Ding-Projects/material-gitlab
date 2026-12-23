@@ -11,8 +11,7 @@ RSpec.describe 'Namespace.workItemMoveTargets EE', feature_category: :team_plann
   let_it_be(:source_project) { create(:project, group: source_group) }
   let_it_be(:target_project) { create(:project, group: target_group) }
 
-  let(:source_provider) { WorkItems::TypesFramework::Provider.new(source_project.project_namespace) }
-  let(:issue_type) { source_provider.find_by_base_type(:issue) }
+  let(:issue_type) { build(:work_item_system_defined_type, :issue) }
   let(:issue_gid) { issue_type.to_gid.to_s }
 
   let(:target_path) { target_project.full_path }

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Pipeline::Chain::SeedBlock do
+RSpec.describe Gitlab::Ci::Pipeline::Chain::SeedBlock, feature_category: :pipeline_composition do
   let_it_be(:project) { create(:project) }
   let(:user) { create(:user, developer_of: project) }
   let(:seeds_block) { nil }

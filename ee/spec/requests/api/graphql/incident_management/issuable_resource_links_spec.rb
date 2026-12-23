@@ -80,9 +80,12 @@ RSpec.describe 'Getting issuable resource links', feature_category: :incident_ma
   end
 
   context 'when feature is unavailable' do
+    before_all do
+      project.add_reporter(current_user)
+    end
+
     before do
       stub_licensed_features(issuable_resource_links: false)
-      project.add_reporter(current_user)
       post_graphql(query, current_user: current_user)
     end
 
@@ -90,6 +93,72 @@ RSpec.describe 'Getting issuable resource links', feature_category: :incident_ma
 
     it 'returns empty results' do
       expect(issuable_resource_links).to be_empty
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let_it_be(:other_project) { create(:project, reporters: current_user) }
+    let_it_be(:other_incident) { create(:incident, project: other_project) }
+    let_it_be(:other_link) { create(:issuable_resource_link, issue: other_incident) }
+
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:issuable_resource_link_fields) { 'nodes { id }' }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:permissions) { [:read_issue, :read_issuable_resource_link] }
+    let(:assignables) do
+      permissions.map { |permission| ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name }
+    end
+
+    let(:pat) { create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project), permissions: assignables) }
+
+    before_all do
+      project.add_reporter(current_user)
+    end
+
+    before do
+      stub_licensed_features(issuable_resource_links: true)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_issue, :read_issuable_resource_link]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_issue do
+      let(:parent_data_path) { %i[issue] }
+      let(:field_data_path) { %i[issue issuable_resource_links] }
+    end
+
+    it 'returns the resource links of the incident', :aggregate_failures do
+      request
+
+      expect_graphql_errors_to_be_empty
+      expect(graphql_data_at(:issue, :issuable_resource_links, :nodes, :id))
+        .to contain_exactly(issuable_resource_link_1.to_global_id.to_s, issuable_resource_link_2.to_global_id.to_s)
+    end
+
+    context 'when the incident is in another project' do
+      let(:params) { { incident_id: other_incident.to_global_id.to_s } }
+
+      it 'does not return links the token cannot read', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:issue, :issuable_resource_links, :nodes)).to be_empty
+      end
+
+      context 'when the token also covers the other project' do
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project), permissions: assignables,
+            additional_scopes: [{ boundary: ::Authz::Boundary.for(other_project), permissions: assignables }])
+        end
+
+        it 'returns the links of the other incident', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(graphql_data_at(:issue, :issuable_resource_links, :nodes, :id))
+            .to contain_exactly(other_link.to_global_id.to_s)
+        end
+      end
     end
   end
 end

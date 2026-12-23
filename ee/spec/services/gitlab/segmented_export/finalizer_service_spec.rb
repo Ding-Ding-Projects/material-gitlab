@@ -20,15 +20,34 @@ RSpec.describe Gitlab::SegmentedExport::FinalizerService, feature_category: :sha
       end
 
       context 'when the export has taken too long to execute' do
+        using RSpec::Parameterized::TableSyntax
+
         let(:vulnerability_export) do
-          create(:vulnerability_export, created_at: (Vulnerabilities::Export::MAX_EXPORT_DURATION + 1.hour).ago)
+          create(
+            :vulnerability_export,
+            *export_traits,
+            created_at: (Vulnerabilities::Export::MAX_EXPORT_DURATION + 1.hour).ago,
+            expires_at: existing_expiry&.from_now
+          )
         end
 
-        it 'fails the export and schedules its deletion' do
-          expect(vulnerability_export).to receive(:failed!)
-          expect(vulnerability_export).to receive(:schedule_for_deletion)
+        where(:export_traits, :existing_expiry, :expected_status) do
+          [:running]                  | nil    | 'failed'
+          [:failed]                   | nil    | 'failed'
+          [:failed]                   | 2.days | 'failed'
+          [:finished, :with_csv_file] | 2.days | 'finished'
+        end
 
-          finalize_export
+        with_them do
+          it 'leaves the export in a terminal state with a deletion date', :aggregate_failures, :freeze_time do
+            expected_expiry = (existing_expiry || Vulnerabilities::Export::EXPIRES_AFTER).from_now
+
+            expect { finalize_export }.not_to raise_error
+
+            vulnerability_export.reload
+            expect(vulnerability_export.status).to eq(expected_status)
+            expect(vulnerability_export.expires_at).to be_like_time(expected_expiry)
+          end
         end
       end
 

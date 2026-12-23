@@ -20,9 +20,11 @@ module EE
           def upgrade_status
             return unless upgrade_status_available?
 
-            _, status = ::Gitlab::Ci::RunnerUpgradeCheck.new(::Gitlab::VERSION)
-              .check_runner_upgrade_suggestion(runner_manager.version)
-            RUNNER_UPGRADE_STATUS_TRANSLATIONS.fetch(status, status)
+            with_cached_attributes do |manager|
+              _, status = ::Gitlab::Ci::RunnerUpgradeCheck.new(::Gitlab::VERSION)
+                .check_runner_upgrade_suggestion(manager.version)
+              RUNNER_UPGRADE_STATUS_TRANSLATIONS.fetch(status, status)
+            end
           end
 
           private

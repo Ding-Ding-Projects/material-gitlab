@@ -13,19 +13,19 @@ RSpec.describe Sidebars::Projects::Menus::DeploymentsMenu, feature_category: :na
   end
 
   describe '#render?' do
-    subject { described_class.new(context) }
+    subject(:menu) { described_class.new(context) }
 
     context 'when menu does not have any menu items' do
       it 'returns false' do
-        allow(subject).to receive(:has_renderable_items?).and_return(false)
+        allow(menu).to receive(:has_renderable_items?).and_return(false)
 
-        expect(subject.render?).to be false
+        expect(menu.render?).to be false
       end
     end
 
     context 'when menu has menu items' do
       it 'returns true' do
-        expect(subject.render?).to be true
+        expect(menu.render?).to be true
       end
     end
   end

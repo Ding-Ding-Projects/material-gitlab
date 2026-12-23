@@ -37,28 +37,58 @@ module Mcp
 
       # Registry of all custom tools mapped to their service classes
       CUSTOM_TOOLS = {
+        'get_artifact_file' => ::Mcp::Tools::Jobs::GetArtifactFileService,
+        'get_job' => ::Mcp::Tools::Jobs::GetJobService,
         'get_mcp_server_version' => ::Mcp::Tools::GetServerVersionService,
-        'get_merge_request_conflicts' => ::Mcp::Tools::MergeRequests::GetMergeRequestConflictsService
+        'get_merge_request_conflicts' => ::Mcp::Tools::MergeRequests::GetMergeRequestConflictsService,
+        'get_pages_content' => ::Mcp::Tools::Pages::GetPagesContentService,
+        'list_releases' => ::Mcp::Tools::Releases::ListReleasesService,
+        'list_tags' => ::Mcp::Tools::Repositories::Tags::ListTagsService
       }.freeze
 
       GRAPHQL_TOOLS = {
+        'accept_merge_request' => ::Mcp::Tools::MergeRequests::AcceptMergeRequestService,
         'add_branch' => ::Mcp::Tools::Repositories::Branches::AddBranchService,
-        'create_merge_request_note' => ::Mcp::Tools::MergeRequests::CreateMergeRequestNoteService,
-        'create_workitem_note' => ::Mcp::Tools::WorkItems::CreateWorkItemNoteService,
+        'add_commit' => ::Mcp::Tools::Repositories::AddCommitService,
+        'get_commit' => ::Mcp::Tools::Commits::GetCommitService,
+        'get_group' => ::Mcp::Tools::Groups::GetGroupService,
         'get_merge_request' => ::Mcp::Tools::MergeRequests::GetMergeRequestService,
         'get_merge_request_notes' => ::Mcp::Tools::MergeRequests::GetMergeRequestNotesService,
+        'get_repository_file' => ::Mcp::Tools::Repositories::GetRepositoryFileService,
         'get_pipeline' => ::Mcp::Tools::Pipelines::GetPipelineService,
+        'get_project' => ::Mcp::Tools::Projects::GetProjectService,
         'get_saved_view_work_items' => ::Mcp::Tools::WorkItems::GetSavedViewWorkItemsService,
+        'get_user' => ::Mcp::Tools::Users::GetUserService,
+        'get_wiki_page' => ::Mcp::Tools::Wikis::GetWikiPageService,
+        'get_work_item' => ::Mcp::Tools::WorkItems::GetWorkItemService,
         'get_workitem_notes' => ::Mcp::Tools::WorkItems::GetWorkItemNotesService,
         'get_work_item_types' => ::Mcp::Tools::WorkItems::GetWorkItemTypesService,
         'link_work_items' => ::Mcp::Tools::WorkItems::LinkWorkItemsService,
+        'list_commits' => ::Mcp::Tools::Commits::ListCommitsService,
+        'list_groups' => ::Mcp::Tools::Groups::ListGroupsService,
         'list_merge_requests' => ::Mcp::Tools::MergeRequests::ListMergeRequestsService,
+        'list_milestones' => ::Mcp::Tools::Milestones::ListService,
+        'list_projects' => ::Mcp::Tools::Projects::ListProjectsService,
+        'list_repository_tree' => ::Mcp::Tools::Repositories::ListRepositoryTreeService,
+        'list_project_members' => ::Mcp::Tools::Projects::ListProjectMembersService,
+        'list_todos' => ::Mcp::Tools::Todos::ListTodosService,
+        'list_wiki_page_versions' => ::Mcp::Tools::Wikis::ListWikiPageVersionsService,
         'list_wiki_pages' => ::Mcp::Tools::Wikis::ListWikiPagesService,
-        'search_labels' => ::Mcp::Tools::Labels::SearchService
+        'list_work_item_saved_views' => ::Mcp::Tools::WorkItems::ListSavedViewsService,
+        'list_work_items' => ::Mcp::Tools::WorkItems::ListWorkItemsService,
+        'save_merge_request_review' => ::Mcp::Tools::MergeRequests::SaveMergeRequestReviewService,
+        'save_note' => ::Mcp::Tools::Notes::SaveNoteService,
+        'save_pipeline' => ::Mcp::Tools::Pipelines::SavePipelineService,
+        'save_pipeline_job' => ::Mcp::Tools::Jobs::SavePipelineJobService,
+        'save_todo' => ::Mcp::Tools::Todos::SaveTodoService,
+        'save_work_item' => ::Mcp::Tools::WorkItems::SaveWorkItemService,
+        'save_work_item_saved_view' => ::Mcp::Tools::WorkItems::SaveWorkItemSavedViewService,
+        'search_labels' => ::Mcp::Tools::Labels::SearchService,
+        'validate_ci_file' => ::Mcp::Tools::Pipelines::ValidateCiFileService
       }.freeze
 
       def initialize
-        # Do not call build_tools here. API::API.routes is lazily memoized by Grape, and
+        # Do not call build_tools here. API::Base.descendants is evaluated lazily, and
         # Manager is instantiated at class-definition time via namespace_setting in
         # API::Mcp::Base, before all routes are registered. Deferring to the first call
         # of #tools ensures a complete route list.
@@ -72,11 +102,21 @@ module Mcp
         @alias_map ||= build_alias_map
       end
 
-      def list_tools
-        tools
+      def list_tools(context: nil, toolsets: nil)
+        requested_tools = user_tools(context, Array(toolsets).map(&:to_sym))
+        return tools if requested_tools.empty?
+
+        tools.merge(requested_tools.except(*alias_map.keys)) { |_name, tool, _requested_tool| tool }
       end
 
-      def get_tool(name:, version: nil)
+      def tools_in_toolsets(toolset_ids, tools: self.tools)
+        selected = Array(toolset_ids).map(&:to_sym) | Toolsets::ALWAYS_ON
+        tools.each_with_object([]) do |(name, tool), result|
+          result << name if selected.include?(tool.toolset)
+        end
+      end
+
+      def get_tool(name:, version: nil, context: nil)
         raise InvalidVersionFormatError, version if version && !validate_semantic_version(version)
 
         canonical_name = resolve_alias(name)
@@ -89,10 +129,29 @@ module Mcp
 
         return get_aggregated_api_tool(canonical_name, version) if discover_aggregated_api_tools.key?(canonical_name)
 
-        raise ToolNotFoundError, name
+        tool = user_tools(context, Toolsets::ALL)[canonical_name] || raise(ToolNotFoundError, name)
+        raise VersionNotFoundError.new(canonical_name, version, [tool.version]) if version && version != tool.version
+
+        tool
+      end
+
+      def resolve_alias(name)
+        return name if tools.key?(name)
+
+        alias_map[name] || name
+      end
+
+      def aliases_for(canonical_name)
+        reverse_alias_map.fetch(canonical_name, [])
       end
 
       private
+
+      def reverse_alias_map
+        @reverse_alias_map ||= alias_map.each_with_object({}) do |(alias_name, canonical), map|
+          (map[canonical] ||= []) << alias_name
+        end
+      end
 
       def get_custom_tool(name, version)
         get_tool_from_registry(custom_tools, name, version)
@@ -120,7 +179,7 @@ module Mcp
 
         raise VersionNotFoundError.new(name, version, [api_tool_version]) if version && version != api_tool_version
 
-        tool
+        tool.dup
       end
 
       def get_aggregated_api_tool(name, version)
@@ -130,20 +189,18 @@ module Mcp
 
         raise VersionNotFoundError.new(name, version, [tool_version]) if version && version != tool_version
 
-        tool
-      end
-
-      def resolve_alias(name)
-        alias_map[name] || name
+        # Each caller needs its own instance because execute stores @request/@params on it.
+        # TODO: https://gitlab.com/gitlab-org/gitlab/-/issues/604494
+        tool.dup
       end
 
       def build_alias_map
         map = {}
 
         tools.each do |tool_name, tool|
-          next unless tool.class.respond_to?(:tool_aliases)
+          next unless tool.respond_to?(:tool_aliases)
 
-          tool.class.tool_aliases.each { |alias_name| map[alias_name] = tool_name }
+          tool.tool_aliases.each { |alias_name| map[alias_name] = tool_name }
         end
 
         map
@@ -180,9 +237,7 @@ module Mcp
         @api_tools ||= begin
           api_tools = {}
 
-          ::API::API.routes.each do |route|
-            settings = route.app.route_setting(:mcp)
-            next if settings.blank?
+          mcp_routes.each do |route, settings|
             next if settings[:aggregators].present?
 
             name = settings[:tool_name].to_s
@@ -198,14 +253,11 @@ module Mcp
         @aggregated_api_tools ||= begin
           aggregated_api_tools = {}
 
-          ::API::API.routes.each do |route|
-            settings = route.app.route_setting(:mcp)
-            next if settings.blank?
-
-            name = settings[:tool_name].to_s
+          mcp_routes.each do |route, settings|
             aggregators = settings[:aggregators]
             next if aggregators.blank?
 
+            name = settings[:tool_name].to_s
             tool = Mcp::Tools::Base::ApiTool.new(name: name, route: route)
 
             aggregators.each do |aggregator|
@@ -218,6 +270,31 @@ module Mcp
             [klass.tool_name, klass.new(tools: tools)]
           end.freeze
         end
+      end
+
+      # Scans descendants and memoize instead of API::API.routes to ensure EE-only sub-apps are also discovered
+      def mcp_routes
+        @mcp_routes ||= begin
+          ::API::API # rubocop:disable Lint/Void -- Referenced for its load side effect: without eager loading, API::Base.descendants is empty until it loads
+          pairs = []
+
+          ::API::Base.descendants.each do |klass|
+            next if klass == ::API::API
+
+            klass.routes.each do |route|
+              settings = route.app.route_setting(:mcp)
+              next if settings.blank?
+
+              pairs << [route, settings]
+            end
+          end
+
+          pairs.freeze
+        end
+      end
+
+      def user_tools(_context, _toolsets)
+        {}
       end
 
       def custom_tools

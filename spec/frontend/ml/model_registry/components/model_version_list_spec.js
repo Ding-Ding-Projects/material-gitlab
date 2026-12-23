@@ -26,7 +26,6 @@ describe('ModelVersionList', () => {
   const findEmptyState = () => wrapper.findComponent(EmptyState);
 
   const mountComponent = ({
-    props = {},
     resolver = jest.fn().mockResolvedValue(modelVersionsQuery()),
     latestVersion = '1.0.0',
   } = {}) => {
@@ -38,7 +37,6 @@ describe('ModelVersionList', () => {
       propsData: {
         modelId: 'gid://gitlab/Ml::Model/2',
         canWriteModelRegistry: true,
-        ...props,
       },
       provide: {
         mlflowTrackingUrl: 'path/to/mlflow',

@@ -3,38 +3,38 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Status::SuccessWarning, feature_category: :continuous_integration do
-  let(:status) { double('status') }
+  let(:status) { instance_double(Gitlab::Ci::Status::Core) }
 
-  subject do
+  subject(:success_warning) do
     described_class.new(status)
   end
 
   describe '#text' do
-    it { expect(subject.text).to eq 'Warning' }
+    it { expect(success_warning.text).to eq 'Warning' }
   end
 
   describe '#label' do
-    it { expect(subject.label).to eq 'passed with warnings' }
+    it { expect(success_warning.label).to eq 'passed with warnings' }
   end
 
   describe '#status_tooltip' do
-    it { expect(subject.status_tooltip).to eq 'passed with warnings' }
+    it { expect(success_warning.status_tooltip).to eq 'passed with warnings' }
   end
 
   describe '#icon' do
-    it { expect(subject.icon).to eq 'status_warning' }
+    it { expect(success_warning.icon).to eq 'status_warning' }
   end
 
   describe '#group' do
-    it { expect(subject.group).to eq 'success-with-warnings' }
+    it { expect(success_warning.group).to eq 'success-with-warnings' }
   end
 
   describe '#name' do
-    it { expect(subject.name).to eq 'SUCCESS_WITH_WARNINGS' }
+    it { expect(success_warning.name).to eq 'SUCCESS_WITH_WARNINGS' }
   end
 
   describe '.matches?' do
-    let(:matchable) { double('matchable') }
+    let(:matchable) { instance_double(Ci::Pipeline) }
 
     context 'when matchable subject is successful' do
       before do
@@ -47,7 +47,7 @@ RSpec.describe Gitlab::Ci::Status::SuccessWarning, feature_category: :continuous
         end
 
         it 'is a correct match' do
-          expect(described_class.matches?(matchable, double)).to eq true
+          expect(described_class.matches?(matchable, instance_double(User))).to be true
         end
       end
 
@@ -57,7 +57,7 @@ RSpec.describe Gitlab::Ci::Status::SuccessWarning, feature_category: :continuous
         end
 
         it 'does not match' do
-          expect(described_class.matches?(matchable, double)).to eq false
+          expect(described_class.matches?(matchable, instance_double(User))).to be false
         end
       end
     end
@@ -73,13 +73,13 @@ RSpec.describe Gitlab::Ci::Status::SuccessWarning, feature_category: :continuous
         end
 
         it 'does not match' do
-          expect(described_class.matches?(matchable, double)).to eq false
+          expect(described_class.matches?(matchable, instance_double(User))).to be false
         end
       end
 
       context 'when matchable subject does not have warnings' do
         it 'does not match' do
-          expect(described_class.matches?(matchable, double)).to eq false
+          expect(described_class.matches?(matchable, instance_double(User))).to be false
         end
       end
     end

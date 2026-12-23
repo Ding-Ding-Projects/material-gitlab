@@ -1,6 +1,6 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlCollapsibleListbox, GlModal } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlFormGroup, GlModal } from '@gitlab/ui';
 import { ignoreConsoleMessages } from 'helpers/console_watcher';
 import Draggable from '~/lib/utils/vue3compat/draggable_compat.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -25,7 +25,10 @@ describe('CustomFieldForm', () => {
   const findEditButton = () => wrapper.findComponentByTestId('toggle-edit-modal');
   const findModal = () => wrapper.findComponent(GlModal);
   const findFieldTypeSelect = () => wrapper.findComponent('#field-type');
-  const findFieldNameFormGroup = () => wrapper.find('[label-for="field-name"]');
+  const findFieldNameFormGroup = () =>
+    wrapper
+      .findAllComponents(GlFormGroup)
+      .wrappers.find((formGroup) => formGroup.props('labelFor') === 'field-name');
   const findFieldNameInput = () => wrapper.findComponent('#field-name');
   const findWorkItemTypeListbox = () => wrapper.findComponent(GlCollapsibleListbox);
 
@@ -58,7 +61,7 @@ describe('CustomFieldForm', () => {
   ];
 
   const findCustomFieldOptionsFormGroup = () =>
-    wrapper.find('[data-testid="custom-field-options"]');
+    wrapper.findComponent('[data-testid="custom-field-options"]');
   const findAddSelectOptionButton = () => wrapper.findComponentByTestId('add-select-option');
   const findAddSelectInputAt = (i) => wrapper.findComponentByTestId(`select-options-${i}`);
   const findAllAddSelectInputs = () => wrapper.findAll('[data-testid^="select-options"]');
@@ -144,14 +147,24 @@ describe('CustomFieldForm', () => {
   ignoreConsoleMessages([/Duplicate keys detected/]);
 
   describe('initial rendering', () => {
-    it('renders create field button when not editing', () => {
-      createComponent();
-      expect(findToggleModalButton().text()).toBe('Create field');
+    describe('when not editing', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('renders create field button', () => {
+        expect(findToggleModalButton().text()).toBe('Create field');
+      });
     });
 
-    it('renders edit button when editing', () => {
-      createComponent({ props: { customFieldId: '13' } });
-      expect(findEditButton().exists()).toBe(true);
+    describe('when editing', () => {
+      beforeEach(() => {
+        createComponent({ props: { customFieldId: '13' } });
+      });
+
+      it('renders edit button', () => {
+        expect(findEditButton().exists()).toBe(true);
+      });
     });
 
     it('modal is hidden by default', () => {
@@ -161,23 +174,38 @@ describe('CustomFieldForm', () => {
   });
 
   describe('modal visibility', () => {
-    it('shows modal when create button is clicked', async () => {
-      createComponent();
-      await findToggleModalButton().vm.$emit('click');
-      expect(findModal().props('visible')).toBe(true);
+    describe('when create button is clicked', () => {
+      beforeEach(async () => {
+        createComponent();
+        await findToggleModalButton().vm.$emit('click');
+      });
+
+      it('shows modal', () => {
+        expect(findModal().props('visible')).toBe(true);
+      });
     });
 
-    it('shows modal when edit button is clicked', async () => {
-      createComponent({ props: { customFieldId: '13' } });
-      await findEditButton().vm.$emit('click');
-      expect(findModal().props('visible')).toBe(true);
+    describe('when edit button is clicked', () => {
+      beforeEach(async () => {
+        createComponent({ props: { customFieldId: '13' } });
+        await findEditButton().vm.$emit('click');
+      });
+
+      it('shows modal', () => {
+        expect(findModal().props('visible')).toBe(true);
+      });
     });
 
-    it('hides modal when hide event is emitted', async () => {
-      createComponent();
-      await findToggleModalButton().vm.$emit('click');
-      await findModal().vm.$emit('hide');
-      expect(findModal().props('visible')).toBe(false);
+    describe('when hide event is emitted', () => {
+      beforeEach(async () => {
+        createComponent();
+        await findToggleModalButton().vm.$emit('click');
+        await findModal().vm.$emit('hide');
+      });
+
+      it('hides modal', () => {
+        expect(findModal().props('visible')).toBe(false);
+      });
     });
   });
 
@@ -191,30 +219,41 @@ describe('CustomFieldForm', () => {
       expect(findFieldNameInput().attributes('autocomplete')).toBe('off');
     });
 
-    it.each(['SINGLE_SELECT', 'MULTI_SELECT'])(
-      `shows select options section when field type is %s`,
-      async (type) => {
+    it('offers Date as a field type', () => {
+      expect(findFieldTypeSelect().props('options')).toContainEqual({
+        value: 'DATE',
+        text: 'Date',
+      });
+    });
+
+    describe.each(['SINGLE_SELECT', 'MULTI_SELECT'])('when field type is %s', (type) => {
+      beforeEach(async () => {
         await findFieldTypeSelect().vm.$emit('input', type);
         await nextTick();
+      });
 
+      it('shows select options section', () => {
         expect(findAddSelectOptionButton().exists()).toBe(true);
         expect(findAddSelectInputAt(0).exists()).toBe(true);
-      },
-    );
+      });
+    });
 
-    it.each(['NUMBER', 'TEXT'])(
-      `hides select options section when field type is %s`,
-      async (type) => {
+    describe.each(['NUMBER', 'TEXT', 'DATE'])('when field type is %s', (type) => {
+      beforeEach(async () => {
         await findFieldTypeSelect().vm.$emit('input', type);
         await nextTick();
+      });
 
+      it('hides select options section', () => {
         expect(findAddSelectOptionButton().exists()).toBe(false);
         expect(findAddSelectInputAt(0).exists()).toBe(false);
-      },
-    );
+      });
+    });
 
-    it('displays "Select types" when no types are selected', () => {
-      expect(findWorkItemTypeListbox().props('toggleText')).toBe('Select types');
+    describe('when no types are selected', () => {
+      it('displays "Select types"', () => {
+        expect(findWorkItemTypeListbox().props('toggleText')).toBe('Select types');
+      });
     });
 
     it('displays only the currently supported work item types', async () => {
@@ -228,11 +267,15 @@ describe('CustomFieldForm', () => {
       ]);
     });
 
-    it('displays selected type names when types are selected', async () => {
-      await findWorkItemTypeListbox().vm.$emit('select', [mockWorkItemTypes[0].id]);
-      await nextTick();
+    describe('when types are selected', () => {
+      beforeEach(async () => {
+        await findWorkItemTypeListbox().vm.$emit('select', [mockWorkItemTypes[0].id]);
+        await nextTick();
+      });
 
-      expect(findWorkItemTypeListbox().props('toggleText')).toBe('Issue');
+      it('displays selected type names', () => {
+        expect(findWorkItemTypeListbox().props('toggleText')).toBe('Issue');
+      });
     });
 
     describe('add select options', () => {
@@ -241,22 +284,26 @@ describe('CustomFieldForm', () => {
         await nextTick();
       });
 
-      it('adds select option when add button is clicked', async () => {
-        expect(findAddSelectOptionButton().exists()).toBe(true);
-        expect(findAddSelectInputAt(1).exists()).toBe(false);
+      describe('when add button is clicked', () => {
+        it('adds select option', async () => {
+          expect(findAddSelectOptionButton().exists()).toBe(true);
+          expect(findAddSelectInputAt(1).exists()).toBe(false);
 
-        findAddSelectOptionButton().vm.$emit('click');
-        await nextTick();
+          findAddSelectOptionButton().vm.$emit('click');
+          await nextTick();
 
-        expect(findAddSelectInputAt(1).exists()).toBe(true);
+          expect(findAddSelectInputAt(1).exists()).toBe(true);
+        });
       });
 
-      it('adds select option when Enter key is pressed', async () => {
-        expect(findAddSelectInputAt(1).exists()).toBe(false);
+      describe('when Enter key is pressed', () => {
+        it('adds select option', async () => {
+          expect(findAddSelectInputAt(1).exists()).toBe(false);
 
-        findAddSelectInputAt(0).vm.$emit('keyup', new KeyboardEvent('keyup', { key: ENTER_KEY }));
-        await nextTick();
-        expect(findAddSelectInputAt(1).exists()).toBe(true);
+          findAddSelectInputAt(0).vm.$emit('keyup', new KeyboardEvent('keyup', { key: ENTER_KEY }));
+          await nextTick();
+          expect(findAddSelectInputAt(1).exists()).toBe(true);
+        });
       });
     });
 
@@ -379,30 +426,34 @@ describe('CustomFieldForm', () => {
         expect(findAllAddSelectInputs()).toHaveLength(4);
       });
 
-      it('ignores empty lines when pasting', async () => {
-        findAddSelectInputAt(0).vm.$emit('input', '');
-        await nextTick();
+      describe('when pasting', () => {
+        beforeEach(async () => {
+          findAddSelectInputAt(0).vm.$emit('input', '');
+          await nextTick();
 
-        const clipboardData = {
-          getData: jest.fn().mockReturnValue('Line 1\n\n\nLine 2\n\nLine 3'),
-        };
-        const event = {
-          clipboardData,
-          preventDefault: jest.fn(),
-          target: {
-            dataset: { optionIndex: '0' },
-            selectionStart: 0,
-            selectionEnd: 0,
-          },
-        };
+          const clipboardData = {
+            getData: jest.fn().mockReturnValue('Line 1\n\n\nLine 2\n\nLine 3'),
+          };
+          const event = {
+            clipboardData,
+            preventDefault: jest.fn(),
+            target: {
+              dataset: { optionIndex: '0' },
+              selectionStart: 0,
+              selectionEnd: 0,
+            },
+          };
 
-        findAddSelectInputAt(0).vm.$emit('paste', event);
-        await nextTick();
+          findAddSelectInputAt(0).vm.$emit('paste', event);
+          await nextTick();
+        });
 
-        expect(findAllAddSelectInputs()).toHaveLength(3);
-        expect(findAddSelectInputAt(0).attributes('value')).toBe('Line 1');
-        expect(findAddSelectInputAt(1).attributes('value')).toBe('Line 2');
-        expect(findAddSelectInputAt(2).attributes('value')).toBe('Line 3');
+        it('ignores empty lines', () => {
+          expect(findAllAddSelectInputs()).toHaveLength(3);
+          expect(findAddSelectInputAt(0).attributes('value')).toBe('Line 1');
+          expect(findAddSelectInputAt(1).attributes('value')).toBe('Line 2');
+          expect(findAddSelectInputAt(2).attributes('value')).toBe('Line 3');
+        });
       });
     });
   });
@@ -415,7 +466,7 @@ describe('CustomFieldForm', () => {
       await nextTick();
     });
 
-    it('shows drag handles only when there are multiple options', async () => {
+    it('shows drag handles only with multiple options', async () => {
       // Initially there's only one option, so there should be no drag handles
       expect(findDragHandles().exists()).toBe(false);
 
@@ -426,100 +477,116 @@ describe('CustomFieldForm', () => {
       expect(findDragHandles()).toHaveLength(2);
     });
 
-    it('reorders options when dragged', async () => {
-      findAddSelectInputAt(0).vm.$emit('input', 'First Option');
-      findAddSelectOptionButton().vm.$emit('click');
-      await nextTick();
+    describe('when dragged', () => {
+      beforeEach(async () => {
+        findAddSelectInputAt(0).vm.$emit('input', 'First Option');
+        findAddSelectOptionButton().vm.$emit('click');
+        await nextTick();
 
-      findAddSelectInputAt(1).vm.$emit('input', 'Second Option');
-      await nextTick();
+        findAddSelectInputAt(1).vm.$emit('input', 'Second Option');
+        await nextTick();
+      });
 
-      expect(findAddSelectInputAt(0).attributes('value')).toBe('First Option');
-      expect(findAddSelectInputAt(1).attributes('value')).toBe('Second Option');
+      it('reorders options', async () => {
+        expect(findAddSelectInputAt(0).attributes('value')).toBe('First Option');
+        expect(findAddSelectInputAt(1).attributes('value')).toBe('Second Option');
 
-      // Simulate a drag and drop reorder
-      const draggable = findDraggableComponent();
-      const currentOptions = [...wrapper.vm.formData.selectOptions];
-      const reorderedOptions = [currentOptions[1], currentOptions[0]];
+        // Simulate a drag and drop reorder
+        const draggable = findDraggableComponent();
+        const currentOptions = [...wrapper.vm.formData.selectOptions];
+        const reorderedOptions = [currentOptions[1], currentOptions[0]];
 
-      draggable.vm.$emit('input', reorderedOptions);
-      await nextTick();
+        draggable.vm.$emit('input', reorderedOptions);
+        await nextTick();
 
-      expect(findAddSelectInputAt(0).attributes('value')).toBe('Second Option');
-      expect(findAddSelectInputAt(1).attributes('value')).toBe('First Option');
+        expect(findAddSelectInputAt(0).attributes('value')).toBe('Second Option');
+        expect(findAddSelectInputAt(1).attributes('value')).toBe('First Option');
+      });
     });
   });
 
   describe('saveCustomField', () => {
-    it('calls create mutation with correct variables when creating', async () => {
-      const createFieldHandler = jest.fn().mockResolvedValue(mockCreateFieldResponse);
-      createComponent({ createFieldHandler });
+    describe('when creating', () => {
+      let createFieldHandler;
 
-      await findToggleModalButton().vm.$emit('click');
+      beforeEach(async () => {
+        createFieldHandler = jest.fn().mockResolvedValue(mockCreateFieldResponse);
+        createComponent({ createFieldHandler });
 
-      findFieldTypeSelect().vm.$emit('input', 'TEXT');
-      findFieldNameInput().vm.$emit('input', 'Test Field');
-      findWorkItemTypeListbox().vm.$emit('select', [mockWorkItemTypes[2].id]);
+        await findToggleModalButton().vm.$emit('click');
 
-      await nextTick();
+        findFieldTypeSelect().vm.$emit('input', 'TEXT');
+        findFieldNameInput().vm.$emit('input', 'Test Field');
+        findWorkItemTypeListbox().vm.$emit('select', [mockWorkItemTypes[2].id]);
 
-      findSaveCustomFieldButton().vm.$emit('click');
+        await nextTick();
 
-      await waitForPromises();
+        findSaveCustomFieldButton().vm.$emit('click');
 
-      expect(Sentry.captureException).not.toHaveBeenCalled();
+        await waitForPromises();
+      });
 
-      expect(createFieldHandler).toHaveBeenCalledWith({
-        groupPath: fullPath,
-        name: 'Test Field',
-        fieldType: 'TEXT',
-        selectOptions: undefined,
-        workItemTypeIds: [mockWorkItemTypes[2].id],
+      it('calls create mutation with correct variables', () => {
+        expect(Sentry.captureException).not.toHaveBeenCalled();
+
+        expect(createFieldHandler).toHaveBeenCalledWith({
+          groupPath: fullPath,
+          name: 'Test Field',
+          fieldType: 'TEXT',
+          selectOptions: undefined,
+          workItemTypeIds: [mockWorkItemTypes[2].id],
+        });
       });
     });
 
-    it('calls update mutation with correct variables when editing', async () => {
-      const updateFieldHandler = jest.fn().mockResolvedValue(mockUpdateFieldResponse);
-      const existingFieldHandler = jest
-        .fn()
-        .mockResolvedValue({ data: { group: { id: '1', customField: mockExistingField } } });
-      createComponent({
-        props: { customFieldId: 'gid://gitlab/Issuables::CustomField/13' },
-        updateFieldHandler,
-        existingFieldHandler,
+    describe('when editing', () => {
+      let updateFieldHandler;
+
+      beforeEach(async () => {
+        updateFieldHandler = jest.fn().mockResolvedValue(mockUpdateFieldResponse);
+        const existingFieldHandler = jest
+          .fn()
+          .mockResolvedValue({ data: { group: { id: '1', customField: mockExistingField } } });
+        createComponent({
+          props: { customFieldId: 'gid://gitlab/Issuables::CustomField/13' },
+          updateFieldHandler,
+          existingFieldHandler,
+        });
+
+        await findEditButton().vm.$emit('click');
+        await waitForPromises();
+
+        await findFieldNameInput().vm.$emit('input', 'Updated Field');
+
+        await findWorkItemTypeListbox().vm.$emit('select', [mockWorkItemTypes[1].id]);
+
+        await nextTick();
+
+        // Simulate reordering options via dragging
+        const draggable = findDraggableComponent();
+        const currentOptions = [...wrapper.vm.formData.selectOptions];
+        const reorderedOptions = [currentOptions[1], currentOptions[0]];
+
+        draggable.vm.$emit('input', reorderedOptions);
+        await nextTick();
+
+        findUpdateCustomFieldButton().vm.$emit('click');
+
+        await waitForPromises();
       });
 
-      await findEditButton().vm.$emit('click');
-      await waitForPromises();
+      it('calls update mutation with correct variables', () => {
+        expect(Sentry.captureException).not.toHaveBeenCalled();
 
-      await findFieldNameInput().vm.$emit('input', 'Updated Field');
-
-      await findWorkItemTypeListbox().vm.$emit('select', [mockWorkItemTypes[1].id]);
-
-      await nextTick();
-
-      // Simulate reordering options via dragging
-      const draggable = findDraggableComponent();
-      const currentOptions = [...wrapper.vm.formData.selectOptions];
-      const reorderedOptions = [currentOptions[1], currentOptions[0]];
-
-      draggable.vm.$emit('input', reorderedOptions);
-      await nextTick();
-
-      findUpdateCustomFieldButton().vm.$emit('click');
-
-      await waitForPromises();
-
-      expect(Sentry.captureException).not.toHaveBeenCalled();
-
-      expect(updateFieldHandler).toHaveBeenCalledWith({
-        id: 'gid://gitlab/Issuables::CustomField/13',
-        name: 'Updated Field',
-        selectOptions: [
-          { id: '2', value: 'Option 2' },
-          { id: '1', value: 'Option 1' },
-        ],
-        workItemTypeIds: [mockWorkItemTypes[1].id],
+        expect(updateFieldHandler).toHaveBeenCalledWith({
+          id: 'gid://gitlab/Issuables::CustomField/13',
+          name: 'Updated Field',
+          selectOptions: [
+            { id: '2', value: 'Option 2' },
+            { id: '1', value: 'Option 1' },
+          ],
+          workItemTypeIds: [mockWorkItemTypes[1].id],
+        });
       });
     });
 
@@ -563,7 +630,7 @@ describe('CustomFieldForm', () => {
 
       await nextTick();
 
-      expect(findFieldNameFormGroup().attributes('invalid-feedback')).toBe('Name is required.');
+      expect(findFieldNameFormGroup().props('invalidFeedback')).toBe('Name is required.');
     });
 
     it('shows validation error if no select options added', async () => {
@@ -574,7 +641,7 @@ describe('CustomFieldForm', () => {
 
       await nextTick();
 
-      expect(findCustomFieldOptionsFormGroup().attributes('invalid-feedback')).toBe(
+      expect(findCustomFieldOptionsFormGroup().props('invalidFeedback')).toBe(
         'At least one option is required.',
       );
     });
@@ -628,39 +695,32 @@ describe('CustomFieldForm', () => {
   });
 
   describe('edit mode', () => {
-    it('loads existing field data when editing', async () => {
-      const existingFieldHandler = jest
-        .fn()
-        .mockResolvedValue({ data: { group: { id: '1', customField: mockExistingField } } });
-      createComponent({
-        props: { customFieldId: 'gid://gitlab/Issuables::CustomField/13' },
-        existingFieldHandler,
+    describe('when editing', () => {
+      beforeEach(async () => {
+        const existingFieldHandler = jest
+          .fn()
+          .mockResolvedValue({ data: { group: { id: '1', customField: mockExistingField } } });
+        createComponent({
+          props: { customFieldId: 'gid://gitlab/Issuables::CustomField/13' },
+          existingFieldHandler,
+        });
+
+        await findEditButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      await findEditButton().vm.$emit('click');
-      await waitForPromises();
+      it('loads existing field data', () => {
+        expect(Sentry.captureException).not.toHaveBeenCalled();
 
-      expect(Sentry.captureException).not.toHaveBeenCalled();
-
-      expect(findFieldNameInput().attributes().value).toBe('Existing Field');
-      expect(findFieldTypeSelect().exists()).toBe(false);
-      expect(findAddSelectInputAt(0).attributes().value).toBe('Option 1');
-      expect(findAddSelectInputAt(1).attributes().value).toBe('Option 2');
-    });
-
-    it('hides field type select when editing', async () => {
-      const existingFieldHandler = jest
-        .fn()
-        .mockResolvedValue({ data: { group: { id: '1', customField: mockExistingField } } });
-      createComponent({
-        props: { customFieldId: 'gid://gitlab/Issuables::CustomField/13' },
-        existingFieldHandler,
+        expect(findFieldNameInput().attributes().value).toBe('Existing Field');
+        expect(findFieldTypeSelect().exists()).toBe(false);
+        expect(findAddSelectInputAt(0).attributes().value).toBe('Option 1');
+        expect(findAddSelectInputAt(1).attributes().value).toBe('Option 2');
       });
 
-      await findEditButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(findFieldTypeSelect().exists()).toBe(false);
+      it('hides field type select', () => {
+        expect(findFieldTypeSelect().exists()).toBe(false);
+      });
     });
   });
 });

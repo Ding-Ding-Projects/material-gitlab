@@ -6,13 +6,35 @@ namespace :gitlab do
     task block_removed_ldap_users: :gitlab_environment do
       warn_user_is_not_gitlab
       block_flag = ENV['BLOCK']
+      unreachable_providers = Set.new
+      skipped_users = 0
 
       User.find_each do |user|
         next unless user.ldap_user?
 
         print "#{user.name} (#{user.ldap_identity.extern_uid}) ..."
 
-        if Gitlab::Auth::Ldap::Access.allowed?(user)
+        # A server that could not be reached says nothing about its users, so they are skipped
+        # rather than reported as missing (and blocked). It is tried once, not once per user.
+        provider = user.ldap_identity.provider
+
+        unless unreachable_providers.include?(provider)
+          begin
+            allowed = Gitlab::Auth::Ldap::Access.allowed?(user, raise_on_connection_failure: true)
+          rescue Gitlab::Auth::Ldap::ConnectionFailedError
+            unreachable_providers << provider
+          rescue Gitlab::Auth::Ldap::LdapConnectionError
+            # The server answered but this user's search failed: skip only this user.
+            search_failed = true
+          end
+        end
+
+        if unreachable_providers.include?(provider)
+          puts Rainbow(" [SKIPPED: #{provider} unreachable]").yellow
+        elsif search_failed
+          skipped_users += 1
+          puts Rainbow(" [SKIPPED: LDAP search failed]").yellow
+        elsif allowed
           puts Rainbow(" [OK]").green
         elsif block_flag
           user.block! unless user.blocked?
@@ -22,9 +44,17 @@ namespace :gitlab do
         end
       end
 
-      unless block_flag
-        puts Rainbow("To block these users run this command with BLOCK=true").yellow
+      if unreachable_providers.any?
+        puts Rainbow("Could not connect to LDAP server(s) #{unreachable_providers.to_a.join(', ')}. " \
+          "Their users were not checked; run this task again once the server is reachable.").red
       end
+
+      if skipped_users > 0
+        puts Rainbow("The LDAP search failed for #{skipped_users} user(s), so they were not checked; " \
+          "run this task again to check them.").red
+      end
+
+      puts Rainbow("To block these users run this command with BLOCK=true").yellow unless block_flag
     end
 
     desc "GitLab | Cleanup | Clean orphaned project uploads"
@@ -34,9 +64,17 @@ namespace :gitlab do
       cleaner = Gitlab::Cleanup::ProjectUploads.new(logger: logger)
       cleaner.run!(dry_run: dry_run?)
 
-      if dry_run?
-        logger.info Rainbow("To clean up these files run this command with DRY_RUN=false").yellow
-      end
+      logger.info Rainbow("To clean up these files run this command with DRY_RUN=false").yellow if dry_run?
+    end
+
+    desc "GitLab | Cleanup | Move orphaned package files on local storage to lost and found"
+    task orphan_package_files: :gitlab_environment do
+      warn_user_is_not_gitlab
+
+      cleaner = Gitlab::Cleanup::OrphanPackageFiles.new(logger: logger)
+      cleaner.run!(dry_run: dry_run?)
+
+      logger.info Rainbow("To clean up these files run this command with DRY_RUN=false").yellow if dry_run?
     end
 
     desc 'GitLab | Cleanup | Clean orphan remote upload files that do not exist in the db'
@@ -44,9 +82,7 @@ namespace :gitlab do
       cleaner = Gitlab::Cleanup::RemoteUploads.new(logger: logger)
       cleaner.run!(dry_run: dry_run?)
 
-      if dry_run?
-        logger.info Rainbow("To cleanup these files run this command with DRY_RUN=false").yellow
-      end
+      logger.info Rainbow("To cleanup these files run this command with DRY_RUN=false").yellow if dry_run?
     end
 
     desc 'GitLab | Cleanup | Clean orphan object storage files that do not exist in the db'
@@ -100,9 +136,7 @@ namespace :gitlab do
       cleaner = Gitlab::Cleanup::OrphanJobArtifactFiles.new(dry_run: dry_run?, niceness: niceness, logger: logger)
       cleaner.run!
 
-      if dry_run?
-        logger.info Rainbow("To clean up these files run this command with DRY_RUN=false").yellow
-      end
+      logger.info Rainbow("To clean up these files run this command with DRY_RUN=false").yellow if dry_run?
     end
 
     desc 'GitLab | Cleanup | Generate a CSV file of orphan job artifact objects stored in the @final directory'
@@ -182,9 +216,7 @@ Usage: rake "gitlab:cleanup:list_orphan_job_artifact_final_objects[provider]")
 
       cleaner.run!
 
-      if dry_run?
-        logger.info Rainbow("To clean up these files run this command with DRY_RUN=false").yellow
-      end
+      logger.info Rainbow("To clean up these files run this command with DRY_RUN=false").yellow if dry_run?
     end
 
     desc "GitLab | Cleanup | Clean missed source branches to be deleted"
@@ -211,6 +243,10 @@ Usage: rake "gitlab:cleanup:list_orphan_job_artifact_final_objects[provider]")
 
       number_deleted = 0
 
+      # blank_ref is the same for the whole project; compute it once because a rake
+      # task has no request-store cache, so repeating it re-hits Gitaly for every MR.
+      blank_ref = project.repository.blank_ref
+
       # rubocop: disable Layout/LineLength
       MergeRequest
         .merged
@@ -236,8 +272,7 @@ Usage: rake "gitlab:cleanup:list_orphan_job_artifact_final_objects[provider]")
 
             next unless latest_diff_sha
 
-            branches_to_delete << { reference: mr.source_branch_ref, old_sha: latest_diff_sha,
-new_sha: Gitlab::Git::SHA1_BLANK_SHA }
+            branches_to_delete << { reference: mr.source_branch_ref, old_sha: latest_diff_sha, new_sha: blank_ref }
 
             break if number_deleted + branches_to_delete.size >= limit
           end
@@ -269,7 +304,7 @@ new_sha: Gitlab::Git::SHA1_BLANK_SHA }
       desc "GitLab | Cleanup | Sessions | Clean ActiveSession lookup keys"
       task active_sessions_lookup_keys: :gitlab_environment do
         session_key_pattern = "#{Gitlab::Redis::Sessions::USER_SESSIONS_LOOKUP_NAMESPACE}:*"
-        last_save_check = Time.at(0)
+        last_save_check = Time.zone.at(0)
         wait_time = 10.seconds
         cursor = 0
         total_users_scanned = 0
@@ -279,12 +314,12 @@ new_sha: Gitlab::Git::SHA1_BLANK_SHA }
             cursor, keys = redis.scan(cursor, match: session_key_pattern)
             total_users_scanned += keys.count
 
-            if last_save_check < Time.now - 1.second
+            if last_save_check < Time.current - 1.second
               while redis.info('persistence')['rdb_bgsave_in_progress'] == '1'
                 puts "BGSAVE in progress, waiting #{wait_time} seconds"
                 sleep(wait_time)
               end
-              last_save_check = Time.now
+              last_save_check = Time.current
             end
 
             user = Struct.new(:id)

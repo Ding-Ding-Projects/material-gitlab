@@ -6,9 +6,6 @@ module Cd
 
     self.table_name = 'cd_deployment_transitions'
 
-    ignore_column :principal_type, remove_with: '19.3', remove_after: '2026-07-17'
-    ignore_column :principal_id, remove_with: '19.4', remove_after: '2026-08-21'
-
     STATES = {
       initial: 0,
       pending: 1,

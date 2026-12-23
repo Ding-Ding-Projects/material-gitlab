@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Database Operations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Tune PostgreSQL
 ---
 
@@ -24,7 +24,7 @@ The following settings are required for externally managed PostgreSQL instances.
 
 | Tunable setting        | Required value | More information |
 |:-----------------------|:---------------|:-----------------|
-| `work_mem`             | minimum `8 MB`  | This value is the Linux package default. In large deployments, if queries create temporary files, you should increase this setting. |
+| `work_mem`             | minimum `8 MB`  | The Linux package default is `16 MB`. In large deployments, if queries create temporary files, you should increase this setting. |
 | `maintenance_work_mem` | minimum `64 MB` | You require [more for larger database servers](https://gitlab.com/gitlab-org/omnibus-gitlab/-/issues/8377#note_1728173087). |
 | `max_connections`      | minimum `400`   | Set based on what the database host can serve. See [Determine your database host capacity](#determine-your-database-host-capacity-max_connections). The connection-demand formula gives frontend demand, not this value. |
 | `shared_buffers`       | minimum `2 GB`  | You require more for larger database servers. The Linux package default is set to 25% of server RAM. |
@@ -35,7 +35,7 @@ You can configure some PostgreSQL settings for the specific database, rather tha
 
 - You might limit configuration to specific databases when hosting multiple databases on the same server.
 - For guidance on where to apply configuration, consult your database administrator or vendor.
-- For GCP Cloud SQL, you can set `statement_timeout` on a specific database or user, but not [as a database flag](https://cloud.google.com/sql/docs/postgres/flags#list-flags-postgres).
+- For GCP Cloud SQL, you can set `statement_timeout` on a specific database or user, but not [as a database flag](https://docs.cloud.google.com/sql/docs/postgres/flags#list-flags-postgres).
   For example: `ALTER DATABASE gitlab SET statement_timeout = '60s';`
 
 ## Plan your database connections

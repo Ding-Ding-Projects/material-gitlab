@@ -207,56 +207,73 @@ describe('AddIssuableForm', () => {
       });
 
       describe('when the form is submitted', () => {
-        it('emits an event with a "relates_to" link type when the "relates to" radio input selected', () => {
-          findAddIssuableForm().trigger('submit');
-
-          expect(wrapper.emitted('add-issuable-form-submit')).toEqual([
-            [
-              {
-                pendingReferences: '',
-                linkedIssueType: linkedIssueTypesMap.RELATES_TO,
-              },
-            ],
-          ]);
-        });
-
-        it('emits an event with a "blocks" link type when the "blocks" radio input selected', () => {
-          findRadioGroup().vm.$emit('input', linkedIssueTypesMap.BLOCKS);
-          findAddIssuableForm().trigger('submit');
-
-          expect(wrapper.emitted('add-issuable-form-submit')).toEqual([
-            [
-              {
-                pendingReferences: '',
-                linkedIssueType: linkedIssueTypesMap.BLOCKS,
-              },
-            ],
-          ]);
-        });
-
-        it('emits an event with a "is_blocked_by" link type when the "is blocked by" radio input selected', () => {
-          findRadioGroup().vm.$emit('input', linkedIssueTypesMap.IS_BLOCKED_BY);
-          findAddIssuableForm().trigger('submit');
-
-          expect(wrapper.emitted('add-issuable-form-submit')).toEqual([
-            [
-              {
-                pendingReferences: '',
-                linkedIssueType: linkedIssueTypesMap.IS_BLOCKED_BY,
-              },
-            ],
-          ]);
-        });
-
-        it('shows error message when error is present', () => {
-          const itemAddFailureMessage = 'Something went wrong while submitting.';
-          createComponent({
-            hasError: true,
-            itemAddFailureMessage,
+        describe('when the "relates to" radio input selected', () => {
+          beforeEach(() => {
+            findAddIssuableForm().trigger('submit');
           });
 
-          expect(wrapper.find('.gl-field-error').exists()).toBe(true);
-          expect(wrapper.find('.gl-field-error').text()).toContain(itemAddFailureMessage);
+          it('emits an event with a "relates_to" link type', () => {
+            expect(wrapper.emitted('add-issuable-form-submit')).toEqual([
+              [
+                {
+                  pendingReferences: '',
+                  linkedIssueType: linkedIssueTypesMap.RELATES_TO,
+                },
+              ],
+            ]);
+          });
+        });
+
+        describe('when the "blocks" radio input selected', () => {
+          beforeEach(() => {
+            findRadioGroup().vm.$emit('input', linkedIssueTypesMap.BLOCKS);
+            findAddIssuableForm().trigger('submit');
+          });
+
+          it('emits an event with a "blocks" link type', () => {
+            expect(wrapper.emitted('add-issuable-form-submit')).toEqual([
+              [
+                {
+                  pendingReferences: '',
+                  linkedIssueType: linkedIssueTypesMap.BLOCKS,
+                },
+              ],
+            ]);
+          });
+        });
+
+        describe('when the "is blocked by" radio input selected', () => {
+          beforeEach(() => {
+            findRadioGroup().vm.$emit('input', linkedIssueTypesMap.IS_BLOCKED_BY);
+            findAddIssuableForm().trigger('submit');
+          });
+
+          it('emits an event with a "is_blocked_by" link type', () => {
+            expect(wrapper.emitted('add-issuable-form-submit')).toEqual([
+              [
+                {
+                  pendingReferences: '',
+                  linkedIssueType: linkedIssueTypesMap.IS_BLOCKED_BY,
+                },
+              ],
+            ]);
+          });
+        });
+
+        describe('when error is present', () => {
+          const itemAddFailureMessage = 'Something went wrong while submitting.';
+
+          beforeEach(() => {
+            createComponent({
+              hasError: true,
+              itemAddFailureMessage,
+            });
+          });
+
+          it('shows error message', () => {
+            expect(wrapper.find('.gl-field-error').exists()).toBe(true);
+            expect(wrapper.find('.gl-field-error').text()).toContain(itemAddFailureMessage);
+          });
         });
 
         it('applies SafeHtml directive to error message element', () => {
@@ -304,35 +321,47 @@ describe('AddIssuableForm', () => {
         );
       });
 
-      it('returns autocomplete sources with query `confidential_only`, when it is confidential', () => {
-        createComponent({
-          autoCompleteSources,
-          confidential: true,
+      describe('when it is confidential', () => {
+        beforeEach(() => {
+          createComponent({
+            autoCompleteSources,
+            confidential: true,
+          });
         });
 
-        const actualSources = findRelatedIssuableInput().props('autoCompleteSources');
+        it('returns autocomplete sources with query `confidential_only`', () => {
+          const actualSources = findRelatedIssuableInput().props('autoCompleteSources');
 
-        expect(actualSources.epics).toContain('?confidential_only=true');
-        expect(actualSources.issues).toContain('?confidential_only=true');
+          expect(actualSources.epics).toContain('?confidential_only=true');
+          expect(actualSources.issues).toContain('?confidential_only=true');
+        });
       });
     });
   });
 
   describe('canceling the form', () => {
-    it('emits `add-issuable-form-cancel` when Escape is pressed in the input', async () => {
-      createComponent({}, mount);
+    describe('when Escape is pressed in the input', () => {
+      beforeEach(async () => {
+        createComponent({}, mount);
 
-      await wrapper.find('[data-testid="add-issue-field"]').trigger('keyup.escape');
+        await wrapper.find('[data-testid="add-issue-field"]').trigger('keyup.escape');
+      });
 
-      expect(wrapper.emitted('add-issuable-form-cancel')).toHaveLength(1);
+      it('emits `add-issuable-form-cancel`', () => {
+        expect(wrapper.emitted('add-issuable-form-cancel')).toHaveLength(1);
+      });
     });
 
-    it('emits `add-issuable-form-cancel` when the cancel button is clicked', () => {
-      createComponent({}, mount);
+    describe('when the cancel button is clicked', () => {
+      beforeEach(() => {
+        createComponent({}, mount);
 
-      findFormButtons().at(1).vm.$emit('click');
+        findFormButtons().at(1).vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('add-issuable-form-cancel')).toHaveLength(1);
+      it('emits `add-issuable-form-cancel`', () => {
+        expect(wrapper.emitted('add-issuable-form-cancel')).toHaveLength(1);
+      });
     });
   });
 });

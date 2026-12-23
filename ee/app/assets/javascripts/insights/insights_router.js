@@ -1,15 +1,14 @@
 import Vue from 'vue';
 import VueRouter from 'vue-router';
-import store from 'ee/insights/stores';
-import { joinPaths } from '~/lib/utils/url_utility';
+import { useInsightsStore } from 'ee/insights/stores';
+import { pinia } from '~/pinia/instance';
 import Insights from './components/insights.vue';
 
 Vue.use(VueRouter);
 
-export default function createRouter(base) {
+export default function createRouter() {
   const router = new VueRouter({
     mode: 'hash',
-    base: joinPaths(gon.relative_url_root || '', base),
     routes: [
       {
         name: 'insights',
@@ -29,7 +28,7 @@ export default function createRouter(base) {
   router.beforeEach((to, from, next) => {
     const page = to.path.substr(1);
 
-    store.dispatch('insights/setActiveTab', page);
+    useInsightsStore(pinia).setActiveTab(page);
 
     next();
   });

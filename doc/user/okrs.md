@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Portfolio Planning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create, edit, and maintain objectives and key results (OKRs).
 title: Objectives and key results (OKR)
 ---
@@ -43,12 +43,12 @@ Use objectives and key results to align your workforce towards common goals and 
 Set a big goal with an objective and use [child objectives and key results](#child-objectives-and-key-results)
 to measure the big goal's completion.
 
-**Objectives** are aspirational goals to be achieved and define **what you're aiming to do**.
+Objectives are aspirational goals to be achieved and define what you're aiming to do.
 They show how an individual's, team's, or department's work impacts overall direction of the
 organization by connecting their work to overall company strategy.
 
 **Key results** are measures of progress against aligned objectives. They express
-**how you know if you have reached your goal** (objective).
+how you know if you have reached your goal (objective).
 By achieving a specific outcome (key result), you create progress for the linked objective.
 
 To know if your OKR makes sense, you can use this sentence:
@@ -64,10 +64,10 @@ To learn how to create better OKRs and how we use them at GitLab, see the
 
 To create an objective:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items**.
-1. In the upper-right corner, select **New item**.
-1. For **Type**, select **Objective**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}.
+1. In the upper-right corner, select {{< ui text="WorkItem|New item" >}}.
+1. For {{< ui text="Type" >}}, select **Objective**.
 1. Enter the objective title.
 1. Select **Create objective**.
 
@@ -77,8 +77,8 @@ To create a key result, [add it as a child](#add-a-child-key-result) to an exist
 
 To view an objective:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}.
 1. [Filter the list of work items](project/issues/managing_issues.md#filter-the-list-of-issues)
    for `Type = Objective`.
 1. Select the title of an objective from the list.
@@ -87,13 +87,13 @@ To view an objective:
 
 To view a key result:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}.
 1. [Filter the list of work items](project/issues/managing_issues.md#filter-the-list-of-issues)
    for `Type = Key Result`.
 1. Select the title of a key result from the list.
 
-Alternatively, you can access a key result from the **Child items** section in
+Alternatively, you can access a key result from the {{< ui text="WorkItem|Child items" >}} section in
 its parent's objective.
 
 ## Edit title and description
@@ -114,7 +114,7 @@ To edit an OKR:
 1. Optional. To edit the title, select it, make your changes, and select any area outside the title
    text box.
 1. Optional. To edit the description, select the edit icon ({{< icon name="pencil" >}}), make your changes, and
-   select **Save**.
+   select {{< ui text="Save" >}}.
 
 ## Prevent truncating descriptions with **Read more**
 
@@ -125,14 +125,14 @@ To edit an OKR:
 {{< /history >}}
 
 If an OKR description is long, GitLab displays only part of it.
-To see the whole description, you must select **Read more**.
+To see the whole description, you must select {{< ui text="Read more" >}}.
 This truncation makes it easier to find other elements on the page without scrolling through lengthy text.
 
 To change whether descriptions are truncated:
 
-1. On an objective or key result, in the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}).
-1. Select **View options**.
-1. Toggle **Truncate descriptions** according to your preference.
+1. On an objective or key result, in the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}).
+1. Select {{< ui text="View options" >}}.
+1. Toggle {{< ui text="WorkItem|Truncate descriptions" >}} according to your preference.
 
 This setting is remembered and affects all issues, tasks, epics, objectives, and key results.
 
@@ -141,21 +141,20 @@ This setting is remembered and affects all issues, tasks, epics, objectives, and
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/181184) in GitLab 17.10.
+- [Moved](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/275811) from the actions menu to the page header in GitLab 19.7.
 
 {{< /history >}}
 
 Attributes are shown in a sidebar to the right of the description when space allows.
 To hide the sidebar and increase space for the description:
 
-1. On an objective or key result, in the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}).
-1. Select **View options**.
-1. Select **Hide sidebar**.
+- On an objective or key result, in the upper-right corner, select {{< ui text="Hide sidebar" >}} ({{< icon name="sidebar-right" >}}).
 
 This setting is remembered and affects all issues, tasks, epics, objectives, and key results.
 
-To show the sidebar again:
+To show the sidebar again, select {{< ui text="Show sidebar" >}} ({{< icon name="sidebar-right" >}}).
 
-- Repeat the previous steps and select **Show sidebar**.
+On narrow screens, the sidebar appears below the description, and you cannot hide it.
 
 ## View OKR system notes
 
@@ -173,8 +172,8 @@ Prerequisites:
 
 - You must have the Planner, Reporter, Developer, Maintainer, or Owner role for the project.
 
-You can view all the [system notes](project/system_notes.md) related to the OKR. By default they are sorted by **Oldest first**.
-You can always change the sorting order to **Newest first**, which is remembered across sessions.
+You can view all the [system notes](project/system_notes.md) related to the OKR. By default they are sorted by {{< ui text="Oldest first" >}}.
+You can always change the sorting order to {{< ui text="Newest first" >}}, which is remembered across sessions.
 
 ## Comments and threads
 
@@ -197,7 +196,7 @@ Prerequisites:
 To change the assignee on an OKR:
 
 1. [Open the objective](#view-an-objective) or [key result](#view-a-key-result) that you want to edit.
-1. Next to **Assignees**, select **Add assignees**.
+1. Next to {{< ui text="Assignees" >}}, select {{< ui text="Edit" >}}.
 1. From the dropdown list, select the users to add as an assignee.
 1. Select any area outside the dropdown list.
 
@@ -218,7 +217,7 @@ Use [labels](project/labels.md) to organize OKRs among teams.
 To add labels to an OKR:
 
 1. [Open the objective](#view-an-objective) or [key result](#view-a-key-result) that you want to edit.
-1. Next to **Labels**, select **Add labels**.
+1. Next to {{< ui text="Labels" >}}, select {{< ui text="Edit" >}}.
 1. From the dropdown list, select the labels to add.
 1. Select any area outside the dropdown list.
 
@@ -240,7 +239,7 @@ Prerequisites:
 To add an objective to a milestone:
 
 1. [Open the objective](#view-an-objective) that you want to edit.
-1. Next to **Milestone**, select **Add to milestone**.
+1. Next to {{< ui text="WorkItem|Milestone" >}}, select {{< ui text="Edit" >}}.
    If an objective already belongs to a milestone, the dropdown list shows the current milestone.
 1. From the dropdown list, select the milestone to be associated with the objective.
 
@@ -267,11 +266,11 @@ Prerequisites:
 
 To set progress of an objective or key result:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}.
 1. [Filter the list of work items](project/issues/managing_issues.md#filter-the-list-of-issues)
    for `Type = Objective` or `Type = Key Result` and select your item.
-1. Next to **Progress**, select the text box.
+1. Next to {{< ui text="Progress" >}}, select the text box.
 1. Enter a number from 0 to 100.
 
 ## Set health status
@@ -294,7 +293,7 @@ Prerequisites:
 To set health status of an OKR:
 
 1. [Open the key result](#view-a-key-result) that you want to edit.
-1. Next to **Health status**, select the dropdown list and select the desired health status.
+1. Next to {{< ui text="WorkItem|Health status" >}}, select the dropdown list and select the desired health status.
 
 ## Promote a key result to an objective
 
@@ -312,7 +311,7 @@ To promote a key result:
 
 1. [Open the key result](#view-a-key-result).
 1. In the upper-right corner, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
-1. Select **Promote to objective**.
+1. Select {{< ui text="Promote to objective" >}}.
 
 Alternatively, use the [`/promote_to objective` quick action](project/quick_actions.md#promote_to).
 
@@ -342,12 +341,12 @@ Prerequisites:
 
 To convert an OKR into another item type:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items**, then select your issue to view it.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then select your issue to view it.
 1. In the list, find your objective or key result and select it.
-1. In the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}), then select **Change type**.
+1. In the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}), then select {{< ui text="WorkItem|Change type" >}}.
 1. Select the desired item type.
-1. If all conditions are met, select **Change type**.
+1. If all conditions are met, select {{< ui text="WorkItem|Change type" >}}.
 
 Alternatively, you can use the [`/type` quick action](project/quick_actions.md#type), followed
 by `issue`, `task`, `objective`, or `key result` in a comment.
@@ -359,9 +358,9 @@ To refer to an objective or key result elsewhere in GitLab, you can use its full
 
 To copy the objective or key result reference to your clipboard:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items**, then select your objective or key result to view it.
-1. In the upper-right corner, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}), then select **Copy reference**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then select your objective or key result to view it.
+1. In the upper-right corner, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}), then select {{< ui text="Copy reference" >}}.
 
 You can now paste the reference into another description or comment.
 
@@ -377,8 +376,8 @@ For more information about creating comments by sending an email and the necessa
 
 To copy the objective's or key result's email address:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items**, then select your objective to view it.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then select your objective to view it.
 1. In the upper-right corner, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}), then select **Copy objective email address** or **Copy key result email address**.
 
 ## Close an OKR
@@ -399,7 +398,7 @@ Prerequisites:
 To close an OKR:
 
 1. [Open the objective](#view-an-objective) that you want to edit.
-1. Next to **Status**, select **Closed**.
+1. In the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}), then select **Close objective** or **Close key result**.
 
 You can reopen a closed OKR the same way.
 
@@ -411,7 +410,7 @@ In your workflow, use key results to measure the goal described in the objective
 You can add child objectives to a total of 9 levels. An objective can have up to 100 child OKRs.
 Key results are children of objectives and cannot have children items themselves.
 
-Child objectives and key results are available in the **Child items** section
+Child objectives and key results are available in the {{< ui text="WorkItem|Child items" >}} section
 below an objective's description.
 
 ### Add a child objective
@@ -428,7 +427,7 @@ Prerequisites:
 
 To add a new objective to an objective:
 
-1. In an objective, in the **Child items** section, select **Add** and then
+1. In an objective, in the {{< ui text="WorkItem|Child items" >}} section, select {{< ui text="WorkItem|Add item" >}} and then
    select **New objective**.
 1. Enter a title for the new objective.
 1. Select a [project](project/organize_work_with_projects.md) to create the new objective in.
@@ -436,7 +435,7 @@ To add a new objective to an objective:
 
 To add an existing objective to an objective:
 
-1. In an objective, in the **Child items** section, select **Add** and then
+1. In an objective, in the {{< ui text="WorkItem|Child items" >}} section, select {{< ui text="WorkItem|Add item" >}} and then
    select **Existing objective**.
 1. Search for the desired objective by entering part of its title, then selecting the
    desired match.
@@ -458,7 +457,7 @@ Prerequisites:
 
 To add a new key result to an objective:
 
-1. In an objective, in the **Child items** section, select **Add** and then
+1. In an objective, in the {{< ui text="WorkItem|Child items" >}} section, select {{< ui text="WorkItem|Add item" >}} and then
    select **New key result**.
 1. Enter a title for the new key result.
 1. Select a [project](project/organize_work_with_projects.md) to create the new key result in.
@@ -466,7 +465,7 @@ To add a new key result to an objective:
 
 To add an existing key result to an objective:
 
-1. In an objective, in the **Child items** section, select **Add** and then
+1. In an objective, in the {{< ui text="WorkItem|Child items" >}} section, select {{< ui text="WorkItem|Add item" >}} and then
    select **Existing key result**.
 1. Search for the desired OKR by entering part of its title, then selecting the
    desired match.
@@ -537,11 +536,11 @@ Prerequisites:
 To set an objective as a parent of an OKR:
 
 1. [Open the objective](#view-an-objective) or [key result](#view-a-key-result) that you want to edit.
-1. Next to **Parent**, from the dropdown list, select the parent to add.
+1. Next to {{< ui text="Parent" >}}, from the dropdown list, select the parent to add.
 1. Select any area outside the dropdown list.
 
 To remove the parent of the objective or key result,
-next to **Parent**, select the dropdown list and then select **Unassign**.
+next to {{< ui text="Parent" >}}, select the dropdown list and then select {{< ui text="WorkItem|Clear" >}}.
 
 ## Confidential OKRs
 
@@ -586,7 +585,7 @@ To change the confidentiality of an existing OKR:
 
 1. [Open the objective](#view-an-objective) or [key result](#view-a-key-result).
 1. In the upper-right corner, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
-1. Select **Turn on confidentiality** or **Turn off confidentiality**.
+1. Select {{< ui text="WorkItem|Turn on confidentiality" >}} or {{< ui text="WorkItem|Turn off confidentiality" >}}.
 
 ### Who can see confidential OKRs
 
@@ -601,7 +600,7 @@ access to the OKR.
 Users with Guest or [Minimal](permissions.md#users-with-minimal-access) roles can't access
 the OKR even if they were actively participating before the change.
 
-However, a user with the **Guest role** can create confidential OKRs, but can only view the ones
+However, a user with the Guest role can create confidential OKRs, but can only view the ones
 that they created themselves.
 
 Users with the Guest role or non-members can read the confidential OKR if they are assigned to the OKR.
@@ -647,7 +646,7 @@ Prerequisites:
 To lock an OKR:
 
 1. In the upper-right corner, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
-1. Select **Lock discussion**.
+1. Select {{< ui text="Lock discussion" >}}.
 
 A system note is added to the page details.
 
@@ -677,14 +676,14 @@ Prerequisites:
 
 To link an item to an objective or key result:
 
-1. In the **Linked items** section of an objective or key result,
-   select **Add**.
+1. In the {{< ui text="WorkItem|Linked items" >}} section of an objective or key result,
+   select {{< ui text="WorkItem|Add item" >}}.
 1. Select the relationship between the two items. Either:
-   - **Relates to**
-   - **Blocks**
-   - **Is blocked by**
+   - {{< ui text="WorkItem|relates to" >}}
+   - {{< ui text="WorkItem|blocks" >}}
+   - {{< ui text="WorkItem|is blocked by" >}}
 1. Enter the search text of the item, URL, or its reference ID.
-1. When you have added all the items to be linked, select **Add** below the search box.
+1. When you have added all the items to be linked, select {{< ui text="Add" >}} below the search box.
 
 When you have finished adding all linked items, you can see
 them categorized so their relationships can be better understood visually.
@@ -697,7 +696,7 @@ Prerequisites:
 
 - You must have the Guest, Planner, Reporter, Developer, Maintainer, or Owner role for the project.
 
-In the **Linked items** section of an objective or key result,
-next to each item, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and then select **Remove**.
+In the {{< ui text="WorkItem|Linked items" >}} section of an objective or key result,
+next to each item, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) and then select {{< ui text="WorkItem|Remove" >}}.
 
 Due to the bi-directional relationship, the relationship no longer appears in either item.

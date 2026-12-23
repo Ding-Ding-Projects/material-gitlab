@@ -16,20 +16,21 @@ FactoryBot.define do
       org_owner_of = Array(evaluator.owner_of).grep(Organizations::Organization).first
       overrides = evaluator.instance_variable_get(:@overrides) || {}
 
-      if overrides.key?(:organizations)
-        user.organizations = overrides.fetch(:organizations, [])
-      end
+      user.organizations = overrides.fetch(:organizations, []) if overrides.key?(:organizations)
 
-      if user.organizations.any?
-        user.organization ||= user.organizations.first
-      end
+      # Read the in-memory target: the scope of an unsaved user is `none`, but `disable_joins` still
+      # plucks `organization_users` before applying it.
+      user.organization ||= user.organizations.first if user.organizations.target.any?
 
       user.organization ||= org_owner_of || create(:common_organization)
+
+      # Frozen let_it_be users cannot generate the token lazily on read.
+      user.ensure_feed_token unless overrides.key?(:feed_token)
 
       # Ensure user.organization will be added to user.organizations
       # except when the organizations is explicitly overridden
       # except when 'owner_of' is set
-      unless org_owner_of || overrides.key?(:organizations) || user.organizations.include?(user.organization)
+      unless org_owner_of || overrides.key?(:organizations) || user.organizations.target.include?(user.organization)
         user.organizations << user.organization
       end
 
@@ -40,9 +41,7 @@ FactoryBot.define do
                     true
                   end
 
-      if assign_ns
-        user.assign_personal_namespace(user.organization)
-      end
+      user.assign_personal_namespace(user.organization) if assign_ns
     end
 
     # rubocop:disable RSpec/FactoryBot/InlineAssociation -- we don't use an association here
@@ -139,6 +138,15 @@ FactoryBot.define do
       composite_identity_enforced { true }
     end
 
+    # A service account owned by one user. Pass `provisioned_by_user:` to choose the owner.
+    trait :personal_agent do
+      name { 'Personal agent' }
+      user_type { :service_account }
+      skip_confirmation { true }
+      email { "#{User::SERVICE_ACCOUNT_PREFIX}_#{generate(:username)}@#{User::NOREPLY_EMAIL_DOMAIN}" }
+      provisioned_by_user { association(:user) }
+    end
+
     trait :can_create_group do
       after(:create) { |user| user.update_column(:can_create_group, true) }
     end
@@ -220,7 +228,7 @@ FactoryBot.define do
     end
 
     trait :commit_email do
-      after(:create) do |user, evaluator|
+      after(:create) do |user, _evaluator|
         additional = create(:email, :confirmed, user: user, email: "commit-#{user.email}")
 
         user.update!(commit_email: additional.email)
@@ -278,9 +286,7 @@ FactoryBot.define do
           user: user
         }
 
-        if evaluator.respond_to?(:saml_provider)
-          identity_attrs[:saml_provider] = evaluator.saml_provider
-        end
+        identity_attrs[:saml_provider] = evaluator.saml_provider if evaluator.respond_to?(:saml_provider)
 
         user.identities << create(:identity, identity_attrs)
       end

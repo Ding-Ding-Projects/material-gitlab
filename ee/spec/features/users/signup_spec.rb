@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'Signup', :with_current_organization, feature_category: :system_access do
-  context 'almost there page' do
+  context 'on the almost there page' do
     context 'when public visibility is restricted' do
       before do
         stub_application_setting(restricted_visibility_levels: [Gitlab::VisibilityLevel::PUBLIC])
@@ -79,7 +79,7 @@ RSpec.describe 'Signup', :with_current_organization, feature_category: :system_a
       perform_enqueued_jobs do
         fill_in_sign_up_form(new_user)
 
-        expect(page).not_to have_current_path(new_user_registration_path)
+        expect(page).to have_no_current_path(new_user_registration_path)
       end
     end
   end

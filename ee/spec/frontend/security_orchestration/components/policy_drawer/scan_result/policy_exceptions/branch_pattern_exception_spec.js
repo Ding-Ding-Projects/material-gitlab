@@ -25,12 +25,14 @@ describe('BranchPatternException', () => {
 
     it('renders accordion with correct header level', () => {
       expect(findAccordion().exists()).toBe(true);
-      expect(findAccordion().props('headerLevel')).toBe(3);
+      expect(findAccordion().props('headerLevel')).toBe(5);
       expect(findAccordionItem().props('title')).toBe('Branch exceptions (0)');
     });
 
-    it('does not render any branch items when branches array is empty', () => {
-      expect(findBranchItems()).toHaveLength(0);
+    describe('when branches array is empty', () => {
+      it('does not render any branch items', () => {
+        expect(findBranchItems()).toHaveLength(0);
+      });
     });
   });
 

@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Security::PipelineExecutionPolicy::Pipeline, feature_category: :security_policy_management do
   let(:policy_config) { build(:pipeline_execution_policy_config) }
-  let(:instance) { described_class.new(pipeline: build(:ci_empty_pipeline), policy_config: policy_config) }
+  let(:instance) { described_class.new(pipeline: build(:ci_pipeline), policy_config: policy_config) }
 
   describe '#strategy_override_project_ci?' do
     subject { instance.strategy_override_project_ci? }

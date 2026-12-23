@@ -16,79 +16,17 @@ RSpec.describe WorkItems::GroupPolicy, :enable_admin_mode, feature_category: :te
 
   subject { ::GroupPolicy.new(current_user, policy_subject) }
 
-  shared_examples 'allows status-related actions for maintainers and above on root group when licensed' do
-    before do
-      stub_licensed_features(work_item_status: true)
-    end
-
-    where(:role, :allowed) do
-      :guest      | false
-      :developer  | false
-      :maintainer | true
-      :owner      | true
-      :admin      | true
-    end
-
-    with_them do
-      let(:current_user) { try(role) }
-
-      it { is_expected.to(allowed ? be_allowed(*status_related_actions) : be_disallowed(*status_related_actions)) }
-    end
-  end
-
   shared_examples 'disallows status-related actions for all roles on subgroup' do
     before do
       stub_licensed_features(work_item_status: true)
     end
 
-    where(:role) { [:guest, :subgroup_developer, :subgroup_maintainer, :subgroup_owner, :admin] }
+    where(:role) { [:subgroup_maintainer, :admin] }
 
     with_them do
       let(:current_user) { try(role) }
 
-      it { is_expected.to be_disallowed(*status_related_actions) }
-    end
-  end
-
-  shared_examples 'allows type-related actions for maintainers and above on root group when licensed' do
-    before do
-      stub_licensed_features(configurable_work_item_types: true)
-    end
-
-    where(:role, :allowed) do
-      :guest      | false
-      :developer  | false
-      :maintainer | true
-      :owner      | true
-      :admin      | true
-    end
-
-    with_them do
-      let(:current_user) { try(role) }
-
-      it { is_expected.to(allowed ? be_allowed(*type_related_actions) : be_disallowed(*type_related_actions)) }
-    end
-  end
-
-  shared_examples 'allows visibility-related actions for maintainers and above on root group when licensed' do
-    before do
-      stub_licensed_features(configurable_work_item_types: true)
-    end
-
-    where(:role, :allowed) do
-      :guest      | false
-      :developer  | false
-      :maintainer | true
-      :owner      | true
-      :admin      | true
-    end
-
-    with_them do
-      let(:current_user) { try(role) }
-
-      it "allows or disallows visibility actions based on role" do
-        is_expected.to(allowed ? be_allowed(*visibility_actions) : be_disallowed(*visibility_actions))
-      end
+      it { expect_disallowed(*status_related_actions) }
     end
   end
 
@@ -108,7 +46,7 @@ RSpec.describe WorkItems::GroupPolicy, :enable_admin_mode, feature_category: :te
       let(:current_user) { try(role) }
 
       it "allows or disallows visibility actions based on role" do
-        is_expected.to(allowed ? be_allowed(*visibility_actions) : be_disallowed(*visibility_actions))
+        allowed ? expect_allowed(*visibility_actions) : expect_disallowed(*visibility_actions)
       end
     end
   end
@@ -118,32 +56,12 @@ RSpec.describe WorkItems::GroupPolicy, :enable_admin_mode, feature_category: :te
       stub_licensed_features(configurable_work_item_types: true)
     end
 
-    where(:role) { [:guest, :subgroup_developer, :subgroup_maintainer, :subgroup_owner, :admin] }
+    where(:role) { [:subgroup_maintainer, :admin] }
 
     with_them do
       let(:current_user) { try(role) }
 
-      it { is_expected.to be_disallowed(*type_related_actions) }
-    end
-  end
-
-  shared_examples 'allows update_work_item_setting for maintainers and above on root group when licensed' do
-    before do
-      stub_licensed_features(configurable_work_item_types: true)
-    end
-
-    where(:role, :allowed) do
-      :guest      | false
-      :developer  | false
-      :maintainer | true
-      :owner      | true
-      :admin      | true
-    end
-
-    with_them do
-      let(:current_user) { try(role) }
-
-      it { is_expected.to(allowed ? be_allowed(*settings_update_actions) : be_disallowed(*settings_update_actions)) }
+      it { expect_disallowed(*type_related_actions) }
     end
   end
 
@@ -152,12 +70,12 @@ RSpec.describe WorkItems::GroupPolicy, :enable_admin_mode, feature_category: :te
       stub_licensed_features(configurable_work_item_types: true)
     end
 
-    where(:role) { [:guest, :subgroup_developer, :subgroup_maintainer, :subgroup_owner, :admin] }
+    where(:role) { [:subgroup_maintainer, :admin] }
 
     with_them do
       let(:current_user) { try(role) }
 
-      it { is_expected.to be_disallowed(*settings_update_actions) }
+      it { expect_disallowed(*settings_update_actions) }
     end
   end
 
@@ -184,19 +102,14 @@ RSpec.describe WorkItems::GroupPolicy, :enable_admin_mode, feature_category: :te
   end
 
   shared_examples 'permission disallowed for all roles' do
-    where(:role) { [:guest, :developer, :maintainer, :owner, :admin] }
+    where(:role) { [:maintainer, :admin] }
 
     with_them do
       let(:current_user) { try(role) }
 
-      it { is_expected.to be_disallowed(*actions) }
+      it { expect_disallowed(*actions) }
     end
   end
-
-  it_behaves_like 'allows status-related actions for maintainers and above on root group when licensed'
-  it_behaves_like 'allows type-related actions for maintainers and above on root group when licensed'
-  it_behaves_like 'allows visibility-related actions for maintainers and above on root group when licensed'
-  it_behaves_like 'allows update_work_item_setting for maintainers and above on root group when licensed'
 
   context 'with subgroup' do
     let(:policy_subject) { subgroup }

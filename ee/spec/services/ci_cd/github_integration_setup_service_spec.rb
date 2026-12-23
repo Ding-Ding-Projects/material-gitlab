@@ -34,7 +34,25 @@ RSpec.describe CiCd::GithubIntegrationSetupService, feature_category: :continuou
     end
 
     specify 'with static_context' do
-      expect(integration.static_context).to eq true
+      expect(integration.static_context).to be true
+    end
+  end
+
+  context 'with a linked user credential' do
+    let(:user) { create(:user) }
+    let(:credential) { create(:import_user_credential, user: user, access_token: 'linked-token') }
+    let(:project) do
+      create(
+        :project,
+        creator: user,
+        import_source: repo_full_name,
+        import_url: import_url,
+        import_data_attributes: { credentials: credentials, data: { 'user_credential_id' => credential.id } }
+      )
+    end
+
+    it 'uses the linked credential token' do
+      expect(project.github_integration.token).to eq 'linked-token'
     end
   end
 end

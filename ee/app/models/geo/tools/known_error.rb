@@ -45,6 +45,20 @@ module Geo
         "#{affected_count}#{'+' if count_capped?}"
       end
 
+      # Serializable form for machine-readable output (see CleanupCheckReport#to_h).
+      def to_h
+        {
+          name: name,
+          title: title,
+          severity: severity,
+          affected_count: affected_count,
+          count_capped: count_capped?,
+          match_pattern: match_pattern,
+          resolvable: resolvable,
+          docs: docs
+        }
+      end
+
       def resolution
         @resolution ||= Resolutions.for(error_type, **@options)
       end

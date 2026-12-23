@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::ElasticsearchRackMiddleware do
-  let(:app) { double(:app, call: 'app call result') }
+  let(:app) { instance_double(Proc, call: 'app call result') }
   let(:middleware) { described_class.new(app) }
   let(:env) { {} }
   let(:transaction) { Gitlab::Metrics::WebTransaction.new(env) }

@@ -4,8 +4,6 @@ module BlobViewer
   module Auxiliary
     extend ActiveSupport::Concern
 
-    include Gitlab::Allowable
-
     included do
       self.loading_partial_name = 'loading_auxiliary'
       self.type = :auxiliary
@@ -13,7 +11,7 @@ module BlobViewer
       self.size_limit = 100.kilobytes
     end
 
-    def visible_to?(current_user, ref)
+    def visible_to?(_current_user, _ref)
       true
     end
   end

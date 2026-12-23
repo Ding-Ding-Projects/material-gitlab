@@ -7,12 +7,11 @@ import AiGtewayUrlInputForm from 'ee/ai/settings/components/ai_gateway_url_input
 let wrapper;
 
 const aiGatewayUrl = 'http://0.0.0.0:5052';
-const createComponent = ({ props = {} } = {}) => {
+const createComponent = () => {
   wrapper = extendedWrapper(
     shallowMount(AiGtewayUrlInputForm, {
       propsData: {
         value: aiGatewayUrl,
-        ...props,
       },
       stubs: {
         GlFormGroup,
@@ -38,7 +37,7 @@ describe('AiGatewayUrlInputForm', () => {
   });
 
   it('has the correct label', () => {
-    expect(findAiGatewayUrlInputForm().attributes('label')).toEqual('Local AI Gateway URL');
+    expect(wrapper.findComponent(GlFormGroup).props('label')).toEqual('Local AI Gateway URL');
   });
 
   it('has the correct label description', () => {
@@ -51,13 +50,18 @@ describe('AiGatewayUrlInputForm', () => {
       expect(findFormInput().attributes('value')).toEqual(aiGatewayUrl);
     });
 
-    it('emits a change event when updated', async () => {
+    describe('when updated', () => {
       const newAiGatewayUrl = 'http://new-ai-gateway-url.com';
-      findFormInput().vm.$emit('update', newAiGatewayUrl);
 
-      await nextTick();
+      beforeEach(async () => {
+        findFormInput().vm.$emit('update', newAiGatewayUrl);
 
-      expect(wrapper.emitted('change')).toEqual([[newAiGatewayUrl]]);
+        await nextTick();
+      });
+
+      it('emits a change event', () => {
+        expect(wrapper.emitted('change')).toEqual([[newAiGatewayUrl]]);
+      });
     });
   });
 });

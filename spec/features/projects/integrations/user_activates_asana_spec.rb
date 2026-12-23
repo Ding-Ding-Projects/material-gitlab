@@ -16,6 +16,6 @@ RSpec.describe 'User activates Asana', feature_category: :team_planning do
 
     click_test_then_save_integration(expect_test_to_fail: false)
 
-    expect(page).to have_content('Asana settings saved and active.')
+    expect(page).to have_text('Asana settings saved and active.')
   end
 end

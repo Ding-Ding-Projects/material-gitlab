@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pages settings
+description: Configuration options for GitLab Pages, including custom error pages, redirects, and unique domains.
 ---
 
 {{< details >}}
@@ -31,16 +32,16 @@ In brief, this is what you need to upload your website in GitLab Pages:
 1. Domain of the instance: domain name that is used for GitLab Pages
    (ask your administrator).
 1. GitLab CI/CD: a `.gitlab-ci.yml` file with a specific job named [`pages`](../../../ci/yaml/_index.md#pages) in the root directory of your repository.
-1. GitLab Runner enabled for the project.
+1. GitLab Runner turned on for the project.
 
 ## GitLab Pages on GitLab.com
 
 If you are using [GitLab Pages on GitLab.com](#gitlab-pages-on-gitlabcom) to host your website, then:
 
 - The domain name for GitLab Pages on GitLab.com is `gitlab.io`.
-- Custom domains and TLS support are enabled.
-- Instance runners are enabled by default, provided for free and can be used to
-  build your website. If you want you can still bring your own runner.
+- Custom domains and TLS support are turned on.
+- Instance runners are turned on by default, provided for free, and can be used to
+  build your website. If you want, you can still bring your own runner.
 
 ## Example projects
 
@@ -50,7 +51,7 @@ Visit the [GitLab Pages group](https://gitlab.com/groups/pages) for a complete l
 
 You can provide your own `403` and `404` error pages by creating `403.html` and
 `404.html` files in the root of the `public/` directory. Usually this is
-the root directory of your project, but that may differ
+the root directory of your project, but that might differ
 depending on your static generator configuration.
 
 In the case of `404.html`, there are different scenarios. For example:
@@ -75,11 +76,13 @@ Permanently delete all Pages deployments for a project.
 > [!warning]
 > The change cannot be undone.
 
-To delete your pages:
+To delete your Pages:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Select **Delete pages**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Select the {{< ui text="GitLabPages|Domains & settings" >}} tab.
+1. Select {{< ui text="GitLabPages|Delete Pages" >}}.
+1. In the confirmation dialog, select {{< ui text="GitLabPages|Delete Pages" >}}.
 
 Your Pages site is no longer deployed.
 To deploy this Pages site again, run a new pipeline.
@@ -272,6 +275,63 @@ instead. Here are some examples of what happens given the previous Pages site:
 When `public/data/index.html` exists, it takes priority over the `public/data.html` file
 for both the `/data` and `/data/` URL paths.
 
+### Content negotiation for semantic web formats
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-pages/-/merge_requests/1384) in GitLab 19.7 with a Pages flag named `FF_ENABLE_CONTENT_NEGOTIATION`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+GitLab Pages supports HTTP content negotiation ([RFC 9110](https://www.rfc-editor.org/info/rfc9110/#section-12.5)) for semantic web and linked data formats.
+For a URL without a file extension, such as `/resource` or `/`, Pages reads the `Accept` header.
+Pages serves the first matching file, in order of quality value (`q`), from highest to lowest.
+If two media types have the same `q` value, Pages selects an exact type (such as `text/turtle`)
+before a wildcard (such as `*/*`). If they're still tied, Pages uses the order in the `Accept`
+header.
+
+To use this feature, an administrator must [turn on the `FF_ENABLE_CONTENT_NEGOTIATION` feature flag](../../../administration/pages/_index.md#use-environment-variables) in the Pages daemon environment.
+
+Pages supports the following media types:
+
+| Media type | File extension | `Content-Type` |
+| ---------- | -------------- | -------------- |
+| `application/rdf+xml` | `.rdf`, `.owl` | `application/rdf+xml` |
+| `text/turtle`, `application/x-turtle` | `.ttl` | `text/turtle; charset=utf-8` |
+| `text/n3`, `text/rdf+n3` | `.n3` | `text/n3; charset=utf-8` |
+| `application/n-triples` | `.nt` | `application/n-triples` |
+| `application/ld+json` | `.jsonld` | `application/ld+json` |
+| `application/owl+xml` | `.owx` | `application/owl+xml` |
+| `text/html`, `application/xhtml+xml` | `.html` | `text/html; charset=utf-8` |
+
+Pages also uses these `Content-Type` values for direct file requests, such as `/resource.ttl`.
+If the operating system on the Pages server maps an extension to another type, Pages uses that type instead.
+
+If no requested media type has a matching file, Pages serves the `.html` file (or `index.html`).
+Responses that undergo content negotiation include a `Vary: Accept` header and a separate `ETag` value for each format.
+Intermediate caches and content delivery networks (CDNs) store each version separately.
+
+For example, consider a Pages site deployed with both an HTML page and a Turtle representation of a resource:
+
+```plaintext
+public/
+├── resource.html
+└── resource.ttl
+```
+
+When a client requests `/resource` with an `Accept: text/turtle` header:
+
+```shell
+curl --header "Accept: text/turtle" "https://example.com/resource"
+```
+
+Pages serves `public/resource.ttl` with `Content-Type: text/turtle; charset=utf-8` and a `Vary: Accept` header.
+If the client does not specify an `Accept` header or requests `text/html`, Pages serves `public/resource.html`.
+
 ## Customize the default folder
 
 {{< history >}}
@@ -338,12 +398,12 @@ If anyone tries to access the old URL, they receive a `404` error.
 Prerequisites
 
 - You must have the Maintainer or Owner role for the project.
-- The **Use unique domain** setting [must be enabled](_index.md#unique-domains) in your project's Pages settings.
+- The {{< ui text="GitLabPages|Use unique domain" >}} setting [must be turned on](_index.md#unique-domains) in your project's Pages settings.
 
 To regenerate a unique domain for your GitLab Pages site:
 
-1. In the left sidebar, select **Deploy** > **Pages**.
-1. Next to **Access pages**, press **Regenerate unique domain**.
+1. In the left sidebar, select {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}}.
+1. Next to {{< ui text="GitLabPages|Access pages" >}}, press {{< ui text="GitLabPages|Regenerate unique domain" >}}.
 1. GitLab generates a new unique domain for your Pages site.
 
 ## Known issues
@@ -356,13 +416,13 @@ For a list of known issues, see the GitLab [public issue tracker](https://gitlab
 
 This problem most likely results from a missing `index.html` file in the public directory. If after deploying a Pages site
 a 404 is encountered, confirm that the public directory contains an `index.html` file. If the file contains a different name
-such as `test.html`, the Pages site can still be accessed, but the full path would be needed. For example: `https//group-name.pages.example.com/project-slug/test.html`.
+such as `test.html`, the Pages site can still be accessed, but the full path would be needed. For example: `https://group-name.pages.example.com/project-slug/test.html`.
 
 The contents of the public directory can be confirmed by [browsing the artifacts](../../../ci/jobs/job_artifacts.md#download-job-artifacts) from the latest pipeline.
 
 Files listed under the public directory can be accessed through the Pages URL for the project.
 
-A 404 can also be related to incorrect permissions. If [Pages Access Control](pages_access_control.md) is enabled, and a user
+A 404 can also be related to incorrect permissions. If [Pages Access Control](pages_access_control.md) is turned on, and a user
 goes to the Pages URL and receives a 404 response, it is possible that the user does not have permission to view the site.
 To fix this, verify that the user is a member of the project.
 
@@ -394,7 +454,7 @@ create-pages:
   environment: production
 ```
 
-The `FF_USE_FASTZIP` variable enables the [feature flag](https://docs.gitlab.com/runner/configuration/feature-flags/#available-feature-flags) which is needed for [`ARTIFACT_COMPRESSION_LEVEL`](../../../ci/runners/configure_runners.md#artifact-and-cache-settings).
+The `FF_USE_FASTZIP` variable turns on the [feature flag](https://docs.gitlab.com/runner/configuration/feature-flags/#available-feature-flags) which is needed for [`ARTIFACT_COMPRESSION_LEVEL`](../../../ci/runners/configure_runners.md#artifact-and-cache-settings).
 
 The previous YAML example uses [user-defined job names](_index.md#user-defined-job-names).
 
@@ -414,3 +474,28 @@ or the `pages:deploy` job fails.
 
 The content directory is `public/` by default, or a directory specified with the
 `pages.publish` keyword in your `.gitlab-ci.yml` file.
+
+### Error: `GitLab Pages is disabled for this project`
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606596) in GitLab 19.8 [with a feature flag](../../../administration/feature_flags/_index.md) named `fail_pages_deploy_when_pages_disabled`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> Whether Pages deployments fail when Pages is turned off for the project is controlled by a feature flag.
+> For more information, see the history.
+
+The `pages:deploy` job fails with this error if Pages is turned off for the project.
+
+To resolve this issue, either:
+
+- Turn on Pages for the project:
+  - If Pages access control is turned on for the instance, in the project,
+    select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+    Expand {{< ui text="Visibility, project features, permissions" >}}
+    and turn on the {{< ui text="ProjectSettings|Pages" >}} toggle.
+  - Otherwise, use the
+    [Projects API](../../../api/projects.md#update-a-project) to set `pages_access_level` to `enabled`.
+- Remove the `pages` job from your `.gitlab-ci.yml` file, if you no longer use Pages.

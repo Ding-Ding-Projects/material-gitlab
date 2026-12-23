@@ -7,12 +7,18 @@ module API
     feature_category :groups_and_projects
 
     params do
-      requires :id, type: String, desc: 'The ID of the group'
+      requires :id, type: String, desc: 'ID or URL-encoded path of the group.'
     end
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Download a group avatar' do
-        detail 'Downloads a group avatar image.'
+        detail 'Downloads a group avatar image. You can access this endpoint without authentication if the group ' \
+          'is publicly accessible.'
+        failure [
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
         tags %w[avatars]
+        produces %w[application/octet-stream]
         success code: 200
       end
 

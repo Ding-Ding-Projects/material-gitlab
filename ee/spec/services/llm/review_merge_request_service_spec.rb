@@ -2,14 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe Llm::ReviewMergeRequestService, :saas, feature_category: :duo_code_review do
+RSpec.describe Llm::ReviewMergeRequestService, :saas, feature_category: :dap_code_review do
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:group) { create(:group_with_plan, plan: :ultimate_plan) }
   let_it_be(:project) { create(:project, :public, group: group) }
-  let_it_be(:resource) { create(:merge_request, source_project: project, target_project: project, author: user) }
+  let_it_be(:resource) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project, author: user)
+  end
+
   let_it_be(:duo_code_review_bot) { Users::Internal.in_organization(project.organization_id).duo_code_review_bot }
 
-  let(:ai_review_merge_request_allowed?) { true }
+  let(:review_allowed) { true }
   let(:current_user) { user }
   let(:options) { {} }
 
@@ -24,11 +27,13 @@ RSpec.describe Llm::ReviewMergeRequestService, :saas, feature_category: :duo_cod
     end
 
     before do
-      allow(resource)
-        .to receive(:ai_review_merge_request_allowed?)
-        .with(user)
-        .and_return(ai_review_merge_request_allowed?)
-      allow(user).to receive(:allowed_to_use?).with(:review_merge_request).and_return(true)
+      allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+        .with(user: user, merge_request: resource)
+        .and_return(review_allowed)
+      allow(::Ai::UserAuthorizer).to receive(:new).and_call_original
+      allow_next_instance_of(::Ai::UserAuthorizer, user) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).with(:review_merge_request).and_return(true)
+      end
     end
 
     subject { described_class.new(current_user, resource, options).execute }
@@ -65,7 +70,7 @@ RSpec.describe Llm::ReviewMergeRequestService, :saas, feature_category: :duo_cod
     end
 
     context 'when user has no ability to ai_review_merge_request' do
-      let(:ai_review_merge_request_allowed?) { false }
+      let(:review_allowed) { false }
 
       it { is_expected.to be_error.and have_attributes(message: eq(described_class::INVALID_MESSAGE)) }
     end
@@ -91,10 +96,11 @@ RSpec.describe Llm::ReviewMergeRequestService, :saas, feature_category: :duo_cod
       end
 
       before do
-        allow(non_author_user).to receive(:allowed_to_use?).with(:review_merge_request).and_return(true)
-        allow(resource)
-          .to receive(:ai_review_merge_request_allowed?)
-          .with(non_author_user)
+        allow_next_instance_of(::Ai::UserAuthorizer, non_author_user) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?).with(:review_merge_request).and_return(true)
+        end
+        allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+          .with(user: non_author_user, merge_request: resource)
           .and_return(true)
       end
 

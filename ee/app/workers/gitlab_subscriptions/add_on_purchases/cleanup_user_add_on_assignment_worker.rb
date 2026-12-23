@@ -24,7 +24,7 @@ module GitlabSubscriptions
 
         assignment.destroy!
 
-        Rails.cache.delete(User.duo_pro_cache_key_formatted(user_id))
+        Rails.cache.delete(::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user_id))
 
         log_event
       end

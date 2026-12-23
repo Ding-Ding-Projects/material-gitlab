@@ -12,7 +12,7 @@ module Integrations
       end
 
       def execute
-        return ServiceResponse.success(payload: []) unless current_user.can?(:read_project_member, project)
+        return ServiceResponse.success(payload: []) unless Ability.allowed?(current_user, :read_project_member, project)
 
         members = MembersFinder.new(project, current_user, params: { search: search_value }).execute
 

@@ -21,7 +21,7 @@ module EE
 
           entity = application.owner || current_user
 
-          next unless entity
+          next unless application.persisted? && entity
 
           audit_oauth_application_creation(application, remote_ip, entity)
         end

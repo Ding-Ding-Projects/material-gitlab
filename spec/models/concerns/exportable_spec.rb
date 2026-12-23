@@ -27,14 +27,14 @@ RSpec.describe Exportable, feature_category: :importers do
     end
   end
 
-  subject { model_klass.new }
+  subject(:model) { model_klass.new }
 
   describe '.to_authorized_json' do
     let_it_be(:model_record) { model_klass.new }
 
     context 'when key to authorize is not an association name' do
       it 'returns string without given key' do
-        expect(subject.to_authorized_json([:foo], user, options)).not_to include('foo')
+        expect(model.to_authorized_json([:foo], user, options)).not_to include('foo')
       end
     end
 
@@ -71,8 +71,6 @@ RSpec.describe Exportable, feature_category: :importers do
 
             expect(json['notes'].pluck('note'))
               .to contain_exactly(note1.note, note2.note)
-            expect(record_json)
-              .to include("\"notes\":[{\"note\":\"#{note1.note}\"},{\"note\":\"#{note2.note}\"}]")
           end
         end
 
@@ -149,7 +147,7 @@ RSpec.describe Exportable, feature_category: :importers do
   describe '.exportable_association?' do
     context 'when model does not respond to association name' do
       it 'returns false' do
-        expect(subject.exportable_association?(:tests)).to be(false)
+        expect(model.exportable_association?(:tests)).to be(false)
 
         allow(issue).to receive(:respond_to?).with(:tests).and_return(false)
       end
@@ -203,7 +201,7 @@ RSpec.describe Exportable, feature_category: :importers do
 
       context 'when association type is has_many' do
         it 'returns true' do
-          expect(subject.exportable_association?(:notes)).to be(true)
+          expect(model.exportable_association?(:notes)).to be(true)
         end
       end
     end
@@ -214,7 +212,7 @@ RSpec.describe Exportable, feature_category: :importers do
 
     context 'when `exportable_restricted_associations` is not defined in inheriting class' do
       it 'returns empty array' do
-        expect(subject.restricted_associations(model_associations)).to eq([])
+        expect(model.restricted_associations(model_associations)).to eq([])
       end
     end
 
@@ -230,11 +228,11 @@ RSpec.describe Exportable, feature_category: :importers do
       end
 
       it 'returns empty array if provided key are not restricted' do
-        expect(subject.restricted_associations([:labels])).to eq([])
+        expect(model.restricted_associations([:labels])).to eq([])
       end
 
       it 'returns array with restricted keys' do
-        expect(subject.restricted_associations(model_associations)).to contain_exactly(:notes)
+        expect(model.restricted_associations(model_associations)).to contain_exactly(:notes)
       end
     end
   end

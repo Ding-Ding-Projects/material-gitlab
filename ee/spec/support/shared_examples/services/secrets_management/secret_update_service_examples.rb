@@ -44,6 +44,93 @@ RSpec.shared_examples 'a service for updating a secret' do |resource_type|
         )
       end
 
+      context 'when the description is over the OpenBao custom metadata value limit' do
+        # 200 characters, the frontend limit, but 600 bytes
+        let(:description) { '密' * 200 }
+        let(:value) { 'rejected-value' }
+
+        it 'fails without writing anything to OpenBao' do
+          expect(result).to be_error
+          expect(result.message).to eq('Description is too long (600 B). The maximum size is 512 B.')
+
+          expect_kv_secret_to_have_value(
+            full_namespace_path,
+            secrets_manager.ci_secrets_mount_path,
+            secrets_manager.ci_data_path(name),
+            original_value
+          )
+
+          expect_kv_secret_to_have_metadata_version(
+            full_namespace_path,
+            secrets_manager.ci_secrets_mount_path,
+            secrets_manager.ci_data_path(name),
+            initial_metadata_version
+          )
+        end
+      end
+
+      context 'when the new value exceeds the size limit' do
+        where(:value) do
+          [
+            ['x' * 10001], # 10,001 bytes, 10,001 characters
+            ['密' * 3334]   # 10,002 bytes, 3,334 characters
+          ]
+        end
+
+        with_them do
+          it 'fails without writing anything to OpenBao' do
+            expect(result).to be_error
+            expect(result.message).to eq('Length of secret value exceeds allowed limits (10k bytes).')
+
+            expect_kv_secret_to_have_value(
+              full_namespace_path,
+              secrets_manager.ci_secrets_mount_path,
+              secrets_manager.ci_data_path(name),
+              original_value
+            )
+
+            expect_kv_secret_to_have_metadata_version(
+              full_namespace_path,
+              secrets_manager.ci_secrets_mount_path,
+              secrets_manager.ci_data_path(name),
+              initial_metadata_version
+            )
+          end
+        end
+      end
+
+      context 'with a description OpenBao rejects as custom metadata' do
+        let(:value) { 'rejected-value' }
+
+        where(:description, :message) do
+          [
+            ['', 'Description is too short (minimum is 1 character)'],
+            ["line1\nline2", 'Description contains unprintable characters.']
+          ]
+        end
+
+        with_them do
+          it 'fails without writing anything to OpenBao' do
+            expect(result).to be_error
+            expect(result.message).to eq(message)
+
+            expect_kv_secret_to_have_value(
+              full_namespace_path,
+              secrets_manager.ci_secrets_mount_path,
+              secrets_manager.ci_data_path(name),
+              original_value
+            )
+
+            expect_kv_secret_to_have_metadata_version(
+              full_namespace_path,
+              secrets_manager.ci_secrets_mount_path,
+              secrets_manager.ci_data_path(name),
+              initial_metadata_version
+            )
+          end
+        end
+      end
+
       context 'when metadata_cas does not match' do
         let(:metadata_cas) { 999 }
 
@@ -233,6 +320,68 @@ RSpec.shared_examples 'a service for updating a secret' do |resource_type|
           expect(result.message).to include("#{resource_type.capitalize} secret does not exist")
           expect(result.reason).to eq(:not_found)
         end
+      end
+    end
+
+    context "when the active #{resource_type} secrets manager stores an old root namespace" do
+      before do
+        provision_secrets_manager(secrets_manager, user)
+        create_initial_secret
+      end
+
+      include_context 'with an active secrets manager on an old root namespace'
+
+      it 'fails with inactive error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
+      end
+    end
+
+    context "when the #{resource_type} secrets manager was read from a replica that has not replayed the activation" do
+      before do
+        provision_secrets_manager(secrets_manager, user)
+        create_initial_secret
+      end
+
+      include_context 'with a secrets manager read from a replica that has not replayed the activation'
+
+      it 'updates the secret' do
+        expect(result).to be_success
+        expect(result.payload[:secret].name).to eq(name)
+      end
+    end
+
+    # The secret read checks the manager on its own, so stub only what the write guard sees.
+    context "when the write guard gets its own copy of the #{resource_type} secrets manager" do
+      before do
+        provision_secrets_manager(secrets_manager, user)
+        create_initial_secret
+      end
+
+      it 'refreshes a copy that still reads provisioning and updates the secret' do
+        stale = secrets_manager.class.find(secrets_manager.id)
+        stale.status = secrets_manager.class::STATUSES[:provisioning]
+        allow(service).to receive(:secrets_manager).and_return(stale)
+        allow(secrets_manager.class.load_balancer).to receive(:primary_only?).and_return(false)
+
+        expect(result).to be_success
+        expect(result.payload[:secret].name).to eq(name)
+      end
+
+      it 'fails with inactive error when the manager reads deprovisioning' do
+        inactive = secrets_manager.class.find(secrets_manager.id)
+        inactive.status = secrets_manager.class::STATUSES[:deprovisioning]
+        allow(service).to receive(:secrets_manager).and_return(inactive)
+
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
+      end
+
+      it 'fails with inactive error when the manager is gone' do
+        allow(service).to receive(:secrets_manager).and_return(nil)
+
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
       end
     end
 

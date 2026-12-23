@@ -49,7 +49,7 @@ Thank you, Kik, for choosing to help build GitLab and being a part of our amazin
 
 {{< /details >}}
 
-Group Owners or administrators can now create and remove custom roles using the UI under the Roles and Permissions menu. To create a custom role, you add [permissions](../../user/permissions.md) on top of an existing [base role](../../user/permissions.md#roles). Currently, there are a limited number of permissions that can be added to a base role, including [granular security permissions](https://docs.gitlab.com/#granular-security-permissions), the ability to approve merge requests, and view code. Each milestone, new permissions will be released that can then be added to existing permissions to create custom roles.
+Group Owners or administrators can now create and remove custom roles using the UI under the Roles and Permissions menu. To create a custom role, you add [permissions](../../user/permissions.md) on top of an existing [base role](../../user/permissions.md#roles). Currently, there are a limited number of permissions that can be added to a base role, including [granular security permissions](#granular-security-permissions), the ability to approve merge requests, and view code. Each milestone, new permissions will be released that can then be added to existing permissions to create custom roles.
 
 ### Create workspaces for private projects
 
@@ -442,7 +442,7 @@ GitLab SAST includes [many security analyzers](../../user/application_security/s
 If you [include the GitLab-managed SAST template](../../user/application_security/sast/_index.md) ([`SAST.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/blob/master/lib/gitlab/ci/templates/Security/SAST.gitlab-ci.yml)) and run GitLab 16.0 or higher, you automatically receive these updates.
 To remain on a specific version of any analyzer and prevent automatic updates, you can [pin its version](../../user/application_security/sast/_index.md).
 
-For previous changes, see [last month’s updates](https://about.gitlab.com/releases/2023/08/22/gitlab-16-3-released/#sast-analyzer-updates).
+For previous changes, see [last month’s updates](gitlab-16-3-released.md#sast-analyzer-updates).
 
 ### Improved SAST vulnerability tracking
 
@@ -464,10 +464,10 @@ In addition to its [existing coverage](../../user/application_security/sast/_ind
 - Java, in the SpotBugs-based SAST analyzer.
 - PHP, in the PHPCS Security Audit-based SAST analyzer.
 
-This builds on previous expansions and improvements [released in GitLab 16.3](https://about.gitlab.com/releases/2023/08/22/gitlab-16-3-released/#improved-sast-vulnerability-tracking).
+This builds on previous expansions and improvements [released in GitLab 16.3](gitlab-16-3-released.md#improved-sast-vulnerability-tracking).
 We’re tracking further improvements in [epic 5144](https://gitlab.com/groups/gitlab-org/-/epics/5144).
 
-These changes are included in [updated versions](https://docs.gitlab.com/#sast-analyzer-updates) of GitLab SAST [analyzers](../../user/application_security/sast/analyzers.md).
+These changes are included in [updated versions](#sast-analyzer-updates) of GitLab SAST [analyzers](../../user/application_security/sast/analyzers.md).
 Your project’s vulnerability findings are updated with new tracking signatures after the project is scanned with the updated analyzers.
 You don’t have to take action to receive this update unless you’ve [pinned SAST analyzers to a specific version](../../user/application_security/sast/_index.md).
 

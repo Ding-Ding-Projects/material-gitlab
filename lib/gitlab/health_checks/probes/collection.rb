@@ -31,7 +31,7 @@ module Gitlab
         private
 
         def all_succeeded?(readiness)
-          readiness.all? do |name, probes|
+          readiness.all? do |_name, probes|
             probes.any?(&:success)
           end
         end

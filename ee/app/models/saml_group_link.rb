@@ -21,6 +21,7 @@ class SamlGroupLink < ApplicationRecord
   scope :by_id_and_group_id, ->(id, group_id) { where(id: id, group_id: group_id) }
   scope :by_saml_group_name, ->(name) { where(saml_group_name: name) }
   scope :by_group_id, ->(group_id) { where(group_id: group_id) }
+  scope :in_root_namespace, ->(root) { joins(:group).merge(Namespace.by_root_id(root)) }
   scope :by_scim_group_uid, ->(uid) { where(scim_group_uid: uid) }
   scope :by_assign_duo_seats, ->(value) { where(assign_duo_seats: value) }
   scope :by_provider, ->(provider) { where(provider: provider) }

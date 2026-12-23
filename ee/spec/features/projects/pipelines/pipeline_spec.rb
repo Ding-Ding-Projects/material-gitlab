@@ -15,9 +15,9 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
   describe 'GET /:project/-/pipelines/:id' do
     let(:pipeline) { create(:ci_pipeline, :with_job, project: project, ref: 'master', sha: project.commit.id, user: user) }
 
-    subject { visit project_pipeline_path(project, pipeline) }
+    subject(:visit_pipeline) { visit project_pipeline_path(project, pipeline) }
 
-    context 'triggered and triggered by pipelines' do
+    context 'with triggered and triggered by pipelines' do
       let(:upstream_pipeline) { create(:ci_pipeline, :with_job) }
       let(:downstream_pipeline) { create(:ci_pipeline, :with_job) }
 
@@ -29,24 +29,24 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         create_link(pipeline, downstream_pipeline)
       end
 
-      context 'expands the upstream pipeline on click' do
+      context 'when expanding the upstream pipeline on click' do
         it 'renders upstream pipeline' do
-          subject
+          visit_pipeline
 
           expect(page).to have_content(upstream_pipeline.id)
           expect(page).to have_content(upstream_pipeline.project.name)
         end
 
         it 'expands the upstream on click' do
-          subject
+          visit_pipeline
 
           page.find(".js-pipeline-expand-#{upstream_pipeline.id}").click
           wait_for_requests
-          expect(page).to have_selector("#pipeline-links-container-#{upstream_pipeline.id}")
+          expect(page).to have_css("#pipeline-links-container-#{upstream_pipeline.id}")
         end
 
         it 'closes the expanded upstream on click' do
-          subject
+          visit_pipeline
 
           # open
           page.find(".js-pipeline-expand-#{upstream_pipeline.id}").click
@@ -55,28 +55,28 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
           # close
           page.find(".js-pipeline-expand-#{upstream_pipeline.id}").click
 
-          expect(page).not_to have_selector("#pipeline-links-container-#{upstream_pipeline.id}")
+          expect(page).to have_no_css("#pipeline-links-container-#{upstream_pipeline.id}")
         end
       end
 
       it 'renders downstream pipeline' do
-        subject
+        visit_pipeline
 
         expect(page).to have_content(downstream_pipeline.id)
         expect(page).to have_content(downstream_pipeline.project.name)
       end
 
-      context 'expands the downstream pipeline on click' do
+      context 'when expanding the downstream pipeline on click' do
         it 'expands the downstream on click' do
-          subject
+          visit_pipeline
 
           page.find(".js-pipeline-expand-#{downstream_pipeline.id}").click
           wait_for_requests
-          expect(page).to have_selector("#pipeline-links-container-#{downstream_pipeline.id}")
+          expect(page).to have_css("#pipeline-links-container-#{downstream_pipeline.id}")
         end
 
         it 'closes the expanded downstream on click' do
-          subject
+          visit_pipeline
 
           # open
           page.find(".js-pipeline-expand-#{downstream_pipeline.id}").click
@@ -85,7 +85,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
           # close
           page.find(".js-pipeline-expand-#{downstream_pipeline.id}").click
 
-          expect(page).not_to have_selector("#pipeline-links-container-#{downstream_pipeline.id}")
+          expect(page).to have_no_css("#pipeline-links-container-#{downstream_pipeline.id}")
         end
       end
     end
@@ -101,9 +101,9 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
       shared_examples 'does not show an alert prompting the user to verify their account' do
         it 'does not show an alert prompting the user to verify their account' do
-          subject
+          visit_pipeline
 
-          expect(page).not_to have_content('Before you can run pipelines, we need to verify your account.')
+          expect(page).to have_no_content('Before you can run pipelines, we need to verify your account.')
         end
       end
 
@@ -112,7 +112,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
       context 'when pipeline failed with user_not_verified status' do
         let_it_be(:pipeline) do
           create(
-            :ci_empty_pipeline,
+            :ci_pipeline,
             project: project,
             ref: 'master',
             status: 'failed',
@@ -123,7 +123,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         end
 
         it 'prompts the user to verify their account', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/467777' do
-          subject
+          visit_pipeline
 
           expect(page).to have_content('Before you can run pipelines, we need to verify your account.')
 
@@ -141,7 +141,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
           wait_for_requests
 
-          expect(page).not_to have_content('Before you can run pipelines, we need to verify your account.')
+          expect(page).to have_no_content('Before you can run pipelines, we need to verify your account.')
         end
       end
     end
@@ -157,7 +157,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
           finished_at: "2023-01-01 01:01:10", duration: 9)
       end
 
-      context 'pipeline has finished and has compute minutes' do
+      context 'when the pipeline has finished and has compute minutes' do
         it 'shows pipeline compute minutes and time ago' do
           allow_next_found_instance_of(Ci::Pipeline) do |pipeline|
             allow(pipeline).to receive(:total_ci_minutes_consumed).and_return 25
@@ -167,19 +167,19 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
           within_testid('pipeline-header') do
             expect(find_by_testid('compute-minutes')).to have_content("25")
-            expect(page).to have_selector('[data-testid="compute-minutes"]')
-            expect(page).to have_selector('[data-testid="pipeline-finished-time-ago"]')
+            expect(page).to have_css('[data-testid="compute-minutes"]')
+            expect(page).to have_css('[data-testid="pipeline-finished-time-ago"]')
           end
         end
       end
 
-      context 'pipeline has not finished and does not have compute minutes' do
+      context 'when the pipeline has not finished and does not have compute minutes' do
         it 'does not show pipeline compute minutes and time ago' do
-          subject
+          visit_pipeline
 
           within_testid('pipeline-header') do
-            expect(page).not_to have_selector('[data-testid="compute-minutes"]')
-            expect(page).not_to have_selector('[data-testid="pipeline-finished-time-ago"]')
+            expect(page).to have_no_css('[data-testid="compute-minutes"]')
+            expect(page).to have_no_css('[data-testid="pipeline-finished-time-ago"]')
           end
         end
       end
@@ -202,7 +202,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
       it 'shows security tab pane as active' do
         expect(page).to have_content('Security')
-        expect(page).to have_selector('[data-testid="security-tab"]')
+        expect(page).to have_css('[data-testid="security-tab"]')
       end
 
       it 'shows security dashboard' do
@@ -217,8 +217,8 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
       it 'displays the pipeline graph' do
         expect(page).to have_current_path(pipeline_path(pipeline), ignore_query: true)
-        expect(page).not_to have_selector('[data-testid="security-tab"]')
-        expect(page).to have_selector('.js-pipeline-graph')
+        expect(page).to have_no_css('[data-testid="security-tab"]')
+        expect(page).to have_css('.js-pipeline-graph')
       end
     end
   end
@@ -233,23 +233,17 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
     context 'with CycloneDX artifacts' do
       before do
         create(:ee_ci_build, :cyclonedx, pipeline: pipeline)
-        create(:pm_package_version_license, :with_all_relations, name: "activesupport", purl_type: "gem",
-          version: "5.1.4", license_name: "MIT")
-        create(:pm_package_version_license, :with_all_relations, name: "github.com/sirupsen/logrus",
-          purl_type: "golang", version: "v1.4.2", license_name: "MIT")
-        create(:pm_package_version_license, :with_all_relations, name: "github.com/sirupsen/logrus",
-          purl_type: "golang", version: "v1.4.2", license_name: "BSD-3-Clause")
-        create(:pm_package_version_license, :with_all_relations, name: "org.apache.logging.log4j/log4j-api",
-          purl_type: "maven", version: "2.6.1", license_name: "BSD-3-Clause")
-        create(:pm_package_version_license, :with_all_relations, name: "yargs", purl_type: "npm", version: "11.1.0",
-          license_name: "unknown")
+        create(:pm_package, name: "activesupport", purl_type: "gem")
+        create(:pm_package, name: "github.com/sirupsen/logrus", purl_type: "golang")
+        create(:pm_package, name: "org.apache.logging.log4j/log4j-api", purl_type: "maven")
+        create(:pm_package, name: "yargs", purl_type: "npm")
 
         visit licenses_project_pipeline_path(project, pipeline)
       end
 
       it 'shows license tab pane as active' do
         expect(page).to have_content('Licenses')
-        expect(page).to have_selector('[data-testid="license-tab"]')
+        expect(page).to have_css('[data-testid="license-tab"]')
         expect(find_by_testid('license-tab')).to have_content('4')
       end
 
@@ -265,8 +259,8 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
       it 'displays the pipeline graph' do
         expect(page).to have_current_path(pipeline_path(pipeline), ignore_query: true)
-        expect(page).not_to have_content('Licenses')
-        expect(page).to have_selector('.js-pipeline-graph')
+        expect(page).to have_no_content('Licenses')
+        expect(page).to have_css('.js-pipeline-graph')
       end
     end
   end
@@ -298,7 +292,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
             it 'shows the code quality tab as inactive' do
               expect(page).to have_content('Code Quality')
-              expect(page).not_to have_css('#js-tab-codequality')
+              expect(page).to have_no_css('#js-tab-codequality')
             end
 
             context 'when the code quality tab is clicked' do
@@ -318,8 +312,8 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
           end
 
           it 'does not show code quality tab' do
-            expect(page).not_to have_content('Code Quality')
-            expect(page).not_to have_css('#js-tab-codequality')
+            expect(page).to have_no_content('Code Quality')
+            expect(page).to have_no_css('#js-tab-codequality')
           end
         end
       end
@@ -333,8 +327,8 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         end
 
         it 'does not show code quality tab' do
-          expect(page).not_to have_content('Code Quality')
-          expect(page).not_to have_css('#js-tab-codequality')
+          expect(page).to have_no_content('Code Quality')
+          expect(page).to have_no_css('#js-tab-codequality')
         end
       end
     end
@@ -346,8 +340,8 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         expect(page).to have_content('Method new_array has 12 arguments (exceeds 4 allowed). Consider refactoring.')
         expect(find_link('foo.rb:10')[:href]).to end_with(project_blob_path(project, File.join(pipeline.commit.id, 'foo.rb')) + '#L10')
 
-        expect(page).to have_selector('[data-track-action="click_button"]')
-        expect(page).to have_selector('[data-track-label="get_codequality_report"]')
+        expect(page).to have_css('[data-track-action="click_button"]')
+        expect(page).to have_css('[data-track-label="get_codequality_report"]')
       end
     end
 

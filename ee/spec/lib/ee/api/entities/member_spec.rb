@@ -98,8 +98,8 @@ RSpec.describe API::Entities::Member, feature_category: :groups_and_projects do
       end
 
       context 'when member source is project' do
-        let_it_be(:project) { create(:project, group: group) }
-        let_it_be(:member) { create(:project_member, :owner, user: user, project: project) }
+        let(:project) { build_stubbed(:project, group: group) }
+        let(:member) { build_stubbed(:project_member, :owner, user: user, project: project) }
 
         it 'does not expose group saml identity' do
           expect(entity_representation.keys).not_to include(:group_saml_identity)
@@ -144,8 +144,8 @@ RSpec.describe API::Entities::Member, feature_category: :groups_and_projects do
       end
 
       context 'when member source is project' do
-        let_it_be(:project) { create(:project, group: group) }
-        let_it_be(:member) { create(:project_member, :owner, user: user, project: project) }
+        let(:project) { build_stubbed(:project, group: group) }
+        let(:member) { build_stubbed(:project_member, :owner, user: user, project: project) }
 
         it 'does not expose group scim identity' do
           expect(entity_representation.keys).not_to include(:group_scim_identity)

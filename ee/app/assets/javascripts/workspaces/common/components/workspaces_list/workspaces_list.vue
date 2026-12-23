@@ -90,7 +90,7 @@ export default {
           :href="$options.workspacesHelpPath"
           >{{ $options.i18n.learnMoreHelpLink }}</gl-link
         >
-        <slot name="header"></slot>
+        <slot name="header" />
       </div>
     </div>
     <workspace-empty-state v-if="isEmpty" :new-workspace-path="newWorkspacePath" />

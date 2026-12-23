@@ -44,6 +44,10 @@ module Types
         description: 'Permissions for the current user on the project.',
         null: true,
         method: :itself
+      field :web_path, GraphQL::Types::String,
+        null: true,
+        description: 'Web path of the project.',
+        feature_category: :groups_and_projects
       field :web_url, GraphQL::Types::String,
         null: true,
         description: 'Web URL of the project.'
@@ -54,6 +58,10 @@ module Types
 
       def avatar_url
         object.avatar_url(only_path: false)
+      end
+
+      def web_path
+        ::Gitlab::Routing.url_helpers.project_path(object)
       end
     end
   end

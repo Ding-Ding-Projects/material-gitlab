@@ -10,6 +10,7 @@ RSpec.shared_context 'with work item state count shared context' do
   let_it_be(:group, freeze: false) { create(:group, :private) }
 
   let(:params) { {} }
+
   subject(:query_counts) { post_graphql(query, current_user: current_user) }
 end
 
@@ -68,6 +69,16 @@ RSpec.shared_examples 'shared work item state count functionality' do
         query_counts
 
         expect(work_item_counts).to eq('all' => 2, 'opened' => 1, 'closed' => 1)
+      end
+    end
+
+    context 'when filtering by a relative date' do
+      let(:params) { { 'relativeDateFilters' => { 'createdBefore' => { 'amount' => -1, 'unit' => :DAY } } } }
+
+      it 'returns the correct counts for each state' do
+        query_counts
+
+        expect(work_item_counts).to eq('all' => 0, 'opened' => 0, 'closed' => 0)
       end
     end
   end

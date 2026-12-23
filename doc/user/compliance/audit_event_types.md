@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: "To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>"
+info: "To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>"
 title: Audit event types
 ---
 
@@ -64,7 +64,9 @@ Audit event types belong to the following product categories.
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`admin_override_cleared_for_namespace_duo_availability`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244301) | Admin cleared a duo_availability override from a namespace | {{< yes >}} | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/issues/603325) | Group |
 | [`admin_override_set_for_namespace_duo_availability`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244301) | Admin set a duo_availability override on a namespace | {{< yes >}} | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/issues/603325) | Group |
+| [`ai_custom_instructions_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245563) | Custom AI instructions setting on group changed | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/601517) | Group |
 | [`ai_setting_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230001) | An AI setting is updated | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/593015) | Instance |
+| [`model_governance_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274373) | The Model governance settings of an instance, group, or project are updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/groups/gitlab-org/-/work_items/24676) | Instance, Group, Project |
 
 ### AI agents
 
@@ -73,6 +75,38 @@ Audit event types belong to the following product categories.
 | [`ai_tool_rule_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238788) | An AI tool rule is created | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/work_items/601301) | Group |
 | [`ai_tool_rule_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238788) | An AI tool rule is updated | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/work_items/601301) | Group |
 | [`ai_tool_rules_bulk_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239017) | AI tool rules are bulk updated | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/work_items/601473) | Group |
+
+### AI catalog curation
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`ai_catalog_flow_sub_agent_refused`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263003) | A session asked for an AI Catalog sub-agent and GitLab refused it. The user cannot read it, it is outside the group hierarchy of the flow, it is not visible to the flow, it has no released version, or custom agents are turned off | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/628315) | Project |
+| [`ai_catalog_restricted_to_group_hierarchy_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233902) | In a group, the AI Catalog restricted to group hierarchy setting is changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/594617) | Group |
+| [`create_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user creates an AI Catalog agent. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`create_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user creates an AI Catalog flow. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`create_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user creates an AI Catalog external agent (formerly third-party flow). | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`delete_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user deletes an AI Catalog agent. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`delete_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user deletes an AI Catalog flow. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`delete_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user deletes an AI Catalog external agent (formerly third-party flow). | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`disable_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user disables an AI Catalog agent in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
+| [`disable_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user disables an AI Catalog flow in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
+| [`disable_ai_catalog_skill`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270389) | A user disables an AI Catalog skill in a project or group. | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/639786) | Project, Group |
+| [`disable_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user disables an AI Catalog external agent (formerly third-party flow) in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
+| [`duo_custom_agents_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233219) | GitLab Duo custom agents enabled setting on group changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/594615) | Group |
+| [`duo_custom_flows_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/232698) | GitLab Duo custom flows enabled setting on group changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/594615) | Group |
+| [`duo_external_agents_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233394) | GitLab Duo external agents enabled setting on group changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/594615) | Group |
+| [`enable_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user enables an AI Catalog agent in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
+| [`enable_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user enables an AI Catalog flow in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
+| [`enable_ai_catalog_skill`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270389) | A user enables an AI Catalog skill in a project or group. | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/639786) | Project, Group |
+| [`enable_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user enables an AI Catalog external agent (formerly third-party flow) in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
+| [`restore_ai_catalog_item`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239425) | A user restores a previous AI Catalog item version as the new latest version. | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/issues/601095) | Project |
+| [`update_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user updates an AI Catalog agent. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`update_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user updates an AI Catalog flow. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`update_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user updates an AI Catalog external agent (formerly third-party flow). | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`update_enabled_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226176) | A user updates an enabled AI Catalog agent in a project or group. | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/work_items/584495) | Project, Group |
+| [`update_enabled_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226176) | A user updates an enabled AI Catalog flow in a project or group. | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/work_items/584495) | Project, Group |
+| [`update_enabled_ai_catalog_skill`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270389) | A user updates an enabled AI Catalog skill in a project or group. | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/639786) | Project, Group |
+| [`update_enabled_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226176) | A user updates an enabled AI Catalog external agent in a project or group. | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/work_items/584495) | Project, Group |
 
 ### AI framework
 
@@ -84,6 +118,35 @@ Audit event types belong to the following product categories.
 | [`duo_remote_flows_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/228438) | GitLab Duo remote flows enabled setting on group changed | {{< yes >}} | GitLab [18.11](https://gitlab.com/groups/gitlab-org/-/work_items/593016) | Group |
 | [`enabled_foundational_flows_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/228497) | Enabled foundational flows selection on group changed | {{< yes >}} | GitLab [18.11](https://gitlab.com/gitlab-org/gitlab/-/work_items/593019) | Group |
 | [`q_onbarding_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/175501) | Amazon Q instance settings changed | {{< yes >}} | GitLab [17.8](https://gitlab.com/gitlab-org/gitlab/-/issues/508250) | Instance |
+
+### AI governance
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`ai_agent_identity_revoked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279314) | A user revokes an external AI agent identity | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/646034) | Project |
+| [`ai_governance_dap_dashboard_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276011) | The AI Governance setting for the GitLab Duo Agent Platform dashboard is changed on a group or project | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/642466) | Group, Project |
+| [`ai_governance_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262303) | The umbrella setting for AI Governance features is changed on a group or project | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/632724) | Group, Project |
+| [`ai_governance_external_agents_dashboard_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276011) | The AI Governance setting for the external agents dashboard is changed on a group or project | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/642466) | Group, Project |
+| [`ai_governance_mcp_auditing_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276011) | The AI Governance setting for MCP auditing is changed on a group or project | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/642466) | Group, Project |
+| [`ai_tool_call_policy_evaluation_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272022) | An external agent's tool call was allowed because its AI tool call policies could not be evaluated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/641335) | Project |
+| [`ai_tool_call_policy_matched`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272022) | A tool call by an external agent or GitLab Duo Agent Platform matched an AI tool call policy | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/634683) | Project |
+| [`anthropic_compliance_integration_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264339) | An Anthropic Compliance integration is created for a top-level group | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/628487) | Group |
+| [`anthropic_compliance_integration_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264598) | An Anthropic Compliance integration is deleted from a top-level group | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/628487) | Group |
+| [`anthropic_compliance_integration_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264598) | The Compliance Access Key of an Anthropic Compliance integration is replaced, or the integration is turned on or off | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/628487) | Group |
+| [`external_agent_audit_event_content_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270245) | In a group, the setting that keeps content in AI audit events from external agent sessions is changed | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/635002) | Group |
+
+### Artifact registry
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`artifact_registry_instance_trial_start`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272745) | Triggered when the instance-wide Artifact Registry trial is started on a GitLab Self-Managed or GitLab Dedicated instance | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/641098) | Instance |
+| [`artifact_registry_repository_artifacts_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272332) | Deletion of every artifact in an Artifact Central repository is requested through the GitLab UI or GraphQL API | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/ops/artifact-registry/-/work_items/718) | Group, Instance |
+| [`artifact_registry_repository_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272332) | An Artifact Central repository is created through the GitLab UI or GraphQL API | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/ops/artifact-registry/-/work_items/718) | Group, Instance |
+| [`artifact_registry_repository_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272332) | An Artifact Central repository and every artifact it holds are deleted through the GitLab UI or GraphQL API | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/ops/artifact-registry/-/work_items/718) | Group, Instance |
+| [`artifact_registry_repository_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272332) | An Artifact Central repository's visibility, description, settings, or upstream list is updated through the GitLab UI or GraphQL API | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/ops/artifact-registry/-/work_items/718) | Group, Instance |
+| [`artifact_registry_role_granted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268575) | An Artifact Central role is granted to a user on an organization or repository | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/634604) | Group, Instance |
+| [`artifact_registry_role_revoked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268575) | An Artifact Central role is revoked from a user on an organization or repository | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/634604) | Group, Instance |
+| [`artifact_registry_upstream_repository_dissociated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272332) | An upstream repository association is removed from an Artifact Central virtual repository through the GitLab UI or GraphQL API | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/ops/artifact-registry/-/work_items/718) | Group, Instance |
 
 ### Audit events
 
@@ -111,8 +174,8 @@ Audit event types belong to the following product categories.
 | [`deleted_instance_namespace_filter`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/153156) | A namespace filter for an external audit event destination for a GitLab instance is deleted | {{< yes >}} | GitLab [17.2](https://gitlab.com/gitlab-org/gitlab/-/issues/436613) | Instance |
 | [`destroy_event_streaming_destination`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/74632) | An external audit event destination is deleted | {{< yes >}} | GitLab [14.6](https://gitlab.com/gitlab-org/gitlab/-/issues/344664) | Group |
 | [`destroy_instance_event_streaming_destination`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/125846) | An instance level external audit event destination is deleted | {{< yes >}} | GitLab [16.2](https://gitlab.com/gitlab-org/gitlab/-/issues/404730) | Instance |
-| [`event_type_filters_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/113081) | A new audit events streaming event type filter is created | {{< yes >}} | GitLab [15.10](https://gitlab.com/gitlab-org/gitlab/-/issues/344848) | Group |
-| [`event_type_filters_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/113489) | An audit events streaming event type filter is deleted | {{< yes >}} | GitLab [15.10](https://gitlab.com/gitlab-org/gitlab/-/issues/344848) | Group |
+| [`event_type_filters_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/113081) | A new audit events streaming event type filter is created | {{< yes >}} | GitLab [15.10](https://gitlab.com/gitlab-org/gitlab/-/issues/344848) | Group, Instance |
+| [`event_type_filters_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/113489) | An audit events streaming event type filter is deleted | {{< yes >}} | GitLab [15.10](https://gitlab.com/gitlab-org/gitlab/-/issues/344848) | Group, Instance |
 | [`google_cloud_logging_configuration_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/122025) | Google Cloud Logging configuration is created | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/409422) | Group |
 | [`google_cloud_logging_configuration_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/122025) | Google Cloud Logging configuration is deleted | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/409422) | Group |
 | [`google_cloud_logging_configuration_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/122025) | Google Cloud Logging configuration is updated | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/409422) | Group |
@@ -132,9 +195,9 @@ Audit event types belong to the following product categories.
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
-| [`oauth_application_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/194557) | User creates an OAuth application | {{< yes >}} | GitLab [18.2](https://gitlab.com/gitlab-org/gitlab/-/issues/550321) | User |
-| [`oauth_application_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227392) | User deletes an OAuth application | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/23054) | User |
-| [`oauth_application_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227392) | User updates an OAuth application | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/23054) | User |
+| [`oauth_application_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/194557) | User creates an OAuth application | {{< yes >}} | GitLab [18.2](https://gitlab.com/gitlab-org/gitlab/-/issues/550321) | User, Group |
+| [`oauth_application_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227392) | User deletes an OAuth application | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/23054) | User, Group |
+| [`oauth_application_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227392) | User updates an OAuth application | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/23054) | User, Group |
 | [`secure_ci_job_token_policies_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/170930) | Permissions are updated for a CI_JOB_TOKEN scope | {{< yes >}} | GitLab [17.6](https://gitlab.com/gitlab-org/gitlab/-/issues/495144) | Project |
 | [`user_authorized_iam_oauth_application`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235073) | User authorized an IAM OAuth application | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/issues/589572) | User |
 | [`user_authorized_oauth_application`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/179187) | User authorized an OAuth application | {{< yes >}} | GitLab [17.9](https://gitlab.com/gitlab-org/gitlab/-/issues/514152) | User |
@@ -146,11 +209,27 @@ Audit event types belong to the following product categories.
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`job_artifact_downloaded`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129608) | A user downloads a job artifact from a project | {{< no >}} | GitLab [16.8](https://gitlab.com/gitlab-org/gitlab/-/issues/250663) | Project |
 
+### Cell
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`encryption_key_rotation_completed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467) | An encryption key rotation completes | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467) | Instance |
+| [`encryption_key_rotation_started`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467) | An encryption key rotation is first seen, before the data is re-encrypted with the new key | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467) | Instance |
+| [`encryption_key_rotation_table_exhausted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467) | An encryption key rotation stops re-encrypting a table without verifying that no row is left on an older key | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281467) | Instance |
+
+### Chat engine
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`duo_workflow_file_attachments_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268538) | In a group, the setting that allows file attachments in GitLab Duo Chat is changed | {{< yes >}} | GitLab [19.6](https://gitlab.com/groups/gitlab-org/-/work_items/20481) | Group |
+| [`web_search_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253643) | In a group, the setting that allows web search in GitLab Duo Chat is changed | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/587234) | Group |
+
 ### Ci variables
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`variable_viewed_api`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197385) | A CI/CD variable is accessed with the API | {{< no >}} | GitLab [18.3](https://gitlab.com/gitlab-org/gitlab/-/issues/555960) | Project, Group |
+| [`variable_viewed_graphql`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240847) | A CI/CD variable value is accessed with GraphQL | {{< no >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/606386) | Project, Group |
 | [`group_ci_cd_settings_accessed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/203540) | Log an audit event when a user loads the CI/CD Settings page of a group. | {{< no >}} | GitLab [18.4](https://gitlab.com/gitlab-org/gitlab/-/issues/555959) | Group |
 | [`project_ci_cd_settings_accessed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/203540) | Log an audit event when a user loads the CI/CD Settings page of a project. | {{< no >}} | GitLab [18.4](https://gitlab.com/gitlab-org/gitlab/-/issues/555959) | Project |
 
@@ -165,11 +244,19 @@ Audit event types belong to the following product categories.
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
+| [`auto_duo_code_review_on_push_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254521) | GitLab Duo automatic code review on push setting on group changed | {{< yes >}} | GitLab [19.5](https://gitlab.com/groups/gitlab-org/-/work_items/21620) | Group |
+| [`duo_code_review_approval_counts_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254100) | GitLab Duo code review approval counts setting on group changed | {{< yes >}} | GitLab [19.5](https://gitlab.com/groups/gitlab-org/-/work_items/21939) | Group |
+| [`duo_code_review_approved`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262385) | GitLab Duo code review approved a merge request | {{< yes >}} | GitLab [19.6](https://gitlab.com/groups/gitlab-org/-/work_items/23854) | Project |
+| [`duo_code_review_changes_requested`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262385) | GitLab Duo code review requested changes on a merge request | {{< yes >}} | GitLab [19.6](https://gitlab.com/groups/gitlab-org/-/work_items/23854) | Project |
+| [`duo_code_review_decisions_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254100) | GitLab Duo code review decisions setting on group changed | {{< yes >}} | GitLab [19.5](https://gitlab.com/groups/gitlab-org/-/work_items/21939) | Group |
+| [`duo_code_review_requested_changes_overridden`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262385) | A user overrode changes requested by GitLab Duo code review on a merge request | {{< yes >}} | GitLab [19.6](https://gitlab.com/groups/gitlab-org/-/work_items/23854) | Project |
 | [`merge_request_approval_operation`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92983) | A merge request is approved | {{< no >}} | GitLab [15.3](https://gitlab.com/gitlab-org/gitlab/-/issues/10869) | Project |
 | [`merge_request_closed_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/120927) | A merge request is closed using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
 | [`merge_request_created_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/120927) | A merge request is created using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
 | [`merge_request_invalid_approver_rules`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/100496) | An invalid rule when merge request is approved | {{< yes >}} | GitLab [15.5](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/100496) | Project |
 | [`merge_request_merged_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/120927) | A merge request is merged using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
+| [`merge_request_merged_by_push`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260941) | A merge request is marked as merged because a commit that included its changes was pushed to the target branch | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/512551) | Project |
+| [`merge_request_merged_through_merge_request`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260941) | A merge request is marked as merged because another merge request that included its changes was merged | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/512551) | Project |
 | [`merge_request_reopened_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/120927) | A merge request is reopened using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
 | [`project_merge_method_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/83922) | A project's merge request method is updated | {{< yes >}} | GitLab [14.10](https://gitlab.com/gitlab-org/gitlab/-/issues/301124) | Project |
 | [`project_merge_requests_author_approval_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106652) | A project's MR author approval setting is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369288) | Project |
@@ -190,6 +277,7 @@ Audit event types belong to the following product categories.
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
+| [`duo_code_suggestions_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269985) | GitLab Duo Code Suggestions enabled setting on group changed | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/638481) | Group |
 | [`project_suggestion_commit_message_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/83922) | A project has its suggested commit message updated | {{< yes >}} | GitLab [14.10](https://gitlab.com/gitlab-org/gitlab/-/issues/301124) | Project |
 
 ### Compliance management
@@ -197,11 +285,13 @@ Audit event types belong to the following product categories.
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`add_gpg_key`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/111744) | A GPG key is added | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/373961) | User |
+| [`ai_compliance_violation_detected`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278625) | An AI agent tool call violated a compliance control in the project's compliance framework | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/640829) | Project |
 | [`allow_author_approval_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/102256) | Prevent approval by merge request creator setting is updated | {{< yes >}} | GitLab [15.6](https://gitlab.com/gitlab-org/gitlab/-/issues/373949) | Group |
 | [`allow_committer_approval_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/102256) | Prevent approvals by users who add commits setting is updated | {{< yes >}} | GitLab [15.6](https://gitlab.com/gitlab-org/gitlab/-/issues/373949) | Group |
 | [`allow_overrides_to_approver_list_per_merge_request_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/102256) | Prevent editing approval rules in projects and merge requests setting is updated | {{< yes >}} | GitLab [15.6](https://gitlab.com/gitlab-org/gitlab/-/issues/373949) | Group |
 | [`audit_events_streaming_headers_update`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92068) | A streaming header for audit events is updated | {{< yes >}} | GitLab [15.3](https://gitlab.com/gitlab-org/gitlab/-/issues/366350) | Group |
 | [`compliance_control_status_fail`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/180107) | A compliance control status is updated to fail | {{< yes >}} | GitLab [17.10](https://gitlab.com/gitlab-org/gitlab/-/issues/513425) | Project |
+| [`compliance_control_status_not_applicable`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259352) | A compliance control status is updated to not applicable | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/work_items/622255) | Project |
 | [`compliance_control_status_pass`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/180107) | A compliance control status is updated to pass | {{< yes >}} | GitLab [17.10](https://gitlab.com/gitlab-org/gitlab/-/issues/513425) | Project |
 | [`compliance_framework_added`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/157893) | A compliance framework is applied to a project | {{< yes >}} | GitLab [17.2](https://gitlab.com/gitlab-org/gitlab/-/issues/464160) | Project |
 | [`compliance_framework_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/65343) | A compliance framework is removed from a project | {{< yes >}} | GitLab [14.1](https://gitlab.com/gitlab-org/gitlab/-/issues/329362) | Project |
@@ -223,11 +313,12 @@ Audit event types belong to the following product categories.
 | [`inactive_project_scheduled_for_deletion`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130699) | An inactive project is scheduled for deletion | {{< yes >}} | GitLab [16.4](https://gitlab.com/gitlab-org/gitlab/-/issues/423263) | Project |
 | [`merge_request_create`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/90911) | A merge request is created | {{< no >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/367239) | Project |
 | [`merge_request_merged`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164846) | A merge request is merged | {{< yes >}} | GitLab [17.5](https://gitlab.com/gitlab-org/gitlab/-/issues/442279) | Project |
-| [`omniauth_login_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123080) | An OmniAuth login fails | {{< yes >}} | GitLab [16.3](https://gitlab.com/gitlab-org/gitlab/-/issues/374107) | User |
+| [`omniauth_login_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123080) | An OmniAuth login fails | {{< yes >}} | GitLab [16.3](https://gitlab.com/gitlab-org/gitlab/-/issues/374107) | User, Instance |
 | [`password_reset_requested`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/114548) | A user requests a password reset using a registered email address | {{< yes >}} | GitLab [15.11](https://gitlab.com/gitlab-org/gitlab/-/issues/374107) | User |
 | [`pending_compliance_external_control_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/180016) | A project's compliance external control status is updated to fail because of timeout. | {{< yes >}} | GitLab [17.9](https://gitlab.com/gitlab-org/gitlab/-/issues/513421) | Project |
 | [`personal_access_token_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/108952) | A user creates a personal access token | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374113) | User |
 | [`personal_access_token_revoked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/108952) | A personal access token is revoked | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374113) | User |
+| [`personal_access_token_rotated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274474) | A personal access token is rotated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/438762) | User |
 | [`project_archived`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/117528) | A project is archived | {{< yes >}} | GitLab [15.11](https://gitlab.com/gitlab-org/gitlab/-/issues/374105) | Project |
 | [`project_deletion_marked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/117546) | A project is marked for deletion | {{< yes >}} | GitLab [15.11](https://gitlab.com/gitlab-org/gitlab/-/issues/374105) | Group, Instance |
 | [`project_destroyed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/117546) | A project is destroyed | {{< yes >}} | GitLab [15.11](https://gitlab.com/gitlab-org/gitlab/-/issues/374105) | Group, Instance |
@@ -257,6 +348,7 @@ Audit event types belong to the following product categories.
 | [`update_approval_rules`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/89939) | Updating a merge approval rule | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363092) | Project |
 | [`update_compliance_framework`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/74292) | A compliance framework is updated | {{< yes >}} | GitLab [14.6](https://gitlab.com/gitlab-org/gitlab/-/issues/340649) | Group |
 | [`update_compliance_requirement`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/169485) | A compliance framework requirement is updated. | {{< yes >}} | GitLab [17.7](https://gitlab.com/gitlab-org/gitlab/-/issues/470695) | Group |
+| [`update_gpg_key`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265303) | A GPG key is updated with a new version of the key | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/296977) | User |
 | [`update_project_compliance_violation`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195768) | Project compliance violation is updated | {{< yes >}} | GitLab [18.2](https://gitlab.com/gitlab-org/gitlab/-/issues/542343) | Project |
 | [`update_status_check`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/84624) | An external status check is updated | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/355805) | Project |
 | [`updated_compliance_requirement_control`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/177557) | Compliance requirement control updated. | {{< yes >}} | GitLab [17.9](https://gitlab.com/gitlab-org/gitlab/-/issues/512381) | Group |
@@ -311,7 +403,17 @@ Audit event types belong to the following product categories.
 | [`ci_variable_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/91983) | A CI/CD variable is updated for a project | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363090) | Project |
 | [`destroy_pipeline`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/135255) | A pipeline is deleted | {{< yes >}} | GitLab [16.6](https://gitlab.com/gitlab-org/gitlab/-/issues/339041) | Project |
 | [`multi_project_downstream_pipeline_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/168626) | Multi project downstream pipeline is created | {{< no >}} | GitLab [17.6](https://gitlab.com/gitlab-org/gitlab/-/issues/481325) | Project |
+| [`project_auto_cancel_pending_pipelines_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's auto-cancel redundant pipelines setting is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
+| [`project_build_allow_git_fetch_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's Git strategy for pipelines is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
+| [`project_build_timeout_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's CI/CD job timeout is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
+| [`project_ci_config_path_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's CI/CD configuration file path is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
+| [`project_cicd_allow_fork_pipelines_to_run_in_parent_project_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's setting to run pipelines for forks in the parent project is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
+| [`project_cicd_delete_pipelines_in_seconds_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's automatic pipeline cleanup setting is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
+| [`project_cicd_id_token_sub_claim_components_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's ID token sub claim components are updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
 | [`project_cicd_merge_pipelines_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107428) | The CI/CD merge pipelines setting for a project is updated | {{< yes >}} | GitLab [15.8](https://gitlab.com/gitlab-org/gitlab/-/issues/369317) | Project |
+| [`project_cicd_pipeline_variables_minimum_override_role_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's minimum role to use pipeline variables is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
+| [`project_cicd_push_repository_for_job_token_allowed_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's setting to allow CI/CD job tokens to push to the repository is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
+| [`project_public_builds_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274557) | A project's public pipelines setting is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/8073) | Project |
 | [`runner_controller_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/223435) | A runner controller is created | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/582008) | Instance |
 | [`runner_controller_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/223435) | A runner controller is deleted | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/582008) | Instance |
 | [`runner_controller_instance_scope_added`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/223435) | Instance-level scope is added to a runner controller | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/582008) | Instance |
@@ -323,6 +425,29 @@ Audit event types belong to the following product categories.
 | [`runner_controller_token_rotated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/223435) | A runner controller token is rotated | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/582008) | Instance |
 | [`runner_controller_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/223435) | A runner controller is updated | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/582008) | Instance |
 
+### Dap code review
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`duo_code_review_default_depth_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265943) | Default review level setting for GitLab Duo Code Review Flow changed | {{< yes >}} | GitLab [19.6](https://gitlab.com/groups/gitlab-org/-/work_items/23598) | Group, Project |
+| [`duo_code_review_depth_allowed_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265943) | GitLab Duo Code Review allow Standard reviews setting changed | {{< yes >}} | GitLab [19.6](https://gitlab.com/groups/gitlab-org/-/work_items/23598) | Group, Project |
+
+### Dap triggers
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`create_ai_catalog_software_factory`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/277283) | A Software Factory is published to the AI Catalog for the first time. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/641245) | Project |
+| [`delete_ai_catalog_software_factory`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281421) | A Software Factory is removed from the AI Catalog because its configuration file was removed. | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/643497) | Project |
+| [`disable_ai_catalog_software_factory`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276886) | A user disables an AI Catalog Software Factory in a project or group. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/641244) | Project, Group |
+| [`duo_scheduled_automations_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264600) | GitLab Duo scheduled automations enabled setting on group changed | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/634139) | Group |
+| [`enable_ai_catalog_software_factory`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276886) | A user enables an AI Catalog Software Factory in a project or group. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/641244) | Project, Group |
+| [`flow_trigger_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230069) | A flow trigger was created for a project | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/593020) | Project |
+| [`flow_trigger_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230069) | A flow trigger was deleted from a project or group | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/593020) | Group, Project |
+| [`flow_trigger_dispatched`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/282851) | A flow trigger dispatched a GitLab Duo Agent Platform flow run against a resolved branch and commit. Recorded only for runs that execute in a CI/CD pipeline | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/634157) | Project |
+| [`flow_trigger_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230069) | A flow trigger was updated for a project or group | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/593020) | Group, Project |
+| [`update_ai_catalog_software_factory`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/277283) | A new version of a Software Factory is published to the AI Catalog. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/641245) | Project |
+| [`update_enabled_ai_catalog_software_factory`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276886) | A user updates an enabled AI Catalog Software Factory in a project or group. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/641244) | Project, Group |
+
 ### Delivery
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
@@ -333,8 +458,10 @@ Audit event types belong to the following product categories.
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
+| [`dependency_firewall_access_token_bypass`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270199) | A dependency firewall policy is bypassed by an access token listed in its bypass settings | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/639638) | Project |
 | [`dependency_firewall_allowed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/223712) | A dependency is allowed by the dependency firewall policy | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/588486) | Project |
 | [`dependency_firewall_blocked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/223712) | A dependency is blocked by the dependency firewall policy | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/588486) | Project |
+| [`dependency_firewall_user_bypass`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270199) | A dependency firewall policy is bypassed by a user listed in its bypass settings | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/639638) | Project |
 | [`dependency_firewall_warned`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/223712) | A dependency matched an advisory (warn-mode) dependency firewall policy | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/588486) | Project |
 
 ### Deployment management
@@ -359,7 +486,15 @@ Audit event types belong to the following product categories.
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`ai_agent_session_ended`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/4713) | An AI agent workflow session has ended. | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/591588) | Project, Group |
+| [`ai_agent_session_resumed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276073) | An ended AI agent session has received new activity and is running again. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/640561) | Project |
 | [`ai_agent_session_started`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/4713) | An AI agent workflow session has started. | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/591588) | Project, Group |
+| [`ai_claude_agent_session_started`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252223) | A Claude Code agent session was first seen. | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/623167) | Project, Group |
+| [`ai_claude_content_unavailable`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252223) | Content from a Claude Code agent session was unavailable. | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/623167) | Project, Group |
+| [`ai_claude_response_received`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252223) | A response was received from a Claude Code agent. | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/623167) | Project, Group |
+| [`ai_claude_tool_execution_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252223) | A tool execution by a Claude Code agent has failed. | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/623167) | Project, Group |
+| [`ai_claude_tool_invoked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252223) | A tool was invoked by a Claude Code agent. | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/623167) | Project, Group |
+| [`ai_claude_tool_response_received`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252223) | A tool response was received by a Claude Code agent. | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/623167) | Project, Group |
+| [`ai_claude_user_input_received`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252223) | User input was received by a Claude Code agent. | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/623167) | Project, Group |
 | [`ai_llm_input_sent`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/4713) | A prompt was sent to an LLM by an AI agent. | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/591588) | Project, Group |
 | [`ai_llm_request_failed`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/4713) | An LLM request by an AI agent has failed. | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/591588) | Project, Group |
 | [`ai_llm_response_received`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/4713) | An LLM response was received by an AI agent. | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/591588) | Project, Group |
@@ -369,25 +504,34 @@ Audit event types belong to the following product categories.
 | [`ai_tool_response_received`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/4713) | A tool response was received by an AI agent. | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/591588) | Project, Group |
 | [`ai_user_input_received`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/4713) | User input was received by an AI agent. | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/591588) | Project, Group |
 | [`ai_user_output_displayed`](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/4713) | AI agent output was displayed to the user. | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/591588) | Project, Group |
+| [`ai_web_fetch_invoked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258921) | A web page was fetched by an AI agent in GitLab Duo Chat. | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/work_items/604065) | Project, Group |
+| [`ai_web_search_invoked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258090) | A web search was invoked by an AI agent in GitLab Duo Chat. | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/work_items/604065) | Project, Group |
+| [`auto_mode_classifier_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281681) | In a group, the auto mode tool-approval classifier setting for GitLab Duo is changed | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/647520) | Group |
+| [`autonomous_oauth_token_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/247640) | An autonomous OAuth token was created for a Duo workflow without composite identity | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/605895) | Group, Project, User |
 | [`composite_oauth_token_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231162) | A composite OAuth token was created for a Duo workflow | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/593023) | Group, Project, User |
 | [`duo_agent_platform_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/232180) | Duo Agent Platform enabled setting on group changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/593025) | Group |
+| [`duo_auto_mode_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/275617) | GitLab Duo auto mode enabled setting for group or project changed | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/642624) | Group, Project |
+| [`duo_project_memory_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/283757) | In a group, the setting that allows project memory is changed | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/649165) | Group |
 | [`duo_service_account_provisioned`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238584) | A service account was auto-provisioned for a Duo Agent Platform flow or third-party flow. | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/work_items/593021) | Group, Project, User |
 | [`duo_session_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216689) | Duo session is created | {{< yes >}} | GitLab [18.8](https://gitlab.com/gitlab-org/gitlab/-/issues/581004) | Group, Project |
 | [`duo_session_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/232456) | Duo session is deleted | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/593027) | Group, Project |
 | [`duo_session_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216689) | Duo session has failed | {{< yes >}} | GitLab [18.8](https://gitlab.com/gitlab-org/gitlab/-/issues/581004) | Project |
 | [`duo_session_finished`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216689) | Duo session is finished | {{< yes >}} | GitLab [18.8](https://gitlab.com/gitlab-org/gitlab/-/issues/581004) | Project |
+| [`duo_session_restarted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254586) | Duo session is restarted at the beginning of its process | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/work_items/598749) | Project |
 | [`duo_session_resumed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/222303) | Duo session is resumed | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/581004) | Project |
 | [`duo_session_started`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216689) | Duo session is started | {{< yes >}} | GitLab [18.8](https://gitlab.com/gitlab-org/gitlab/-/issues/581004) | Project |
 | [`duo_session_stopped`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216689) | Duo session is stopped | {{< yes >}} | GitLab [18.8](https://gitlab.com/gitlab-org/gitlab/-/issues/581004) | Project |
-| [`duo_tool_call_approved`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233230) | A tool call was approved in a Duo workflow session | {{< no >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/593028) | Group, Project |
+| [`duo_tool_call_approved`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233230) | A tool call was approved in a Duo workflow session, either for one call (approval_scope once) or for the rest of the session (approval_scope session) | {{< no >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/593028) | Group, Project |
+| [`duo_tool_call_denied`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255538) | A single tool call was denied in a Duo workflow session (approval_scope once) | {{< no >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/work_items/628438) | Group, Project |
 | [`duo_workflow_mcp_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/232180) | Duo Workflow MCP enabled setting on group changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/593025) | Group |
-| [`flow_trigger_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230069) | A flow trigger was created for a project | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/593020) | Project |
-| [`flow_trigger_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230069) | A flow trigger was deleted from a project | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/593020) | Project |
-| [`flow_trigger_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230069) | A flow trigger was updated for a project | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/593020) | Project |
 | [`foundational_agent_status_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235225) | A foundational agent status was updated for a namespace or organization | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/work_items/593030) | Group, Instance |
+| [`foundational_agents_default_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279978) | In a group, the setting that turns foundational agents on or off is changed | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/646306) | Group |
+| [`lock_duo_auto_mode_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/275617) | GitLab Duo auto mode lock setting on group changed | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/642624) | Group |
 | [`mcp_server_oauth_token_stored`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234028) | A user connected to an MCP server and an OAuth token was stored | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/593029) | User |
 | [`prompt_injection_protection_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/232180) | Prompt injection protection level setting on group changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/593025) | Group |
+| [`require_sandbox_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262117) | In a group, the setting that stops flows from running when the execution environment sandbox is unavailable is changed | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/607753) | Group |
 | [`third_party_agent_token_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227761) | A third-party agent access token was generated | {{< yes >}} | GitLab [18.11](https://gitlab.com/gitlab-org/gitlab/-/issues/593031) | User |
+| [`web_search_denied_domains_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270974) | In a group, the list of domains that GitLab Duo web search does not search or read is changed | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/604066) | Group |
 | [`api_request_access_with_scope`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/172548) | A subset of API requests authenticated by a token with an audited scope | {{< yes >}} | GitLab [17.7](https://gitlab.com/gitlab-org/gitlab/-/issues/499461) | User |
 | [`duo_cli_session_blocked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242484) | A Duo CLI session was blocked because the administrator disabled Duo CLI | {{< yes >}} | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/work_items/597833) | User |
 | [`lock_duo_features_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235370) | Added when lock_duo_features_enabled is changed. | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/598658) | Group |
@@ -417,6 +561,7 @@ Audit event types belong to the following product categories.
 | [`project_feature_environments_access_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106919) | A project's environments access level setting is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369307) | Project |
 | [`protected_environment_approval_rule_added`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/131484) | An approval rule is added to a protected environment | {{< yes >}} | GitLab [16.5](https://gitlab.com/gitlab-org/gitlab/-/issues/415603) | Group, Project |
 | [`protected_environment_approval_rule_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/131484) | An approval rule is removed from a protected environment | {{< yes >}} | GitLab [16.5](https://gitlab.com/gitlab-org/gitlab/-/issues/415603) | Project, Group |
+| [`protected_environment_approval_rule_reassigned`](https://gitlab.com/gitlab-org/gitlab/-/issues/600088) | A protected environment's sole approval rule is reassigned to an access-level fallback after its sole user or group approver is permanently deleted | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/600088) | Project, Group |
 | [`protected_environment_approval_rule_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/131484) | An approval rule of a protected environment is updated | {{< yes >}} | GitLab [16.5](https://gitlab.com/gitlab-org/gitlab/-/issues/415603) | Project, Group |
 | [`protected_environment_deploy_access_level_added`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/131484) | A deploy access level is added to a protected environment | {{< yes >}} | GitLab [16.5](https://gitlab.com/gitlab-org/gitlab/-/issues/415603) | Group, Project |
 | [`protected_environment_deploy_access_level_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/131484) | A deploy access level is removed from a protected environment | {{< yes >}} | GitLab [16.5](https://gitlab.com/gitlab-org/gitlab/-/issues/415603) | Group, Project |
@@ -465,6 +610,7 @@ Audit event types belong to the following product categories.
 | [`group_mentions_disabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164973) | A group's setting to notify group members on group mention is updated | {{< yes >}} | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/486532) | Group |
 | [`group_name_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106079) | A group's name is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369320) | Group |
 | [`group_path_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106079) | A group's path is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369321) | Group |
+| [`group_permanent_deletion_requested`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261108) | A group permanent deletion is requested | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/issues/632327) | Group |
 | [`group_project_creation_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106079) | A group's project creation level is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369327) | Group |
 | [`group_request_access_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106079) | A group's request access enabled is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369323) | Group |
 | [`group_restored`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/116986) | A group is restored | {{< yes >}} | GitLab [15.11](https://gitlab.com/gitlab-org/gitlab/-/issues/374106) | Group |
@@ -492,6 +638,8 @@ Audit event types belong to the following product categories.
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
+| [`github_updates_restored`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272186) | A user restores GitHub updates for a project imported with continuous sync, using a new personal access token | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/634424) | Project |
+| [`github_updates_stop_requested`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266762) | A user requests to stop GitHub updates for a project imported with continuous sync | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/628593) | Project |
 | [`direct_transfer_relation_export_batch_downloaded`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/194872) | Direct Transfer relation export batch downloaded | {{< yes >}} | GitLab [18.2](https://gitlab.com/gitlab-org/gitlab/-/issues/441977) | Group, Project |
 | [`direct_transfer_relation_export_downloaded`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/194872) | Direct Transfer relation export downloaded | {{< yes >}} | GitLab [18.2](https://gitlab.com/gitlab-org/gitlab/-/issues/441977) | Group, Project |
 | [`direct_transfer_relations_export_initiated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/194872) | Direct Transfer relations export initiated | {{< yes >}} | GitLab [18.2](https://gitlab.com/gitlab-org/gitlab/-/issues/441977) | Group, Project |
@@ -505,6 +653,43 @@ Audit event types belong to the following product categories.
 | [`incident_closed_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | An incident is closed using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
 | [`incident_created_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | An incident is created using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
 | [`incident_reopened_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | An incident is reopened using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
+| [`project_feature_monitor_access_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106919) | A project's monitor access level setting is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369304) | Project |
+
+### Infrastructure as code
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`terraform_state_permanently_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262900) | Terraform state permanently deleted before the end of the grace period | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/621470) | Project |
+| [`terraform_state_restored`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259091) | Terraform state restored from soft deletion | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/work_items/621469) | Project |
+
+### Instance resiliency
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`phone_number_validation_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273147) | An administrator deletes the phone number a user provided for identity verification. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/642167) | User |
+
+### Integrations
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`duo_in_slack_disabled`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265962) | GitLab Duo is turned off for a Slack workspace, by an Owner, an administrator, or the system when the claim is no longer valid. | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/633566) | Group |
+| [`duo_in_slack_enabled`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265962) | An Owner or administrator turns on GitLab Duo in Slack for a Slack workspace, so that its sessions run in the group. | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/633566) | Group |
+| [`integration_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271255) | An integration is created from its settings page or the REST API. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/629838) | Project, Group, Instance |
+| [`integration_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271255) | An integration is deleted from its settings page. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/629838) | Project, Group, Instance |
+| [`integration_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271255) | An integration is updated from its settings page or the REST API. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/629838) | Project, Group, Instance |
+
+### Job artifacts
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`job_artifact_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274471) | A user deletes a job artifact through the UI or API | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/517561) | Project |
+
+### Knowledge graph
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`orbit_cloud_connector_token_issued`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253400) | Orbit fetches the instance Cloud Connector token to authenticate billing-event emission | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/work_items/1229) | Instance |
+| [`orbit_instance_trial_start`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261678) | Triggered when the instance-wide Orbit trial is started on a GitLab Self-Managed or GitLab Dedicated instance | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/work_items/1385) | Instance |
 
 ### Mcp server
 
@@ -529,17 +714,20 @@ Audit event types belong to the following product categories.
 | [`ml_model_version_destroyed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/165145) | ML model version destroyed | {{< yes >}} | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/463215) | Project |
 | [`project_feature_model_registry_access_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/138399) | Model registry access level was updated | {{< yes >}} | GitLab [16.7](https://gitlab.com/gitlab-org/gitlab/-/issues/412734) | Project |
 
+### Model selection
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`auto_model_routing_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272874) | In a group, the Auto model routing setting for GitLab Duo Developer is changed | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/641323) | Group |
+| [`model_selection_allowlist_disabled`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249434) | The model allowlist for an AI feature is disabled for an instance or top-level group | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/645859) | Instance, Group |
+| [`model_selection_allowlist_enabled`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249434) | The model allowlist for an AI feature is enabled for an instance or top-level group | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/645859) | Instance, Group |
+| [`model_selection_allowlist_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249434) | Models are added to or removed from the model allowlist for an AI feature for an instance or top-level group | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/645859) | Instance, Group |
+
 ### Not categorized
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`experiment_features_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/118222) | Enabling experiment AI features setting is toggled | {{< yes >}} | GitLab [16.0](https://gitlab.com/gitlab-org/gitlab/-/issues/404856/) | Group |
-
-### Observability
-
-| Type name | Event triggered when | Saved to database | Introduced in | Scope |
-|:----------|:---------------------|:------------------|:--------------|:------|
-| [`project_feature_monitor_access_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106919) | A project's monitor access level setting is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369304) | Project |
 
 ### Organization
 
@@ -548,6 +736,7 @@ Audit event types belong to the following product categories.
 | [`group_transferred_to_organization`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244346) | A top-level group is transferred to a different organization | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/596669) | Group |
 | [`organization_hard_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238553) | An organization is hard-deleted (the database record is destroyed) | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/work_items/594310) | Instance |
 | [`organization_soft_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235915) | An organization is soft-deleted | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/work_items/594308) | Instance |
+| [`organization_user_removed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/281454) | A user is removed from an organization | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/629292) | Instance |
 
 ### Package registry
 
@@ -563,6 +752,13 @@ Audit event types belong to the following product categories.
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`group_force_pages_access_control_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229638) | A group's Pages public access control setting is updated | {{< yes >}} | GitLab [18.11](https://gitlab.com/gitlab-org/gitlab/-/issues/595288) | Group |
+| [`pages_domain_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249228) | A Pages domain is created | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/545633) | Project |
+| [`pages_domain_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249228) | A Pages domain is deleted | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/545633) | Project |
+| [`pages_domain_disabled`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249228) | A Pages domain is disabled after failing verification | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/545633) | Project |
+| [`pages_domain_enabled`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249228) | A Pages domain is enabled after successful verification | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/545633) | Project |
+| [`pages_domain_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249228) | A Pages domain is updated | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/545633) | Project |
+| [`pages_domain_verification_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249228) | A Pages domain verification failed | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/545633) | Project |
+| [`pages_domain_verification_succeeded`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249228) | A Pages domain verification succeeded | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/545633) | Project |
 | [`project_feature_pages_access_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106919) | A project's page access level setting is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369297) | Project |
 
 ### Permissions
@@ -574,12 +770,17 @@ Audit event types belong to the following product categories.
 | [`custom_admin_role_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/188367) | A custom admin role is deleted | {{< yes >}} | GitLab [18.0](https://gitlab.com/gitlab-org/gitlab/-/issues/536131) | Instance |
 | [`custom_admin_role_unassigned_from_user`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/186570) | A custom admin role is unassigned from a user | {{< yes >}} | GitLab [18.0](https://gitlab.com/gitlab-org/gitlab/-/issues/507958) | User |
 | [`custom_admin_role_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/188367) | A custom admin role is updated | {{< yes >}} | GitLab [18.0](https://gitlab.com/gitlab-org/gitlab/-/issues/536131) | Instance |
-| [`member_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/109711) | A member is added and assigned a default or custom role | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374112) | Group, Project |
+| [`member_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/109711) | A member is added, or invited by email, and assigned a default or custom role | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374112) | Group, Project |
 | [`member_destroyed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/109711) | A member is removed | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374112) | Group, Project |
+| [`member_invite_accepted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278019) | An email invitation is accepted and the invited user becomes a member | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/377612) | Group, Project |
 | [`member_role_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/137087) | A custom role is created | {{< yes >}} | GitLab [16.7](https://gitlab.com/gitlab-org/gitlab/-/issues/388934) | Group, Instance |
 | [`member_role_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/141630) | A custom role is deleted | {{< yes >}} | GitLab [16.9](https://gitlab.com/gitlab-org/gitlab/-/issues/437672) | Group, Instance |
 | [`member_role_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/141630) | A custom role is updated | {{< yes >}} | GitLab [16.9](https://gitlab.com/gitlab-org/gitlab/-/issues/437672) | Group, Instance |
 | [`member_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/109711) | A member's default or custom role or expiration date is updated | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374112) | Group, Project |
+| [`oauth_application_granular_scopes_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273910) | User changes the granular scopes an OAuth application declares | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/633689) | User, Group |
+| [`oauth_consent_grant_amended`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260051) | User consented again to an OAuth application, replacing the previously active consent grant | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/608636) | User |
+| [`oauth_consent_grant_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260051) | User granted consent to an OAuth application that declares granular scopes | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/608636) | User |
+| [`oauth_consent_grant_revoked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260051) | Consent grant for an OAuth application was revoked and its outstanding tokens invalidated | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/608636) | User |
 
 ### Portfolio management
 
@@ -604,6 +805,14 @@ Audit event types belong to the following product categories.
 | [`test_case_created_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | A test case is created using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
 | [`test_case_reopened_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | A test case is reopened using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
 
+### Repository services
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`pull_mirror_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278033) | A pull mirror is created for a project | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/638485) | Project |
+| [`pull_mirror_destroyed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278033) | A pull mirror is deleted from a project | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/638485) | Project |
+| [`pull_mirror_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278033) | The URL, authentication, or settings of a pull mirror are updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/638485) | Project |
+
 ### Runner
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
@@ -618,10 +827,28 @@ Audit event types belong to the following product categories.
 | [`runner_registration_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164973) | Setting Runner registration is updated | {{< yes >}} | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/486532) | Group |
 | [`set_runner_associated_projects`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/97666) | Associated projects are successfully assigned to a CI/CD runner | {{< yes >}} | GitLab [15.4](https://gitlab.com/gitlab-org/gitlab/-/issues/359958) | Project |
 
+### Runner core
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`ci_runner_tags_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267234) | The tags of an instance, group, or project runner are updated | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/issues/637852) | Instance, Group, Project |
+| [`project_runner_cache_cleared`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254891) | A user clears the runner cache of a project | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/work_items/221634) | Project |
+
+### Runner execution
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`ai_catalog_item_consumer_variable_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278671) | A variable is added to an AI Catalog flow enabled in a project. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/602887) | Project |
+| [`ai_catalog_item_consumer_variable_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278671) | A variable is deleted from an AI Catalog flow enabled in a project. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/602887) | Project |
+| [`ai_catalog_item_consumer_variable_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278671) | A variable of an AI Catalog flow enabled in a project is changed. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/602887) | Project |
+
 ### Seat cost management
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
+| [`duo_seat_assigned`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271617) | A GitLab Duo seat is assigned to a user | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/554580) | Group, Instance |
+| [`duo_seat_unassigned`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271617) | A GitLab Duo seat is removed from a user | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/work_items/554580) | Group, Instance |
+| [`seat_assignment_model_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250748) | Setting Seat Assignment Model enabled is updated | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/608055) | Group |
 | [`seat_control_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164973) | Setting Seat control is updated | {{< yes >}} | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/486532) | Group |
 | [`group_minimal_access_role_adjusted_seat_limit`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233661) | A group member is assigned the Minimal Access role due to seat limit | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/580432) | Group |
 
@@ -636,9 +863,11 @@ Audit event types belong to the following product categories.
 | [`project_security_exclusion_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/166511) | A project security exclusion is deleted | {{< yes >}} | GitLab [17.5](https://gitlab.com/gitlab-org/gitlab/-/issues/492464) | Project |
 | [`project_security_exclusion_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/166511) | A project security exclusion is updated | {{< yes >}} | GitLab [17.5](https://gitlab.com/gitlab-org/gitlab/-/issues/492464) | Project |
 | [`project_security_setting_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/150767) | A project's security setting is updated | {{< yes >}} | GitLab [17.0](https://gitlab.com/gitlab-org/gitlab/-/issues/457024) | Project |
+| [`secret_detection_raw_tokens_verified`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272726) | Raw token values are verified through the validity checks API | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/637859) | Project |
 | [`skip_secret_push_protection`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147855) | Secret push protection is skipped by the user | {{< yes >}} | GitLab [16.11](https://gitlab.com/gitlab-org/gitlab/-/issues/441185) | Project |
 | [`spp_generic_scan_error`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243983) | Secret push protection encounters an unexpected scan error | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/604787) | Project |
 | [`spp_invalid_input`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243985) | Secret push protection is skipped due to invalid input | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/604787) | Project |
+| [`spp_push_blocked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/251138) | Secret push protection blocks a push because it detects a secret in the changes | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/601632) | Project |
 | [`spp_ruleset_error`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243975) | Secret push protection encounters a ruleset parse or compile error | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/604787) | Project |
 | [`spp_scan_timeout`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243984) | Secret push protection scan timed out causing the push to be accepted | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/604787) | Project |
 | [`spp_too_many_changed_paths`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243977) | Secret push protection skips scanning because the push contains too many changed paths | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/604787) | Project |
@@ -649,11 +878,13 @@ Audit event types belong to the following product categories.
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`user_authenticated_using_job_token`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164546) | A user is authenticated using job token | {{< no >}} | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/481325) | Project |
+| [`secrets_manager_add_on_enable`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253618) | Triggered when the Secrets Manager paid add-on is enabled for a namespace or on GitLab Self-Managed | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/612843) | Group, Instance |
 | [`secrets_manager_create_group_secret`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218603) | This event is triggered when a group level secret is created by a user | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/work_items/573328) | Group |
 | [`secrets_manager_create_project_secret`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/205780) | This event is triggered when a project level secret is created by a user | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/554056) | Project |
 | [`secrets_manager_delete_group_secret`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218603) | This event is triggered when a group level secret is deleted by a user | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/work_items/573328) | Group |
 | [`secrets_manager_delete_project_secret`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/205780) | This event is triggered when a project level secret is deleted by a user | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/554056) | Project |
 | [`secrets_manager_instance_enroll`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235078) | Triggered when the Secrets Manager is enrolled at the instance level | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/598522) | Instance |
+| [`secrets_manager_instance_trial_start`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254303) | Triggered when the instance-wide Secrets Manager trial is started on a GitLab Self-Managed instance | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/628116) | Instance |
 | [`secrets_manager_instance_unenroll`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235078) | Triggered when the Secrets Manager is unenrolled at the instance level | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/598522) | Instance |
 | [`secrets_manager_namespace_enroll`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235078) | Triggered when a namespace is enrolled in the Secrets Manager | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/598522) | Group |
 | [`secrets_manager_namespace_unenroll`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235078) | Triggered when a namespace is unenrolled from the Secrets Manager | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/issues/598522) | Group |
@@ -662,10 +893,27 @@ Audit event types belong to the following product categories.
 | [`secrets_manager_update_group_secret`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218603) | This event is triggered when a group level secret is updated by a user | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/work_items/573328) | Group |
 | [`secrets_manager_update_project_secret`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/205780) | This event is triggered when a project level secret is updated by a user | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/554056) | Project |
 
+### Security asset inventories
+
+| Type name | Event triggered when | Saved to database | Introduced in | Scope |
+|:----------|:---------------------|:------------------|:--------------|:------|
+| [`security_attribute_attached_to_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is attached to a project | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Project |
+| [`security_attribute_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is created | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
+| [`security_attribute_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is deleted | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
+| [`security_attribute_detached_from_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is detached from a project | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Project |
+| [`security_attribute_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is updated | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
+| [`security_category_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security category is created | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
+| [`security_category_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security category is deleted | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
+| [`security_category_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security category is updated | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
+
 ### Security policy management
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
+| [`compliance_and_security_policy_group_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270527) | The compliance and security policy group for the instance is assigned, changed, or removed | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/601730) | Instance |
+| [`govern_policy_conflict_detected`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272131) | Settings enforcement policies demanded different values for one setting of a project, so no value was written | {{< no >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/640037) | Group, Instance |
+| [`govern_policy_setting_converged`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274842) | A settings enforcement policy converged a drifted project setting to its required value | {{< no >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/642991) | Project |
+| [`govern_policy_violation_detected`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263547) | A settings enforcement policy detected a violation on a governed project | {{< no >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/630148) | Group, Instance |
 | [`policy_project_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/102154) | The security policy project is updated for a project | {{< yes >}} | GitLab [15.6](https://gitlab.com/gitlab-org/gitlab/-/issues/377877) | Group, Project |
 | [`policy_warn_mode_group_protected_branch_modification_override`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/213392) | A group is affected by a warn mode policy that prevents modification of the group's protected branches if the policy changes from warn mode to strictly enforced. | {{< no >}} | GitLab [18.7](https://gitlab.com/gitlab-org/gitlab/-/issues/580966) | Group |
 | [`policy_warn_mode_merge_request_approval`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/210351) | A merge request approval would have been prevented by a security policy in warn mode. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/563867) | Project |
@@ -676,6 +924,8 @@ Audit event types belong to the following product categories.
 | [`security_policy_create`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/192797) | A security policy is created | {{< yes >}} | GitLab [18.1](https://gitlab.com/gitlab-org/gitlab/-/issues/539230) | Project |
 | [`security_policy_delete`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/192797) | A security policy is deleted | {{< yes >}} | GitLab [18.1](https://gitlab.com/gitlab-org/gitlab/-/issues/539230) | Project |
 | [`security_policy_limit_exceeded`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196005) | Enabled policies count exceeded the maximum allowed limit for policy type | {{< yes >}} | GitLab [18.2](https://gitlab.com/gitlab-org/gitlab/-/work_items/550891) | Project |
+| [`security_policy_merge_request_automatic_bypass`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273914) | A security policy is automatically bypassed for a merge request authored by a configured service account or access token | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/579429) | Project |
+| [`security_policy_merge_request_automatic_bypass_reverted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274021) | An automatic security policy bypass is reverted for a merge request | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/579429) | Project |
 | [`security_policy_merge_request_merged_with_policy_violations`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195775) | A merge request merged with security policy violations | {{< yes >}} | GitLab [18.2](https://gitlab.com/gitlab-org/gitlab/-/work_items/549813) | Project |
 | [`security_policy_pipeline_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196628) | A pipeline with security policy jobs failed | {{< no >}} | GitLab [18.3](https://gitlab.com/gitlab-org/gitlab/-/issues/539232) | Project |
 | [`security_policy_pipeline_skipped`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/195325) | A security policy pipeline is skipped | {{< no >}} | GitLab [18.2](https://gitlab.com/gitlab-org/gitlab/-/issues/539232) | Project |
@@ -693,28 +943,17 @@ Audit event types belong to the following product categories.
 | [`merge_request_merged_with_dismissed_security_policy`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/205857) | When a merge request violated a security policy in warn-mode that was dismissed and the MR was merged | {{< yes >}} | GitLab [18.5](https://gitlab.com/gitlab-org/gitlab/-/issues/569628) | Project |
 | [`security_policy_merge_request_bypass`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/205601) | A security policy is bypassed for a merge request | {{< yes >}} | GitLab [18.5](https://gitlab.com/gitlab-org/gitlab/-/issues/549797) | Project |
 
-### Security risk management
-
-| Type name | Event triggered when | Saved to database | Introduced in | Scope |
-|:----------|:---------------------|:------------------|:--------------|:------|
-| [`security_attribute_attached_to_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is attached to a project | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Project |
-| [`security_attribute_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is created | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
-| [`security_attribute_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is deleted | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
-| [`security_attribute_detached_from_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is detached from a project | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Project |
-| [`security_attribute_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security attribute is updated | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
-| [`security_category_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security category is created | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
-| [`security_category_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security category is deleted | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
-| [`security_category_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209118) | A security category is updated | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/568959) | Group |
-| [`security_scan_profile_attached_to_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/219378) | A security scan profile is attached to a project | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/582824) | Project |
-| [`security_scan_profile_create`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248106) | A security scan profile is created | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/606347) | Group |
-| [`security_scan_profile_delete`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249627) | A security scan profile is deleted | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/612120) | Group |
-| [`security_scan_profile_detached_from_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/219378) | A security scan profile is detached from a project | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/582824) | Project |
-| [`security_scan_profile_update`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248106) | A security scan profile is updated | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/606347) | Group |
-
 ### Security testing configuration
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
+| [`security_scan_profile_attached_to_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/219378) | A security scan profile is attached to a project | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/582824) | Project |
+| [`security_scan_profile_create`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248106) | A security scan profile is created | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/606347) | Group |
+| [`security_scan_profile_delete`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249627) | A security scan profile is deleted | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/612120) | Group |
+| [`security_scan_profile_detached_from_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/219378) | A security scan profile is detached from a project | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/582824) | Project |
+| [`security_scan_profile_replaced_on_project`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259205) | A security scan profile is replaced by another profile of the same scan type on a project | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/631608) | Project |
+| [`security_scan_profile_run`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271110) | A Business Logic security scan is started manually from the scan profile. Scheduled and merge request scans do not emit this event | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/639925) | Project, Group |
+| [`security_scan_profile_update`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248106) | A security scan profile is updated | {{< yes >}} | GitLab [19.3](https://gitlab.com/gitlab-org/gitlab/-/work_items/606347) | Group |
 | [`vulnerability_severity_override`](https://gitlab.com/gitlab-org/gitlab/-/issues/515327) | When user overrides vulnerability severity | {{< yes >}} | GitLab [17.10](https://gitlab.com/gitlab-org/gitlab/-/issues/515327) | Project |
 
 ### Self-hosted models
@@ -732,6 +971,9 @@ Audit event types belong to the following product categories.
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
+| [`project_service_desk_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279615) | The setting that controls Service Desk for a project is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/645644) | Project |
+| [`service_desk_add_external_participants_from_cc_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279624) | The Service Desk setting to add external participants from Cc is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/645645) | Project |
+| [`service_desk_outgoing_name_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279624) | The Service Desk outgoing name is updated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/work_items/645645) | Project |
 | [`ticket_closed_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226641) | A Service Desk ticket is closed using a project access token | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/issues/592448) | Project |
 | [`ticket_created_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226641) | A Service Desk ticket is created using a project access token | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/issues/592448) | Project |
 | [`ticket_reopened_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226641) | A Service Desk ticket is reopened using a project access token | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/issues/592448) | Project |
@@ -742,7 +984,9 @@ Audit event types belong to the following product categories.
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`approval_rule_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/89939) | A merge request approval rule is created | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363092) | Project |
 | [`approval_rule_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/82297) | A merge request approval rule is deleted | {{< yes >}} | GitLab [14.9](https://gitlab.com/gitlab-org/gitlab/-/issues/329514) | Project |
+| [`create_instance_ssh_certificate`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257106) | An instance SSH certificate authority is added | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/issues/611324) | Instance |
 | [`default_branch_name_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164973) | Default branch name for the group repository is changed | {{< yes >}} | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/486532) | Group |
+| [`delete_instance_ssh_certificate`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257413) | An instance SSH certificate authority is deleted | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/issues/611324) | Instance |
 | [`group_push_rules_author_email_regex_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/105791) | A group's push rules settings is changed for author email regex | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369343) | Group |
 | [`group_push_rules_branch_name_regex_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/105791) | A group's push rules settings is changed for branch name regex | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369340) | Group |
 | [`group_push_rules_commit_committer_check_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/86046) | A group's push rule setting is updated for reject unverified users | {{< yes >}} | GitLab [15.0](https://gitlab.com/gitlab-org/gitlab/-/issues/227629) | Group |
@@ -759,6 +1003,18 @@ Audit event types belong to the following product categories.
 | [`merge_commit_template_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107533) | Merge commit template is updated | {{< yes >}} | GitLab [15.8](https://gitlab.com/gitlab-org/gitlab/-/issues/369314) | Project |
 | [`merged_merge_request_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/118793) | A merged merge request is deleted | {{< no >}} | GitLab [16.0](https://gitlab.com/gitlab-org/gitlab/-/issues/408288) | Project |
 | [`merged_merge_request_deletion_started`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/118793) | A merged merge request's deletion is started | {{< no >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/408288) | Project |
+| [`organization_push_rules_author_email_regex_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting for author email regex is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_branch_name_regex_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting for branch name regex is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_commit_committer_check_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting to reject unverified users is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_commit_message_negative_regex_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting for commit message negative regex is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_commit_message_regex_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting for commit message regex is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_file_name_regex_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting for file name regex is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_max_file_size_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting for maximum file size is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_prevent_secrets_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting to prevent secrets is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_reject_deny_delete_tag_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting to reject tag deletion is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_reject_member_check_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting to check whether the commit author is a GitLab user is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_reject_non_dco_commits_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting to reject non-DCO commits is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
+| [`organization_push_rules_reject_unsigned_commits_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278018) | The organization's push rule setting to reject unsigned commits is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/556397) | Instance |
 | [`prevent_forking_outside_group_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164973) | Setting for Prevent forking outside current group is changed | {{< yes >}} | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/486532) | Group |
 | [`project_default_branch_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/117543) | Default branch of a project's repository is updated | {{< yes >}} | GitLab [16.0](https://gitlab.com/gitlab-org/gitlab/-/issues/374105) | Project |
 | [`project_disable_overriding_approvers_per_merge_request_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106652) | The disable overriding approvers per MR setting for a project is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369288) | Project |
@@ -787,10 +1043,17 @@ Audit event types belong to the following product categories.
 | [`protected_branch_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92074) | A protected branch is created | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363091) | Project |
 | [`protected_branch_removed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92074) | A protected branch is removed | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363091) | Project |
 | [`protected_branch_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107530) | The setting for protected branches is updated | {{< yes >}} | GitLab [15.8](https://gitlab.com/gitlab-org/gitlab/-/issues/369318) | Project |
+| [`protected_tag_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278016) | A protected tag is created | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/268122) | Project |
+| [`protected_tag_removed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278016) | A protected tag is removed | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/268122) | Project |
+| [`protected_tag_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278016) | The name of a protected tag, or who is allowed to create it, is updated | {{< yes >}} | GitLab [19.8](https://gitlab.com/gitlab-org/gitlab/-/issues/268122) | Project |
 | [`repository_git_operation`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/76719) | Authenticated users push, pull, or clone a project using SSH, HTTP(S), or the UI | {{< no >}} | GitLab [14.9](https://gitlab.com/gitlab-org/gitlab/-/issues/373950) | Project |
 | [`require_reauthentication_to_approve_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/150710) | The setting for requiring reauthentication for merge request approvals is updated | {{< yes >}} | GitLab [17.1](https://gitlab.com/gitlab-org/gitlab/-/issues/431346) | Group, Project |
 | [`squash_commit_template_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107533) | The merge request squash commit template for a project is updated | {{< yes >}} | GitLab [15.8](https://gitlab.com/gitlab-org/gitlab/-/issues/369314) | Project |
 | [`squash_option_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/84624) | Squash option setting is updated | {{< yes >}} | GitLab [15.0](https://gitlab.com/gitlab-org/gitlab/-/issues/301124) | Project |
+| [`ssh_certificate_authentication_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259775) | SSH certificate authentication fails because the certificate cannot be resolved to an authorized user | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/611349) | Instance |
+| [`throttle_authenticated_git_http_requests_per_period_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270525) | The per-project rate limit override for authenticated Git HTTP requests is updated | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/633619) | Project |
+| [`throttle_authenticated_git_lfs_requests_per_period_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270525) | The per-project rate limit override for authenticated Git LFS requests is updated | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/633619) | Project |
+| [`throttle_unauthenticated_git_http_requests_per_period_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270525) | The per-project rate limit override for unauthenticated Git HTTP requests is updated | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/633619) | Project |
 | [`manually_trigger_housekeeping`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/112095) | Manually triggering housekeeping via API or admin UI | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/390761) | Project |
 | [`project_blobs_removal`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/152522) | Removing blobs by using the GraphQL API or project settings UI | {{< yes >}} | GitLab [17.0](https://gitlab.com/gitlab-org/gitlab/-/issues/450701) | Project |
 | [`project_text_replacement`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/152522) | Replacing text by using the GraphQL API or project settings UI | {{< yes >}} | GitLab [17.1](https://gitlab.com/gitlab-org/gitlab/-/issues/450701) | Project |
@@ -814,13 +1077,17 @@ Audit event types belong to the following product categories.
 | [`group_access_token_creation_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92225) | Creating a group access token failed | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363087) | Group |
 | [`group_access_token_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92225) | A group access token is deleted | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363087) | Group |
 | [`group_access_token_deletion_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92225) | Deleting a group access token failed | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363087) | Group |
+| [`group_access_token_rotated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274474) | A group access token is rotated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/438762) | Group |
+| [`group_access_token_rotation_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274474) | Rotating a group access token failed | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/438762) | Group |
 | [`group_require_two_factor_authentication_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106079) | A group's require two factor authentication setting is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369325) | Group |
 | [`group_two_factor_grace_period_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106079) | A group's two factor grace period is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369326) | Group |
 | [`hide_email_on_profile_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238576) | Setting Hide email address from public profile is updated | {{< yes >}} | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/work_items/486532) | Group |
 | [`ip_restrictions_changed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/86037) | Any changes in the IP allowlist | {{< yes >}} | GitLab [15.0](https://gitlab.com/gitlab-org/gitlab/-/issues/358986) | Group |
+| [`ldap_group_link_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252957) | An LDAP Group Link is created | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/8072) | Group |
+| [`ldap_group_link_removed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252957) | An LDAP Group Link is removed | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/8072) | Group |
 | [`ldap_group_sync_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226913) | LDAP group sync failed due to a connection or server error | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/issues/6054) | Group |
 | [`login_failed_with_otp_authentication`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129595) | Sign-in fails because of an incorrect OTP | {{< yes >}} | GitLab [16.4](https://gitlab.com/gitlab-org/gitlab/-/issues/377758) | User |
-| [`login_failed_with_standard_authentication`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129595) | Sign-in to GitLab fails with standard authentication, such as password | {{< yes >}} | GitLab [16.4](https://gitlab.com/gitlab-org/gitlab/-/issues/377758) | Instance |
+| [`login_failed_with_standard_authentication`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129595) | Sign-in to GitLab fails with standard authentication, such as password | {{< yes >}} | GitLab [16.4](https://gitlab.com/gitlab-org/gitlab/-/issues/377758) | User, Instance |
 | [`login_failed_with_webauthn_authentication`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129595) | Sign-in fails when using a WebAuthn device | {{< yes >}} | GitLab [16.4](https://gitlab.com/gitlab-org/gitlab/-/issues/377758) | User |
 | [`namespace_ban_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240763) | A namespace ban is created | {{< yes >}} | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/work_items/603088) | Group |
 | [`namespace_ban_destroyed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240763) | A namespace ban is destroyed | {{< yes >}} | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/work_items/603088) | Group |
@@ -830,22 +1097,29 @@ Audit event types belong to the following product categories.
 | [`project_access_token_creation_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92225) | Creating a project access token fails | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363087) | Project |
 | [`project_access_token_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92225) | A project access token is deleted | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363087) | Project |
 | [`project_access_token_deletion_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/92225) | Deleting a project access token fails | {{< yes >}} | GitLab [15.2](https://gitlab.com/gitlab-org/gitlab/-/issues/363087) | Project |
+| [`project_access_token_rotated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274474) | A project access token is rotated | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/438762) | Project |
+| [`project_access_token_rotation_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274474) | Rotating a project access token failed | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/438762) | Project |
 | [`resource_access_token_creation_allowed_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164973) | Setting for Users can create project access tokens and group access tokens in this group is updated | {{< yes >}} | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/486532) | Group, Project |
 | [`service_access_tokens_expiration_enforced_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164973) | Setting Service account token expiration is updated | {{< yes >}} | GitLab [17.4](https://gitlab.com/gitlab-org/gitlab/-/issues/486532) | Group |
+| [`service_account_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229464) | A service account is created | {{< yes >}} | GitLab [19.5](https://gitlab.com/gitlab-org/gitlab/-/issues/595167) | User, Group, Project |
 | [`update_mismatched_group_saml_extern_uid`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/104791) | The external UID is changed on a SAML identity | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/382256) | User |
 | [`user_access_locked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/124169) | User access to the instance is locked | {{< yes >}} | GitLab [16.2](https://gitlab.com/gitlab-org/modelops/anti-abuse/team-tasks/-/issues/244) | User |
 | [`user_access_unlocked`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/124973) | User access to the instance is unlocked | {{< yes >}} | GitLab [16.2](https://gitlab.com/gitlab-org/modelops/anti-abuse/team-tasks/-/issues/244) | User |
+| [`user_blocked_by_ldap_sync`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/247146) | A user is blocked by LDAP synchronization | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/592315) | User |
+| [`user_blocked_by_saml_required_group`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248851) | A user is blocked because they are not a member of a required SAML group | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/578102) | User |
+| [`user_blocked_by_scim_deprovisioning`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248851) | A user is blocked because they were deprovisioned through SCIM | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/issues/578102) | User |
 | [`user_disable_passkey`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/214530) | A user disables passkey. Group scope is only available for enterprise users. | {{< yes >}} | GitLab [18.7](https://gitlab.com/gitlab-org/gitlab/-/issues/569463) | User, Group |
 | [`user_disable_two_factor`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/89598) | A user disables two factor authentication. Group scope was [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/171988) in GitLab 17.6. | {{< yes >}} | GitLab [15.1](https://gitlab.com/gitlab-org/gitlab/-/issues/238177) | User, Group |
 | [`user_enable_admin_mode`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/104754) | Admin Mode enabled | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/362101) | User |
 | [`user_enable_passkey`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/214530) | A user enables passkey. Group scope is only available for enterprise users. | {{< yes >}} | GitLab [18.7](https://gitlab.com/gitlab-org/gitlab/-/issues/569463) | User, Group |
 | [`user_enable_two_factor`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/204794) | A user enables two factor authentication. Group scope is only available for enterprise users. | {{< yes >}} | GitLab [18.5](https://gitlab.com/gitlab-org/gitlab/-/work_items/549619) | User, Group |
+| [`user_two_factor_recovery_codes_regenerated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/274558) | A user regenerates their two-factor authentication recovery codes from their profile or over SSH. Group scope is only available for enterprise users. | {{< yes >}} | GitLab [19.7](https://gitlab.com/gitlab-org/gitlab/-/issues/377621) | User, Group |
 | [`authenticated_with_ldap`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/175763) | User successfully signed in with LDAP | {{< yes >}} | GitLab [17.11](https://gitlab.com/gitlab-org/gitlab/-/issues/509377) | User |
 | [`authenticated_with_oauth`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/175763) | User successfully signed in with OAuth | {{< yes >}} | GitLab [17.11](https://gitlab.com/gitlab-org/gitlab/-/issues/509377) | User |
 | [`authenticated_with_password`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/198216) | User successfully signed in with password | {{< yes >}} | GitLab [18.3](https://gitlab.com/gitlab-org/gitlab/-/issues/555101) | User |
 | [`authenticated_with_two_factor`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/198216) | User successfully signed in with two-factor authentication | {{< yes >}} | GitLab [18.3](https://gitlab.com/gitlab-org/gitlab/-/issues/555101) | User |
 | [`authenticated_with_webauthn`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/198216) | User successfully signed in with WebAuthn device | {{< yes >}} | GitLab [18.3](https://gitlab.com/gitlab-org/gitlab/-/issues/555101) | User |
-| [`personal_access_token_used_from_unseen_ip`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233712) | A personal access token was used from a previously unseen IP address | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/work_items/588994) | User |
+| [`personal_access_token_used_from_unseen_ip`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233712) | A personal access token was used from a previously unseen IP address | {{< no >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/work_items/588994) | User |
 | [`step_up_auth_required_oauth_provider_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199423) | Step-up authentication OAuth provider requirement is updated | {{< yes >}} | GitLab [18.4](https://gitlab.com/gitlab-org/gitlab/-/issues/556943) | Group |
 | [`user_signed_in_from_unseen_ip`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231250) | User signed in from a previously unseen IP address | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/588994) | User |
 
@@ -859,16 +1133,16 @@ Audit event types belong to the following product categories.
 | [`comment_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/206489) | A comment is updated | {{< no >}} | GitLab [18.5](https://gitlab.com/gitlab-org/gitlab/-/issues/3706) | Project, Group |
 | [`delete_issue`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/96773) | An issue is successfully deleted | {{< no >}} | GitLab [15.4](https://gitlab.com/gitlab-org/gitlab/-/issues/370487) | Project |
 | [`delete_work_item`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/96773) | A work item is successfully deleted | {{< no >}} | GitLab [15.4](https://gitlab.com/gitlab-org/gitlab/-/issues/370487) | Project |
-| [`issue_closed_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | An issue is closed using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
-| [`issue_created_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | An issue is created using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
-| [`issue_reopened_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | An issue is reopened using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
+| [`issue_closed_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | An issue is closed using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project, Group |
+| [`issue_created_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | An issue is created using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project, Group |
+| [`issue_reopened_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | An issue is reopened using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project, Group |
 | [`label_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/228207) | A project or group label is created | {{< yes >}} | GitLab [18.11](https://gitlab.com/gitlab-org/gitlab/-/issues/415036) | Project, Group |
 | [`label_deleted`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/228207) | A project or group label is deleted | {{< yes >}} | GitLab [18.11](https://gitlab.com/gitlab-org/gitlab/-/issues/415036) | Project, Group |
 | [`label_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/228207) | A project or group label is updated | {{< yes >}} | GitLab [18.11](https://gitlab.com/gitlab-org/gitlab/-/issues/415036) | Project, Group |
 | [`project_feature_issues_access_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106919) | A project's issues access level setting is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369289) | Project |
-| [`task_closed_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | A task is closed using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
-| [`task_created_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | A task is created using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
-| [`task_reopened_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | A task is reopened using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project |
+| [`task_closed_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | A task is closed using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project, Group |
+| [`task_created_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | A task is created using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project, Group |
+| [`task_reopened_by_project_bot`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121485) | A task is reopened using a project access token | {{< yes >}} | GitLab [16.1](https://gitlab.com/gitlab-org/gitlab/-/issues/323299) | Project, Group |
 
 ### User management
 
@@ -946,6 +1220,7 @@ Audit event types belong to the following product categories.
 | [`duo_secret_detection_fp_detection_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243208) | GitLab Duo Secret Detection False Positive Detection Feature enabled setting on project changed by Security Manager | {{< yes >}} | GitLab [19.2](https://gitlab.com/gitlab-org/gitlab/-/work_items/603477) | Project |
 | [`project_feature_infrastructure_access_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106919) | A project's infrastructure access level setting is updated | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369305) | Project |
 | [`remove_vulnerability_false_positive_flag`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/213091) | A user removes a false positive flag from a vulnerability. | {{< yes >}} | GitLab [18.7](https://gitlab.com/gitlab-org/gitlab/-/issues/578903) | Project |
+| [`security_tracked_context_quota_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239796) | The tracked security context quota for an organization is updated | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/work_items/585972) | Instance |
 
 ### Webhooks
 
@@ -953,6 +1228,7 @@ Audit event types belong to the following product categories.
 |:----------|:---------------------|:------------------|:--------------|:------|
 | [`webhook_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/154046) | A webhook is created | {{< yes >}} | GitLab [17.1](https://gitlab.com/gitlab-org/gitlab/-/issues/8068) | Project, Group, Instance |
 | [`webhook_destroyed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/102342) | A webhook is destroyed | {{< yes >}} | GitLab [17.0](https://gitlab.com/gitlab-org/gitlab/-/issues/458817) | Project, Group, Instance |
+| [`webhook_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264230) | A webhook is updated | {{< yes >}} | GitLab [19.6](https://gitlab.com/gitlab-org/gitlab/-/issues/632601) | Project, Group, Instance |
 
 ### Wiki
 
@@ -964,28 +1240,7 @@ Audit event types belong to the following product categories.
 
 | Type name | Event triggered when | Saved to database | Introduced in | Scope |
 |:----------|:---------------------|:------------------|:--------------|:------|
-| [`ai_catalog_restricted_to_group_hierarchy_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233902) | In a group, the AI Catalog restricted to group hierarchy setting is changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/594617) | Group |
-| [`create_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user creates an AI Catalog agent. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
-| [`create_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user creates an AI Catalog flow. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`block_ai_catalog_mcp_server`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/251763) | A user blocks an AI Catalog MCP server for a group or project. | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/623216) | Group, Project |
 | [`create_ai_catalog_mcp_server`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227051) | A user creates an AI Catalog MCP server. | {{< yes >}} | GitLab [18.11](https://gitlab.com/gitlab-org/gitlab/-/work_items/590708) | Instance |
-| [`create_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user creates an AI Catalog external agent (formerly third-party flow). | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
-| [`delete_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user deletes an AI Catalog agent. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
-| [`delete_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user deletes an AI Catalog flow. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
-| [`delete_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user deletes an AI Catalog external agent (formerly third-party flow). | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
-| [`disable_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user disables an AI Catalog agent in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
-| [`disable_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user disables an AI Catalog flow in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
-| [`disable_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user disables an AI Catalog external agent (formerly third-party flow) in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
-| [`duo_custom_agents_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233219) | GitLab Duo custom agents enabled setting on group changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/594615) | Group |
-| [`duo_custom_flows_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/232698) | GitLab Duo custom flows enabled setting on group changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/594615) | Group |
-| [`duo_external_agents_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233394) | GitLab Duo external agents enabled setting on group changed | {{< yes >}} | GitLab [19.0](https://gitlab.com/gitlab-org/gitlab/-/work_items/594615) | Group |
-| [`enable_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user enables an AI Catalog agent in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
-| [`enable_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user enables an AI Catalog flow in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
-| [`enable_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user enables an AI Catalog external agent (formerly third-party flow) in a project or group. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project, Group |
-| [`restore_ai_catalog_item`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239425) | A user restores a previous AI Catalog item version as the new latest version. | {{< yes >}} | GitLab [19.1](https://gitlab.com/gitlab-org/gitlab/-/issues/601095) | Project |
-| [`update_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212259) | A user updates an AI Catalog agent. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
-| [`update_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212539) | A user updates an AI Catalog flow. | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
+| [`unblock_ai_catalog_mcp_server`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/251763) | A user allows a previously blocked AI Catalog MCP server for a group or project. | {{< yes >}} | GitLab [19.4](https://gitlab.com/gitlab-org/gitlab/-/work_items/623216) | Group, Project |
 | [`update_ai_catalog_mcp_server`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227051) | A user updates an AI Catalog MCP server. | {{< yes >}} | GitLab [18.11](https://gitlab.com/gitlab-org/gitlab/-/work_items/590708) | Instance |
-| [`update_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/212625) | A user updates an AI Catalog external agent (formerly third-party flow). | {{< yes >}} | GitLab [18.6](https://gitlab.com/gitlab-org/gitlab/-/issues/566901) | Project |
-| [`update_enabled_ai_catalog_agent`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226176) | A user updates an enabled AI Catalog agent in a project or group. | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/work_items/584495) | Project, Group |
-| [`update_enabled_ai_catalog_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226176) | A user updates an enabled AI Catalog flow in a project or group. | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/work_items/584495) | Project, Group |
-| [`update_enabled_ai_catalog_third_party_flow`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/226176) | A user updates an enabled AI Catalog external agent in a project or group. | {{< yes >}} | GitLab [18.10](https://gitlab.com/gitlab-org/gitlab/-/work_items/584495) | Project, Group |

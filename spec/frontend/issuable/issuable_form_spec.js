@@ -85,7 +85,7 @@ describe('IssuableForm', () => {
         );
       });
 
-      it.each([
+      describe.each([
         {
           id: 'confidential',
           input: '<input type="checkbox" name="issue[confidential]"/>',
@@ -96,21 +96,28 @@ describe('IssuableForm', () => {
           input: '<input type="text" name="issue[due_date]"/>',
           selector: 'input[name*="[due_date]"]',
         },
-      ])('creates $id autosave when $id input exist', ({ id, input, selector }) => {
-        $form.append(input);
-        const $input = $form.find(selector);
-        createIssuable($form);
+      ])('when $id input exist', ({ id, input, selector }) => {
+        let $input;
 
-        const children = getSaveableFormChildren($form[0]);
+        beforeEach(() => {
+          $form.append(input);
+          // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery expects a selector.
+          $input = $form.find(selector);
+          createIssuable($form);
+        });
 
-        // description autosave is being handled separately
-        // hence we're using children.length - 1
-        expect(Autosave).toHaveBeenCalledTimes(children.length - 1);
-        expect(Autosave).toHaveBeenLastCalledWith(
-          $input.get(0),
-          ['/', '', id],
-          `autosave///=${id}`,
-        );
+        it(`creates ${id} autosave`, () => {
+          const children = getSaveableFormChildren($form[0]);
+
+          // description autosave is being handled separately
+          // hence we're using children.length - 1
+          expect(Autosave).toHaveBeenCalledTimes(children.length - 1);
+          expect(Autosave).toHaveBeenLastCalledWith(
+            $input.get(0),
+            ['/', '', id],
+            `autosave///=${id}`,
+          );
+        });
       });
     });
 
@@ -123,14 +130,20 @@ describe('IssuableForm', () => {
         expect(instance.autosaves.get('title').reset).toHaveBeenCalledTimes(1);
       });
 
-      it('resets autosave when submit', async () => {
-        const resetAutosave = jest.spyOn(IssuableForm.prototype, 'resetAutosave');
-        createIssuable($form);
+      describe('when submit', () => {
+        let resetAutosave;
 
-        $form.submit();
-        await waitForPromises();
+        beforeEach(async () => {
+          resetAutosave = jest.spyOn(IssuableForm.prototype, 'resetAutosave');
+          createIssuable($form);
 
-        expect(resetAutosave).toHaveBeenCalledTimes(1);
+          $form.submit();
+          await waitForPromises();
+        });
+
+        it('resets autosave', () => {
+          expect(resetAutosave).toHaveBeenCalledTimes(1);
+        });
       });
 
       it('resets autosave on elements with the .js-reset-autosave class', () => {
@@ -143,15 +156,19 @@ describe('IssuableForm', () => {
         expect(resetAutosave).toHaveBeenCalledTimes(1);
       });
 
-      it.each([
+      describe.each([
         { id: 'confidential', input: '<input type="checkbox" name="issue[confidential]"/>' },
         { id: 'due_date', input: '<input type="text" name="issue[due_date]"/>' },
-      ])('calls reset on autosave $id when $id input exist', ({ id, input }) => {
-        $form.append(input);
-        instance = createIssuable($form);
-        instance.resetAutosave();
+      ])('when $id input exist', ({ id, input }) => {
+        beforeEach(() => {
+          $form.append(input);
+          instance = createIssuable($form);
+          instance.resetAutosave();
+        });
 
-        expect(instance.autosaves.get(id).reset).toHaveBeenCalledTimes(1);
+        it(`calls reset on autosave ${id}`, () => {
+          expect(instance.autosaves.get(id).reset).toHaveBeenCalledTimes(1);
+        });
       });
     });
   });
@@ -210,38 +227,40 @@ describe('IssuableForm', () => {
     });
 
     describe('readDraftStatus', () => {
-      it.each`
+      describe.each`
         title                | checked
         ${'Draft: my title'} | ${true}
         ${'my title'}        | ${false}
-      `(
-        'sets the draft checkbox checked status to $checked when the title is $title',
-        ({ title, checked }) => {
+      `('when the title is $title', ({ title, checked }) => {
+        beforeEach(() => {
           titleField.value = title;
 
           instance.readDraftStatus();
+        });
 
+        it(`sets the draft checkbox checked status to ${checked}`, () => {
           expect(toggleDraft.checked).toBe(checked);
-        },
-      );
+        });
+      });
     });
 
     describe('writeDraftStatus', () => {
-      it.each`
+      describe.each`
         checked  | title
         ${true}  | ${'Draft: my title'}
         ${false} | ${'my title'}
-      `(
-        'updates the title to $title when the draft checkbox checked status is $checked',
-        ({ checked, title }) => {
+      `('when the draft checkbox checked status is $checked', ({ checked, title }) => {
+        beforeEach(() => {
           titleField.value = 'my title';
           toggleDraft.checked = checked;
 
           instance.writeDraftStatus();
+        });
 
+        it(`updates the title to ${title}`, () => {
           expect(titleField.value).toBe(title);
-        },
-      );
+        });
+      });
     });
   });
 
@@ -257,18 +276,25 @@ describe('IssuableForm', () => {
       issueDescription = null;
     });
 
-    it('submits the form when no token is present', async () => {
-      issueDescription.value = 'sample message';
+    describe('when no token is present', () => {
+      let handleSubmit;
+      let resetAutosave;
 
-      const handleSubmit = jest.spyOn(IssuableForm.prototype, 'handleSubmit');
-      const resetAutosave = jest.spyOn(IssuableForm.prototype, 'resetAutosave');
-      createIssuable($form);
+      beforeEach(async () => {
+        issueDescription.value = 'sample message';
 
-      $form.submit();
-      await waitForPromises();
+        handleSubmit = jest.spyOn(IssuableForm.prototype, 'handleSubmit');
+        resetAutosave = jest.spyOn(IssuableForm.prototype, 'resetAutosave');
+        createIssuable($form);
 
-      expect(handleSubmit).toHaveBeenCalled();
-      expect(resetAutosave).toHaveBeenCalled();
+        $form.submit();
+        await waitForPromises();
+      });
+
+      it('submits the form', () => {
+        expect(handleSubmit).toHaveBeenCalled();
+        expect(resetAutosave).toHaveBeenCalled();
+      });
     });
 
     it.each`
@@ -295,22 +321,29 @@ describe('IssuableForm', () => {
       });
     });
 
-    it('prevents form submission when token is present', async () => {
-      issueDescription.value = sensitiveMessage;
+    describe('when token is present', () => {
+      let handleSubmit;
+      let resetAutosave;
 
-      const handleSubmit = jest.spyOn(IssuableForm.prototype, 'handleSubmit');
-      const resetAutosave = jest.spyOn(IssuableForm.prototype, 'resetAutosave');
-      createIssuable($form);
+      beforeEach(async () => {
+        issueDescription.value = sensitiveMessage;
 
-      $form.submit();
-      await waitForPromises();
+        handleSubmit = jest.spyOn(IssuableForm.prototype, 'handleSubmit');
+        resetAutosave = jest.spyOn(IssuableForm.prototype, 'resetAutosave');
+        createIssuable($form);
 
-      expect(handleSubmit).toHaveBeenCalled();
-      expect(resetAutosave).not.toHaveBeenCalled();
-      expect(confirmAction).toHaveBeenCalledWith(
-        '',
-        expect.objectContaining({ title: 'Warning: Potential secret detected' }),
-      );
+        $form.submit();
+        await waitForPromises();
+      });
+
+      it('prevents form submission', () => {
+        expect(handleSubmit).toHaveBeenCalled();
+        expect(resetAutosave).not.toHaveBeenCalled();
+        expect(confirmAction).toHaveBeenCalledWith(
+          '',
+          expect.objectContaining({ title: 'Warning: Potential secret detected' }),
+        );
+      });
     });
   });
 
@@ -325,17 +358,21 @@ describe('IssuableForm', () => {
       $form.get(0).appendChild(submitButton);
     });
 
-    it('disables the submit button and prepends a loading icon when submitting', async () => {
-      const issueDescription = $form.find('textarea[name*="[description]"]').get(0);
-      issueDescription.value = 'sample message';
+    describe('when submitting', () => {
+      beforeEach(async () => {
+        const issueDescription = $form.find('textarea[name*="[description]"]').get(0);
+        issueDescription.value = 'sample message';
 
-      createIssuable($form);
+        createIssuable($form);
 
-      $form.submit();
-      await waitForPromises();
+        $form.submit();
+        await waitForPromises();
+      });
 
-      expect(submitButton.disabled).toBe(true);
-      expect(submitButton.firstElementChild.querySelector('.gl-spinner')).not.toBeNull();
+      it('disables the submit button and prepends a loading icon', () => {
+        expect(submitButton.disabled).toBe(true);
+        expect(submitButton.firstElementChild.querySelector('.gl-spinner')).not.toBeNull();
+      });
     });
 
     describe('showSubmitLoading', () => {
@@ -357,11 +394,15 @@ describe('IssuableForm', () => {
         expect(submitButton.querySelectorAll('.gl-spinner')).toHaveLength(1);
       });
 
-      it('does nothing when the submit button is not present', () => {
-        submitButton.remove();
-        instance = createIssuable($form);
+      describe('when the submit button is not present', () => {
+        beforeEach(() => {
+          submitButton.remove();
+          instance = createIssuable($form);
+        });
 
-        expect(() => instance.showSubmitLoading()).not.toThrow();
+        it('does nothing', () => {
+          expect(() => instance.showSubmitLoading()).not.toThrow();
+        });
       });
     });
   });

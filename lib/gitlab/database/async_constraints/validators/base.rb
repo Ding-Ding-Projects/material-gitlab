@@ -56,10 +56,12 @@ module Gitlab
           end
 
           def set_statement_timeout
-            connection.execute(format("SET statement_timeout TO '%ds'", STATEMENT_TIMEOUT))
-            yield
+            Gitlab::Database::Session::Settings::StatementTimeout.with(connection, format("%ds", STATEMENT_TIMEOUT)) do
+              Gitlab::Database::TransactionTimeout.set(connection, STATEMENT_TIMEOUT)
+              yield
+            end
           ensure
-            connection.execute('RESET statement_timeout')
+            Gitlab::Database::TransactionTimeout.reset(connection)
           end
 
           def lease_timeout

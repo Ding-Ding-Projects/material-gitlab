@@ -70,7 +70,6 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
       it 'sidebar menu is open' do
         visit url
-        wait_for_requests
 
         within_testid 'super-sidebar' do
           expect(page).to have_link('Virtual registry', href: group_virtual_registries_path(group))
@@ -79,10 +78,9 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
       it 'renders empty state' do
         visit url
-        wait_for_requests
 
         expect(page).to have_text('Get started with virtual registries')
-        expect(page).not_to have_button(/Create/)
+        expect(page).to have_no_button(/Create/)
       end
 
       where(:feature_flag) do
@@ -100,17 +98,16 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
           it 'renders empty state' do
             visit url
-            wait_for_requests
 
             expect(page).to have_text('Get started with virtual registries')
-            expect(page).not_to have_button(/Create/)
+            expect(page).to have_no_button(/Create/)
           end
         end
       end
 
       it 'passes accessibility tests' do
         visit url
-        wait_for_requests
+        expect(page).to have_text('Get started with virtual registries')
 
         expect(page).to be_axe_clean.skipping :'link-in-text-block'
       end
@@ -123,21 +120,21 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
         it 'renders virtual registries page with both registry types' do
           visit url
-          wait_for_requests
 
-          expect(page).to have_selector('h1', text: 'Virtual registry')
+          expect(page).to have_css('h1', text: 'Virtual registry')
           expect(page).to have_text('Maven')
           expect(page).to have_link('View registries',
             href: group_virtual_registries_maven_registries_and_upstreams_path(group))
           expect(page).to have_text('Container')
           expect(page).to have_link('View registries',
             href: group_virtual_registries_container_registries_path(group))
-          expect(page).not_to have_button('Create registry')
+          expect(page).to have_no_button('Create registry')
         end
 
         it 'passes accessibility tests' do
           visit url
-          wait_for_requests
+          expect(page).to have_link('View registries',
+            href: group_virtual_registries_maven_registries_and_upstreams_path(group))
 
           expect(page).to be_axe_clean
         end
@@ -162,12 +159,11 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
             it "only shows #{params[:visible_registry]} registry" do
               visit url
-              wait_for_requests
 
-              expect(page).to have_selector('h1', text: 'Virtual registry')
+              expect(page).to have_css('h1', text: 'Virtual registry')
               expect(page).to have_text(visible_registry)
               expect(page).to have_link('View registries', href: link_path)
-              expect(page).not_to have_text(hidden_registry)
+              expect(page).to have_no_text(hidden_registry)
             end
           end
         end
@@ -181,7 +177,6 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
       it 'renders dropdown to select registry type' do
         visit url
-        wait_for_requests
 
         click_button('Maven')
         select_item('Maven')
@@ -191,7 +186,6 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
       it 'allows selecting container registry type' do
         visit url
-        wait_for_requests
 
         click_button('Maven')
         select_item('Container')
@@ -201,7 +195,7 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
       it 'passes accessibility tests' do
         visit url
-        wait_for_requests
+        expect(page).to have_button('Maven')
 
         expect(page).to be_axe_clean.skipping :'link-in-text-block'
       end
@@ -226,12 +220,11 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
           it "dropdown contains only #{params[:visible_registry]} option" do
             visit url
-            wait_for_requests
 
             expect(page).to have_link('Create registry', href: link_path)
 
             click_button(visible_registry)
-            expect(page).not_to have_selector('[data-testid="registry-name"]', text: hidden_registry)
+            expect(page).to have_no_css('[data-testid="registry-name"]', text: hidden_registry)
           end
         end
       end
@@ -244,9 +237,8 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
         it 'renders virtual registries page with both registry types' do
           visit url
-          wait_for_requests
 
-          expect(page).to have_selector('h1', text: 'Virtual registry')
+          expect(page).to have_css('h1', text: 'Virtual registry')
           expect(page).to have_text('Maven')
           expect(page).to have_link('View registries',
             href: group_virtual_registries_maven_registries_and_upstreams_path(group))
@@ -262,7 +254,8 @@ RSpec.describe 'Virtual registry', :aggregate_failures, feature_category: :virtu
 
         it 'passes accessibility tests' do
           visit url
-          wait_for_requests
+          expect(page).to have_link('View registries',
+            href: group_virtual_registries_maven_registries_and_upstreams_path(group))
 
           expect(page).to be_axe_clean
         end

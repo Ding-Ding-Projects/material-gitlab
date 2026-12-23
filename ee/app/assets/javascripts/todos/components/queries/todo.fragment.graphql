@@ -8,16 +8,26 @@ fragment Todo on Todo {
   targetType
   targetUrl
   transferFailedRetryUrl
+  transferFailureReason
   memberAccessType
   author {
     id
     name
-    webUrl
+    webPath
     avatarUrl
   }
   note {
     id
     bodyFirstLineHtml
+    systemNoteMetadata {
+      id
+      action
+    }
+    author {
+      id
+      name
+      webPath
+    }
   }
   group {
     id
@@ -46,6 +56,9 @@ fragment Todo on Todo {
         name
         iconName
       }
+    }
+    ... on WorkItem {
+      reference
     }
     ... on MergeRequest {
       mergeRequestState: state

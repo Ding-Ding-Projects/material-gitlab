@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AppSec::Dast::Profiles::Audit::UpdateService do
+RSpec.describe AppSec::Dast::Profiles::Audit::UpdateService, feature_category: :dynamic_application_security_testing do
   let_it_be(:dast_profile) { create(:dast_profile) }
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }

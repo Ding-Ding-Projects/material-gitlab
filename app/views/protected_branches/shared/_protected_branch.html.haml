@@ -24,12 +24,12 @@
   - if can_admin_entity
     %td.gl-text-right{ data: { label: _('Actions'), testid: 'protected-branch-action' } }
       - if local_assigns[:is_inherited]
-        %span.has-tooltip{ data: { container: 'body' }, title: s_('ProtectedBranch|Inherited - This setting can be changed at the group level'), 'aria-hidden': 'true' }
+        %span.has-tooltip{ title: s_('ProtectedBranch|Inherited - This setting can be changed at the group level'), 'aria-hidden': 'true' }
           = sprite_icon 'lock'
       - else
         .gl-relative
           - if local_assigns[:protected_from_deletion]
-            %span.gl-absolute.gl-inline-block.gl-w-full.gl-h-full{ data: { container: 'body', toggle: 'popover', placement: local_assigns[:placemet], html: 'true', triggers: 'hover', content: local_assigns[:popover_content] } }
+            %span.gl-absolute.gl-inline-block.gl-w-full.gl-h-full{ data: { container: 'body', toggle: 'popover', placement: local_assigns[:placement], html: 'true', triggers: 'hover', content: local_assigns[:popover_content] } }
           = render Pajamas::ButtonComponent.new(size: :small,
             variant: :danger,
             href: [protected_branch_entity, protected_branch, { update_section: 'js-protected-branches-settings' }],

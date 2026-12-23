@@ -35,6 +35,15 @@ const sensitiveDataPatterns = () => {
       regex: `${instancePrefixPattern}gldt-[0-9a-zA-Z_-]{20}`,
     },
     {
+      name: 'GitLab Deploy Token (routable)',
+      regex: `${instancePrefixPattern}gldt-(?<base64_payload>[0-9a-zA-Z_-]{27,300})\\.[0-9a-z]{2}\\.(?<base64_payload_length>[0-9a-z]{2})(?<crc32>[0-9a-z]{7})`,
+    },
+    {
+      name: 'GitLab Health Check Access Token (routable)',
+      // 23, not 27: without a cell ID, the routing payload is empty and encodes to 23 characters.
+      regex: `${instancePrefixPattern}glhcat-(?<base64_payload>[0-9a-zA-Z_-]{23,300})\\.[0-9a-z]{2}\\.(?<base64_payload_length>[0-9a-z]{2})(?<crc32>[0-9a-z]{7})`,
+    },
+    {
       name: 'GitLab SCIM OAuth Access Token',
       regex: `${instancePrefixPattern}glsoat-[0-9a-zA-Z_-]{20}`,
     },
@@ -53,6 +62,10 @@ const sensitiveDataPatterns = () => {
     {
       name: 'GitLab Runner Token (routable)',
       regex: `${instancePrefixPattern}(?<registration_type>glrtr?-)?(?<base64_payload>[0-9a-zA-Z_-]{27,300})\\.[0-9a-z]{2}\\.(?<base64_payload_length>[0-9a-z]{2})(?<crc32>[0-9a-z]{7})`,
+    },
+    {
+      name: 'GitLab Job-Scoped Runner Token',
+      regex: `${instancePrefixPattern}gljsrt-eyJ[0-9a-zA-Z_-]+\\.eyJ[0-9a-zA-Z_-]+\\.[0-9a-zA-Z_-]+`,
     },
     {
       name: 'GitLab Incoming Mail Token',

@@ -7,6 +7,8 @@ module Types
       graphql_name 'DiffLine'
       description 'A single line of a diff displayed above a diff note.'
 
+      authorize_granular_token parent_authorizes: :read_note
+
       # Mirror the flat REST DiffLineEntity (line_code/type/old_line/new_line/
       # text/rich_text/can_receive_suggestion) for parity.
       field :can_receive_suggestion, GraphQL::Types::Boolean, null: false,

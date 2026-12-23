@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Limites de débit pour les importations et les exportations de projets et de groupes
 description: "Configurez les paramètres de limite de débit pour votre instance GitLab lors de l'importation ou de l'exportation de projets ou de groupes."
 ---

@@ -32,7 +32,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::FetchPolicyService, feat
 
       it 'returns nil' do
         expect(response[:status]).to eq(:success)
-        expect(response[:policy]).to eq(nil)
+        expect(response[:policy]).to be_nil
       end
     end
   end

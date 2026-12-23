@@ -44,7 +44,7 @@ module Gitlab
       end
 
       def lastmod
-        @lastmod ||= Date.today.iso8601
+        @lastmod ||= Date.current.iso8601
       end
     end
   end

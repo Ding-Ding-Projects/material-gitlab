@@ -77,6 +77,35 @@ RSpec.describe 'Querying container virtual registries for top-level group', :agg
           'updatedAt' => registry.updated_at.iso8601
         )
       end
+
+      context 'with a fine-grained personal access token' do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL',
+          [:read_group, :read_container_virtual_registry]
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+          let(:parent_data_path) { %i[group] }
+          let(:field_data_path) { %i[group virtualRegistriesContainerRegistries] }
+        end
+
+        context 'when the token can read virtual registries' do
+          let(:pat) do
+            create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+              permissions: %w[read_group read_virtual_registry])
+          end
+
+          it 'returns the registries' do
+            request
+
+            expect_graphql_errors_to_be_empty
+            expect(graphql_data_at(:group, :virtualRegistriesContainerRegistries, :nodes, :name))
+              .to contain_exactly(registry.name)
+          end
+        end
+      end
     end
   end
 end

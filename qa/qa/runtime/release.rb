@@ -13,14 +13,6 @@ module QA
     # CE to EE.
     #
     class Release
-      def version
-        @version ||= ::File.directory?("#{__dir__}/../ee") ? :EE : :CE
-      end
-
-      def strategy
-        Object.const_get("QA::#{version}::Strategy", false)
-      end
-
       def self.method_missing(name, *args)
         new.strategy.public_send(name, *args)
       rescue StandardError
@@ -30,6 +22,14 @@ module QA
         QA::Runtime::Logger.error("HTML capture: #{saved[:html]}") if saved&.key?(:html)
 
         raise
+      end
+
+      def version
+        @version ||= ::File.directory?("#{__dir__}/../ee") ? :EE : :CE
+      end
+
+      def strategy
+        Object.const_get("QA::#{version}::Strategy", false)
       end
     end
   end

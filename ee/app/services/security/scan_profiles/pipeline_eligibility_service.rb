@@ -20,6 +20,10 @@ module Security
         @applicable_profiles_triggers ||= build_applicable_triggers
       end
 
+      def merge_train_pipeline?
+        merge_request_pipeline? && ::MergeRequest.merge_train_ref?(ref)
+      end
+
       private
 
       attr_reader :project, :ref, :pipeline_source
@@ -36,7 +40,9 @@ module Security
             ::Security::ScanProfileTrigger.none
           end
 
-        triggers.with_not_deleted_profile.with_ci_variables_associations
+        # Flow-backed scan types (Business Logic) run as a Duo flow, not as injected CI jobs.
+        triggers.with_not_deleted_profile.merge(::Security::ScanProfile.not_flow_backed)
+          .with_ci_variables_associations
       end
 
       def scan_profiles_allowed?

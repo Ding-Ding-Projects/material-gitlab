@@ -15,14 +15,14 @@ RSpec.describe 'Cherry-pick Commits', :js, feature_category: :source_code_manage
 
   context 'when clicking cherry-pick from the dropdown for a commit on pipelines tab' do
     it 'launches the modal form' do
-      create(:ci_empty_pipeline, sha: sha)
+      create(:ci_pipeline, sha: sha)
       visit project_commit_path(project, master_pickable_commit.id)
       within('.commit-ci-menu') { click_link 'Pipelines' }
 
       open_modal
 
       page.within(modal_selector) do
-        expect(page).to have_content('Cherry-pick this commit')
+        expect(page).to have_text('Cherry-pick this commit')
       end
     end
   end
@@ -36,28 +36,20 @@ RSpec.describe 'Cherry-pick Commits', :js, feature_category: :source_code_manage
       specify do
         cherry_pick_commit
 
-        expect(page).to have_content('The commit has been successfully cherry-picked into master.')
-      end
-    end
-
-    context 'when cherry-picking a merge commit' do
-      specify do
-        cherry_pick_commit
-
-        expect(page).to have_content('The commit has been successfully cherry-picked into master.')
+        expect(page).to have_text('The commit has been successfully cherry-picked into master.')
       end
     end
 
     context 'when cherry-picking a commit that was previously cherry-picked' do
       specify do
         cherry_pick_commit
-        expect(page).to have_content('The commit has been successfully cherry-picked into master.')
+        expect(page).to have_text('The commit has been successfully cherry-picked into master.')
 
         visit project_commit_path(project, master_pickable_commit.id)
 
         cherry_pick_commit
 
-        expect(page).to have_content('Commit cherry-pick failed:')
+        expect(page).to have_text('Commit cherry-pick failed:')
       end
     end
 
@@ -65,8 +57,8 @@ RSpec.describe 'Cherry-pick Commits', :js, feature_category: :source_code_manage
       specify do
         cherry_pick_commit(create_merge_request: true)
 
-        expect(page).to have_content("The commit has been successfully cherry-picked into cherry-pick-#{master_pickable_commit.short_id}. You can now submit a merge request to get this change into the original branch.")
-        expect(page).to have_content("From cherry-pick-#{master_pickable_commit.short_id} into master")
+        expect(page).to have_text("The commit has been successfully cherry-picked into cherry-pick-#{master_pickable_commit.short_id}. You can now submit a merge request to get this change into the original branch.")
+        expect(page).to have_text("From cherry-pick-#{master_pickable_commit.short_id} into master")
       end
     end
 
@@ -90,7 +82,7 @@ RSpec.describe 'Cherry-pick Commits', :js, feature_category: :source_code_manage
 
         submit_cherry_pick
 
-        expect(page).to have_content('The commit has been successfully cherry-picked into feature.')
+        expect(page).to have_text('The commit has been successfully cherry-picked into feature.')
       end
     end
 
@@ -100,7 +92,7 @@ RSpec.describe 'Cherry-pick Commits', :js, feature_category: :source_code_manage
       it 'does not show the cherry-pick button' do
         open_dropdown
 
-        expect(page).not_to have_text("Cherry-pick")
+        expect(page).to have_no_text("Cherry-pick")
       end
     end
   end
@@ -125,7 +117,7 @@ RSpec.describe 'Cherry-pick Commits', :js, feature_category: :source_code_manage
 
   def submit_cherry_pick(create_merge_request: false)
     page.within(modal_selector) do
-      uncheck('create_merge_request') unless create_merge_request
+      find_field('create_merge_request').set(create_merge_request)
       click_button('Cherry-pick')
     end
   end

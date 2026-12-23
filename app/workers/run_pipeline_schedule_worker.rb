@@ -88,7 +88,7 @@ class RunPipelineScheduleWorker
   end
 
   def schedule_owner_not_available?(schedule)
-    !schedule.owner&.can?(:create_pipeline, schedule.project)
+    !Ability.allowed?(schedule.owner, :create_pipeline, schedule.project)
   end
 
   def notify_project_owner_and_deactivate_schedule(schedule)
@@ -104,7 +104,7 @@ class RunPipelineScheduleWorker
 
   def log_error(schedule_id, message)
     Gitlab::AppLogger.error "Failed to create a scheduled pipeline. " \
-                              "schedule_id: #{schedule_id} message: #{message}"
+      "schedule_id: #{schedule_id} message: #{message}"
   end
 
   def track_error(schedule, error)

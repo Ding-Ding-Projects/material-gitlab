@@ -11,7 +11,6 @@ RSpec.describe API::ProjectImport, feature_category: :importers do
   let(:user) { create(:user) }
   let(:namespace) { create(:group, maintainers: user) }
   let(:file) { File.join('spec', 'features', 'projects', 'import_export', 'test_project_export.tar.gz') }
-  let(:file_name) { 'project_export.tar.gz' }
 
   let(:file_upload) { fixture_file_upload(file) }
 

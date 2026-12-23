@@ -1,11 +1,11 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as actions from 'ee/geo_site_form/store/actions';
 import * as types from 'ee/geo_site_form/store/mutation_types';
 import createState from 'ee/geo_site_form/store/state';
 import testAction from 'helpers/vuex_action_helper';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { MOCK_SYNC_NAMESPACES, MOCK_SITE, MOCK_ERROR_MESSAGE, MOCK_SITES_PATH } from '../mock_data';
 
@@ -80,34 +80,59 @@ describe('GeoSiteForm Store Actions', () => {
   describe('receiveSaveGeoSiteError', () => {
     const defaultErrorMessage = 'There was an error saving this Geo Site';
 
-    it('when message passed it builds the error message correctly', () => {
-      return testAction(
-        actions.receiveSaveGeoSiteError,
-        { message: MOCK_ERROR_MESSAGE },
-        state,
-        [{ type: types.RECEIVE_SAVE_GEO_SITE_COMPLETE }],
-        [],
-      ).then(() => {
-        const errors = "Errors: name can't be blank, url can't be blank, url must be a valid URL";
-        expect(createAlert).toHaveBeenCalledWith({
-          message: `${defaultErrorMessage} ${errors}`,
+    describe('when message passed', () => {
+      it('builds the error message correctly', () => {
+        return testAction(
+          actions.receiveSaveGeoSiteError,
+          { message: MOCK_ERROR_MESSAGE },
+          state,
+          [{ type: types.RECEIVE_SAVE_GEO_SITE_COMPLETE }],
+          [],
+        ).then(() => {
+          const errors = "Errors: name can't be blank, url can't be blank, url must be a valid URL";
+          expect(createAlert).toHaveBeenCalledWith({
+            message: `${defaultErrorMessage} ${errors}`,
+          });
+          createAlert.mockClear();
         });
-        createAlert.mockClear();
       });
     });
 
-    it('when no data is passed it defaults the error message', () => {
-      return testAction(
-        actions.receiveSaveGeoSiteError,
-        null,
-        state,
-        [{ type: types.RECEIVE_SAVE_GEO_SITE_COMPLETE }],
-        [],
-      ).then(() => {
-        expect(createAlert).toHaveBeenCalledWith({
-          message: defaultErrorMessage,
+    describe('when no data is passed', () => {
+      it('defaults the error message', () => {
+        return testAction(
+          actions.receiveSaveGeoSiteError,
+          null,
+          state,
+          [{ type: types.RECEIVE_SAVE_GEO_SITE_COMPLETE }],
+          [],
+        ).then(() => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: defaultErrorMessage,
+          });
+          createAlert.mockClear();
         });
-        createAlert.mockClear();
+      });
+    });
+  });
+
+  describe('saving the blob download timeout', () => {
+    it.each([
+      [null, 'post'],
+      [1, 'put'],
+    ])('sends the timeout to the API for site %s', async (id, method) => {
+      mock.onAny().replyOnce(HTTP_STATUS_OK);
+
+      await testAction(
+        actions.saveGeoSite,
+        { ...MOCK_SITE, id, blobDownloadTimeout: 43200 },
+        state,
+        [],
+        [{ type: 'requestSaveGeoSite' }, { type: 'receiveSaveGeoSiteSuccess' }],
+      );
+
+      expect(JSON.parse(mock.history[method][0].data)).toMatchObject({
+        blob_download_timeout: 43200,
       });
     });
   });

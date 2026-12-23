@@ -33,7 +33,7 @@ module Mutations
             argument :request_headers, GraphQL::Types::String,
               required: false,
               description: 'Comma-separated list of request header names and values to be ' \
-                           'added to every request made by DAST.'
+                'added to every request made by DAST.'
 
             argument :auth, ::Types::Dast::SiteProfileAuthInputType,
               required: false,

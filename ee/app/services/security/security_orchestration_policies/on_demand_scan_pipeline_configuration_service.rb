@@ -6,6 +6,11 @@ module Security
       include Gitlab::Utils::StrongMemoize
       include CiConfigurationMetadata
 
+      TEMPLATES = {
+        scan: 'DAST-On-Demand-Scan',
+        api: 'DAST-On-Demand-API-Scan'
+      }.freeze
+
       def initialize(project)
         @project = project
       end
@@ -15,11 +20,6 @@ module Security
       end
 
       private
-
-      TEMPLATES = {
-        scan: 'DAST-On-Demand-Scan',
-        api: 'DAST-On-Demand-API-Scan'
-      }.freeze
 
       attr_reader :project
 

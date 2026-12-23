@@ -16,14 +16,18 @@ module Projects
     ScheduledDeletionError = ServiceResponse.error(
       message: 'Cannot archive project since it is scheduled for deletion.'
     )
+    DeletionInProgressError = ServiceResponse.error(
+      message: 'Cannot archive project since its deletion is in progress.'
+    )
     ArchivingFailedError = ServiceResponse.error(
       message: 'Failed to archive project.'
     )
 
     def execute
-      return NotAuthorizedError unless can?(current_user, :archive_project, project)
+      return NotAuthorizedError unless Ability.allowed?(current_user, :archive_project, project)
       return AlreadyArchivedError if project.self_archived?
       return AncestorAlreadyArchivedError if project.ancestors_archived?
+      return DeletionInProgressError if project.self_deletion_in_progress?
       return ScheduledDeletionError if project.scheduled_for_deletion_in_hierarchy_chain?
 
       if archive_project
@@ -56,7 +60,11 @@ module Projects
       system_hook_service.execute_hooks_for(project, :update)
       publish_events
 
-      UnlinkForkService.new(project, current_user).execute
+      if Feature.enabled?(:keep_fork_relationship_on_archive, project)
+        CloseForkMergeRequestsService.new(project: project, current_user: current_user).execute
+      else
+        UnlinkForkService.new(project, current_user).execute
+      end
     end
   end
 end

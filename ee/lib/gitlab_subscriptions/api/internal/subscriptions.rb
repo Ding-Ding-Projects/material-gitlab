@@ -4,6 +4,10 @@ module GitlabSubscriptions
   module API
     module Internal
       class Subscriptions < ::API::Base
+        skip_global_organization_setup!
+
+        helpers ::GitlabSubscriptions::API::Internal::Helpers
+
         feature_category :plan_provisioning
         urgency :low
 
@@ -14,18 +18,33 @@ module GitlabSubscriptions
                 @namespace = find_namespace(params[:id])
 
                 not_found!('Namespace') unless @namespace.present?
+
+                set_current_organization_from_namespace(@namespace)
               end
 
-              desc 'Returns the subscription for the namespace' do
+              desc 'Retrieve the subscription for a namespace' do
+                detail 'Retrieves the GitLab subscription for a specified namespace. Used by the Customers Portal.'
                 success Entities::Internal::GitlabSubscription
+                failure [
+                  { code: 401, message: 'Unauthorized' },
+                  { code: 404, message: 'Not found' }
+                ]
+                tags %w[subscriptions]
               end
               route_setting :authorization, skip_granular_token_authorization: :subscription_portal_jwt_auth
               get ":id/gitlab_subscription" do
-                present @namespace.gitlab_subscription || {}, with: ::API::Entities::GitlabSubscription
+                present @namespace.gitlab_subscription || {}, with: Entities::Internal::GitlabSubscription
               end
 
-              desc 'Create a subscription for the namespace' do
+              desc 'Create a subscription for a namespace' do
+                detail 'Creates a GitLab subscription for a specified namespace. Used by the Customers Portal.'
                 success Entities::Internal::GitlabSubscription
+                failure [
+                  { code: 400, message: 'Bad request' },
+                  { code: 401, message: 'Unauthorized' },
+                  { code: 404, message: 'Not found' }
+                ]
+                tags %w[subscriptions]
               end
               params do
                 requires :start_date, type: Date, desc: 'The date when subscription was started'
@@ -53,14 +72,21 @@ module GitlabSubscriptions
                 subscription = @namespace.create_gitlab_subscription(subscription_params)
 
                 if subscription.persisted?
-                  present subscription, with: ::API::Entities::GitlabSubscription
+                  present subscription, with: Entities::Internal::GitlabSubscription
                 else
                   render_validation_error!(subscription)
                 end
               end
 
-              desc 'Update the subscription for the namespace' do
+              desc 'Update the subscription for a namespace' do
+                detail 'Updates the GitLab subscription for a specified namespace. Used by the Customers Portal.'
                 success Entities::Internal::GitlabSubscription
+                failure [
+                  { code: 400, message: 'Bad request' },
+                  { code: 401, message: 'Unauthorized' },
+                  { code: 404, message: 'Not found' }
+                ]
+                tags %w[subscriptions]
               end
               params do
                 optional :start_date, type: Date, desc: 'Start date of subscription'
@@ -92,7 +118,7 @@ module GitlabSubscriptions
                 subscription_params[:updated_at] = Time.current
 
                 if subscription.update(subscription_params)
-                  present subscription, with: ::API::Entities::GitlabSubscription
+                  present subscription, with: Entities::Internal::GitlabSubscription
                 else
                   render_validation_error!(subscription)
                 end

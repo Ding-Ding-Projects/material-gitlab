@@ -10,4 +10,5 @@ RSpec.describe Geo::DesignManagementActionUploadRegistry, :geo, feature_category
   end
 
   include_examples 'a Geo framework registry'
+  include_examples 'a Geo framework partition upload registry'
 end

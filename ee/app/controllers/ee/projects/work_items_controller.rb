@@ -6,7 +6,7 @@ module EE
       extend ActiveSupport::Concern
 
       prepended do
-        include Observability::ObservabilityIssuesHelper
+        include ::Observability::ObservabilityIssuesHelper
 
         before_action only: [:index, :new, :show] do
           push_licensed_feature(:generate_description, project) if can?(current_user, :generate_description, project)
@@ -14,9 +14,9 @@ module EE
 
         before_action do
           push_force_frontend_feature_flag(:okrs_mvc, !!project&.okrs_mvc_feature_flag_enabled?)
-          push_frontend_feature_flag(:agentic_foundational_flow_tool, current_user)
-          push_frontend_feature_flag(:workplan_score, project&.root_ancestor)
-          push_frontend_feature_flag(:workplan_decision_log, project&.root_ancestor)
+          push_frontend_feature_flag(:decision_log, project&.root_ancestor)
+          push_force_frontend_feature_flag(:dap_software_factory,
+            !!project && ::Gitlab::Ai::SoftwareFactory.available?(project))
         end
 
         before_action only: :new do

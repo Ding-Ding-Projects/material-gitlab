@@ -24,7 +24,8 @@ module EE
 
       def granular_access_levels
         entries = params[:"allowed_to_#{type}"] || []
-        entries.reject { |entry| entry[:deploy_key_id].present? }
+        # CE already returns deploy key entries and entries that delete an access level by its id
+        entries.reject { |entry| entry[:deploy_key_id].present? || destroy_entry?(entry) }
       end
     end
   end

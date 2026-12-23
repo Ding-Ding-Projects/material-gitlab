@@ -4,15 +4,15 @@ require 'spec_helper'
 
 RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
   include GraphqlHelpers
-  let(:current_user) { create(:user) }
+  let_it_be(:current_user) { create(:user) }
 
   it_behaves_like 'updating health status' do
     let(:resource) { create(:issue) }
   end
 
-  context 'updating parent epic' do
-    let_it_be(:group, freeze: false) { create(:group) }
-    let_it_be(:project, freeze: false) { create(:project, group: group) }
+  context 'when updating parent epic' do
+    let_it_be(:group, freeze: false) { create(:group, guests: current_user) }
+    let_it_be(:project, freeze: false) { create(:project, group: group, reporters: current_user) }
     let_it_be(:issue, freeze: false) { create(:issue, project: project) }
     let_it_be(:epic, freeze: false) { create(:epic, group: group) }
 
@@ -28,19 +28,14 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
       { epic: epic }
     end
 
-    let(:mutated_issue) { subject[:issue] }
+    let(:mutated_issue) { resolve_mutation[:issue] }
     let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
-    subject { mutation.resolve(**params) }
-
-    before do
-      project.add_reporter(current_user)
-      group.add_guest(current_user)
-    end
+    subject(:resolve_mutation) { mutation.resolve(**params) }
 
     context 'when epics feature is disabled' do
       it 'raises an error' do
-        expect { subject }.to raise_error(::Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(::Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -53,14 +48,14 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
         let(:epic) { create(:epic, :confidential, group: group) }
 
         it 'raises an error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
       context 'for user with correct permissions' do
         context 'when a valid epic is given' do
           it 'updates the epic' do
-            expect { subject }.to change { issue.reload.epic }.from(nil).to(epic)
+            expect { resolve_mutation }.to change { issue.reload.epic }.from(nil).to(epic)
           end
 
           it 'returns the updated issue' do
@@ -77,7 +72,7 @@ RSpec.describe Mutations::Issues::Update, feature_category: :team_planning do
           let(:epic_params) { { epic: nil } }
 
           it 'set the epic to nil' do
-            expect { subject }.to change { issue.reload.epic }.from(epic).to(nil)
+            expect { resolve_mutation }.to change { issue.reload.epic }.from(epic).to(nil)
           end
 
           it 'returns the updated issue' do

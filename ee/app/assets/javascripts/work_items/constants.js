@@ -1,3 +1,10 @@
+import {
+  GL_COLOR_ORANGE_600,
+  GL_COLOR_NEUTRAL_500,
+  GL_COLOR_BLUE_500,
+  GL_COLOR_GREEN_500,
+  GL_COLOR_RED_500,
+} from '@gitlab/ui/src/tokens/build/js/tokens';
 import * as CE from '~/work_items/constants';
 import { s__ } from '~/locale';
 
@@ -6,7 +13,7 @@ import { s__ } from '~/locale';
  * re-export the constants from the CE file while also overriding
  * anything that's EE-specific.
  */
-/* eslint-disable import/export */
+/* eslint-disable import-x/export */
 export * from '~/work_items/constants';
 
 export const optimisticUserPermissions = {
@@ -59,7 +66,7 @@ export const getSettingsConfig = (context = 'root') => {
     enabledTypesSubtext: enabledTypesSubtexts[context] || enabledTypesSubtexts.root,
   };
 };
-/* eslint-enable import/export */
+/* eslint-enable import-x/export */
 
 export const DEFAULT_STATE_CLOSED = 'closed';
 export const DEFAULT_STATE_DUPLICATE = 'duplicate';
@@ -82,7 +89,7 @@ export const STATUS_CATEGORIES = {
 export const STATUS_CATEGORIES_MAP = {
   [STATUS_CATEGORIES.TRIAGE]: {
     icon: 'status-neutral',
-    color: '#995715',
+    color: GL_COLOR_ORANGE_600,
     label: s__('WorkItem|Triage'),
     defaultState: DEFAULT_STATE_OPEN,
     workItemState: CE.STATE_OPEN,
@@ -92,7 +99,7 @@ export const STATUS_CATEGORIES_MAP = {
   },
   [STATUS_CATEGORIES.TO_DO]: {
     icon: 'status-waiting',
-    color: '#737278',
+    color: GL_COLOR_NEUTRAL_500,
     label: s__('WorkItem|To do'),
     defaultState: DEFAULT_STATE_OPEN,
     workItemState: CE.STATE_OPEN,
@@ -100,7 +107,7 @@ export const STATUS_CATEGORIES_MAP = {
   },
   [STATUS_CATEGORIES.IN_PROGRESS]: {
     icon: 'status-running',
-    color: '#1f75cb',
+    color: GL_COLOR_BLUE_500,
     label: s__('WorkItem|In progress'),
     defaultState: DEFAULT_STATE_OPEN,
     workItemState: CE.STATE_OPEN,
@@ -108,7 +115,7 @@ export const STATUS_CATEGORIES_MAP = {
   },
   [STATUS_CATEGORIES.DONE]: {
     icon: 'status-success',
-    color: '#108548',
+    color: GL_COLOR_GREEN_500,
     label: s__('WorkItem|Done'),
     defaultState: DEFAULT_STATE_CLOSED,
     workItemState: CE.STATE_CLOSED,
@@ -118,7 +125,7 @@ export const STATUS_CATEGORIES_MAP = {
   },
   [STATUS_CATEGORIES.CANCELED]: {
     icon: 'status-cancelled',
-    color: '#dd2b0e',
+    color: GL_COLOR_RED_500,
     label: s__('WorkItem|Canceled'),
     defaultState: DEFAULT_STATE_DUPLICATE,
     workItemState: CE.STATE_CLOSED,
@@ -144,6 +151,33 @@ export const STATUS_CATEGORY_VALUE_MAP = {
   canceled: 5,
 };
 
-export const WIDGET_TYPE_AGENT_PLAN = 'AGENT_PLAN';
+export const MANAGED_WIDGET_TYPES = [CE.WIDGET_TYPE_WORKPLAN];
 
-export const MANAGED_WIDGET_TYPES = [WIDGET_TYPE_AGENT_PLAN];
+// Marks a Duo question reply that was written out rather than picked. Reserved:
+// `validateOption` drops any option claiming it, so a typed answer can never be
+// mistaken for a picked one.
+export const ANSWER_ID_CUSTOM = 'rejected';
+
+// The shapes a Duo question can take, and what parsing it can report. See
+// `utils/duo_question.js` for how a comment turns into one.
+export const QUESTION_TYPE_OPEN = 'open';
+export const QUESTION_TYPE_CLOSED = 'closed';
+
+export const PARSE_STATUS_NONE = 'none';
+export const PARSE_STATUS_OK = 'ok';
+export const PARSE_STATUS_INVALID = 'invalid';
+
+// The backend serializes description updates per work item, so a quick run of answers queues up.
+// Past this, the update is taken to be skipped or failed, since neither is stored on the decision.
+export const DESCRIPTION_UPDATE_TIMEOUT_MS = 3 * 60 * 1000;
+// The worker links the version to the decision only after the save that triggers the signal.
+export const DESCRIPTION_UPDATE_REFETCH_DELAY_MS = 1000;
+export const DESCRIPTION_UPDATE_REFETCH_ATTEMPTS = 4;
+
+export const QUESTION_NAVIGATION_NEXT = 'next';
+export const QUESTION_NAVIGATION_PREVIOUS = 'previous';
+
+export const SOFTWARE_FACTORY_STATE_UNAVAILABLE = 'UNAVAILABLE';
+export const SOFTWARE_FACTORY_STATE_NOT_SENDABLE = 'NOT_SENDABLE';
+export const SOFTWARE_FACTORY_STATE_SENDABLE = 'SENDABLE';
+export const SOFTWARE_FACTORY_STATE_IN_FACTORY = 'IN_FACTORY';

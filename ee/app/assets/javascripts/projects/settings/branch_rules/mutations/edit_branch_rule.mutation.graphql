@@ -10,8 +10,8 @@ mutation editBrachRuleEE($input: BranchRuleUpdateInput!) {
         codeOwnerApprovalRequired
         modificationBlockedByPolicy
         protectedFromPushBySecurityPolicy
-        warnModificationBlockedByPolicy @gl_introduced(version: "18.8.0")
-        warnProtectedFromPushBySecurityPolicy @gl_introduced(version: "18.8.0")
+        warnModificationBlockedByPolicy
+        warnProtectedFromPushBySecurityPolicy
         mergeAccessLevels {
           nodes {
             accessLevel

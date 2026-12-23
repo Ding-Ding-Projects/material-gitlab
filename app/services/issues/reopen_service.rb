@@ -13,19 +13,19 @@ module Issues
     private
 
     # overridden in EE
-    def after_reopen(issue, _status)
+    def after_reopen(issue, _status, old_associations: {})
       event_service.reopen_issue(issue, current_user)
 
       if current_user.project_bot?
         log_audit_event(issue, current_user, "#{issue.issue_type}_reopened_by_project_bot",
-          "Reopened #{issue.issue_type.humanize(capitalize: false)} #{issue.title}")
+          "Reopened #{issue.work_item_type_with_default.name} #{issue.title}")
       end
 
       create_note(issue, 'reopened')
       user = current_user
       issue.run_after_commit_or_now { NotificationService.new.async.reopen_issue(issue, user) }
       perform_incident_management_actions(issue)
-      execute_hooks(issue, 'reopen')
+      execute_hooks(issue, 'reopen', old_associations: old_associations)
       invalidate_cache_counts(issue, users: issue.assignees)
       issue.invalidate_project_counter_caches
       Milestones::ClosedIssuesCountService.new(issue.milestone).delete_cache if issue.milestone
@@ -40,7 +40,7 @@ module Issues
     end
 
     def can_reopen?(issue, skip_authorization: false)
-      skip_authorization || can?(current_user, :reopen_issue, issue)
+      skip_authorization || Ability.allowed?(current_user, :reopen_issue, issue)
     end
 
     def perform_incident_management_actions(issue)

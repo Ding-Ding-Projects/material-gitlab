@@ -1,13 +1,11 @@
 <script>
-import { GlButton, GlLink, GlTooltip, GlSprintf } from '@gitlab/ui';
+import { GlButton, GlTooltip } from '@gitlab/ui';
 
 export default {
   name: 'DeleteButton',
   components: {
     GlButton,
-    GlLink,
     GlTooltip,
-    GlSprintf,
   },
   props: {
     title: {
@@ -17,11 +15,6 @@ export default {
     tooltipTitle: {
       type: String,
       required: true,
-    },
-    tooltipLink: {
-      type: String,
-      default: '',
-      required: false,
     },
     disabled: {
       type: Boolean,
@@ -49,13 +42,7 @@ export default {
       @click="$emit('delete')"
     />
     <gl-tooltip :target="() => $refs.deleteImageButton" :disabled="tooltipDisabled" placement="top">
-      <gl-sprintf :message="tooltipTitle">
-        <template #docLink="{ content }">
-          <gl-link v-if="tooltipLink" :href="tooltipLink" target="_blank">
-            {{ content }}
-          </gl-link>
-        </template>
-      </gl-sprintf>
+      {{ tooltipTitle }}
     </gl-tooltip>
   </div>
 </template>

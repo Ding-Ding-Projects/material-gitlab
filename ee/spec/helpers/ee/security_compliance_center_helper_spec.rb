@@ -82,7 +82,7 @@ RSpec.describe EE::SecurityComplianceCenterHelper, feature_category: :security_p
         allow(helper).to receive(:can?).with(user, :read_compliance_adherence_report, group).and_return(true)
         allow(helper).to receive(:can?).with(user, :read_compliance_violations_report, group).and_return(true)
         allow(helper).to receive(:can?).with(user, :read_security_orchestration_policies, group).and_return(true)
-        allow(helper).to receive(:can?).with(user, :admin_compliance_pipeline_configuration, group).and_return(true)
+        allow(helper).to receive(:can?).with(user, :update_compliance_pipeline_configuration, group).and_return(true)
         allow(helper).to receive(:can?).with(user, :admin_compliance_framework, group).and_return(true)
         allow(helper).to receive(:can?).with(user, :read_compliance_dashboard, group).and_return(true)
         allow(helper).to receive(:can_create_or_modify_security_policy?).with(group).and_return(true)
@@ -109,7 +109,6 @@ RSpec.describe EE::SecurityComplianceCenterHelper, feature_category: :security_p
         is_expected.to include(
           compliance_violations_csv_export_path: group_security_compliance_dashboard_exports_violations_report_path(
             group, format: :csv),
-          violations_csv_export_path: group_security_compliance_violation_reports_path(group, format: :csv),
           project_frameworks_csv_export_path: group_security_compliance_project_framework_reports_path(group,
             format: :csv),
           adherences_csv_export_path: group_security_compliance_standards_adherence_reports_path(group, format: :csv),
@@ -117,6 +116,16 @@ RSpec.describe EE::SecurityComplianceCenterHelper, feature_category: :security_p
           merge_commits_csv_export_path: group_security_merge_commit_reports_path(group),
           compliance_status_report_export_path: compliance_status_report_export_path
         )
+      end
+
+      context 'when the user cannot read the compliance adherence report' do
+        before do
+          allow(helper).to receive(:can?).with(user, :read_compliance_adherence_report, group).and_return(false)
+        end
+
+        it 'does not include a status report export path' do
+          is_expected.to include(compliance_status_report_export_path: nil)
+        end
       end
 
       it 'includes the adherence report upgrade path' do

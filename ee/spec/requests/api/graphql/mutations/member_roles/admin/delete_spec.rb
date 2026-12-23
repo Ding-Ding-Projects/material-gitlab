@@ -59,16 +59,46 @@ RSpec.describe 'deleting admin member role', :enable_admin_mode, feature_categor
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
-    context 'when on SaaS' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when on SaaS', :saas_gitlab_com_subscriptions do
       it_behaves_like 'a mutation that deletes a member role'
     end
 
     context 'when on self-managed' do
       it_behaves_like 'a mutation that deletes a member role'
+
+      context 'with a granular personal access token' do
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+            permissions: permissions.map do |permission|
+              ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+            end)
+        end
+
+        context 'when the token can also read admin roles and member roles' do
+          let(:permissions) { %i[delete_admin_member_role read_admin_role read_member_role] }
+
+          it 'returns the deleted admin role', :aggregate_failures do
+            request
+
+            expect(graphql_errors).to be_nil
+            expect(delete_admin_member_role['memberRole']['id']).to eq(member_role.to_global_id.to_s)
+          end
+        end
+
+        context 'when the token can read member roles but not admin roles' do
+          let(:permissions) { %i[delete_admin_member_role read_member_role] }
+
+          it 'deletes the admin role without returning it', :aggregate_failures do
+            expect { request }.to change { MemberRole.count }.by(-1)
+
+            expect(graphql_errors).to be_nil
+            expect(delete_admin_member_role['errors']).to be_empty
+            expect(delete_admin_member_role['memberRole']).to be_nil
+          end
+        end
+      end
 
       context 'when current user is not an admin' do
         before do

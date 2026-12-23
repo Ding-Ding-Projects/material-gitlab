@@ -7,6 +7,11 @@ module Types
         graphql_name 'CustomDashboard'
 
         authorize :read_custom_dashboard
+        authorize_granular_token permissions: :read_custom_dashboard,
+          boundaries: [
+            { boundary: :namespace, boundary_type: :group },
+            { boundary: :instance, boundary_type: :instance }
+          ]
 
         implements Types::Analytics::CustomDashboards::DashboardInterface
 
@@ -53,10 +58,6 @@ module Types
           GraphQL::Types::Int,
           null: false,
           description: 'Version used for optimistic concurrency control.'
-
-        def system
-          object.system?
-        end
       end
     end
   end

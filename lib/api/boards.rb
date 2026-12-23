@@ -19,13 +19,14 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       segment ':id/boards' do
         desc 'List all project issue boards' do
           detail 'Lists all issue boards in a specified project.'
           success Entities::Board
+          is_array true
           tags ['boards']
         end
         params do
@@ -34,7 +35,7 @@ module API
         route_setting :authorization, permissions: :read_issue_board, boundary_type: :project
         get '/' do
           authorize!(:read_issue_board, user_project)
-          present paginate(board_parent.boards.with_associations), with: Entities::Board
+          present paginate(board_parent.boards.with_associations), with: Entities::Board, topic_reader: current_user
         end
 
         desc 'Retrieve an issue board' do
@@ -43,12 +44,12 @@ module API
           tags ['boards']
         end
         params do
-          requires :board_id, type: Integer, desc: 'The ID of a board'
+          requires :board_id, type: Integer, desc: 'ID of the board.'
         end
         route_setting :authorization, permissions: :read_issue_board, boundary_type: :project
         get '/:board_id' do
           authorize!(:read_issue_board, user_project)
-          present board, with: Entities::Board
+          present board, with: Entities::Board, topic_reader: current_user
         end
 
         desc 'Create an issue board' do
@@ -57,7 +58,7 @@ module API
           tags ['boards']
         end
         params do
-          requires :name, type: String, desc: 'The board name'
+          requires :name, type: String, desc: 'The board name. Maximum 255 characters.'
         end
         route_setting :authorization, permissions: :create_issue_board, boundary_type: :project
         post '/' do
@@ -72,7 +73,7 @@ module API
           tags ['boards']
         end
         params do
-          requires :board_id, type: Integer, desc: 'The ID of a board'
+          requires :board_id, type: Integer, desc: 'ID of the board.'
           use :update_params
         end
         route_setting :authorization, permissions: :update_issue_board, boundary_type: :project
@@ -84,11 +85,11 @@ module API
 
         desc 'Delete an issue board' do
           detail 'Deletes a specified issue board in a project.'
-          success Entities::Board
+          success code: 204, message: 'Board was deleted'
           tags ['boards']
         end
         params do
-          requires :board_id, type: Integer, desc: 'The ID of a board'
+          requires :board_id, type: Integer, desc: 'ID of the board.'
         end
         route_setting :authorization, permissions: :delete_issue_board, boundary_type: :project
         delete '/:board_id' do
@@ -99,12 +100,13 @@ module API
       end
 
       params do
-        requires :board_id, type: Integer, desc: 'The ID of a board'
+        requires :board_id, type: Integer, desc: 'ID of the board.'
       end
       segment ':id/boards/:board_id' do
         desc 'List all board lists in an issue board' do
           detail 'Lists all lists in a specified issue board. Does not include `open` and `closed` lists.'
           success Entities::List
+          is_array true
           tags ['boards']
         end
         params do
@@ -122,7 +124,7 @@ module API
           tags ['boards']
         end
         params do
-          requires :list_id, type: Integer, desc: 'The ID of a list'
+          requires :list_id, type: Integer, desc: "ID of the board's list."
         end
         route_setting :authorization, permissions: :read_issue_board_list, boundary_type: :project
         get '/lists/:list_id' do
@@ -131,7 +133,7 @@ module API
         end
 
         desc 'Create an issue board list' do
-          detail 'Creates an issue board list.'
+          detail 'Creates an issue board list. For status lists, the response includes a `status` object.'
           success Entities::List
           tags ['boards']
         end
@@ -151,8 +153,8 @@ module API
           tags ['boards']
         end
         params do
-          requires :list_id,  type: Integer, desc: 'The ID of a list'
-          requires :position, type: Integer, desc: 'The position of the list'
+          requires :list_id,  type: Integer, desc: "ID of the board's list."
+          requires :position, type: Integer, desc: 'Position of the list.'
         end
         route_setting :authorization, permissions: :update_issue_board_list, boundary_type: :project
         put '/lists/:list_id' do
@@ -164,12 +166,13 @@ module API
         end
 
         desc 'Delete a list from an issue board' do
-          detail 'Deletes a specified list from an issue board.'
-          success Entities::List
+          detail 'Deletes a specified list from an issue board. Only for administrators and users with the Planner, ' \
+            'Reporter, Security Manager, Developer, Maintainer, or Owner role for the project.'
+          success code: 204, message: 'List was deleted'
           tags ['boards']
         end
         params do
-          requires :list_id, type: Integer, desc: 'The ID of a board list'
+          requires :list_id, type: Integer, desc: "ID of the board's list."
         end
         route_setting :authorization, permissions: :delete_issue_board_list, boundary_type: :project
         delete "/lists/:list_id" do

@@ -29,7 +29,7 @@ RSpec.describe 'Project > Members > Manage groups', :js, feature_category: :grou
 
     visit project_project_members_path(project)
 
-    expect(page).not_to have_selector(invite_group_selector)
+    expect(page).to have_no_selector(invite_group_selector)
   end
 
   it 'does not display the button when visiting the page not signed in' do
@@ -37,7 +37,7 @@ RSpec.describe 'Project > Members > Manage groups', :js, feature_category: :grou
 
     visit project_project_members_path(project)
 
-    expect(page).not_to have_selector(invite_group_selector)
+    expect(page).to have_no_selector(invite_group_selector)
   end
 
   describe 'Share with group lock' do
@@ -51,7 +51,7 @@ RSpec.describe 'Project > Members > Manage groups', :js, feature_category: :grou
     shared_examples 'the project cannot be shared with groups' do
       it 'the "Invite a group" button does not exist' do
         visit project_project_members_path(project)
-        expect(page).not_to have_selector(invite_group_selector)
+        expect(page).to have_no_selector(invite_group_selector)
       end
     end
 
@@ -71,7 +71,7 @@ RSpec.describe 'Project > Members > Manage groups', :js, feature_category: :grou
         it 'the project can be shared with another group' do
           visit project_project_members_path(project)
 
-          expect(page).not_to have_link 'Groups'
+          expect(page).to have_no_link 'Groups'
 
           invite_group(group_to_share_with.name)
 
@@ -183,14 +183,11 @@ RSpec.describe 'Project > Members > Manage groups', :js, feature_category: :grou
       let_it_be(:public_sub_subgroup) { create(:group, :public, parent: project_group) }
       let_it_be(:public_sibbling_group) { create(:group, :public, parent: parent_group) }
       let_it_be(:private_sibbling_group) { create(:group, :private, parent: parent_group) }
-      let_it_be(:private_membership_group) { create(:group, :private) }
-      let_it_be(:public_membership_group) { create(:group, :public) }
+      let_it_be(:private_membership_group) { create(:group, :private, guests: user) }
+      let_it_be(:public_membership_group) { create(:group, :public, owners: user) }
       let_it_be(:project) { create(:project, group: project_group) }
 
       before do
-        private_membership_group.add_guest(user)
-        public_membership_group.add_owner(user)
-
         sign_in(user)
       end
 

@@ -20,8 +20,10 @@ const mockLicenses = [
 
 describe('scan_filters/utils', () => {
   describe('filterLicenseItems', () => {
-    it('returns all items when no search term is provided', () => {
-      expect(filterLicenseItems(mockLicenses)).toHaveLength(mockLicenses.length);
+    describe('when no search term is provided', () => {
+      it('returns all items', () => {
+        expect(filterLicenseItems(mockLicenses)).toHaveLength(mockLicenses.length);
+      });
     });
 
     it('filters items by search term', () => {
@@ -31,36 +33,46 @@ describe('scan_filters/utils', () => {
       expect(result[0].value).toBe('MIT');
     });
 
-    it('adds a custom entry when search term has no exact match', () => {
-      const result = filterLicenseItems(mockLicenses, 'LicenseRef-Custom');
+    describe('when search term has no exact match', () => {
+      it('adds a custom entry', () => {
+        const result = filterLicenseItems(mockLicenses, 'LicenseRef-Custom');
 
-      expect(result[0].value).toBe('LicenseRef-Custom');
-      expect(result[0].text).toContain('custom');
+        expect(result[0].value).toBe('LicenseRef-Custom');
+        expect(result[0].text).toContain('custom');
+      });
     });
 
-    it('does not add a custom entry when search term matches text exactly', () => {
-      const result = filterLicenseItems(mockLicenses, 'MIT License');
+    describe('when search term matches text exactly', () => {
+      it('does not add a custom entry', () => {
+        const result = filterLicenseItems(mockLicenses, 'MIT License');
 
-      expect(result.filter((l) => l.text.includes('custom'))).toHaveLength(0);
+        expect(result.filter((l) => l.text.includes('custom'))).toHaveLength(0);
+      });
     });
 
-    it('does not add a custom entry when search term matches value exactly', () => {
-      const result = filterLicenseItems(mockLicenses, 'MIT');
+    describe('when search term matches value exactly', () => {
+      it('does not add a custom entry', () => {
+        const result = filterLicenseItems(mockLicenses, 'MIT');
 
-      expect(result.filter((l) => l.text.includes('custom'))).toHaveLength(0);
+        expect(result.filter((l) => l.text.includes('custom'))).toHaveLength(0);
+      });
     });
 
-    it('pins the current license to the top when not in results', () => {
-      const result = filterLicenseItems(mockLicenses, 'Apache', 'GPL-3.0');
+    describe('when the current license is not in results', () => {
+      it('pins the current license to the top', () => {
+        const result = filterLicenseItems(mockLicenses, 'Apache', 'GPL-3.0');
 
-      expect(result[0].value).toBe('GPL-3.0');
+        expect(result[0].value).toBe('GPL-3.0');
+      });
     });
 
-    it('does not duplicate the current license when already in results', () => {
-      const result = filterLicenseItems(mockLicenses, '', 'MIT');
-      const mitEntries = result.filter((l) => l.value === 'MIT');
+    describe('when the current license is already in results', () => {
+      it('does not duplicate the current license', () => {
+        const result = filterLicenseItems(mockLicenses, '', 'MIT');
+        const mitEntries = result.filter((l) => l.value === 'MIT');
 
-      expect(mitEntries).toHaveLength(1);
+        expect(mitEntries).toHaveLength(1);
+      });
     });
   });
   describe('extractPercentValue', () => {

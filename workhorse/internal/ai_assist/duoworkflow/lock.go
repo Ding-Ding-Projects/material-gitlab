@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	redsync "github.com/go-redsync/redsync/v4"
@@ -20,9 +21,14 @@ const (
 	// flow might be locked for 2 hours.
 	workflowLockTimeout = 2 * time.Hour
 	workflowLockPrefix  = "workhorse:duoworkflow:lock:"
+	lockReleaseTimeout  = 5 * time.Second
 )
 
-var errLockIsUnavailable = errors.New("acquireLock: lock is inavailable")
+var (
+	errLockIsUnavailable   = errors.New("acquireLock: lock is unavailable")
+	errFailedToAcquireLock = errors.New("workflowLease: failed to acquire lock")
+	errNoWorkflowID        = errors.New("workflowLease: no workflow ID provided in StartWorkflowRequest")
+)
 
 type workflowLockManager struct {
 	rs  *redsync.Redsync
@@ -51,18 +57,22 @@ func (m *workflowLockManager) acquireLock(ctx context.Context, workflowID string
 
 	if err := mutex.TryLockContext(ctx); err != nil {
 		// Only fail the request if the lock is already taken by another process.
-		// For other errors (e.g., network issues), we proceed without the lock.
+		// For other errors (e.g., network issues), the lease decides whether the
+		// run proceeds without the lock.
 		var errTaken *redsync.ErrTaken
 		if errors.As(err, &errTaken) {
+			lockAcquireTotal.WithLabelValues(lockOutcomeTaken).Inc()
 			logger.WithError(err).Error("Failed to acquire workflow lock: already taken")
 			return nil, fmt.Errorf("failed to acquire workflow lock: %w", err)
 		}
 
-		logger.WithError(err).Error("Failed to acquire workflow lock due to transient error, proceeding without lock")
+		lockAcquireTotal.WithLabelValues(lockOutcomeTransientError).Inc()
+		logger.WithError(err).Error("Failed to acquire workflow lock due to transient error")
 
 		return nil, errLockIsUnavailable
 	}
 
+	lockAcquireTotal.WithLabelValues(lockOutcomeAcquired).Inc()
 	logger.Info("Acquired workflow lock")
 
 	return mutex, nil
@@ -82,6 +92,7 @@ func (m *workflowLockManager) releaseLock(ctx context.Context, mutex *redsync.Mu
 			return
 		}
 
+		lockReleaseFailuresTotal.Inc()
 		logger.WithError(err).Error("Failed to release workflow lock")
 		return
 	}
@@ -92,4 +103,81 @@ func (m *workflowLockManager) releaseLock(ctx context.Context, mutex *redsync.Mu
 	}
 
 	logger.Info("Released workflow lock")
+}
+
+// workflowLease is the lock one run holds on its workflow, from the start
+// request until the run ends. A lease without a lock manager does nothing,
+// which is how locking is disabled.
+type workflowLease struct {
+	manager *workflowLockManager
+
+	// required fails acquire on a transient Redis error instead of running
+	// without a lock. It has no effect when locking is disabled.
+	required bool
+
+	mu         sync.Mutex
+	mutex      *redsync.Mutex
+	workflowID string
+}
+
+func newWorkflowLease(manager *workflowLockManager) *workflowLease {
+	return &workflowLease{manager: manager}
+}
+
+func (l *workflowLease) enabled() bool {
+	return l != nil && l.manager != nil
+}
+
+// acquire locks workflowID. It fails when the ID is missing or another run
+// holds the lock; on a transient Redis error the run proceeds without one
+// unless the lease is required.
+func (l *workflowLease) acquire(ctx context.Context, workflowID string, workflowDefinition string) error {
+	if !l.enabled() {
+		return nil
+	}
+
+	if workflowID == "" {
+		return errNoWorkflowID
+	}
+
+	mutex, err := l.manager.acquireLock(ctx, workflowID, workflowDefinition)
+	switch {
+	case errors.Is(err, errLockIsUnavailable) && l.required:
+		return err
+	case errors.Is(err, errLockIsUnavailable):
+		log.WithContextFields(ctx, log.Fields{"workflow_id": workflowID}).Info("Proceeding without workflow lock")
+	case err != nil:
+		return errFailedToAcquireLock
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.mutex = mutex
+	l.workflowID = workflowID
+
+	return nil
+}
+
+// release releases the lock if it is still held, so Shutdown and Close don't
+// both release it. Cancellation is detached from ctx, which is already
+// canceled when the caller has gone.
+func (l *workflowLease) release(ctx context.Context) {
+	if !l.enabled() {
+		return
+	}
+
+	l.mu.Lock()
+	mutex, workflowID := l.mutex, l.workflowID
+	l.mutex = nil
+	l.mu.Unlock()
+
+	if mutex == nil {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lockReleaseTimeout)
+	defer cancel()
+
+	l.manager.releaseLock(ctx, mutex, workflowID)
 }

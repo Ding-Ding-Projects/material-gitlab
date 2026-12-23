@@ -11,15 +11,10 @@ module GitlabSubscriptions
 
       feature_category :acquisition
 
+      # organization_id defaults to nil so jobs queued without it before an upgrade
+      # return early instead of raising ArgumentError.
       def perform(organization_id = nil)
-        # TODO: Remove the fallback after 19.3 when jobs enqueued without an organization ID have drained.
-        # See https://gitlab.com/gitlab-org/gitlab/-/issues/606066.
-        organization =
-          if organization_id
-            ::Organizations::Organization.find_by_id(organization_id)
-          else
-            ::Organizations::Organization.default_organization # rubocop:disable Gitlab/AvoidDefaultOrganization -- Compatibility for jobs enqueued before organization IDs were added
-          end
+        organization = ::Organizations::Organization.find_by_id(organization_id)
 
         return unless organization
         return unless ::Ai::Setting.duo_core_features_enabled?(organization)

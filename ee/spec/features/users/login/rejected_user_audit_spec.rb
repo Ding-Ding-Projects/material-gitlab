@@ -36,7 +36,7 @@ RSpec.describe 'Login', feature_category: :system_access do
 
     expect do
       fill_in 'user_otp_attempt', with: 'invalid_code'
-      click_button 'Verify code'
+      click_button s_('TwoFactorAuth|Verify code')
       expect(page).to have_content 'Invalid two-factor code.'
     end.to change { AuditEvents::UserAuditEvent.count }.by(1)
   end

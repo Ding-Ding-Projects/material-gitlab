@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::GemspecLinker do
+RSpec.describe Gitlab::DependencyLinker::GemspecLinker, feature_category: :source_code_management do
   describe '.support?' do
     it 'supports *.gemspec' do
       expect(described_class.support?('gitlab_git.gemspec')).to be_truthy
@@ -39,30 +39,30 @@ RSpec.describe Gitlab::DependencyLinker::GemspecLinker do
       CONTENT
     end
 
-    subject { Gitlab::Highlight.highlight(file_name, file_content) }
+    subject(:highlighted_text) { Gitlab::Highlight.highlight(file_name, file_content) }
 
     def link(name, url)
       %(<a href="#{url}" rel="nofollow noreferrer noopener" target="_blank">#{name}</a>)
     end
 
     it 'does not link the gem name' do
-      expect(subject).not_to include(link('gitlab_git', 'https://rubygems.org/gems/gitlab_git'))
+      expect(highlighted_text).not_to include(link('gitlab_git', 'https://rubygems.org/gems/gitlab_git'))
     end
 
     it 'links the license' do
-      expect(subject).to include(link('MIT', 'http://choosealicense.com/licenses/mit/'))
+      expect(highlighted_text).to include(link('MIT', 'http://choosealicense.com/licenses/mit/'))
     end
 
     it 'links the homepage' do
-      expect(subject).to include(link('https://gitlab.com/gitlab-org/gitlab_git', 'https://gitlab.com/gitlab-org/gitlab_git'))
+      expect(highlighted_text).to include(link('https://gitlab.com/gitlab-org/gitlab_git', 'https://gitlab.com/gitlab-org/gitlab_git'))
     end
 
     it 'links dependencies' do
-      expect(subject).to include(link('github-linguist', 'https://rubygems.org/gems/github-linguist'))
-      expect(subject).to include(link('activesupport', 'https://rubygems.org/gems/activesupport'))
-      expect(subject).to include(link('rugged', 'https://rubygems.org/gems/rugged'))
-      expect(subject).to include(link('charlock_holmes', 'https://rubygems.org/gems/charlock_holmes'))
-      expect(subject).to include(link('listen', 'https://rubygems.org/gems/listen'))
+      expect(highlighted_text).to include(link('github-linguist', 'https://rubygems.org/gems/github-linguist'))
+      expect(highlighted_text).to include(link('activesupport', 'https://rubygems.org/gems/activesupport'))
+      expect(highlighted_text).to include(link('rugged', 'https://rubygems.org/gems/rugged'))
+      expect(highlighted_text).to include(link('charlock_holmes', 'https://rubygems.org/gems/charlock_holmes'))
+      expect(highlighted_text).to include(link('listen', 'https://rubygems.org/gems/listen'))
     end
   end
 end

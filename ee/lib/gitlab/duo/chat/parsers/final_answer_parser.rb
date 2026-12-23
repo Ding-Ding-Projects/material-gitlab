@@ -242,7 +242,7 @@ module Gitlab
             final_results = []
             code_block_regex = %r{
               ```         # Three backticks to start a code block
-              [\S]*       # Zero or more non-whitespace characters (optional language specifier)
+              \S*         # Zero or more non-whitespace characters (optional language specifier)
               \n          # A newline character
               [\s\S]*?    # Any characters (including newlines), non-greedy
               ```         # Three backticks to end the code block
@@ -440,11 +440,11 @@ module Gitlab
               (?<!http://)            # Negative lookbehind: ensure "http://" doesn't precede
               (?<!https://)           # Negative lookbehind: ensure "https://" doesn't precede
               www\.                     # Match "www."
-              [a-z0-9.\-]+              # Match domain name (letters, numbers, dots, hyphens)
+              [a-z0-9.-]+               # Match domain name (letters, numbers, dots, hyphens)
               \.[a-z]{2,}               # Match top-level domain (at least two letters after a dot)
               [^\s]+                    # Match any non-whitespace characters (rest of the URL)
-              (?=[\\/?$=+~_\-\.]*\s)    # Positive lookahead: URL ends with optional URL characters followed by space
-              (?<![\),>"*])             # Negative lookbehind: URL doesn't end with ), comma, >, ", or *
+              (?=[\\/?$=+~_\-.]*\s)     # Positive lookahead: URL ends with optional URL characters followed by space
+              (?<![),>"*])              # Negative lookbehind: URL doesn't end with ), comma, >, ", or *
             }ix # Flags: case insensitive (i), extended mode (x) for readability
 
             text.scan(regex)
@@ -472,7 +472,7 @@ module Gitlab
               )*                                   # Match zero or more of the above
               (?::\d+)?                            # Optionally match a colon and one or more digits (port)
               \S+                                  # Match one or more non-whitespace characters
-              (?![\]\)])                           # Ensure next char is not ']' or ')'
+              (?![\])])                            # Ensure next char is not ']' or ')'
             }ix # Flags: case insensitive (i), extended mode (x) for readability
 
             text.scan(regex)
@@ -486,7 +486,7 @@ module Gitlab
               (?<!http|https)         # Negative lookbehind to ensure it's not 'http' or 'https'
               ://                     # Match the ':\/\/' separator
               \S+                     # Match one or more non-whitespace characters (the rest of the URL)
-              (?![\]\)])              # Ensure next char is not ']' or ')'
+              (?![\])])               # Ensure next char is not ']' or ')'
             }ix # Flags: case insensitive (i), extended mode (x) for readability
 
             text.scan(regex)
@@ -502,7 +502,7 @@ module Gitlab
           end
 
           def escape_parentheses(str)
-            str.gsub(/[\(\)]/) { |match| "\\#{match}" }
+            str.gsub(/[()]/) { |match| "\\#{match}" }
           end
 
           def escape_brackets(str)
@@ -654,9 +654,9 @@ module Gitlab
             {
               pattern: link_pattern,
               contains_escaped_backticks: contains_escaped_backtick(
-                text[link_info[:starting_index] - 2...link_info[:ending_index]]),
+                text[(link_info[:starting_index] - 2)...link_info[:ending_index]]),
               start_is_escaped: contains_backslash_before(
-                text[link_info[:starting_index] - 1...link_info[:ending_index]])
+                text[(link_info[:starting_index] - 1)...link_info[:ending_index]])
             }
           end
 
@@ -698,19 +698,11 @@ module Gitlab
           end
 
           def contains_escaped_backtick(text_to_search)
-            if text_to_search.start_with?(/\\+`/)
-              true
-            else
-              false
-            end
+            text_to_search.start_with?(/\\+`/)
           end
 
           def contains_backslash_before(text_to_search)
-            if text_to_search.start_with?('\\')
-              true
-            else
-              false
-            end
+            text_to_search.start_with?('\\')
           end
 
           def remove_embedded_backticks(link)

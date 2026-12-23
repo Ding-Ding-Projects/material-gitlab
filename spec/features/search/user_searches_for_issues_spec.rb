@@ -16,8 +16,11 @@ RSpec.describe 'User searches for issues', :js, feature_category: :global_search
   end
 
   context 'when signed in' do
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
+
+    before do
       sign_in(user)
 
       visit(search_path)
@@ -48,7 +51,7 @@ RSpec.describe 'User searches for issues', :js, feature_category: :global_search
 
       page.within('.results') do
         expect(page).to have_link(issue1.title)
-        expect(page).not_to have_link(issue2.title)
+        expect(page).to have_no_link(issue2.title)
       end
     end
 
@@ -56,7 +59,7 @@ RSpec.describe 'User searches for issues', :js, feature_category: :global_search
       search_for_work_items(issue1.title)
 
       page.within('.results') do
-        expect(page).not_to have_css('[data-testid="eye-slash-icon"]')
+        expect(page).to have_no_css('[data-testid="eye-slash-icon"]')
       end
     end
 
@@ -73,7 +76,7 @@ RSpec.describe 'User searches for issues', :js, feature_category: :global_search
 
       page.within('.results') do
         expect(page).to have_css('.badge-success')
-        expect(page).not_to have_css('.badge-info')
+        expect(page).to have_no_css('.badge-info')
       end
     end
 
@@ -81,7 +84,7 @@ RSpec.describe 'User searches for issues', :js, feature_category: :global_search
       search_for_work_items(issue2.title)
 
       page.within('.results') do
-        expect(page).not_to have_css('.badge-success')
+        expect(page).to have_no_css('.badge-success')
         expect(page).to have_css('.badge-info')
       end
     end
@@ -90,14 +93,14 @@ RSpec.describe 'User searches for issues', :js, feature_category: :global_search
       search_for_work_items('issue')
 
       page.within('.results') do
-        expect(page.all('.search-result-row').first).to have_link(issue2.title)
+        expect(page.first('.search-result-row')).to have_link(issue2.title)
         expect(page.all('.search-result-row').last).to have_link(issue1.title)
       end
 
       find_by_testid('sort-highest-icon').click
 
       page.within('.results') do
-        expect(page.all('.search-result-row').first).to have_link(issue1.title)
+        expect(page.first('.search-result-row')).to have_link(issue1.title)
         expect(page.all('.search-result-row').last).to have_link(issue2.title)
       end
     end
@@ -116,7 +119,7 @@ RSpec.describe 'User searches for issues', :js, feature_category: :global_search
 
         page.within('.results') do
           expect(page).to have_link(issue1.title)
-          expect(page).not_to have_link(issue2.title)
+          expect(page).to have_no_link(issue2.title)
         end
       end
     end
@@ -125,7 +128,7 @@ RSpec.describe 'User searches for issues', :js, feature_category: :global_search
       search_for_work_items('')
 
       within_testid('search-filter') do
-        expect(page).to have_selector('[data-testid="nav-item"]', minimum: 5)
+        expect(page).to have_css('[data-testid="nav-item"]', minimum: 5)
       end
     end
   end
@@ -149,7 +152,7 @@ RSpec.describe 'User searches for issues', :js, feature_category: :global_search
 
         page.within('.results') do
           expect(page).to have_link(issue1.title)
-          expect(page).not_to have_link(issue2.title)
+          expect(page).to have_no_link(issue2.title)
         end
       end
     end

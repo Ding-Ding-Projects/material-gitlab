@@ -2,20 +2,27 @@
 
 FactoryBot.define do
   factory :finding_map, class: '::Security::Ingestion::FindingMap' do
-    security_finding
     report_finding factory: :ci_reports_security_finding
     pipeline factory: :ci_pipeline
-    tracked_context factory: [:security_project_tracked_context, :tracked]
+    tracked_context { association(:security_project_tracked_context, :tracked, project: pipeline.project) }
+
+    security_finding do
+      scan = association(:security_scan, build: association(:ci_build, :success, pipeline: pipeline))
+      scanner = association(:vulnerabilities_scanner, project: pipeline.project)
+      association(:security_finding, scan: scan, scanner: scanner)
+    end
 
     trait :with_finding do
-      finding { association(:vulnerabilities_finding, severity: security_finding.severity) }
+      finding do
+        association(:vulnerabilities_finding, project: pipeline.project, severity: security_finding.severity)
+      end
     end
 
     trait :new_record do
       with_finding
 
       new_record { true }
-      vulnerability factory: :vulnerability
+      vulnerability { association(:vulnerability, project: pipeline.project) }
     end
 
     initialize_with do

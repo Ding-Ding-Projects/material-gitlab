@@ -15,6 +15,8 @@ import { uniqueId } from 'lodash-es';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import Api from 'ee/api';
 import { getUser } from '~/rest_api';
+import { userPath } from '~/lib/utils/path_helpers/user';
+import { groupPath } from '~/lib/utils/path_helpers/group';
 import { s__ } from '~/locale';
 import AccessDropdown from '~/projects/settings/components/access_dropdown.vue';
 import GroupsAccessDropdown from 'ee/groups/settings/components/access_dropdown.vue';
@@ -29,7 +31,7 @@ import {
 const mapUserToApprover = (user) => ({
   name: user.name,
   entityName: user.name,
-  webUrl: user.web_url,
+  webPath: userPath({ username: user.username }),
   avatarUrl: user.avatar_url,
   id: user.id,
   avatarShape: 'circle',
@@ -41,7 +43,7 @@ const mapUserToApprover = (user) => ({
 const mapGroupToApprover = (group) => ({
   name: group.full_name,
   entityName: group.name,
-  webUrl: group.web_url,
+  webPath: groupPath(group.full_path),
   avatarUrl: group.avatar_url,
   id: group.id,
   avatarShape: 'rect',
@@ -63,6 +65,7 @@ const MAX_APPROVALS_COUNT = 5;
 const USERS = 'users';
 
 export default {
+  name: 'AddApprovers',
   ACCESS_LEVELS,
   components: {
     GlFormGroup,
@@ -234,18 +237,11 @@ export default {
         'ProtectedEnvironments|Set which groups, access levels, or users are required to approve in this environment tier.',
       ),
     },
-    approvalRulesLabel: s__('ProtectedEnvironments|Approval rules'),
-    approvalsInvalid: s__('ProtectedEnvironments|Number of approvals must be between 1 and 5'),
     removeApprover: s__('ProtectedEnvironments|Remove approval rule'),
-    unifiedRulesHelpText: s__(
-      'ProtectedEnvironments|To configure unified approval rules, use the %{apiLinkStart}API%{apiLinkEnd}. Consider using %{docsLinkStart}multiple approval rules%{docsLinkEnd} instead.',
-    ),
     accessDropdownLabel: s__('ProtectedEnvironments|Select users'),
-    inheritanceLabel: s__('ProtectedEnvironments|Enable group inheritance'),
     inheritanceTooltip: s__(
       'ProtectedEnvironments|If a group is invited to the current project, its parent and members inherit the permissions of the invited group.',
     ),
-    invalidFeedback: s__('ProtectedEnvironments|This rule already exists.'),
   },
   approverFields: APPROVER_FIELDS.filter(({ key }) => key !== USERS),
 };
@@ -282,7 +278,13 @@ export default {
         @select="updateApprovers"
       />
       <template #description>
-        <gl-sprintf :message="$options.i18n.unifiedRulesHelpText">
+        <gl-sprintf
+          :message="
+            s__(
+              'ProtectedEnvironments|To configure unified approval rules, use the %{apiLinkStart}API%{apiLinkEnd}. Consider using %{docsLinkStart}multiple approval rules%{docsLinkEnd} instead.',
+            )
+          "
+        >
           <template #apiLink="{ content }">
             <gl-link :href="apiLink">{{ content }}</gl-link>
           </template>
@@ -293,7 +295,7 @@ export default {
       </template>
     </gl-form-group>
     <gl-collapse :visible="hasSelectedApprovers">
-      <div class="gl-mb-5 gl-font-bold">{{ $options.i18n.approvalRulesLabel }}</div>
+      <div class="gl-mb-5 gl-font-bold">{{ s__('ProtectedEnvironments|Approval rules') }}</div>
       <gl-table-lite
         :fields="$options.approverFields"
         :items="approverInfo"
@@ -312,7 +314,7 @@ export default {
             :shape="approver.avatarShape"
           />
           <span v-else :key="`${index}-avatar`" class="gl-w-6"></span>
-          <gl-link v-if="approver.webUrl" :key="`${index}-name`" :href="approver.webUrl">
+          <gl-link v-if="approver.webPath" :key="`${index}-name`" :href="approver.webPath">
             {{ approver.name }}
           </gl-link>
           <span v-else :key="`${index}-name`">{{ approver.name }}</span>
@@ -338,10 +340,10 @@ export default {
             />
             <template #invalid-feedback>
               <span v-if="doesApprovalExists(approver)">
-                {{ $options.i18n.invalidFeedback }}
+                {{ s__('ProtectedEnvironments|This rule already exists.') }}
               </span>
               <span v-else>
-                {{ $options.i18n.approvalsInvalid }}
+                {{ s__('ProtectedEnvironments|Number of approvals must be between 1 and 5') }}
               </span>
             </template>
           </gl-form-group>
@@ -360,7 +362,7 @@ export default {
             v-if="isGroupRule(approver)"
             :id="inheritanceId(index)"
             :key="`${index}-inheritance`"
-            :label="$options.i18n.inheritanceLabel"
+            :label="s__('ProtectedEnvironments|Enable group inheritance')"
             :name="`approval-inheritance-${approver.name}`"
             :value="approver.groupInheritanceType"
             label-position="hidden"

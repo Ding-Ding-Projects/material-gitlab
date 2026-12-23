@@ -55,16 +55,24 @@ describe('EE Group Settings App', () => {
       expect(findVirtualRegistriesSetting().attributes('id')).toBe('virtual-registries-setting');
     });
 
-    it('calls handleSuccess when success event is emitted', () => {
-      findVirtualRegistriesSetting().vm.$emit('success');
+    describe('when success event is emitted', () => {
+      beforeEach(() => {
+        findVirtualRegistriesSetting().vm.$emit('success');
+      });
 
-      expect(handleSuccessMock).toHaveBeenCalledTimes(1);
+      it('calls handleSuccess', () => {
+        expect(handleSuccessMock).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('calls handleError when error event is emitted', () => {
-      findVirtualRegistriesSetting().vm.$emit('error');
+    describe('when error event is emitted', () => {
+      beforeEach(() => {
+        findVirtualRegistriesSetting().vm.$emit('error');
+      });
 
-      expect(handleErrorMock).toHaveBeenCalledTimes(1);
+      it('calls handleError', () => {
+        expect(handleErrorMock).toHaveBeenCalledTimes(1);
+      });
     });
   });
 

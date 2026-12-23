@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe 'notify/autodevops_disabled_email.text.erb' do
   include Devise::Test::ControllerHelpers
 
-  let(:user) { create(:user, developer_of: project) }
-  let(:project) { create(:project, :repository) }
+  let(:user) { create(:user) }
+  let(:project) { create(:project, :small_repo) }
 
   let(:pipeline) do
     create(
@@ -34,7 +34,7 @@ RSpec.describe 'notify/autodevops_disabled_email.text.erb' do
       expect(rendered).to match(/Pipeline ##{pipeline.id} .* triggered by #{pipeline.user.name}/)
       expect(rendered).to have_content("Stage: #{build.stage_name}")
       expect(rendered).to have_content("Name: #{build.name}")
-      expect(rendered).not_to have_content("Trace:")
+      expect(rendered).to have_no_content("Trace:")
     end
   end
 end

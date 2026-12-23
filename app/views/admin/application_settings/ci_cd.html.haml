@@ -14,7 +14,7 @@
     %p.gl-text-subtle.gl-mb-3= s_('CICD|Control whether pipeline variables are allowed by default in new projects in new groups.')
     = render 'pipeline_variables_settings'
     %hr.gl-my-5
-    #js-instance-variables{ data: { endpoint: admin_ci_variables_path, maskable_regex: ci_variable_maskable_regex, protected_by_default: ci_variable_protected_by_default?.to_s} }
+    #js-instance-variables{ data: { endpoint: admin_ci_variables_path, maskable_regex: ci_variable_maskable_regex, protected_by_default: ci_variable_protected_by_default?.to_s, secrets_manager_cta_in_variables: ci_variables_secrets_manager_cta_in_variables_data(nil) } }
 
 = render ::Layouts::SettingsBlockComponent.new(_('Continuous Integration and Deployment'),
   id: 'js-continuous-integration-settings',

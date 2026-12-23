@@ -90,7 +90,26 @@ class EpicsFinder < IssuableFinder
       groups_user_can_read_epics(groups)
     end
   end
-  alias_method :milestone_groups, :permissioned_related_groups
+
+  override :milestone_groups
+  def milestone_groups
+    strong_memoize(:milestone_groups) do
+      next permissioned_related_groups if params.group.root?
+
+      Group.id_in(permissioned_related_groups).or(Group.id_in(readable_ancestor_ids))
+    end
+  end
+
+  def readable_ancestor_ids
+    ancestors = Group.id_in(params.group.ancestor_ids).to_a
+
+    Group.groups_user_can(ancestors, current_user, :read_milestone, same_root: true).map(&:id)
+  end
+
+  override :milestone_group_projects
+  def milestone_group_projects
+    Project.in_namespace(permissioned_related_groups).with_issues_available_for_user(current_user)
+  end
 
   def groups_user_can_read_epics(groups)
     # `same_root` should be set only if we are sure that all groups

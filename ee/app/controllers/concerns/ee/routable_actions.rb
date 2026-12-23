@@ -6,7 +6,7 @@ module EE
 
     override :not_found_actions
     def not_found_actions
-      super + [SsoEnforcementRedirect::ControllerActions.on_routable_not_found]
+      super + [::RoutableActions::SsoEnforcementRedirect::ControllerActions.on_routable_not_found]
     end
   end
 end

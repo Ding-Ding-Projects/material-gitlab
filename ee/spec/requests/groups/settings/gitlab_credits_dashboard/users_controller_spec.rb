@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::Settings::GitlabCreditsDashboard::UsersController, feature_category: :consumables_cost_management do
+RSpec.describe Groups::Settings::GitlabCreditsDashboard::UsersController, feature_category: :usage_visibility do
   let_it_be_with_reload(:user) { create(:user) }
   let_it_be_with_reload(:group) { create(:group) }
 
@@ -23,6 +23,9 @@ RSpec.describe Groups::Settings::GitlabCreditsDashboard::UsersController, featur
       context 'when in .com', :saas do
         before do
           stub_ee_application_setting(should_check_namespace_plan: true)
+          allow_next_instance_of(::Ai::UsageQuotaService) do |service|
+            allow(service).to receive(:execute).and_return(ServiceResponse.success)
+          end
         end
 
         it 'renders 404 for free group' do
@@ -49,12 +52,6 @@ RSpec.describe Groups::Settings::GitlabCreditsDashboard::UsersController, featur
               request
 
               expect(response).to have_gitlab_http_status(:ok)
-            end
-
-            it 'pushes wallet_agnostic_credits_dashboard feature flag to the frontend' do
-              request
-
-              expect(response.body).to have_pushed_frontend_feature_flags(walletAgnosticCreditsDashboard: true)
             end
 
             context 'when display_gitlab_credits_user_data is false' do
@@ -110,6 +107,12 @@ RSpec.describe Groups::Settings::GitlabCreditsDashboard::UsersController, featur
         request
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    it_behaves_like 'a group credits page billed through the Organization' do
+      let(:group_credits_path) do
+        ->(group) { group_settings_gitlab_credits_dashboard_user_path(group, username: user) }
       end
     end
   end

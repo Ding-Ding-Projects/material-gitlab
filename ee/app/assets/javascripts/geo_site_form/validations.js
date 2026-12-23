@@ -1,5 +1,6 @@
 import { isValidURL } from '~/lib/utils/url_utility';
 import { sprintf, s__ } from '~/locale';
+import { BLOB_DOWNLOAD_TIMEOUT } from './constants';
 
 const i18n = {
   nameBlankError: s__("Geo|Site name can't be blank"),
@@ -8,6 +9,9 @@ const i18n = {
   urlFormatError: s__('Geo|URL must be a valid url (ex: https://gitlab.com)'),
   capacityBlankError: s__("Geo|%{label} can't be blank"),
   capacityLengthError: s__('Geo|%{label} should be between 1-999'),
+  blobDownloadTimeoutRangeError: s__(
+    'Geo|Blob download timeout must be a whole number of seconds between %{min} and %{max}',
+  ),
 };
 
 export const validateName = (data) => {
@@ -38,6 +42,20 @@ export const validateCapacity = ({ data, label }) => {
   }
   if (data < 1 || data > 999) {
     return sprintf(i18n.capacityLengthError, { label });
+  }
+
+  return '';
+};
+
+export const validateBlobDownloadTimeout = ({ data, label }) => {
+  if (data === null || data === undefined || data === '') {
+    return sprintf(i18n.capacityBlankError, { label });
+  }
+
+  const { min, max } = BLOB_DOWNLOAD_TIMEOUT;
+  const timeout = Number(data);
+  if (!/^\d+$/.test(String(data)) || timeout < min || timeout > max) {
+    return sprintf(i18n.blobDownloadTimeoutRangeError, { min, max });
   }
 
   return '';

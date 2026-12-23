@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Requests::Anthropic, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Requests::Anthropic, feature_category: :chat_engine do
   let_it_be(:user) { build(:user) }
 
   describe 'initializer' do

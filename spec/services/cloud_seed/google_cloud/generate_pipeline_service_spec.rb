@@ -8,12 +8,7 @@ RSpec.describe CloudSeed::GoogleCloud::GeneratePipelineService, feature_category
       let_it_be(:maintainer) { create(:user) }
       let_it_be(:project) { create(:project, :small_repo, maintainers: maintainer) }
       let_it_be(:service_params) { { action: described_class::ACTION_DEPLOY_TO_CLOUD_RUN } }
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:service, freeze: false) { described_class.new(project, maintainer, service_params) }
+      let(:service) { described_class.new(project, maintainer, service_params) }
 
       it 'creates a new branch with commit for cloud-run deployment' do
         response = service.execute
@@ -64,18 +59,16 @@ RSpec.describe CloudSeed::GoogleCloud::GeneratePipelineService, feature_category
 
     describe 'when there is an existing pipeline without `deploy` stage' do
       let_it_be(:project) { create(:project, :small_repo) }
-      let_it_be(:maintainer) { create(:user) }
+      let_it_be(:maintainer) { create(:user, maintainer_of: project) }
       let_it_be(:service_params) do
         { action: CloudSeed::GoogleCloud::GeneratePipelineService::ACTION_DEPLOY_TO_CLOUD_RUN }
       end
 
-      let_it_be(:service, freeze: false) { described_class.new(project, maintainer, service_params) }
+      let(:service) { described_class.new(project, maintainer, service_params) }
 
       before_all do
-        project.add_maintainer(maintainer)
-
         file_name = '.gitlab-ci.yml'
-        file_content = <<EOF
+        file_content = <<YAML
 stages:
   - build
   - test
@@ -87,7 +80,7 @@ build-java:
 test-java:
   stage: test
   script: mvn clean test
-EOF
+YAML
         project.repository.create_file(
           maintainer,
           file_name,
@@ -121,19 +114,17 @@ EOF
     end
 
     describe 'when there is an existing pipeline with `deploy` stage' do
-      let_it_be(:project) { create(:project, :small_repo) }
       let_it_be(:maintainer) { create(:user) }
+      let_it_be(:project) { create(:project, :small_repo, maintainers: maintainer) }
       let_it_be(:service_params) do
         { action: CloudSeed::GoogleCloud::GeneratePipelineService::ACTION_DEPLOY_TO_CLOUD_RUN }
       end
 
-      let_it_be(:service, freeze: false) { described_class.new(project, maintainer, service_params) }
+      let(:service) { described_class.new(project, maintainer, service_params) }
 
       before do
-        project.add_maintainer(maintainer)
-
         file_name = '.gitlab-ci.yml'
-        file_content = <<EOF
+        file_content = <<YAML
 stages:
   - build
   - test
@@ -146,7 +137,7 @@ build-java:
 test-java:
   stage: test
   script: mvn clean test
-EOF
+YAML
         project.repository.create_file(
           maintainer,
           file_name,
@@ -171,19 +162,17 @@ EOF
     end
 
     describe 'when there is an existing pipeline with `includes`' do
-      let_it_be(:project) { create(:project, :small_repo) }
       let_it_be(:maintainer) { create(:user) }
+      let_it_be(:project) { create(:project, :small_repo, maintainers: maintainer) }
       let_it_be(:service_params) do
         { action: CloudSeed::GoogleCloud::GeneratePipelineService::ACTION_DEPLOY_TO_CLOUD_RUN }
       end
 
-      let_it_be(:service, freeze: false) { described_class.new(project, maintainer, service_params) }
+      let(:service) { described_class.new(project, maintainer, service_params) }
 
       before do
-        project.add_maintainer(maintainer)
-
         file_name = '.gitlab-ci.yml'
-        file_content = <<EOF
+        file_content = <<YAML
 stages:
   - build
   - test
@@ -191,7 +180,7 @@ stages:
 
 include:
   local: 'some-pipeline.yml'
-EOF
+YAML
         project.repository.create_file(
           maintainer,
           file_name,
@@ -224,7 +213,7 @@ EOF
         { action: CloudSeed::GoogleCloud::GeneratePipelineService::ACTION_DEPLOY_TO_CLOUD_STORAGE }
       end
 
-      let_it_be(:service, freeze: false) { described_class.new(project, maintainer, service_params) }
+      let(:service) { described_class.new(project, maintainer, service_params) }
 
       it 'creates a new branch with commit for cloud-storage deployment' do
         response = service.execute
@@ -256,7 +245,7 @@ EOF
     let_it_be(:maintainer) { create(:user) }
     let_it_be(:project) { create(:project, :small_repo, maintainers: maintainer) }
     let_it_be(:service_params) { { action: described_class::ACTION_VISION_AI_PIPELINE } }
-    let_it_be(:service, freeze: false) { described_class.new(project, maintainer, service_params) }
+    let(:service) { described_class.new(project, maintainer, service_params) }
 
     describe 'when there is no existing pipeline' do
       it 'creates a new branch with commit for cloud-run deployment' do
@@ -309,7 +298,7 @@ EOF
     describe 'when there is an existing pipeline with `includes`' do
       before do
         file_name = '.gitlab-ci.yml'
-        file_content = <<EOF
+        file_content = <<YAML
 stages:
   - validate
   - detect
@@ -317,7 +306,7 @@ stages:
 
 include:
   local: 'some-pipeline.yml'
-EOF
+YAML
         project.repository.create_file(
           maintainer,
           file_name,

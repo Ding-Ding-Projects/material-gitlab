@@ -20,7 +20,7 @@ fragment TestCase on Issue {
   moved
   movedTo {
     id
-    webUrl
+    webPath
   }
   author {
     ...Author

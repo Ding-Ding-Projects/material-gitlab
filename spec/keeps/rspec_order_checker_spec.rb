@@ -35,7 +35,9 @@ RSpec.describe Keeps::RspecOrderChecker, feature_category: :tooling do
           './spec/models/user_spec.rb',
           './spec/models/project_spec.rb',
           './spec/controllers/application_controller_spec.rb',
-          './ee/spec/models/license_spec.rb' # filter out EE specs for now
+          './ee/spec/models/license_spec.rb', # filter out EE specs for now
+          './domains/example/ee/spec/models/foo_spec.rb',
+          './domains/example/spec/models/bar_spec.rb'
         ]
       end
 
@@ -45,15 +47,15 @@ RSpec.describe Keeps::RspecOrderChecker, feature_category: :tooling do
         # create failure file for tracking
       end
 
-      it 'yields a change, filters out EE specs and limits to specified count' do
+      it 'yields a change, filters out EE and domain EE specs and limits to specified count' do
         expect { |b| keep.each_identified_change(&b) }.to yield_with_args(
           have_attributes(
             context: hash_including(
               entries_to_check: [
-                'spec/controllers/application_controller_spec.rb',
-                'spec/models/project_spec.rb'
+                'domains/example/spec/models/bar_spec.rb',
+                'spec/controllers/application_controller_spec.rb'
               ],
-              total_entries: 3
+              total_entries: 4
             )
           )
         )

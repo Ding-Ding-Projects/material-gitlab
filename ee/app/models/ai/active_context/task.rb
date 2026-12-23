@@ -44,9 +44,16 @@ module Ai
 
       scope :pending_or_in_progress, -> { where(status: [:pending, :in_progress]) }
       scope :by_name, ->(name) { where(name: name) }
+      scope :by_collection_name, ->(collection_name) do
+        where("params->>'collection' = ?", collection_name)
+      end
 
       def self.current
         with_active_connection.processable.first
+      end
+
+      def self.latest_by_name_and_collection(name:, collection_name:)
+        with_active_connection.by_name(name).by_collection_name(collection_name).order(id: :desc).first
       end
 
       def mark_as_started!

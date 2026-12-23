@@ -3,7 +3,7 @@ import RegistryUpstreamForm from './form.vue';
 
 export default {
   component: RegistryUpstreamForm,
-  title: 'ee/virtual_registries/common/upstreams/form',
+  title: 'ee/packages_and_registries/virtual_registries/components/common/upstreams/form',
   argTypes: {
     createUpstream: {
       description: 'Emitted when a new upstream is created',

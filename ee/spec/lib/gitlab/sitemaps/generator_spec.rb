@@ -3,29 +3,29 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Sitemaps::Generator do
-  subject { described_class.execute }
+  subject(:generate) { described_class.execute }
 
   it 'returns error if the env is not .com' do
     expect(Gitlab).to receive(:com?).and_return(false)
 
-    expect(subject).to eq "The sitemap can only be generated for Gitlab.com"
+    expect(generate).to eq "The sitemap can only be generated for Gitlab.com"
   end
 
   context 'when env is .com' do
     before do
-      expect(Gitlab).to receive(:com?).and_return(true).at_least(:once)
+      allow(Gitlab).to receive(:com?).and_return(true)
     end
 
     it 'returns error if group gitlab-org is not found' do
-      expect(subject).to eq "The group 'gitlab-org' was not found"
+      expect(generate).to eq "The group 'gitlab-org' was not found"
     end
 
-    context 'when group gitlab-org is present and public' do
+    context 'when group gitlab-org is present' do
       context 'and it is not public' do
-        it 'returns and error' do
+        it 'returns an error' do
           create(:group, :internal, path: 'gitlab-org', name: "Gitlab Org Group")
 
-          expect(subject).to eq "The group 'gitlab-org' was not found"
+          expect(generate).to eq "The group 'gitlab-org' was not found"
         end
       end
 
@@ -45,7 +45,7 @@ RSpec.describe Gitlab::Sitemaps::Generator do
         it 'includes default explore routes and gitlab-org group routes' do
           create(:project_group_link, project: other_project, group: gitlab_org_group)
 
-          content = subject.render
+          content = generate.render
 
           expect(content).to include('/explore/projects')
           expect(content).to include('/explore/groups')

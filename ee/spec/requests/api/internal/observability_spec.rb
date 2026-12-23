@@ -24,8 +24,7 @@ RSpec.describe API::Internal::Observability, :cloud_licenses, feature_category: 
 
     allow(License).to receive(:current).and_return(license)
     allow(Labkit::Correlation::CorrelationId).to receive(:current_or_new_id).and_return(correlation_id)
-    allow(Gitlab::Observability).to receive(:observability_url).and_return(backend)
-    allow(Gitlab::Observability).to receive(:observability_ingest_url).and_return(backend)
+    allow(Gitlab::Observability).to receive_messages(observability_url: backend, observability_ingest_url: backend)
   end
 
   def expect_status(status)

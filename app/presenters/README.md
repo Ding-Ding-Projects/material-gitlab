@@ -72,7 +72,7 @@ inherit from `Gitlab::View::Presenter::Simple`.
 It provides a `.presents` class method which allows you to define the class the presenter is wrapping,
 and specify an accessor for the presented object using the `as:` keyword.
 
-It also includes common helpers like `Gitlab::Routing` and `Gitlab::Allowable`.
+It also includes `Gitlab::Routing`. For permission checks, call `Ability.allowed?` directly.
 
 ```ruby
 class LabelPresenter < Gitlab::View::Presenter::Simple

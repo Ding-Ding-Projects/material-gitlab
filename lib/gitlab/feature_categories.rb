@@ -7,11 +7,11 @@ module Gitlab
     attr_reader :categories
 
     def self.default
-      @default ||= self.load_from_yaml
+      @default ||= load_from_yaml
     end
 
     def self.load_from_yaml
-      categories = YAML.load_file(Rails.root.join('config', 'feature_categories.yml'))
+      categories = YAML.load_file(Rails.root.join('config/feature_categories.yml'))
 
       new(categories)
     end

@@ -178,6 +178,18 @@ RSpec.describe Search::Zoekt::ProvisioningService, feature_category: :global_sea
         expect(result[:success]).to be_empty
         expect(enabled_namespace.reload.last_rollout_failed_at).to eq(Time.current.iso8601)
       end
+
+      context 'when an earlier rollout run already provisioned the namespace' do
+        before do
+          create(:zoekt_replica, zoekt_enabled_namespace: enabled_namespace)
+        end
+
+        it 'does not record the failure', :freeze_time do
+          allow(::Search::Zoekt::Replica).to receive(:new).and_raise(StandardError, 'Replica initialization failed')
+
+          expect { provisioning_result }.not_to change { enabled_namespace.reload.last_rollout_failed_at }
+        end
+      end
     end
 
     context 'when namespace plan has no replicas' do
@@ -563,6 +575,98 @@ RSpec.describe Search::Zoekt::ProvisioningService, feature_category: :global_sea
         metadata4 = enabled_namespace2.replicas.second.indices.find_by_zoekt_node_id(nodes.fourth).metadata
         expect(metadata4).to eq({ 'project_namespace_id_from' => 4 })
         expect(result[:success].size).to eq(2)
+      end
+    end
+
+    context 'when a failed namespace has fractional required storage bytes' do
+      let(:plan) do
+        {
+          create: [],
+          failures: [
+            {
+              namespace_id: namespace.id,
+              enabled_namespace_id: enabled_namespace.id,
+              replicas: [],
+              errors: [{ namespace_id: namespace.id, replica_idx: 0, type: :index_limit_exceeded, details: 'Detail' }],
+              namespace_required_storage_bytes: 103_276_199_362.09023
+            }
+          ],
+          destroy: [],
+          unchanged: []
+        }
+      end
+
+      it 'records the failure with the bytes rounded up', :freeze_time do
+        provisioning_result
+
+        enabled_namespace.reload
+        expect(enabled_namespace.last_rollout_failed_at).to eq(Time.current.iso8601)
+        expect(enabled_namespace.metadata['rollout_required_storage_bytes']).to eq(103_276_199_363)
+      end
+    end
+
+    context 'when a failed namespace was provisioned by an earlier rollout run' do
+      let_it_be(:provisioned_namespace) { create(:group) }
+      let_it_be_with_reload(:provisioned_enabled_namespace) do
+        create(:zoekt_enabled_namespace, namespace: provisioned_namespace)
+      end
+
+      let(:plan) do
+        {
+          create: [],
+          failures: [
+            {
+              namespace_id: provisioned_namespace.id,
+              enabled_namespace_id: provisioned_enabled_namespace.id,
+              replicas: [],
+              errors: [{ namespace_id: provisioned_namespace.id, replica_idx: 0, type: :error_type,
+                         details: 'Detail' }],
+              namespace_required_storage_bytes: 1.gigabyte
+            }
+          ],
+          destroy: [],
+          unchanged: []
+        }
+      end
+
+      before do
+        # Still pending: the earlier run created it seconds ago and indexing has not finished yet.
+        create(:zoekt_replica, zoekt_enabled_namespace: provisioned_enabled_namespace)
+      end
+
+      it 'does not record the failure, reading the replicas from the primary' do
+        session = ::Gitlab::Database::LoadBalancing::SessionMap.current(Search::Zoekt::Replica.load_balancer)
+        expect(session).to receive(:use_primary).and_call_original
+
+        provisioning_result
+
+        expect(provisioned_enabled_namespace.reload.last_rollout_failed_at).to be_nil
+        expect(provisioned_enabled_namespace.metadata).not_to have_key('rollout_required_storage_bytes')
+      end
+
+      context 'when the namespace has more replicas than it needs' do
+        before do
+          create(:zoekt_replica, zoekt_enabled_namespace: provisioned_enabled_namespace)
+        end
+
+        it 'does not record the failure' do
+          provisioning_result
+
+          expect(provisioned_enabled_namespace.reload.last_rollout_failed_at).to be_nil
+        end
+      end
+
+      context 'when the namespace still needs more replicas' do
+        before do
+          provisioned_enabled_namespace.update!(number_of_replicas_override: 2)
+        end
+
+        it 'records the failure', :freeze_time do
+          provisioning_result
+
+          expect(provisioned_enabled_namespace.reload.last_rollout_failed_at).to eq(Time.current.iso8601)
+          expect(provisioned_enabled_namespace.metadata['rollout_required_storage_bytes']).to eq(1.gigabyte)
+        end
       end
     end
 

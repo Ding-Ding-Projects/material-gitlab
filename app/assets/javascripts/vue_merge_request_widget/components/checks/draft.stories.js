@@ -69,6 +69,6 @@ Default.args = {
 };
 
 export default {
-  title: 'vue_merge_request_widget/merge_checks/draft',
+  title: 'vue_merge_request_widget/components/checks/draft',
   component: Draft,
 };

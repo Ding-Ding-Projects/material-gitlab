@@ -4,10 +4,11 @@ require 'spec_helper'
 
 RSpec.describe Projects::Ml::ModelFinder, feature_category: :mlops do
   let_it_be(:project) { create(:project) }
-  let_it_be(:model1) { create(:ml_models, :with_versions, project: project) }
-  let_it_be(:model2) { create(:ml_models, :with_versions, project: project) }
+  let_it_be(:model1) { create(:ml_models, :with_versions, name: 'model_a', project: project) }
+  let_it_be(:model2) { create(:ml_models, :with_versions, name: 'model_b', project: project) }
   let_it_be(:model3) { create(:ml_models, name: "#{model1.name}_1", project: project, updated_at: 1.week.ago) }
   let_it_be(:other_model) { create(:ml_models) }
+  let_it_be(:deleted_model) { create(:ml_models, project: project, deleted_on: Time.current) }
   let_it_be(:project_models) { [model1, model2, model3] }
 
   let(:params) { {} }
@@ -30,8 +31,13 @@ RSpec.describe Projects::Ml::ModelFinder, feature_category: :mlops do
       is_expected.not_to include(other_model)
     end
 
+    it 'does not return models marked for deletion' do
+      is_expected.not_to include(deleted_model)
+    end
+
     it 'includes version count' do
-      expect(models[0].version_count).to be(models[0].versions.count)
+      expect(models.to_h { |model| [model.id, model.version_count] })
+        .to eq(model1.id => 2, model2.id => 2, model3.id => 0)
     end
   end
 
@@ -57,7 +63,7 @@ RSpec.describe Projects::Ml::ModelFinder, feature_category: :mlops do
     with_them do
       let(:params) { { order_by: order_by, sort: direction } }
 
-      it { expect(subject).to eq(project_models.values_at(*expected_order)) }
+      it { is_expected.to eq(project_models.values_at(*expected_order)) }
     end
   end
 end

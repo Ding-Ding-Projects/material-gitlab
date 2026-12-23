@@ -1,6 +1,5 @@
 <script>
 import { GlLink, GlIcon, GlBadge } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mixin';
 
@@ -12,9 +11,6 @@ export default {
     GlBadge,
   },
   mixins: [glLicensedFeaturesMixin(), glFeatureFlagMixin()],
-  i18n: {
-    premiumTitle: s__('ClusterAgents|Premium'),
-  },
   props: {
     text: {
       required: true,
@@ -64,7 +60,7 @@ export default {
       class="gl-ml-2 gl-align-middle"
       icon="license"
       variant="tier"
-      >{{ $options.i18n.premiumTitle }}</gl-badge
+      >{{ s__('ClusterAgents|Premium') }}</gl-badge
     >
   </li>
 </template>

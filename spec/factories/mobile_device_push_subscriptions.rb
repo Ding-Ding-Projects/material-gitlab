@@ -18,5 +18,9 @@ FactoryBot.define do
     trait :sandbox do
       apns_environment { :sandbox }
     end
+
+    trait :widgets do
+      kind { :widgets }
+    end
   end
 end

@@ -25,8 +25,8 @@ RSpec.describe Gitlab::BitbucketImport::Importers::PullRequestNotesImporter, :cl
   let(:mentions_converter) { Gitlab::Import::MentionsConverter.new('bitbucket', project) }
   let(:note_body) { 'body' }
   let(:comments) { [Bitbucket::Representation::PullRequestComment.new(note_hash)] }
-  let(:created_at) { Date.today - 2.days }
-  let(:updated_at) { Date.today }
+  let(:created_at) { Date.current - 2.days }
+  let(:updated_at) { Date.current }
   let(:note_hash) do
     {
       'id' => 12,

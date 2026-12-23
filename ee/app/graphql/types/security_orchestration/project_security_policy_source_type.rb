@@ -9,6 +9,8 @@ module Types
       graphql_name 'ProjectSecurityPolicySource'
       description 'Represents the source of a security policy belonging to a project'
 
+      authorize_granular_token parent_authorizes: :read_security_policy
+
       field :project, Types::ProjectType, null: true, description: 'Project the policy is associated with.'
     end
     # rubocop: enable Graphql/AuthorizeTypes

@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_management do
+  using RSpec::Parameterized::TableSyntax
+
   before do
     stub_const('MutatingConstantIterator', Class.new)
 
@@ -43,6 +45,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
   let(:max_lines) { 100 }
   let(:limits) { true }
   let(:expanded) { true }
+  let(:skip_charset_detection) { true }
 
   shared_examples 'overflow stuff' do
     it 'returns the expected overflow values' do
@@ -53,13 +56,14 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
     end
   end
 
-  subject do
+  subject(:diff_collection) do
     described_class.new(
       iterator,
       max_files: max_files,
       max_lines: max_lines,
       limits: limits,
-      expanded: expanded
+      expanded: expanded,
+      skip_charset_detection: skip_charset_detection
     )
   end
 
@@ -74,27 +78,25 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
 
     it 'modifies the array in place' do
       count = 0
-      subject.decorate! { |d| !d.nil? && count += 1 }
-      expect(subject.to_a).to eq([1, 2, 3])
+      diff_collection.decorate! { |d| !d.nil? && count += 1 }
+      expect(diff_collection.to_a).to eq([1, 2, 3])
       expect(count).to eq(3)
     end
 
     it 'avoids future iterator iterations' do
-      subject.decorate! { |d| d unless d.nil? }
+      diff_collection.decorate! { |d| d unless d.nil? }
 
       expect(iterator).not_to receive(:each)
 
-      subject.overflow?
+      diff_collection.overflow?
     end
   end
 
-  context 'overflow handling' do
-    subject { super() }
-
+  context 'with overflow handling' do
     let(:collapsed_safe_files) { false }
     let(:collapsed_safe_lines) { false }
 
-    context 'adding few enough files' do
+    context 'when adding few enough files' do
       let(:file_count) { 3 }
 
       context 'and few enough lines' do
@@ -121,11 +123,11 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         end
 
         describe '#size' do
-          it { expect(subject.size).to eq(3) }
+          it { expect(diff_collection.size).to eq(3) }
 
           it 'does not change after peeking' do
-            subject.any?
-            expect(subject.size).to eq(3)
+            diff_collection.any?
+            expect(diff_collection.size).to eq(3)
           end
         end
 
@@ -162,11 +164,11 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           end
 
           describe '#size' do
-            it { expect(subject.size).to eq(3) }
+            it { expect(diff_collection.size).to eq(3) }
 
             it 'does not change after peeking' do
-              subject.any?
-              expect(subject.size).to eq(3)
+              diff_collection.any?
+              expect(diff_collection.size).to eq(3)
             end
           end
 
@@ -208,7 +210,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           it { is_expected.to eq 1000 }
         end
 
-        it { expect(subject.size).to eq(0) }
+        it { expect(diff_collection.size).to eq(0) }
 
         context 'when limiting is disabled' do
           let(:limits) { false }
@@ -242,12 +244,12 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
             it { is_expected.to eq file_count * line_count }
           end
 
-          it { expect(subject.size).to eq(3) }
+          it { expect(diff_collection.size).to eq(3) }
         end
       end
     end
 
-    context 'adding too many files' do
+    context 'when adding too many files' do
       let(:file_count) { 11 }
       let(:overflow_max_files) { true }
 
@@ -280,7 +282,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           it { is_expected.to eq 10 }
         end
 
-        it { expect(subject.size).to eq(10) }
+        it { expect(diff_collection.size).to eq(10) }
 
         context 'when limiting is disabled' do
           let(:limits) { false }
@@ -314,7 +316,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
             it { is_expected.to eq file_count * line_count }
           end
 
-          it { expect(subject.size).to eq(11) }
+          it { expect(diff_collection.size).to eq(11) }
         end
       end
 
@@ -349,7 +351,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           it { is_expected.to eq 120 }
         end
 
-        it { expect(subject.size).to eq(3) }
+        it { expect(diff_collection.size).to eq(3) }
 
         context 'when limiting is disabled' do
           let(:limits) { false }
@@ -383,12 +385,12 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
             it { is_expected.to eq file_count * line_count }
           end
 
-          it { expect(subject.size).to eq(11) }
+          it { expect(diff_collection.size).to eq(11) }
         end
       end
     end
 
-    context 'adding exactly the maximum number of files' do
+    context 'when adding exactly the maximum number of files' do
       let(:file_count) { 10 }
 
       context 'and few enough lines' do
@@ -420,11 +422,11 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           it { is_expected.to eq file_count * line_count }
         end
 
-        it { expect(subject.size).to eq(10) }
+        it { expect(diff_collection.size).to eq(10) }
       end
     end
 
-    context 'adding too many bytes' do
+    context 'when adding too many bytes' do
       let(:file_count) { 10 }
       let(:line_length) { 5200 }
       let(:overflow_max_bytes) { true }
@@ -455,7 +457,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         it { is_expected.to eq file_count * line_count }
       end
 
-      it { expect(subject.size).to eq(9) }
+      it { expect(diff_collection.size).to eq(9) }
 
       context 'when limiting is disabled' do
         let(:limits) { false }
@@ -489,7 +491,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           it { is_expected.to eq file_count * line_count }
         end
 
-        it { expect(subject.size).to eq(10) }
+        it { expect(diff_collection.size).to eq(10) }
       end
     end
   end
@@ -541,9 +543,13 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           limits: limits,
           expanded: expanded,
           generated_files: generated_files,
-          offset_index: offset_index
+          collapse_deleted_files: collapse_deleted_files,
+          offset_index: offset_index,
+          skip_charset_detection: skip_charset_detection
         )
       end
+
+      let(:collapse_deleted_files) { false }
 
       let(:iterator) { Gitlab::GitalyClient::DiffStitcher.new(diff_params) }
       let(:diff_params) { [diff_1, diff_2, diff_3] }
@@ -551,8 +557,8 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         OpenStruct.new(
           to_path: ".gitmodules",
           from_path: ".gitmodules",
-          old_mode: 0100644,
-          new_mode: 0100644,
+          old_mode: 0o100644,
+          new_mode: 0o100644,
           from_id: '357406f3075a57708d0163752905cc1576fceacc',
           to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
           patch: 'a' * 10,
@@ -565,8 +571,8 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         OpenStruct.new(
           to_path: ".gitignore",
           from_path: ".gitignore",
-          old_mode: 0100644,
-          new_mode: 0100644,
+          old_mode: 0o100644,
+          new_mode: 0o100644,
           from_id: '357406f3075a57708d0163752905cc1576fceacc',
           to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
           patch: 'a' * 20,
@@ -579,8 +585,8 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         OpenStruct.new(
           to_path: "README",
           from_path: "README",
-          old_mode: 0100644,
-          new_mode: 0100644,
+          old_mode: 0o100644,
+          new_mode: 0o100644,
           from_id: '357406f3075a57708d0163752905cc1576fceacc',
           to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
           patch: 'a' * 100,
@@ -609,6 +615,274 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         end
       end
 
+      context 'with generated_files matching the first patch in the stream' do
+        let(:generated_files) { [diff_1.from_path, diff_2.from_path] }
+        let(:expanded) { false }
+
+        it 'collapses every generated file' do
+          expect(collection.map { |d| [d.new_path, d.generated, d.collapsed?] }).to eq(
+            [
+              [diff_1.to_path, true, true],
+              [diff_2.to_path, true, true],
+              [diff_3.to_path, false, false]
+            ])
+        end
+      end
+
+      context 'with a single patch in the stream' do
+        let(:generated_files) { nil }
+        let(:expanded) { false }
+        let(:diff_params) { [diff_1] }
+
+        it 'auto-expands it' do
+          expect(collection.map(&:expanded)).to eq([true])
+        end
+
+        context 'when that patch is generated' do
+          let(:generated_files) { [diff_1.from_path] }
+
+          it 'collapses it rather than auto-expanding' do
+            expect(collection.map { |d| [d.generated, d.collapsed?] }).to eq([[true, true]])
+          end
+        end
+
+        context 'when that patch is generated and expansion was requested' do
+          let(:generated_files) { [diff_1.from_path] }
+          let(:expanded) { true }
+
+          it 'expands it' do
+            expect(collection.map { |d| [d.generated, d.collapsed?] }).to eq([[true, false]])
+          end
+        end
+      end
+
+      context 'with multiple patches in the stream' do
+        let(:generated_files) { nil }
+        let(:expanded) { false }
+
+        it 'does not auto-expand the first patch' do
+          expect(collection.map(&:expanded)).to eq([false, false, false])
+        end
+      end
+
+      context 'with a deleted file' do
+        let(:generated_files) { nil }
+        let(:expanded) { false }
+        let(:deleted_diff) { diff_1.dup.tap { |d| d.to_id = Gitlab::Git::SHA1_BLANK_SHA } }
+        let(:diff_params) { [deleted_diff, diff_2] }
+
+        it 'does not collapse it' do
+          expect(collection.map { |d| [d.deleted_file, d.collapsed?] }).to eq([[true, false], [false, false]])
+        end
+
+        context 'when collapse_deleted_files is set' do
+          let(:collapse_deleted_files) { true }
+
+          it 'collapses only the deleted file and marks it as collapsed for deletion', :aggregate_failures do
+            expect(collection.map { |d| [d.deleted_file, d.collapsed?] }).to eq([[true, true], [false, false]])
+            expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false])
+          end
+
+          context 'when the deleted file is over the safe size limit' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = 'a' * 100
+              end
+            end
+
+            before do
+              allow(Gitlab::Git::Diff).to receive(:patch_hard_limit_bytes).and_return(500)
+            end
+
+            it 'marks it as collapsed for deletion' do
+              expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false])
+            end
+          end
+
+          context 'when Gitaly marks the deleted file as too large' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = ''
+                d.too_large = true
+              end
+            end
+
+            it 'leaves it as too large', :aggregate_failures do
+              expect(collection.first.too_large?).to be(true)
+              expect(collection.first.collapsed_for_deletion?).to be(false)
+            end
+          end
+
+          context 'when the deleted file is a submodule' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.old_mode = 0o160000
+              end
+            end
+
+            it 'does not collapse it' do
+              expect(collection.map(&:collapsed?)).to eq([false, false])
+            end
+          end
+
+          context 'when the deleted file is binary' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = "Binary files a/logo.png and /dev/null differ\n"
+              end
+            end
+
+            it 'does not collapse it' do
+              expect(collection.map(&:collapsed?)).to eq([false, false])
+            end
+          end
+
+          context 'when Gitaly already collapsed the deleted file' do
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = ''
+                d.collapsed = true
+              end
+            end
+
+            it 'keeps it collapsed for the limits', :aggregate_failures do
+              expect(collection.first.collapsed?).to be(true)
+              expect(collection.first.collapsed_for_deletion?).to be(false)
+            end
+          end
+
+          context 'when building the diff leaves its patch as invalid UTF-8' do
+            before do
+              allow(Gitlab::Git::Diff).to receive(:new).and_wrap_original do |method, raw, **options|
+                method.call(raw, **options).tap { raw.patch = (+"\xFF").force_encoding(Encoding::UTF_8) }
+              end
+            end
+
+            it 'does not read the patch again', :aggregate_failures do
+              expect { collection.to_a }.not_to raise_error
+              expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false])
+            end
+          end
+
+          context 'when the deleted file is stored in LFS' do
+            let(:lfs_pointer_patch) do
+              "@@ -1,3 +0,0 @@\n-version https://git-lfs.github.com/spec/v1\n-oid sha256:#{'a' * 64}\n-size 1000\n"
+            end
+
+            let(:deleted_diff) do
+              diff_1.dup.tap do |d|
+                d.to_id = Gitlab::Git::SHA1_BLANK_SHA
+                d.patch = d.raw_patch_data = lfs_pointer_patch
+              end
+            end
+
+            it 'does not collapse it' do
+              expect(collection.map(&:collapsed?)).to eq([false, false])
+            end
+          end
+
+          context 'when it is the only file' do
+            let(:diff_params) { [deleted_diff] }
+
+            it 'collapses it rather than auto-expanding' do
+              expect(collection.map(&:collapsed?)).to eq([true])
+            end
+          end
+
+          context 'when expansion was requested' do
+            let(:expanded) { true }
+
+            it 'does not collapse it' do
+              expect(collection.map(&:collapsed?)).to eq([false, false])
+            end
+          end
+        end
+      end
+
+      # The generated precedence lives in both the expand_diff? fast path and
+      # legacy_expand_diff?, so pin that the two agree.
+      context 'when charset detection is not skipped' do
+        let(:skip_charset_detection) { false }
+        let(:expanded) { false }
+        let(:generated_files) { [diff_1.from_path, diff_2.from_path] }
+
+        it 'collapses every generated file' do
+          expect(collection.map { |d| [d.generated, d.collapsed?] }).to eq(
+            [
+              [true, true],
+              [true, true],
+              [false, false]
+            ])
+        end
+
+        context 'with a lone generated patch' do
+          let(:diff_params) { [diff_1] }
+
+          it 'collapses it rather than auto-expanding' do
+            expect(collection.map { |d| [d.generated, d.collapsed?] }).to eq([[true, true]])
+          end
+        end
+      end
+
+      # Gitaly emits the overflow marker once it has streamed up to the limit,
+      # so a marker ahead of real content is not expected. Pin the behaviour
+      # anyway: the marker stops iteration, matching what it did before the
+      # look-ahead buffer existed.
+      context 'when the overflow marker is the first patch in the stream' do
+        let(:generated_files) { nil }
+        let(:expanded) { false }
+        let(:overflow_patch) do
+          OpenStruct.new(
+            to_path: "",
+            from_path: "",
+            old_mode: 0o100644,
+            new_mode: 0o100644,
+            from_id: '357406f3075a57708d0163752905cc1576fceacc',
+            to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
+            patch: '',
+            raw_patch_data: '',
+            end_of_patch: true,
+            overflow_marker: true
+          )
+        end
+
+        let(:diff_params) { [overflow_patch, diff_1] }
+
+        it 'stops at the marker and emits nothing after it' do
+          expect(collection.map(&:new_path)).to eq([])
+          expect(collection.overflow?).to be(true)
+        end
+      end
+
+      context 'when the stream cannot be replayed' do
+        let(:generated_files) { nil }
+        let(:expanded) { false }
+
+        # Gitaly's response is consumed once, unlike the Array the other
+        # examples wrap, so a patch read for the look-ahead and then dropped
+        # would be lost rather than re-read.
+        let(:iterator) do
+          patches = [diff_1, diff_2, diff_3]
+          stream = Object.new
+          stream.define_singleton_method(:each) do |&block|
+            block.call(patches.shift) while patches.any?
+          end
+
+          Gitlab::GitalyClient::DiffStitcher.new(stream)
+        end
+
+        it 'yields every patch exactly once when iteration resumes' do
+          collection.empty? # stops after the first patch
+
+          expect(collection.map(&:new_path)).to eq([diff_1.to_path, diff_2.to_path, diff_3.to_path])
+        end
+      end
+
       shared_examples 'marks generated file using to_path' do |description, diff_double|
         context "with generated_files containing a #{description} path" do
           let(:target_diff) { diff_double }
@@ -632,7 +906,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           to_path: "new-generated-file.txt",
           from_path: "",
           old_mode: 0,
-          new_mode: 0100644,
+          new_mode: 0o100644,
           from_id: '0000000000000000000000000000000000000000',
           to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
           patch: 'a' * 10,
@@ -644,8 +918,8 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         OpenStruct.new(
           to_path: "new-name-generated.txt",
           from_path: "old-name.txt",
-          old_mode: 0100644,
-          new_mode: 0100644,
+          old_mode: 0o100644,
+          new_mode: 0o100644,
           from_id: '357406f3075a57708d0163752905cc1576fceacc',
           to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
           patch: 'a' * 10,
@@ -716,7 +990,164 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
 
       it 'sets the diff as generated' do
         collection.each do |diff|
-          expect(diff.generated).to eq true
+          expect(diff.generated).to be true
+        end
+      end
+
+      # The precedence has to hold on the persisted path too, where `generated`
+      # arrives in the hash rather than from a path lookup.
+      context 'when it is the only file and expansion was not requested' do
+        let(:collection) do
+          described_class.new([{ diff: 'some content', generated: true }], expanded: false)
+        end
+
+        it 'collapses it rather than auto-expanding' do
+          expect(collection.map { |d| [d.generated, d.collapsed?] }).to eq([[true, true]])
+        end
+
+        context 'when the file is not generated' do
+          let(:collection) do
+            described_class.new([{ diff: 'some content', generated: false }], expanded: false)
+          end
+
+          it 'auto-expands it' do
+            expect(collection.map { |d| [d.generated, d.collapsed?] }).to eq([[false, false]])
+          end
+        end
+      end
+    end
+
+    context 'with a deleted file in the hash' do
+      let(:deleted_diff) { { diff: "-a\n" * 50, deleted_file: true } }
+      let(:changed_diff) { { diff: "+a\n" * 40, deleted_file: false } }
+      let(:small_diff) { { diff: "+a\n" * 10, deleted_file: false } }
+      let(:iterator) { [deleted_diff, changed_diff, small_diff] }
+      let(:collapse_deleted_files) { false }
+      let(:expanded) { false }
+
+      let(:collection) do
+        described_class.new(
+          iterator,
+          max_lines: 1000,
+          expanded: expanded,
+          collapse_deleted_files: collapse_deleted_files,
+          skip_charset_detection: skip_charset_detection
+        )
+      end
+
+      before do
+        allow(described_class)
+          .to receive(:default_limits)
+          .and_return({ max_files: max_files, max_lines: 80 })
+      end
+
+      it 'counts the deleted file towards the safe limits', :aggregate_failures do
+        expect(collection.map(&:collapsed?)).to eq([false, false, true])
+        expect(collection.map(&:collapsed_for_deletion?)).to eq([false, false, false])
+        expect(collection.collapsed_safe_lines?).to be(true)
+      end
+
+      context 'when collapse_deleted_files is set' do
+        let(:collapse_deleted_files) { true }
+
+        it 'collapses the deleted file and keeps it out of the safe limits', :aggregate_failures do
+          expect(collection.map(&:collapsed?)).to eq([true, false, false])
+          expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false, false])
+          expect(collection.line_count).to eq(50)
+          expect(collection.collapsed_safe_lines?).to be(false)
+        end
+
+        context 'when it is the only file' do
+          let(:iterator) { [deleted_diff] }
+
+          it 'collapses it rather than auto-expanding' do
+            expect(collection.map(&:collapsed?)).to eq([true])
+          end
+        end
+
+        context 'when expansion was requested' do
+          let(:expanded) { true }
+
+          it 'does not collapse it' do
+            expect(collection.map(&:collapsed?)).to eq([false, false, false])
+          end
+        end
+
+        context 'when charset detection is not skipped' do
+          let(:skip_charset_detection) { false }
+
+          it 'collapses the deleted file and keeps it out of the safe limits' do
+            expect(collection.map(&:collapsed?)).to eq([true, false, false])
+            expect(collection.line_count).to eq(50)
+          end
+
+          context 'when it is the only file' do
+            let(:iterator) { [deleted_diff] }
+
+            it 'collapses it rather than auto-expanding' do
+              expect(collection.map(&:collapsed?)).to eq([true])
+            end
+          end
+        end
+
+        context 'when the deleted file is empty' do
+          let(:iterator) { [{ diff: '', deleted_file: true }] }
+
+          it 'does not collapse it' do
+            expect(collection.map(&:collapsed?)).to eq([false])
+          end
+        end
+
+        context 'when the deleted file is over the safe size limit' do
+          before do
+            allow(Gitlab::Git::Diff).to receive(:patch_hard_limit_bytes).and_return(1000)
+          end
+
+          it 'marks it as collapsed for deletion and keeps it out of the safe limits', :aggregate_failures do
+            expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false, false])
+            expect(collection.collapsed_safe_lines?).to be(false)
+          end
+        end
+
+        context 'when the deleted file is a submodule' do
+          let(:deleted_diff) { { diff: "-Subproject commit #{'a' * 40}\n", deleted_file: true, a_mode: '160000' } }
+
+          it 'does not collapse it' do
+            expect(collection.first.collapsed?).to be(false)
+          end
+        end
+
+        context 'when the deleted file is binary' do
+          let(:deleted_diff) { { diff: "Binary files a/logo.png and /dev/null differ\n", deleted_file: true } }
+
+          it 'does not collapse it' do
+            expect(collection.first.collapsed?).to be(false)
+          end
+        end
+
+        context 'when building the diff leaves its patch as invalid UTF-8' do
+          before do
+            allow(Gitlab::Git::Diff).to receive(:new).and_wrap_original do |method, raw, **options|
+              method.call(raw, **options).tap { raw[:diff] = (+"\xFF").force_encoding(Encoding::UTF_8) }
+            end
+          end
+
+          it 'does not read the patch again', :aggregate_failures do
+            expect { collection.to_a }.not_to raise_error
+            expect(collection.map(&:collapsed_for_deletion?)).to eq([true, false, false])
+          end
+        end
+
+        context 'when the deleted file is stored in LFS' do
+          let(:lfs_pointer_patch) do
+            "@@ -1,3 +0,0 @@\n-version https://git-lfs.github.com/spec/v1\n-oid sha256:#{'a' * 64}\n-size 1000\n"
+          end
+
+          let(:deleted_diff) { { diff: lfs_pointer_patch, deleted_file: true } }
+
+          it 'does not collapse it' do
+            expect(collection.first.collapsed?).to be(false)
+          end
         end
       end
     end
@@ -742,6 +1173,115 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
       end
     end
 
+    context 'when deciding whether to expand diffs' do
+      let(:text_patch) { "@@ -1 +1 @@\n-a\n+b\n" }
+      let(:binary_patch) { "\x00\x01\x02\x03".b * 64 }
+      let(:binary_notice_patch) { "Binary files a/img.png and b/img.png differ\n" }
+      let(:iterator) { Array.new(file_count) { { diff: public_send(patch).dup } } }
+
+      # Expansion is allowed when limits are off or expanded is set; otherwise only a single non-binary file expands.
+      where(:expanded, :limits, :file_count, :patch, :expected) do
+        true  | true  | 2 | :binary_patch        | true
+        false | false | 2 | :binary_notice_patch | true
+        false | true  | 1 | :text_patch          | true
+        false | true  | 1 | :binary_patch        | false
+        false | true  | 1 | :binary_notice_patch | false
+        false | true  | 2 | :text_patch          | false
+        false | true  | 2 | :binary_patch        | false
+      end
+
+      with_them do
+        it 'expands the expected files' do
+          expect(diff_collection.to_a.map(&:expanded?)).to all(be(expected))
+        end
+
+        context 'when skip_charset_detection is false' do
+          let(:skip_charset_detection) { false }
+
+          it 'expands the same files' do
+            expect(diff_collection.to_a.map(&:expanded?)).to all(be(expected))
+          end
+        end
+      end
+
+      context 'when scanning patches for binary content' do
+        let(:expanded) { false }
+        let(:patch) { :text_patch }
+        let(:file_count) { 2 }
+
+        it 'skips every patch of a multi-file collection' do
+          expect(diff_collection).not_to receive(:detect_binary?)
+
+          expect(diff_collection.to_a.map(&:expanded?)).to all(be(false))
+        end
+
+        context 'with a single file' do
+          let(:file_count) { 1 }
+
+          it 'scans the patch once' do
+            expect(diff_collection).to receive(:detect_binary?).once.and_call_original
+
+            expect(diff_collection.to_a.map(&:expanded?)).to eq([true])
+          end
+        end
+
+        context 'when expansion is already allowed' do
+          let(:expanded) { true }
+
+          it 'skips every patch' do
+            expect(diff_collection).not_to receive(:detect_binary?)
+
+            expect(diff_collection.to_a.map(&:expanded?)).to all(be(true))
+          end
+        end
+
+        context 'when skip_charset_detection is false' do
+          let(:skip_charset_detection) { false }
+
+          it 'scans every patch' do
+            expect(diff_collection).to receive(:detect_binary?).twice.and_call_original
+
+            expect(diff_collection.to_a.map(&:expanded?)).to all(be(false))
+          end
+        end
+
+        context 'when skip_charset_detection is not passed' do
+          subject(:diff_collection) { described_class.new(iterator, expanded: expanded) }
+
+          it 'scans every patch' do
+            expect(diff_collection).to receive(:detect_binary?).twice.and_call_original
+
+            expect(diff_collection.to_a.map(&:expanded?)).to all(be(false))
+          end
+        end
+      end
+
+      context 'when building each diff' do
+        let(:patch) { :text_patch }
+        let(:file_count) { 2 }
+
+        it 'tells the diff to skip charset detection' do
+          expect(Gitlab::Git::Diff).to receive(:new)
+            .with(anything, hash_including(skip_charset_detection: true)).twice.and_call_original
+          expect(CharlockHolmes::EncodingDetector).not_to receive(:new)
+
+          expect(diff_collection.to_a.map(&:diff)).to all(eq(text_patch))
+        end
+
+        context 'when skip_charset_detection is false' do
+          let(:skip_charset_detection) { false }
+
+          it 'lets the diff scan its patch' do
+            expect(Gitlab::Git::Diff).to receive(:new)
+              .with(anything, hash_including(skip_charset_detection: false)).twice.and_call_original
+            expect(CharlockHolmes::EncodingDetector).to receive(:new).at_least(:twice).and_call_original
+
+            expect(diff_collection.to_a.map(&:diff)).to all(eq(text_patch))
+          end
+        end
+      end
+    end
+
     context 'when diff is quite large will collapse by default' do
       let(:iterator) { [{ diff: 'a' * 20480 }] }
 
@@ -749,14 +1289,14 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         let(:expanded) { true }
 
         it 'yields Diff instances even when they are quite big' do
-          expect { |b| subject.each(&b) }
+          expect { |b| diff_collection.each(&b) }
             .to yield_with_args(an_instance_of(Gitlab::Git::Diff))
         end
 
         it 'does not prune diffs' do
           diff = nil
 
-          subject.each do |d|
+          diff_collection.each do |d|
             diff = d
           end
 
@@ -768,15 +1308,15 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         let(:expanded) { false }
 
         it 'yields Diff instances even when they are quite big' do
-          expect { |b| subject.each(&b) }
+          expect { |b| diff_collection.each(&b) }
             .to yield_with_args(an_instance_of(Gitlab::Git::Diff))
         end
 
-        context 'single-file collections' do
+        context 'for single-file collections' do
           it 'does not prune diffs' do
             diff = nil
 
-            subject.each do |d|
+            diff_collection.each do |d|
               diff = d
             end
 
@@ -794,7 +1334,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
 
             it 'prunes binary diffs even in single file case' do
               diff = nil
-              subject.each do |d|
+              diff_collection.each do |d|
                 diff = d
               end
               expect(diff.diff).to eq('')
@@ -802,13 +1342,13 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           end
         end
 
-        context 'multi-file collections' do
+        context 'for multi-file collections' do
           let(:iterator) { [{ diff: 'b' }, { diff: 'a' * 20480 }] }
 
           it 'prunes diffs that are quite big' do
             diff = nil
 
-            subject.each do |d|
+            diff_collection.each do |d|
               diff = d
             end
 
@@ -826,7 +1366,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           end
 
           it 'prunes diffs by default even little ones and sets collapsed_safe_files true' do
-            subject.each_with_index do |d, i|
+            diff_collection.each_with_index do |d, i|
               if i < 2
                 expect(d.diff).not_to eq('')
               else # 90 lines
@@ -834,7 +1374,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
               end
             end
 
-            expect(subject.collapsed_safe_files?).to eq(true)
+            expect(diff_collection.collapsed_safe_files?).to be(true)
           end
         end
 
@@ -855,7 +1395,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           end
 
           it 'prunes diffs by default even little ones and sets collapsed_safe_lines true' do
-            subject.each_with_index do |d, i|
+            diff_collection.each_with_index do |d, i|
               if i < 2
                 expect(d.diff).not_to eq('')
               else # 90 lines
@@ -863,7 +1403,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
               end
             end
 
-            expect(subject.collapsed_safe_lines?).to eq(true)
+            expect(diff_collection.collapsed_safe_lines?).to be(true)
           end
         end
 
@@ -886,7 +1426,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
           end
 
           it 'prunes diffs by default even little ones and sets collapsed_safe_bytes true' do
-            subject.each_with_index do |d, i|
+            diff_collection.each_with_index do |d, i|
               if i < 2
                 expect(d.diff).not_to eq('')
               else # > 80 bytes
@@ -894,7 +1434,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
               end
             end
 
-            expect(subject.collapsed_safe_bytes?).to eq(true)
+            expect(diff_collection.collapsed_safe_bytes?).to be(true)
           end
         end
       end
@@ -903,14 +1443,14 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         let(:limits) { false }
 
         it 'yields Diff instances even when they are quite big' do
-          expect { |b| subject.each(&b) }
+          expect { |b| diff_collection.each(&b) }
             .to yield_with_args(an_instance_of(Gitlab::Git::Diff))
         end
 
         it 'does not prune diffs' do
           diff = nil
 
-          subject.each do |d|
+          diff_collection.each do |d|
             diff = d
           end
 
@@ -920,7 +1460,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
     end
 
     context 'when offset_index is given' do
-      subject do
+      subject(:diff_collection) do
         described_class.new(
           iterator,
           max_files: max_files,
@@ -945,7 +1485,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
       end
 
       it 'does not yield diffs before the offset' do
-        expect(subject.to_a.map(&:diff)).to eq(
+        expect(diff_collection.to_a.map(&:diff)).to eq(
           [
             diff(fake_diff(3, 3)),
             diff(fake_diff(4, 4))
@@ -974,7 +1514,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         end
 
         it 'considers size of diffs before the offset for prunning' do
-          expect(subject.to_a.map(&:diff)).to eq(
+          expect(diff_collection.to_a.map(&:diff)).to eq(
             [
               diff(fake_diff(1, 15)),
               diff(fake_diff(1, 20))
@@ -991,8 +1531,8 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
         OpenStruct.new(
           to_path: "README",
           from_path: "README",
-          old_mode: 0100644,
-          new_mode: 0100644,
+          old_mode: 0o100644,
+          new_mode: 0o100644,
           from_id: '357406f3075a57708d0163752905cc1576fceacc',
           to_id: '8e5177d718c561d36efde08bad36b43687ee6bf0',
           patch: 'a' * 10,
@@ -1006,8 +1546,8 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
       let(:iterator) { Gitlab::GitalyClient::DiffStitcher.new(diff_params) }
 
       it 'sets @collapsed_safe_limits' do
-        subject.to_a
-        expect(subject.collapsed_safe_limits?).to eq(true)
+        diff_collection.to_a
+        expect(diff_collection.collapsed_safe_limits?).to be(true)
       end
     end
   end
@@ -1015,11 +1555,11 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
   describe '.limits' do
     let(:options) { {} }
 
-    subject { described_class.limits(options) }
+    subject(:diff_limits) { described_class.limits(options) }
 
     context 'when options do not include max_patch_bytes_for_file_extension' do
       it 'sets max_patch_bytes_for_file_extension as empty' do
-        expect(subject[:max_patch_bytes_for_file_extension]).to eq({})
+        expect(diff_limits[:max_patch_bytes_for_file_extension]).to eq({})
       end
     end
 
@@ -1027,7 +1567,7 @@ RSpec.describe Gitlab::Git::DiffCollection, feature_category: :source_code_manag
       let(:options) { { max_patch_bytes_for_file_extension: { '.file' => 1 } } }
 
       it 'sets value for max_patch_bytes_for_file_extension' do
-        expect(subject[:max_patch_bytes_for_file_extension]).to eq({ '.file' => 1 })
+        expect(diff_limits[:max_patch_bytes_for_file_extension]).to eq({ '.file' => 1 })
       end
     end
   end

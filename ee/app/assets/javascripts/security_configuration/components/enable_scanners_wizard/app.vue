@@ -7,34 +7,22 @@ import {
   GlAlert,
   GlIcon,
   GlModal,
+  GlSkeletonLoader,
 } from '@gitlab/ui';
-import { groupBy } from 'lodash-es';
-import { __, s__ } from '~/locale';
+import { groupBy, partition } from 'lodash-es';
+import { s__ } from '~/locale';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_GROUP } from '~/graphql_shared/constants';
 import { InternalEvents } from '~/tracking';
 import { MAX_SELECTED_COUNT } from 'ee/security_inventory/constants';
+import { isSubGroup } from 'ee/security_inventory/utils';
 import securityScanProfileAttachMutation from 'ee/security_configuration/graphql/scan_profiles/security_scan_profile_attach.mutation.graphql';
 import groupAvailableSecurityScanProfilesQuery from 'ee/security_configuration/graphql/scan_profiles/group_available_security_scan_profiles.query.graphql';
-import { SCAN_PROFILE_CATEGORIES } from '~/security_configuration/constants';
+import groupSecurityPostureCountersQuery from 'ee/security_configuration/graphql/scan_profiles/group_security_posture_counters.query.graphql';
+import groupAnalyzerStatusesQuery from 'ee/security_configuration/graphql/scan_profiles/group_analyzer_statuses.query.graphql';
+import { getDefaultProfile } from 'ee/security_configuration/components/scan_profiles/utils';
 import ConfirmUnsavedChangesDialog from '~/vue_shared/components/confirm_unsaved_changes_dialog.vue';
-import {
-  ROUTE_APPROACH,
-  ROUTE_ITEMS,
-  ROUTE_SCANNERS,
-  ROUTE_REVIEW,
-  ROUTE_CONFIRMATION,
-  APPROACH_QUICK,
-  EVENT_VIEW_STEP,
-  EVENT_START_WIZARD,
-  EVENT_SELECT_SCANNER,
-  EVENT_DESELECT_SCANNER,
-  EVENT_SELECT_ITEM,
-  EVENT_DESELECT_ITEM,
-  EVENT_APPLY_WIZARD,
-  EVENT_ABANDON_WIZARD,
-  ROUTE_TO_STEP_LABEL,
-} from './constants';
+import { APPROACH_QUICK, ATTACH_MODE_FILL_SCAN_GAPS } from './constants';
 
 export default {
   name: 'EnableScannersWizard',
@@ -46,6 +34,7 @@ export default {
     GlAlert,
     GlIcon,
     GlModal,
+    GlSkeletonLoader,
     ConfirmUnsavedChangesDialog,
   },
   exitModal: {
@@ -61,7 +50,7 @@ export default {
   mixins: [InternalEvents.mixin()],
   inject: ['groupFullPath', 'groupId'],
   provide() {
-    return { enableScanners: this };
+    return { wizard: this };
   },
   beforeRouteLeave(to, from, next) {
     if (this.confirmedExit || !this.hasUnsavedChanges) {
@@ -72,25 +61,91 @@ export default {
     this.showExitModal = true;
     next(false);
   },
+  props: {
+    buildSteps: {
+      type: Function,
+      required: true,
+    },
+    profileTypes: {
+      type: Array,
+      required: true,
+    },
+    trackingEvents: {
+      type: Object,
+      required: true,
+    },
+    routes: {
+      type: Object,
+      required: true,
+    },
+    stepLabels: {
+      type: Object,
+      required: true,
+    },
+    attachModeOptions: {
+      type: Array,
+      required: true,
+    },
+    exitModalTitle: {
+      type: String,
+      required: false,
+      default: () => s__('SecurityConfiguration|Exit scanner setup?'),
+    },
+    buildAttachModeProjectCounts: {
+      type: Function,
+      required: false,
+      default: null,
+    },
+  },
   apollo: {
     availableScanners: {
       query: groupAvailableSecurityScanProfilesQuery,
       variables() {
         return { fullPath: this.groupFullPath };
       },
-      update: (data) =>
-        (data?.group?.availableSecurityScanProfiles ?? []).filter((profile) =>
-          Boolean(SCAN_PROFILE_CATEGORIES[profile.scanType]),
-        ),
+      update(data) {
+        return (data?.group?.availableSecurityScanProfiles ?? []).filter(({ scanType }) =>
+          this.profileTypes.includes(scanType),
+        );
+      },
+    },
+    securityPostureCounters: {
+      query: groupSecurityPostureCountersQuery,
+      variables() {
+        return { fullPath: this.groupFullPath };
+      },
+      update: (data) => data?.group?.securityPostureCounters ?? {},
+      skip() {
+        return !this.buildAttachModeProjectCounts || !this.hasModeStep;
+      },
+    },
+    analyzerStatuses: {
+      query: groupAnalyzerStatusesQuery,
+      variables() {
+        return { fullPath: this.groupFullPath };
+      },
+      update: (data) => data?.group?.analyzerStatuses ?? [],
+      skip() {
+        return (
+          !this.buildAttachModeProjectCounts ||
+          !this.hasModeStep ||
+          !this.attachModeOptions.some(({ value }) => value === ATTACH_MODE_FILL_SCAN_GAPS)
+        );
+      },
     },
   },
   data() {
     return {
       approach: APPROACH_QUICK,
+      attachMode: (
+        this.attachModeOptions.find(({ recommended }) => recommended) ?? this.attachModeOptions[0]
+      )?.value,
       selectedItems: [],
       areAllItemsSelected: false,
-      selectedScanners: [],
+      selectedProfiles: [],
       availableScanners: [],
+      securityPostureCounters: {},
+      analyzerStatuses: [],
       isSubmitting: false,
       submitErrors: [],
       showExitModal: false,
@@ -113,55 +168,61 @@ export default {
       return this.steps.findIndex((step) => step.route === this.$route.name);
     },
     isConfirmationRoute() {
-      return this.$route.name === ROUTE_CONFIRMATION;
+      return this.$route.name === this.routes.confirmation;
+    },
+    isRouteOutsideSteps() {
+      return this.currentStep === -1 && !this.isConfirmationRoute;
     },
     isReviewStep() {
-      return this.$route.name === ROUTE_REVIEW;
+      return this.$route.name === this.routes.review;
+    },
+    hasModeStep() {
+      return this.steps.some((step) => step.route === this.routes.mode);
     },
     hasUnsavedChanges() {
       if (this.isConfirmationRoute) return false;
-      if (this.$route.name === ROUTE_APPROACH && this.approach === APPROACH_QUICK) return false;
+      if (this.$route.name === this.routes.approach && this.approach === APPROACH_QUICK)
+        return false;
       return true;
     },
     steps() {
-      return [
-        { route: ROUTE_APPROACH, label: s__('SecurityConfiguration|Select approach') },
-        {
-          route: ROUTE_ITEMS,
-          label: s__('SecurityConfiguration|Select projects'),
-          count: this.areAllItemsSelected ? __('All') : this.selectedItems.length,
-        },
-        {
-          route: ROUTE_SCANNERS,
-          label: s__('SecurityConfiguration|Select scanners'),
-          count: this.selectedScanners.length,
-        },
-        { route: ROUTE_REVIEW, label: s__('SecurityConfiguration|Review configuration') },
-      ];
+      return this.buildSteps(this);
+    },
+    attachModeProjectCounts() {
+      return this.buildAttachModeProjectCounts?.(this) ?? {};
+    },
+    quickSetupFirstStep() {
+      return this.steps.find(
+        (step) => step.route === (this.hasModeStep ? this.routes.mode : this.routes.review),
+      );
     },
     previousStep() {
+      const { previousRoute } = this.steps[this.currentStep] ?? {};
+      if (previousRoute) {
+        return this.steps.find((step) => step.route === previousRoute);
+      }
       // when using the quick approach, skip back over the manual selection steps
-      if (this.$route.name === ROUTE_REVIEW && this.approach === APPROACH_QUICK) {
-        return this.steps.find((step) => step.route === ROUTE_APPROACH);
+      if (this.approach === APPROACH_QUICK && this.$route.name === this.quickSetupFirstStep.route) {
+        return this.steps.find((step) => step.route === this.routes.approach);
       }
       return this.steps[this.currentStep - 1];
     },
     nextStep() {
       // when using the quick approach, skip forward over the manual selection steps
-      if (this.$route.name === ROUTE_APPROACH && this.approach === APPROACH_QUICK) {
-        return this.steps.find((step) => step.route === ROUTE_REVIEW);
+      if (this.$route.name === this.routes.approach && this.approach === APPROACH_QUICK) {
+        return this.quickSetupFirstStep;
       }
       // on the final step, the "next" destination is the confirmation route
       if (this.currentStep === this.steps.length - 1) {
         return {
-          route: ROUTE_CONFIRMATION,
+          route: this.routes.confirmation,
           label: s__('SecurityConfiguration|Apply configuration'),
         };
       }
       return this.steps[this.currentStep + 1];
     },
     nextLabel() {
-      if (this.$route.name === ROUTE_APPROACH) {
+      if (this.$route.name === this.routes.approach) {
         return this.approach === APPROACH_QUICK
           ? s__('SecurityConfiguration|Start quick setup')
           : s__('SecurityConfiguration|Start advanced setup');
@@ -169,27 +230,40 @@ export default {
       return this.nextStep?.label;
     },
     currentStepLabel() {
-      return ROUTE_TO_STEP_LABEL[this.$route.name];
+      return this.stepLabels[this.$route.name];
     },
   },
   watch: {
-    availableScanners(scanners) {
-      if (!this.preselectedScannerKey || scanners.length === 0) return;
+    approach() {
+      this.applyApproachDefaults();
+    },
+    availableScanners(scanners, previousScanners) {
+      if (scanners.length === 0 || previousScanners.length > 0) return;
 
       const matchingProfile = scanners.find(
         (scanner) => scanner.scanType === this.preselectedScannerKey,
       );
       if (matchingProfile) {
-        this.selectedScanners = [matchingProfile];
+        this.selectedProfiles = [matchingProfile];
         this.areAllItemsSelected = true;
+      } else {
+        this.applyApproachDefaults();
       }
       this.preselectedScannerKey = null;
+    },
+    isRouteOutsideSteps: {
+      immediate: true,
+      handler(isOutside) {
+        if (isOutside) {
+          this.$router.replace({ name: this.routes.approach });
+        }
+      },
     },
     currentStepLabel: {
       immediate: true,
       handler(label) {
         if (label) {
-          this.trackEvent(EVENT_VIEW_STEP, { label });
+          this.trackEvent(this.trackingEvents.viewStep, { label });
         }
       },
     },
@@ -197,12 +271,17 @@ export default {
   methods: {
     isStepLink(step) {
       if (this.approach === APPROACH_QUICK) {
-        return step.route === ROUTE_APPROACH || step.route === ROUTE_REVIEW;
+        return [
+          this.routes.approach,
+          this.routes.mode,
+          this.routes.capabilities,
+          this.routes.review,
+        ].includes(step.route);
       }
       return true;
     },
     confirmExit() {
-      this.trackEvent(EVENT_ABANDON_WIZARD, { label: this.currentStepLabel });
+      this.trackEvent(this.trackingEvents.abandonWizard, { label: this.currentStepLabel });
       this.confirmedExit = true;
       this.showExitModal = false;
       this.$router.push(this.pendingRoute || '/');
@@ -215,10 +294,10 @@ export default {
     toggleItem(item, checked) {
       if (checked) {
         this.selectedItems = [...this.selectedItems, item];
-        this.trackEvent(EVENT_SELECT_ITEM);
+        this.trackEvent(this.trackingEvents.selectItem);
       } else {
         this.selectedItems = this.selectedItems.filter(({ id }) => id !== item.id);
-        this.trackEvent(EVENT_DESELECT_ITEM);
+        this.trackEvent(this.trackingEvents.deselectItem);
       }
     },
     toggleVisibleItems(selected, visibleItems) {
@@ -226,53 +305,57 @@ export default {
         ? [...this.selectedItems, ...visibleItems].slice(0, MAX_SELECTED_COUNT)
         : this.selectedItems.filter(({ id }) => !visibleItems.some((item) => item.id === id));
 
-      this.trackEvent(selected ? EVENT_SELECT_ITEM : EVENT_DESELECT_ITEM);
+      this.trackEvent(selected ? this.trackingEvents.selectItem : this.trackingEvents.deselectItem);
     },
     activeProfileForScanType(scanType) {
       return (
-        this.selectedScanners.find((scanner) => scanner.scanType === scanType) ??
-        this.profilesByScanType[scanType]?.[0]
+        this.selectedProfiles.find((scanner) => scanner.scanType === scanType) ??
+        getDefaultProfile(scanType, this.profilesByScanType[scanType] ?? [])
       );
     },
     toggleScanner(scanType, checked) {
       if (checked) {
-        this.selectedScanners = [...this.selectedScanners, this.profilesByScanType[scanType][0]];
-        this.trackEvent(EVENT_SELECT_SCANNER, { label: scanType });
+        this.selectedProfiles = [...this.selectedProfiles, this.activeProfileForScanType(scanType)];
+        this.trackEvent(this.trackingEvents.selectScanner, { label: scanType });
       } else {
-        this.selectedScanners = this.selectedScanners.filter(
+        this.selectedProfiles = this.selectedProfiles.filter(
           (scanner) => scanner.scanType !== scanType,
         );
-        this.trackEvent(EVENT_DESELECT_SCANNER, { label: scanType });
+        this.trackEvent(this.trackingEvents.deselectScanner, { label: scanType });
       }
     },
     selectScannerProfile(scanType, newProfile) {
-      this.selectedScanners = [
-        ...this.selectedScanners.filter((scanner) => scanner.scanType !== scanType),
+      this.selectedProfiles = [
+        ...this.selectedProfiles.filter((scanner) => scanner.scanType !== scanType),
         newProfile,
       ];
     },
     toggleAllScanners(checked) {
-      const previouslySelectedTypes = this.selectedScanners.map(({ scanType }) => scanType);
-      this.selectedScanners = checked
+      const previouslySelectedTypes = this.selectedProfiles.map(({ scanType }) => scanType);
+      this.selectedProfiles = checked
         ? this.allScanTypes.map((scanType) => this.activeProfileForScanType(scanType))
         : [];
 
-      const event = checked ? EVENT_SELECT_SCANNER : EVENT_DESELECT_SCANNER;
+      const event = checked
+        ? this.trackingEvents.selectScanner
+        : this.trackingEvents.deselectScanner;
       const affectedTypes = checked
         ? this.allScanTypes.filter((scanType) => !previouslySelectedTypes.includes(scanType))
         : previouslySelectedTypes;
       affectedTypes.forEach((label) => this.trackEvent(event, { label }));
     },
+    applyApproachDefaults() {
+      const isQuick = this.approach === APPROACH_QUICK;
+      // Set selectedProfiles directly rather than via toggleAllScanners so the
+      // implicit quick-setup selection doesn't emit per-scanner select events.
+      this.selectedProfiles = isQuick
+        ? this.allScanTypes.map((scanType) => this.activeProfileForScanType(scanType))
+        : [];
+      this.areAllItemsSelected = isQuick;
+    },
     goToNextStep() {
-      if (this.$route.name === ROUTE_APPROACH) {
-        const isQuick = this.approach === APPROACH_QUICK;
-        // Set selectedScanners directly rather than via toggleAllScanners so the
-        // implicit quick-setup selection doesn't emit per-scanner select events.
-        this.selectedScanners = isQuick
-          ? this.allScanTypes.map((scanType) => this.activeProfileForScanType(scanType))
-          : [];
-        this.areAllItemsSelected = isQuick;
-        this.trackEvent(EVENT_START_WIZARD, { label: this.approach });
+      if (this.$route.name === this.routes.approach) {
+        this.trackEvent(this.trackingEvents.startWizard, { label: this.approach });
       }
 
       this.$router.push({ name: this.nextStep.route });
@@ -281,17 +364,29 @@ export default {
       this.isSubmitting = true;
       this.submitErrors = [];
 
-      const projectIds = this.areAllItemsSelected ? [] : this.selectedItems.map((item) => item.id);
-      const groupIds = this.areAllItemsSelected
-        ? [convertToGraphQLId(TYPENAME_GROUP, this.groupId)]
-        : [];
+      let projectIds = [];
+      let groupIds = [];
+      if (this.areAllItemsSelected) {
+        groupIds = [convertToGraphQLId(TYPENAME_GROUP, this.groupId)];
+      } else {
+        [groupIds, projectIds] = partition(this.selectedItems, isSubGroup).map((items) =>
+          items.map(({ id }) => id),
+        );
+      }
 
       try {
         const results = await Promise.all(
-          this.selectedScanners.map((scanner) =>
+          this.selectedProfiles.map((scanner) =>
             this.$apollo.mutate({
               mutation: securityScanProfileAttachMutation,
-              variables: { input: { securityScanProfileId: scanner.id, projectIds, groupIds } },
+              variables: {
+                input: {
+                  securityScanProfileId: scanner.id,
+                  projectIds,
+                  groupIds,
+                  ...(this.hasModeStep && { mode: this.attachMode }),
+                },
+              },
             }),
           ),
         );
@@ -301,8 +396,11 @@ export default {
         );
 
         if (this.submitErrors.length === 0) {
-          this.trackEvent(EVENT_APPLY_WIZARD, { label: this.approach });
-          this.$router.push({ name: ROUTE_CONFIRMATION });
+          this.trackEvent(this.trackingEvents.applyWizard, {
+            label: this.approach,
+            ...(this.hasModeStep && { property: this.attachMode }),
+          });
+          this.$router.push({ name: this.routes.confirmation });
         }
       } catch (e) {
         this.submitErrors = [e.message];
@@ -351,13 +449,28 @@ export default {
         </component>
       </div>
       <gl-multi-step-form-template
-        :title="steps[currentStep].label"
+        :title="steps[currentStep]?.label"
         :current-step="currentStep + 1"
         :steps-total="steps.length"
         class="gl-mb-5 gl-max-w-full"
       >
         <template #default>
-          <router-view />
+          <div
+            v-if="isLoadingAvailableScanners"
+            data-testid="wizard-content-loading-skeleton"
+            class="gl-flex gl-flex-col gl-gap-4"
+          >
+            <gl-skeleton-loader :width="800" :height="20">
+              <rect x="0" y="0" width="240" height="20" rx="4" />
+            </gl-skeleton-loader>
+            <gl-skeleton-loader :width="800" :height="60">
+              <rect x="0" y="0" width="800" height="60" rx="6" />
+            </gl-skeleton-loader>
+            <gl-skeleton-loader :width="800" :height="60">
+              <rect x="0" y="0" width="800" height="60" rx="6" />
+            </gl-skeleton-loader>
+          </div>
+          <router-view v-else v-bind="steps[currentStep]?.props" />
         </template>
       </gl-multi-step-form-template>
       <div class="settings-sticky-footer gl-flex gl-justify-between">
@@ -384,6 +497,7 @@ export default {
             v-else-if="nextStep"
             category="primary"
             variant="confirm"
+            :loading="isLoadingAvailableScanners"
             data-testid="next-button"
             @click="goToNextStep"
           >
@@ -395,7 +509,7 @@ export default {
         v-model="showExitModal"
         :modal-id="$options.exitModal.id"
         size="sm"
-        :title="s__('SecurityConfiguration|Exit scanner setup?')"
+        :title="exitModalTitle"
         :action-primary="$options.exitModal.actionPrimary"
         :action-cancel="$options.exitModal.actionCancel"
         data-testid="exit-confirmation-modal"

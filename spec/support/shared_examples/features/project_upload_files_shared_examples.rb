@@ -11,9 +11,9 @@ RSpec.shared_examples 'it uploads and commits a new text file' do |drop: false|
     end
 
     if drop
-      find(".upload-dropzone-card").drop(File.join(Rails.root, 'spec', 'fixtures', 'doc_sample.txt'))
+      find(".upload-dropzone-card").drop(Rails.root.join("spec/fixtures/doc_sample.txt").to_s)
     else
-      attach_file('upload_file', File.join(Rails.root, 'spec', 'fixtures', 'doc_sample.txt'), make_visible: true)
+      attach_file('upload_file', Rails.root.join("spec/fixtures/doc_sample.txt").to_s, make_visible: true)
     end
 
     page.within('[data-testid="commit-change-modal"]') do
@@ -25,6 +25,10 @@ RSpec.shared_examples 'it uploads and commits a new text file' do |drop: false|
 
     expect(page).to have_content('New commit message')
     expect(page).to have_current_path(project_new_merge_request_path(project), ignore_query: true)
+    expect(page).to have_content(
+      'The file has been successfully created. ' \
+        'You can now submit a merge request to get this change into the original branch.'
+    )
 
     click_link('Changes')
     find("a[data-action='diffs']", text: 'Changes').click
@@ -47,9 +51,9 @@ RSpec.shared_examples 'it uploads and commits a new image file' do |drop: false|
     end
 
     if drop
-      find(".upload-dropzone-card").drop(File.join(Rails.root, 'spec', 'fixtures', 'logo_sample.svg'))
+      find(".upload-dropzone-card").drop(Rails.root.join("spec/fixtures/logo_sample.svg").to_s)
     else
-      attach_file('upload_file', File.join(Rails.root, 'spec', 'fixtures', 'logo_sample.svg'), make_visible: true)
+      attach_file('upload_file', Rails.root.join("spec/fixtures/logo_sample.svg").to_s, make_visible: true)
     end
 
     page.within('[data-testid="commit-change-modal"]') do
@@ -78,9 +82,9 @@ RSpec.shared_examples 'it uploads and commits a new pdf file' do |drop: false|
     end
 
     if drop
-      find(".upload-dropzone-card").drop(File.join(Rails.root, 'spec', 'fixtures', 'sample.pdf'))
+      find(".upload-dropzone-card").drop(Rails.root.join("spec/fixtures/sample.pdf").to_s)
     else
-      attach_file('upload_file', File.join(Rails.root, 'spec', 'fixtures', 'sample.pdf'), make_visible: true)
+      attach_file('upload_file', Rails.root.join("spec/fixtures/sample.pdf").to_s, make_visible: true)
     end
 
     page.within('[data-testid="commit-change-modal"]') do
@@ -97,7 +101,7 @@ RSpec.shared_examples 'it uploads and commits a new pdf file' do |drop: false|
     wait_for_all_requests
 
     expect(page).to have_css('.js-pdf-viewer')
-    expect(page).not_to have_content('An error occurred while loading the file. Please try again later.')
+    expect(page).to have_no_content('An error occurred while loading the file. Please try again later.')
   end
 end
 
@@ -109,7 +113,8 @@ RSpec.shared_examples 'it uploads and commits a new file to a forked project' do
 
   it 'uploads and commits a new file to a forked project', :js, :sidekiq_might_not_need_inline do
     find('.add-to-tree').click
-    click_link('Upload file')
+    click_button('Upload file')
+    within_modal { click_link('Fork') }
 
     expect(page).to have_content(fork_message)
 
@@ -119,9 +124,9 @@ RSpec.shared_examples 'it uploads and commits a new file to a forked project' do
     click_button('Upload file')
 
     if drop
-      find(".upload-dropzone-card").drop(File.join(Rails.root, 'spec', 'fixtures', 'doc_sample.txt'))
+      find(".upload-dropzone-card").drop(Rails.root.join("spec/fixtures/doc_sample.txt").to_s)
     else
-      attach_file('upload_file', File.join(Rails.root, 'spec', 'fixtures', 'doc_sample.txt'), make_visible: true)
+      attach_file('upload_file', Rails.root.join("spec/fixtures/doc_sample.txt").to_s, make_visible: true)
     end
 
     page.within('[data-testid="commit-change-modal"]') do
@@ -131,7 +136,7 @@ RSpec.shared_examples 'it uploads and commits a new file to a forked project' do
 
     expect(page).to have_content('New commit message')
 
-    fork = user.fork_of(project2.reload)
+    fork = user.namespace.find_fork_of(project2.reload)
 
     expect(page).to have_current_path(project_new_merge_request_path(fork), ignore_query: true)
 
@@ -156,9 +161,9 @@ RSpec.shared_examples 'it uploads a file to a sub-directory' do |drop: false|
     click_button('Upload file')
 
     if drop
-      find(".upload-dropzone-card").drop(File.join(Rails.root, 'spec', 'fixtures', 'doc_sample.txt'))
+      find(".upload-dropzone-card").drop(Rails.root.join("spec/fixtures/doc_sample.txt").to_s)
     else
-      attach_file('upload_file', File.join(Rails.root, 'spec', 'fixtures', 'doc_sample.txt'), make_visible: true)
+      attach_file('upload_file', Rails.root.join("spec/fixtures/doc_sample.txt").to_s, make_visible: true)
     end
 
     page.within('[data-testid="commit-change-modal"]') do
@@ -167,6 +172,7 @@ RSpec.shared_examples 'it uploads a file to a sub-directory' do |drop: false|
     end
 
     expect(page).to have_content('New commit message')
+    expect(page).to have_content('The file has been successfully created.')
 
     page.within('.repo-breadcrumb') do
       expect(page).to have_content('files')
@@ -180,9 +186,9 @@ RSpec.shared_examples 'uploads and commits a new text file via "upload file" but
     find('[data-testid="upload-file-button"]').click
 
     if drop
-      find(".upload-dropzone-card").drop(File.join(Rails.root, 'spec', 'fixtures', 'doc_sample.txt'))
+      find(".upload-dropzone-card").drop(Rails.root.join("spec/fixtures/doc_sample.txt").to_s)
     else
-      attach_file('upload_file', File.join(Rails.root, 'spec', 'fixtures', 'doc_sample.txt'), make_visible: true)
+      attach_file('upload_file', Rails.root.join("spec/fixtures/doc_sample.txt").to_s, make_visible: true)
     end
 
     page.within('#details-modal-upload-blob') do

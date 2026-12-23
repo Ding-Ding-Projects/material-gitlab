@@ -71,7 +71,7 @@ export const mockGetProjectsCiMinutesUsage = {
             name: 'devcafe-mx',
             nameWithNamespace: 'Group / devcafe-mx',
             avatarUrl: null,
-            webUrl: 'http://gdk.test:3000/group/devcafe-mx',
+            webPath: '/group/devcafe-mx',
           },
         },
       ],

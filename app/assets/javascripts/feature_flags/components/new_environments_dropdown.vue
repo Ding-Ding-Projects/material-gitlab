@@ -1,5 +1,9 @@
 <script>
-import { GlCollapsibleListbox, GlButton } from '@gitlab/ui';
+import {
+  GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
+} from '@gitlab/ui';
 import { debounce, memoize } from 'lodash-es';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
@@ -9,8 +13,9 @@ import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 export default {
   name: 'NewEnvironmentsDropdown',
   components: {
-    GlButton,
     GlCollapsibleListbox,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
   },
   inject: ['environmentsEndpoint'],
   props: {
@@ -30,7 +35,6 @@ export default {
   },
   translations: {
     addEnvironmentsLabel: __('Add environment'),
-    noResultsLabel: __('No matching results'),
   },
   computed: {
     filteredResults() {
@@ -109,20 +113,14 @@ export default {
     @select="onSelect"
   >
     <template #footer>
-      <div
-        v-if="isCreateEnvironmentShown"
-        class="gl-border-t-1 gl-border-t-dropdown gl-p-2 gl-border-t-solid"
-      >
-        <gl-button
-          category="tertiary"
-          block
-          class="!gl-justify-start"
+      <gl-collapsible-listbox-footer v-if="isCreateEnvironmentShown">
+        <gl-collapsible-listbox-footer-button
           data-testid="add-environment-button"
           @click="addEnvironment(environmentSearch)"
         >
           {{ createEnvironmentLabel }}
-        </gl-button>
-      </div>
+        </gl-collapsible-listbox-footer-button>
+      </gl-collapsible-listbox-footer>
     </template>
     <template #search-summary-sr-only>
       {{ srOnlyResultsCount }}

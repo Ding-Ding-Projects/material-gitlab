@@ -20,7 +20,7 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
     ]
   end
 
-  let(:file_suffix) { sync_config.version_format == 'v1' ? 'csv' : 'ndjson' }
+  let(:file_suffix) { 'ndjson' }
 
   before do
     allow(Google::Cloud::Storage).to receive(:anonymous).and_return(storage)
@@ -47,7 +47,7 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
         let(:chunk) { nil }
         let(:expected_files) { all_files }
 
-        it do
+        it 'returns every chunk in order' do
           is_expected.to match([
             have_attributes(sequence: 1675352601, chunk: 0),
             have_attributes(sequence: 1675352601, chunk: 1),
@@ -65,7 +65,7 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
           let(:chunk) { 1 }
           let(:expected_files) { all_files[4..] }
 
-          it do
+          it 'returns only the chunks after the checkpoint' do
             is_expected.to match([
               have_attributes(sequence: 1675356202, chunk: 2),
               have_attributes(sequence: 1675359803, chunk: 0)
@@ -88,7 +88,7 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
           let(:chunk) { 100 }
           let(:expected_files) { all_files }
 
-          it do
+          it 'returns every chunk in order' do
             is_expected.to match([
               have_attributes(sequence: 1675352601, chunk: 0),
               have_attributes(sequence: 1675352601, chunk: 1),
@@ -105,7 +105,7 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
           let(:chunk) { 0 }
           let(:expected_files) { all_files }
 
-          it do
+          it 'returns every chunk in order' do
             is_expected.to match([
               have_attributes(sequence: 1675352601, chunk: 0),
               have_attributes(sequence: 1675352601, chunk: 1),
@@ -122,7 +122,7 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
           let(:chunk) { 456 }
           let(:expected_files) { all_files }
 
-          it do
+          it 'returns every chunk in order' do
             is_expected.to match([
               have_attributes(sequence: 1675352601, chunk: 0),
               have_attributes(sequence: 1675352601, chunk: 1),
@@ -143,7 +143,7 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
           download: io)
       end
 
-      let(:io) { version_format == 'v1' ? StringIO.new("1\n2\n3") : StringIO.new("[\"1\"]\n[\"2\"]\n[\"3\"]") }
+      let(:io) { StringIO.new("[\"1\"]\n[\"2\"]\n[\"3\"]") }
 
       it 'does not download the gcp file when gcp file list retrieved' do
         expect(gcp_file).not_to receive(:download)
@@ -179,25 +179,37 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
     end
 
     with_them do
-      context 'when version format v1' do
-        let(:version_format) { 'v1' }
+      let(:version_format) { 'v2' }
 
-        it_behaves_like 'a gcp bucket enumerator'
+      it_behaves_like 'a gcp bucket enumerator'
 
-        it_behaves_like 'a lazy file downloader'
+      it_behaves_like 'a lazy file downloader'
 
-        it { is_expected.to all(be_a(Gitlab::PackageMetadata::Connector::CsvDataFile)) }
-      end
+      it { is_expected.to all(be_a(Gitlab::PackageMetadata::Connector::NdjsonDataFile)) }
+    end
+  end
 
-      context 'when version format v2' do
-        let(:version_format) { 'v2' }
+  describe 'CVE enrichment export' do
+    let(:sync_config) { PackageMetadata::SyncConfiguration.new('cve_enrichment', :gcp, 'cve-bucket', 'v2', nil) }
+    let(:file_names) { %w[v2/cve_enrichment/0/000000000.ndjson v2/cve_enrichment/0/000000001.ndjson] }
 
-        it_behaves_like 'a gcp bucket enumerator'
+    it 'lists the objects under the data type' do
+      connector.data_after(nil).to_a
 
-        it_behaves_like 'a lazy file downloader'
+      expect(bucket).to have_received(:files).with(prefix: 'v2/cve_enrichment/')
+    end
 
-        it { is_expected.to all(be_a(Gitlab::PackageMetadata::Connector::NdjsonDataFile)) }
-      end
+    it 'reads each object as its own chunk' do
+      expect(connector.data_after(nil).to_a).to match([
+        have_attributes(sequence: 0, chunk: 0), have_attributes(sequence: 0, chunk: 1)
+      ])
+    end
+
+    it 'resumes after the chunk in the checkpoint' do
+      checkpoint = build(:pm_checkpoint, data_type: 'cve_enrichment', version_format: 'v2', purl_type: nil,
+        sequence: 0, chunk: 0)
+
+      expect(connector.data_after(checkpoint).to_a).to match([have_attributes(sequence: 0, chunk: 1)])
     end
   end
 
@@ -209,14 +221,14 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
       instance_double(Google::Cloud::Storage::Bucket, labels: bucket_labels)
     end
 
+    let(:chunk) { 0 }
     let(:checkpoint) do
-      build(:pm_checkpoint, sequence: seq, chunk: 0, version_format: 'v2', purl_type: :maven)
+      build(:pm_checkpoint, sequence: seq, chunk: chunk, version_format: 'v2', purl_type: :maven)
     end
 
     subject(:data) { connector.data_after(checkpoint).to_a }
 
     before do
-      stub_feature_flags(package_metadata_sync_using_labels: true)
       allow(storage).to receive(:bucket).with(sync_config.base_uri).and_return(bucket_with_metadata)
     end
 
@@ -236,8 +248,139 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
       end
     end
 
+    context 'when the checkpoint is on the last chunk of a multi-chunk newest delta' do
+      let(:seq) { 1675359803 }
+      let(:chunk) { 2 }
+      let(:bucket_labels) { { 'v2_maven' => '1675359803-3_1675356202-3' } }
+
+      it 'returns empty without calling listObjects' do
+        allow(bucket).to receive(:files).and_raise('listObjects should not be called')
+
+        expect(data).to be_empty
+      end
+
+      # An empty result alone does not pin the boundary: reporting not-caught-up
+      # here also yields nothing, just after building the paths for a read delta.
+      it 'tracks the labels_caught_up event' do
+        allow(bucket).to receive(:files).and_raise('listObjects should not be called')
+
+        expect { data }.to trigger_internal_events('sync_pmdb_v2_licenses')
+          .with(additional_properties: { label: 'maven', property: 'labels_caught_up' })
+      end
+    end
+
+    context 'when the checkpoint sits inside the newest delta' do
+      let(:seq) { 1675359803 }
+      let(:bucket_labels) { { 'v2_maven' => '1675359803-3_1675356202-3' } }
+
+      let(:file_1675359803_1) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
+      let(:file_1675359803_2) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
+
+      before do
+        allow(bucket).to receive(:file).with('v2/maven/1675359803/000000001.ndjson').and_return(file_1675359803_1)
+        allow(bucket).to receive(:file).with('v2/maven/1675359803/000000002.ndjson').and_return(file_1675359803_2)
+      end
+
+      it 'returns the chunks left in that delta instead of reporting caught up' do
+        allow(bucket).to receive(:files).and_raise('listObjects should not be called')
+
+        expect(data).to match([
+          have_attributes(sequence: 1675359803, chunk: 1),
+          have_attributes(sequence: 1675359803, chunk: 2)
+        ])
+      end
+    end
+
+    context 'when the checkpoint sits inside an older delta' do
+      let(:seq) { 1675352601 }
+      let(:bucket_labels) { { 'v2_maven' => '1675359803_1675352601-2' } }
+
+      let(:file_1675352601_1) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
+      let(:file_1675359803_0) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
+
+      before do
+        allow(bucket).to receive(:file).with('v2/maven/1675352601/000000001.ndjson').and_return(file_1675352601_1)
+        allow(bucket).to receive(:file).with('v2/maven/1675359803/000000000.ndjson').and_return(file_1675359803_0)
+      end
+
+      it 'resumes at the chunk after the checkpoint before moving on' do
+        allow(bucket).to receive(:files).and_raise('listObjects should not be called')
+
+        expect(data).to match([
+          have_attributes(sequence: 1675352601, chunk: 1),
+          have_attributes(sequence: 1675359803, chunk: 0)
+        ])
+      end
+    end
+
+    context 'when the checkpoint is ahead of every label entry' do
+      let(:seq) { 1675400000 }
+      let(:bucket_labels) { { 'v2_maven' => '1675359803-3_1675356202-3' } }
+
+      it 'returns empty without calling listObjects' do
+        allow(bucket).to receive(:files).and_raise('listObjects should not be called')
+
+        expect(data).to be_empty
+      end
+
+      # The label lags the bucket here, so there is nothing to hand over. An empty
+      # result alone does not pin that: reporting not-caught-up also yields nothing.
+      it 'tracks the labels_caught_up event' do
+        allow(bucket).to receive(:files).and_raise('listObjects should not be called')
+
+        expect { data }.to trigger_internal_events('sync_pmdb_v2_licenses')
+          .with(additional_properties: { label: 'maven', property: 'labels_caught_up' })
+      end
+    end
+
+    context 'when the checkpoint sits inside a delta with deltas on both sides' do
+      let(:seq) { 1675356202 }
+      let(:bucket_labels) { { 'v2_maven' => '1675359803_1675356202-3_1675352601-2' } }
+
+      let(:file_1675356202_1) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
+      let(:file_1675356202_2) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
+      let(:file_1675359803_0) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
+
+      before do
+        allow(bucket).to receive(:file).with('v2/maven/1675356202/000000001.ndjson').and_return(file_1675356202_1)
+        allow(bucket).to receive(:file).with('v2/maven/1675356202/000000002.ndjson').and_return(file_1675356202_2)
+        allow(bucket).to receive(:file).with('v2/maven/1675359803/000000000.ndjson').and_return(file_1675359803_0)
+      end
+
+      it 'finishes that delta before moving to the newer one' do
+        allow(bucket).to receive(:files).and_raise('listObjects should not be called')
+
+        expect(data).to match([
+          have_attributes(sequence: 1675356202, chunk: 1),
+          have_attributes(sequence: 1675356202, chunk: 2),
+          have_attributes(sequence: 1675359803, chunk: 0)
+        ])
+      end
+    end
+
+    # A delta never shrinks in practice, but the chunk arithmetic must not raise
+    # if a checkpoint ever sits past what the label declares.
+    context 'when the checkpoint chunk is past what the label declares' do
+      let(:seq) { 1675352601 }
+      let(:chunk) { 5 }
+      let(:bucket_labels) { { 'v2_maven' => '1675359803_1675352601-2' } }
+
+      let(:file_1675359803_0) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
+
+      before do
+        allow(bucket).to receive(:file).with('v2/maven/1675359803/000000000.ndjson').and_return(file_1675359803_0)
+      end
+
+      it 'yields nothing from that delta and moves on' do
+        allow(bucket).to receive(:files).and_raise('listObjects should not be called')
+
+        expect(data).to match([have_attributes(sequence: 1675359803, chunk: 0)])
+      end
+    end
+
     context 'when newer deltas exist in the label' do
       let(:seq) { 1675352601 }
+      let(:chunk) { 1 }
       let(:bucket_labels) { { 'v2_maven' => '1675359803_1675356202-3_1675352601-2' } }
 
       let(:file_1675356202_0) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
@@ -271,6 +414,7 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
 
     context 'when a file listed in the label does not exist in GCS' do
       let(:seq) { 1675352601 }
+      let(:chunk) { 1 }
       let(:bucket_labels) { { 'v2_maven' => '1675359803_1675356202-3_1675352601-2' } }
 
       let(:file_1675356202_0) { instance_double(Google::Cloud::Storage::File, download: StringIO.new) }
@@ -467,29 +611,6 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
         expect(data).to be_empty
       end
     end
-
-    context 'when feature flag is disabled' do
-      let(:seq) { 1675352601 }
-      let(:bucket_labels) { { 'v2_maven' => '1675359803_1675356202-3_1675352601-2' } }
-
-      before do
-        stub_feature_flags(package_metadata_sync_using_labels: false)
-      end
-
-      it 'falls back to listObjects regardless of labels' do
-        expect(bucket).to receive(:files).with(prefix: 'v2/maven/').and_return(file_list)
-        data
-      end
-
-      it 'does not trigger any sync-path internal event' do
-        allow(bucket).to receive(:files).with(prefix: 'v2/maven/').and_return(file_list)
-        expect { data }.not_to trigger_internal_events(
-          'sync_pmdb_v2_advisories',
-          'sync_pmdb_v2_licenses',
-          'sync_pmdb_v2_cve_enrichment'
-        )
-      end
-    end
   end
 
   describe 'sync-path tracking for non-labels branches' do
@@ -499,34 +620,6 @@ RSpec.describe Gitlab::PackageMetadata::Connector::Gcp, feature_category: :softw
     end
 
     subject(:data) { connector.data_after(checkpoint).to_a }
-
-    # FF stubbed off to prove listobjects_v1 / listobjects_cve_enrichment /
-    # listobjects_blank_checkpoint emit regardless of the labels feature flag.
-    before do
-      stub_feature_flags(package_metadata_sync_using_labels: false)
-    end
-
-    context 'when sync_config is v1 advisories' do
-      let(:sync_config) do
-        build(:pm_sync_config, data_type: 'advisories', version_format: 'v1', purl_type: :maven)
-      end
-
-      it 'tracks the listobjects_v1 event on the advisories event' do
-        expect { data }.to trigger_internal_events('sync_pmdb_v2_advisories')
-          .with(additional_properties: { label: 'maven', property: 'listobjects_v1' })
-      end
-    end
-
-    context 'when sync_config is v1 licenses' do
-      let(:sync_config) do
-        build(:pm_sync_config, data_type: 'licenses', version_format: 'v1', purl_type: :npm)
-      end
-
-      it 'tracks the listobjects_v1 event on the licenses event' do
-        expect { data }.to trigger_internal_events('sync_pmdb_v2_licenses')
-          .with(additional_properties: { label: 'npm', property: 'listobjects_v1' })
-      end
-    end
 
     context 'when sync_config is cve_enrichment' do
       let(:sync_config) do

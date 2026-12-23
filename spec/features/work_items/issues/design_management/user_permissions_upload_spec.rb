@@ -15,6 +15,6 @@ RSpec.describe 'User design permissions', :js, feature_category: :design_managem
   end
 
   it 'user does not have permissions to upload design' do
-    expect(page).not_to have_field('design_file')
+    expect(page).to have_no_field('design_file')
   end
 end

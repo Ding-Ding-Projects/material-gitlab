@@ -46,7 +46,7 @@ RSpec.shared_examples 'resubmit component' do
     it 'renders all hidden fields' do
       within(find_by_testid('trial-form', context: component)) do
         hidden_fields.each do |field, value|
-          expect(page).to have_selector("input[type='hidden'][name='#{field}'][value='#{value}']")
+          expect(page).to have_css("input[type='hidden'][name='#{field}'][value='#{value}']")
         end
       end
     end
@@ -56,8 +56,8 @@ RSpec.shared_examples 'resubmit component' do
     let(:hidden_fields) { {} }
 
     it 'still renders the form without hidden fields' do
-      has_testid?('trial-form', context: component)
-      is_expected.not_to have_selector("input[type='hidden']")
+      is_expected.to have_testid('trial-form')
+      is_expected.to have_no_css("input[type='hidden']")
     end
   end
 end
@@ -69,6 +69,6 @@ RSpec.shared_examples 'resubmit component with data attributes' do
   subject(:component) { render_inline(described_class.new(hidden_fields: hidden_fields, submit_path: submit_path)) }
 
   it 'does not include data attributes on the resubmit button' do
-    expect(component).not_to have_selector('button[type="submit"][data-event-tracking]')
+    expect(component).to have_no_css('button[type="submit"][data-event-tracking]')
   end
 end

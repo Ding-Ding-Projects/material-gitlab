@@ -33,9 +33,9 @@ module Vulnerabilities
       # Project.Namespace preload for Vulnerabilities::Read.generate_es_parent method,
       # which is in turn called in Vulnerability#elastic_reference method.
       associations = if vulnerabilities.first.is_a?(Vulnerability)
-                       [project: [:namespace]]
+                       [{ project: [:namespace] }]
                      elsif vulnerabilities.first.is_a?(Vulnerabilities::Read)
-                       [vulnerability: [project: [:namespace]]]
+                       [{ vulnerability: [{ project: [:namespace] }] }]
                      end
 
       ActiveRecord::Associations::Preloader.new(

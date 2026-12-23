@@ -81,27 +81,21 @@ RSpec.describe RemoteDevelopment::WorkspacePolicy, feature_category: :workspaces
   with_them do
     # NOTE: Currently :read_workspace and :update_workspace abilities have identical rules, so we can test them with
     #       the same table checks. If their behavior diverges in the future, we'll need to duplicate the table checks.
+    let(:ability) { :read_workspace }
 
-    describe "read_workspace ability" do
-      let(:ability) { :read_workspace }
+    it_behaves_like 'fixture sanity checks'
 
-      it_behaves_like 'fixture sanity checks'
-
-      it { is_expected.to(allowed ? be_allowed(:read_workspace) : be_disallowed(:read_workspace)) }
-    end
-
-    describe "update_workspace ability" do
-      let(:ability) { :update_workspace }
-
-      it_behaves_like 'fixture sanity checks'
-
-      it { is_expected.to(allowed ? be_allowed(:update_workspace) : be_disallowed(:update_workspace)) }
+    it 'allows or disallows reading and updating the workspace' do
+      if allowed
+        expect_allowed(:read_workspace, :update_workspace)
+      else
+        expect_disallowed(:read_workspace, :update_workspace)
+      end
     end
   end
 
   # NOTE: Leaving this method here for future use. You can also set GITLAB_DEBUG_POLICIES=1. For more details, see:
   #       https://docs.gitlab.com/ee/development/permissions/custom_roles.html#refactoring-abilities
-  # This may be generalized in the future for use across all policy specs
   # Issue: https://gitlab.com/gitlab-org/gitlab/-/issues/463453
   #
   # @param user [User] the user making the request.

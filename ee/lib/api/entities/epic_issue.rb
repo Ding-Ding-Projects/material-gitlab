@@ -9,7 +9,9 @@ module API
           type: 'Integer',
           example: 123
         } do |issue, _options|
-        issue.parent_link.epic_issue.id
+        # Null when the parent link has no legacy epic_issues row. Returning null degrades a single
+        # child rather than failing the whole page: https://gitlab.com/gitlab-org/gitlab/-/issues/612058
+        issue.parent_link.epic_issue&.id
       end
 
       expose :relative_position,

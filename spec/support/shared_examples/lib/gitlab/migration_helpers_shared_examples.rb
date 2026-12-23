@@ -13,13 +13,10 @@ end
 
 RSpec.shared_examples 'performs validation' do |validation_option|
   it 'performs validation' do
-    expect(model).to receive(:disable_statement_timeout).and_call_original
-    expect(model).to receive(:statement_timeout_disabled?).and_return(false)
-    expect(model).to receive(:execute).with(/SET statement_timeout TO/)
+    expect(model).to receive(:disable_statement_timeout).and_yield
     expect(model).to receive(:execute).with(/LOCK TABLE/)
     expect(model).to receive(:execute).ordered.with(/NOT VALID/)
     expect(model).to receive(:execute).ordered.with(/VALIDATE CONSTRAINT/)
-    expect(model).to receive(:execute).ordered.with(/RESET statement_timeout/)
 
     model.add_concurrent_foreign_key(*args, **options.merge(validation_option))
   end

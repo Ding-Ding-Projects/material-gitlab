@@ -9,6 +9,10 @@ module Ai
         @feature_setting ||= ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting
                                .find_or_initialize_by_feature(feature)
       end
+
+      def audit_scope
+        ::Gitlab::Audit::InstanceScope.new
+      end
     end
   end
 end

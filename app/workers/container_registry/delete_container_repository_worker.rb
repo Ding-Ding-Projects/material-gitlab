@@ -71,15 +71,14 @@ module ContainerRegistry
     end
 
     def next_container_repository
-      strong_memoize(:next_container_repository) do
-        ContainerRepository.transaction do
-          # we don't care about the order
-          repository = ContainerRepository.next_pending_destruction(order_by: nil)
+      ContainerRepository.transaction do
+        # we don't care about the order
+        repository = ContainerRepository.next_pending_destruction(order_by: nil)
 
-          repository&.tap(&:set_delete_ongoing_status)
-        end
+        repository&.tap(&:set_delete_ongoing_status)
       end
     end
+    strong_memoize_attr :next_container_repository
 
     def log_delete_tags_service_result(container_repository, delete_tags_service_result)
       logger.info(

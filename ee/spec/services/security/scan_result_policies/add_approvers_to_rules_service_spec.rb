@@ -222,6 +222,18 @@ RSpec.describe Security::ScanResultPolicies::AddApproversToRulesService, feature
         end
       end
 
+      context 'when no policy names the added users as approvers' do
+        let(:user_ids) { [user_not_referenced_in_policy.id] }
+
+        it 'skips the policy scope check and the member lookup', :aggregate_failures do
+          expect(Security::SecurityOrchestrationPolicies::PolicyScopeChecker).not_to receive(:new)
+
+          recorder = ActiveRecord::QueryRecorder.new { execute }
+
+          expect(recorder.log).not_to include(a_string_including('"project_authorizations"'))
+        end
+      end
+
       describe 'project rules' do
         let(:project_rule) { project_rule_expected_to_change }
 

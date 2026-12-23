@@ -41,9 +41,14 @@ describe('ProjectModal Component', () => {
   const createWrapper = ({
     mutationQuery = linkSecurityPolicyProject,
     mutationResult = mockLinkSecurityPolicyProjectResponses.success,
+    props = {},
     provide = {},
   } = {}) => {
     wrapper = shallowMountExtended(ProjectModal, {
+      propsData: {
+        disableSecurityPolicyProject: false,
+        ...props,
+      },
       apolloProvider: createMockApollo([[mutationQuery, mutationResult]]),
       stubs: {
         GlModal: stubComponent(GlModal, {
@@ -52,7 +57,6 @@ describe('ProjectModal Component', () => {
         }),
       },
       provide: {
-        disableSecurityPolicyProject: false,
         documentationPath: 'test/path/index.md',
         namespacePath: 'path/to/project/or/group',
         assignedPolicyProject: null,
@@ -86,8 +90,10 @@ describe('ProjectModal Component', () => {
       });
     });
 
-    it('does not display the remove button when no project is selected', () => {
-      expect(findUnlinkButton().exists()).toBe(false);
+    describe('when no project is selected', () => {
+      it('does not display the remove button', () => {
+        expect(findUnlinkButton().exists()).toBe(false);
+      });
     });
 
     it('does not display a warning', () => {
@@ -95,17 +101,23 @@ describe('ProjectModal Component', () => {
     });
   });
 
-  it('emits close event when gl-modal emits change event', async () => {
-    createWrapper();
-    await selectProject({ shouldSubmit: false });
+  describe('when gl-modal emits change event', () => {
+    beforeEach(async () => {
+      createWrapper();
 
-    findModal().vm.$emit('change');
-    expect(wrapper.emitted('close')).toEqual([[]]);
-    expect(findSppSelector().props('selectedProject').name).toBe('Test 1');
+      await selectProject({ shouldSubmit: false });
+    });
 
-    // should restore the previous state when action is not submitted
-    await nextTick();
-    expect(findSppSelector().props('selectedProject')).toBe(null);
+    it('emits close event', async () => {
+      findModal().vm.$emit('change');
+
+      expect(wrapper.emitted('close')).toEqual([[]]);
+      expect(findSppSelector().props('selectedProject').name).toBe('Test 1');
+
+      // should restore the previous state when action is not submitted
+      await nextTick();
+      expect(findSppSelector().props('selectedProject')).toBe(null);
+    });
   });
 
   describe('unlinking project', () => {
@@ -113,16 +125,20 @@ describe('ProjectModal Component', () => {
       'Unlinking a security policy project will stop enforcing all policies from the linked project on this namespace. The policy project and its policies will not be deleted. Save to confirm this action.';
     const assignedPolicyProject = { id: 'gid://gitlab/Project/0', name: 'Test 0' };
 
-    it('displays the warning text when unlink has been clicked', async () => {
-      createWrapper({ provide: { assignedPolicyProject } });
+    describe('when unlink has been clicked', () => {
+      beforeEach(() => {
+        createWrapper({ provide: { assignedPolicyProject } });
+      });
 
-      expect(findModal().attributes('ok-disabled')).toBe('true');
-      expect(wrapper.findByText(unlinkText).exists()).toBe(false);
+      it('displays the warning text', async () => {
+        expect(findModal().attributes('ok-disabled')).toBe('true');
+        expect(wrapper.findByText(unlinkText).exists()).toBe(false);
 
-      await findUnlinkButton().vm.$emit('click');
+        await findUnlinkButton().vm.$emit('click');
 
-      expect(wrapper.findByText(unlinkText).exists()).toBe(true);
-      expect(findModal().attributes('ok-disabled')).toBeUndefined();
+        expect(wrapper.findByText(unlinkText).exists()).toBe(true);
+        expect(findModal().attributes('ok-disabled')).toBeUndefined();
+      });
     });
 
     it.each`
@@ -161,6 +177,32 @@ describe('ProjectModal Component', () => {
         expect(findSppSelector().props('selectedProject')).toEqual(expectedSelectedProject);
       },
     );
+
+    describe('with a linked project the user cannot read', () => {
+      beforeEach(() => {
+        createWrapper({
+          mutationQuery: unlinkSecurityPolicyProject,
+          mutationResult: mockUnlinkSecurityPolicyProjectResponses.success,
+          provide: { assignedPolicyProject: { linkedButUnreadable: true } },
+        });
+      });
+
+      it('still offers to unlink it', async () => {
+        await findUnlinkButton().vm.$emit('click');
+        await findModal().vm.$emit('ok');
+        await waitForPromises();
+
+        expect(wrapper.emitted('project-updated')).toEqual([
+          [
+            {
+              text: 'Security policy project will be unlinked soon',
+              variant: 'success',
+              hasPolicyProject: false,
+            },
+          ],
+        ]);
+      });
+    });
   });
 
   describe('project selection', () => {
@@ -207,19 +249,24 @@ describe('ProjectModal Component', () => {
       },
     );
 
-    it('displays the remove button when a project is selected', async () => {
-      createWrapper({
-        provide: { assignedPolicyProject: { id: 'gid://gitlab/Project/0', name: 'Test 0' } },
-      });
-      await nextTick();
+    describe('when a project is selected', () => {
+      beforeEach(async () => {
+        createWrapper({
+          provide: { assignedPolicyProject: { id: 'gid://gitlab/Project/0', name: 'Test 0' } },
+        });
 
-      expect(findUnlinkButton().exists()).toBe(true);
+        await nextTick();
+      });
+
+      it('displays the remove button', () => {
+        expect(findUnlinkButton().exists()).toBe(true);
+      });
     });
   });
 
   describe('disabled', () => {
     beforeEach(() => {
-      createWrapper({ provide: { disableSecurityPolicyProject: true } });
+      createWrapper({ props: { disableSecurityPolicyProject: true } });
     });
 
     it('disables the dropdown', () => {
@@ -228,6 +275,16 @@ describe('ProjectModal Component', () => {
 
     it('displays a warning', () => {
       expect(findAlert().text()).toBe('Only owners can update Security Policy Project');
+    });
+  });
+
+  describe('without the disableSecurityPolicyProject prop', () => {
+    beforeEach(() => {
+      createWrapper({ props: { disableSecurityPolicyProject: undefined } });
+    });
+
+    it('disables the dropdown', () => {
+      expect(findSppSelector().props('disabled')).toBe(true);
     });
   });
 });

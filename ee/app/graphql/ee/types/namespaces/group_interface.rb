@@ -17,8 +17,8 @@ module EE
           def resolve_type(object, context)
             user = context[:current_user]
 
-            return ::Types::GroupType if user.can?(:read_group, object)
-            return ::Types::Namespaces::GroupMinimalAccessType if user.can?(:read_group_metadata, object)
+            return ::Types::GroupType if Ability.allowed?(user, :read_group, object)
+            return ::Types::Namespaces::GroupMinimalAccessType if Ability.allowed?(user, :read_group_metadata, object)
 
             ::Types::GroupType
           end

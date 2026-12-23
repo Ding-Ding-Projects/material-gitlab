@@ -16,6 +16,7 @@ module EE
           **author_filters,
           **milestone_filters,
           **assignee_filters,
+          **date_filters,
           **code_search_filters,
           **weight_filters,
           **health_status_filters
@@ -75,6 +76,15 @@ module EE
           or_assignee_ids: params[:or_assignee_ids],
           none_assignees: params[:none_assignees],
           any_assignees: params[:any_assignees]
+        }
+      end
+
+      def date_filters
+        {
+          created_after: params[:created_after],
+          created_before: params[:created_before],
+          updated_after: params[:updated_after],
+          updated_before: params[:updated_before]
         }
       end
 

@@ -4,23 +4,31 @@ require 'spec_helper'
 
 RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
   describe '#execute' do
-    let(:expected_project_keys) { project_keys }
+    let(:expected_project_keys) { project_keys.split(',').map { |k| %("#{k.strip}") }.join(',') }
 
-    subject { described_class.new(project_keys, params).execute }
+    subject(:jql) { described_class.new(project_keys, params).execute }
 
     shared_examples 'builds jql' do
       context 'when no params' do
         let(:params) { {} }
 
         it 'builds jql with default ordering' do
-          expect(subject).to eq("project in (#{expected_project_keys}) order by created DESC")
+          expect(jql).to eq("project in (#{expected_project_keys}) order by created DESC")
         end
 
         context 'with special characters in project key' do
-          subject { described_class.new('PROJECT\\KEY"', params).execute }
+          subject(:jql) { described_class.new('PROJECT\\KEY"', params).execute }
 
           it 'escapes quotes and backslashes' do
-            expect(subject).to eq(%q(project in (PROJECT\\\\KEY\") order by created DESC))
+            expect(jql).to eq(%q(project in ("PROJECT\\\\KEY\"") order by created DESC))
+          end
+        end
+
+        context 'with whitespace around project keys' do
+          subject(:jql) { described_class.new(' PROJ , ABC ', params).execute }
+
+          it 'strips whitespace and quotes keys' do
+            expect(jql).to eq('project in ("PROJ","ABC") order by created DESC')
           end
         end
       end
@@ -29,33 +37,33 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { search: 'new issue' } }
 
         it 'builds jql' do
-          expect(subject)
+          expect(jql)
             .to eq("project in (#{expected_project_keys}) AND (summary ~ \"new issue\" OR description ~ \"new issue\") order by created DESC")
         end
 
-        context 'search param with single quotes' do
+        context 'with search param with single quotes' do
           let(:params) { { search: "new issue's" } }
 
           it 'builds jql' do
-            expect(subject)
+            expect(jql)
               .to eq(%(project in (#{expected_project_keys}) AND (summary ~ "new issue\'s" OR description ~ "new issue\'s") order by created DESC))
           end
         end
 
-        context 'search param with single double qoutes' do
+        context 'with search param with single double quotes' do
           let(:params) { { search: '"one \"more iss\'ue"' } }
 
           it 'builds jql' do
-            expect(subject)
+            expect(jql)
               .to eq(%(project in (#{expected_project_keys}) AND (summary ~ "one more iss'ue" OR description ~ "one more iss'ue") order by created DESC))
           end
         end
 
-        context 'search param with special characters' do
-          let(:params) { { search: 'issues' + Jira::JqlBuilderService::JQL_SPECIAL_CHARS.join(" AND ") } }
+        context 'with search param with special characters' do
+          let(:params) { { search: "issues#{Jira::JqlBuilderService::JQL_SPECIAL_CHARS.join(' AND ')}" } }
 
           it 'builds jql' do
-            expect(subject)
+            expect(jql)
               .to eq(%(project in (#{expected_project_keys}) AND (summary ~ "issues and and and and and and and and and and and and and and and and" OR description ~ "issues and and and and and and and and and and and and and and and and") order by created DESC))
           end
         end
@@ -65,7 +73,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { labels: ['label1', 'label2', "\"'try\"some'more\"quote'here\""] } }
 
         it 'builds jql' do
-          expect(subject)
+          expect(jql)
             .to eq(%(project in (#{expected_project_keys}) AND labels = "label1" AND labels = "label2" AND labels = "\\"'try\\"some'more\\"quote'here\\"" order by created DESC))
         end
       end
@@ -74,7 +82,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { status: "\"'try\"some'more\"quote'here\"" } }
 
         it 'builds jql' do
-          expect(subject)
+          expect(jql)
             .to eq(%(project in (#{expected_project_keys}) AND status = "\\"'try\\"some'more\\"quote'here\\"" order by created DESC))
         end
       end
@@ -83,7 +91,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { author_username: "\"'try\"some'more\"quote'here\"" } }
 
         it 'builds jql' do
-          expect(subject)
+          expect(jql)
             .to eq(%(project in (#{expected_project_keys}) AND reporter = "\\"'try\\"some'more\\"quote'here\\"" order by created DESC))
         end
       end
@@ -92,7 +100,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { assignee_username: "\"'try\"some'more\"quote'here\"" } }
 
         it 'builds jql' do
-          expect(subject)
+          expect(jql)
             .to eq(%(project in (#{expected_project_keys}) AND assignee = "\\"'try\\"some'more\\"quote'here\\"" order by created DESC))
         end
       end
@@ -101,7 +109,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { sort: 'updated', sort_direction: 'ASC' } }
 
         it 'builds jql' do
-          expect(subject).to eq("project in (#{expected_project_keys}) order by updated ASC")
+          expect(jql).to eq("project in (#{expected_project_keys}) order by updated ASC")
         end
       end
 
@@ -109,7 +117,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { state: 'opened' } }
 
         it 'builds jql' do
-          expect(subject).to eq("project in (#{expected_project_keys}) AND statusCategory != Done order by created DESC")
+          expect(jql).to eq("project in (#{expected_project_keys}) AND statusCategory != Done order by created DESC")
         end
       end
 
@@ -117,7 +125,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { state: 'closed' } }
 
         it 'builds jql' do
-          expect(subject).to eq("project in (#{expected_project_keys}) AND statusCategory = Done order by created DESC")
+          expect(jql).to eq("project in (#{expected_project_keys}) AND statusCategory = Done order by created DESC")
         end
       end
 
@@ -125,7 +133,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { state: 'all' } }
 
         it 'builds jql' do
-          expect(subject).to eq("project in (#{expected_project_keys}) order by created DESC")
+          expect(jql).to eq("project in (#{expected_project_keys}) order by created DESC")
         end
       end
 
@@ -133,7 +141,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { vulnerability_ids: %w[1 25] } }
 
         it 'builds jql' do
-          expect(subject).to eq(%(project in (#{expected_project_keys}) AND (description ~ \"\\\"Issue created from vulnerability 1\\\"\" OR description ~ \"/-/security/vulnerabilities/1\" OR description ~ \"\\\"Issue created from vulnerability 25\\\"\" OR description ~ \"/-/security/vulnerabilities/25\") order by created DESC))
+          expect(jql).to eq(%(project in (#{expected_project_keys}) AND (description ~ \"\\\"Issue created from vulnerability 1\\\"\" OR description ~ \"/-/security/vulnerabilities/1\" OR description ~ \"\\\"Issue created from vulnerability 25\\\"\" OR description ~ \"/-/security/vulnerabilities/25\") order by created DESC))
         end
       end
 
@@ -141,7 +149,7 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
         let(:params) { { issue_ids: %w[1 25] } }
 
         it 'builds jql' do
-          expect(subject).to eq("project in (#{expected_project_keys}) AND (id = 1 OR id = 25) order by created DESC")
+          expect(jql).to eq("project in (#{expected_project_keys}) AND (id = 1 OR id = 25) order by created DESC")
         end
       end
     end
@@ -151,7 +159,28 @@ RSpec.describe Jira::JqlBuilderService, feature_category: :team_planning do
       let(:params) { {} }
 
       it 'builds jql without project filter' do
-        expect(subject).to eq("order by created DESC")
+        expect(jql).to eq("order by created DESC")
+      end
+    end
+
+    context 'when the project key is a reserved JQL word' do
+      let(:params) { {} }
+
+      it 'quotes the project key' do
+        expect(described_class.new('INT', params).execute).to eq('project in ("INT") order by created DESC')
+      end
+    end
+
+    context 'when project keys contain blank segments' do
+      let(:params) { {} }
+
+      it 'builds jql without project filter when every key is blank' do
+        expect(described_class.new(',', params).execute).to eq('order by created DESC')
+      end
+
+      it 'skips the blank key' do
+        expect(described_class.new('PROJ,,ABC', params).execute)
+          .to eq('project in ("PROJ","ABC") order by created DESC')
       end
     end
 
