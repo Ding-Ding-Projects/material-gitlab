@@ -37,7 +37,7 @@ jobs:
       - name: Install image tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libguestfs-tools qemu-utils zstd
+          sudo apt-get install -y libguestfs-tools qemu-utils zstd cloud-guest-utils
           # libguestfs boots a small appliance from the host kernel, which must be readable.
           sudo chmod 0644 /boot/vmlinuz-*
           if [ -e /dev/kvm ]; then sudo chmod 0666 /dev/kvm; fi

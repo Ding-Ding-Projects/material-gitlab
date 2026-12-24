@@ -5,7 +5,7 @@
 #
 # Usage: build-image.sh <gitlab .deb> <output directory> <folder of Ubuntu 24.04 .debs it needs>
 # The guest has no network during the build, so dependencies come in as files.
-# Needs: libguestfs-tools, qemu-utils, zstd, curl, and a readable /boot/vmlinuz.
+# Needs: libguestfs-tools, qemu-utils, cloud-guest-utils (growpart), zstd, curl, and a readable /boot/vmlinuz.
 set -euo pipefail
 
 DEB="$1"
@@ -25,8 +25,19 @@ curl -fsSLo "$WORK/SHA256SUMS" "$BASE_URL/SHA256SUMS"
 (cd "$WORK" && grep " \*\?$BASE\$" SHA256SUMS | sha256sum -c -)
 
 # Grow the disk so the package (about 3 GB unpacked) and repositories fit.
-qemu-img create -f qcow2 "$WORK/appliance.qcow2" 32G
-virt-resize --expand /dev/sda1 "$WORK/$BASE" "$WORK/appliance.qcow2"
+# Ubuntu 24.04 puts the root filesystem (partition 1) physically last, after the BIOS boot,
+# EFI and /boot partitions. virt-resize rewrites the partitions in number order, which moves
+# /boot and the BIOS boot partition away from where GRUB's core image expects them, and the
+# disk then never boots (the boot check saw a running VM with no output at all). So the image
+# is grown in place instead: the disk gets bigger, partition 1 is extended to the new end,
+# and its filesystem is grown. Nothing else moves.
+qemu-img convert -O raw "$WORK/$BASE" "$WORK/grow.img"
+truncate -s 32G "$WORK/grow.img"
+growpart "$WORK/grow.img" 1
+export LIBGUESTFS_BACKEND=direct
+guestfish --rw -a "$WORK/grow.img" -- run : e2fsck-f /dev/sda1 : resize2fs /dev/sda1
+qemu-img convert -O qcow2 "$WORK/grow.img" "$WORK/appliance.qcow2"
+rm -f "$WORK/grow.img"
 
 cp "$DEB" "$WORK/gitlab.deb"
 export LIBGUESTFS_BACKEND=direct
