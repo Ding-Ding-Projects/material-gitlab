@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Classic look</title>
+<script src="./board-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&display=block" rel="stylesheet">
+<style>
+body{margin:0;background:#1a110f}
+a{color:#ffb5a0}a:hover{color:#ffdbd1}
+.ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;font-size:24px;line-height:1;display:inline-block;white-space:nowrap;font-feature-settings:'liga';-webkit-font-feature-settings:'liga';font-variation-settings:'FILL' 1,'wght' 500,'opsz' 24}
+.rise{animation:rise .9s cubic-bezier(.34,1.56,.64,1) both}
+.d1{animation-delay:.07s}.d2{animation-delay:.14s}.d3{animation-delay:.21s}.d4{animation-delay:.28s}.d5{animation-delay:.35s}.d6{animation-delay:.42s}
+@keyframes rise{from{opacity:0;transform:translateY(48px) scale(.9)}}
+.morph{transition:border-radius .55s cubic-bezier(.34,1.56,.64,1),transform .55s cubic-bezier(.34,1.56,.64,1)}
+.morph:hover{border-radius:14px!important;transform:scale(1.05)}
+.wave{animation:wave 1.2s linear infinite}@keyframes wave{to{stroke-dashoffset:-48}}
+.blob{animation:blob 10s ease-in-out infinite alternate}@keyframes blob{to{border-radius:42% 58% 63% 37%/45% 38% 62% 55%;transform:rotate(28deg) scale(1.12)}}
+.pop{animation:pop 2.4s cubic-bezier(.34,1.56,.64,1) infinite}@keyframes pop{0%,70%,100%{transform:scale(1)}80%{transform:scale(1.18) rotate(-8deg)}}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ffb5a0;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.rise,.wave,.blob,.pop{animation:none}.morph{transition:none}}
+
+.navbar a{text-decoration:none}
+*{scrollbar-width:thin;scrollbar-color:#5d3f37 transparent}
+@media (max-width:760px){
+.side{max-width:none!important;min-width:0!important;width:100%;flex-basis:100%!important;border-radius:0 0 28px 28px!important}
+.arealist,.featlist{flex-direction:row!important;overflow-x:auto;min-width:0;max-width:100%;padding-bottom:6px}
+.focus{flex-wrap:wrap}.focus>div{flex:1 1 200px!important}
+.arealist>a,.featlist button{flex:0 0 auto!important;width:auto!important;white-space:nowrap}
+.hidephone{display:none!important}
+h1,.bigh{font-size:40px!important;line-height:1.05!important}
+main{padding:16px!important}
+[style*="grid-template-columns"]:not([style*="repeat(auto"]):not(.keepgrid){grid-template-columns:minmax(0,1fr)!important}
+.navbar .navname{display:none}
+}
+
+.spin{animation:spin 38s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.6s .3s cubic-bezier(.65,0,.35,1) forwards}@keyframes draw{to{stroke-dashoffset:0}}
+.pulse{animation:pulse 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}@keyframes pulse{50%{transform:scale(1.8);opacity:.45}}
+.ringfill{animation:ringin 1.4s cubic-bezier(.34,1.56,.64,1) both}@keyframes ringin{from{stroke-dasharray:0 200}}
+.feat{transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .45s,border-color .3s}
+.feat:hover{transform:translateY(-6px) scale(1.02);box-shadow:0 18px 50px rgba(0,0,0,.45);border-color:#ffb5a0!important}
+.feat:hover .morph{border-radius:50%!important;transform:rotate(-12deg) scale(1.1)}
+.shine{position:relative;overflow:hidden}.shine::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.22) 50%,transparent 70%) 0 0/250% 100%;animation:shine 3.2s ease-in-out infinite}@keyframes shine{to{background-position:-250% 0}}
+.slide{animation:slide .8s cubic-bezier(.05,.7,.1,1) both}@keyframes slide{from{opacity:0;transform:translateX(-40px)}}
+.grow{transform-origin:bottom;animation:grow 1s cubic-bezier(.34,1.56,.64,1) both}@keyframes grow{from{transform:scaleY(0)}}
+.flow{stroke-dasharray:6 8;animation:flow 1s linear infinite}@keyframes flow{to{stroke-dashoffset:-28}}
+.navpill{transition:background .35s,border-radius .45s cubic-bezier(.34,1.56,.64,1)}
+@media (prefers-reduced-motion:reduce){.spin,.draw,.pulse,.ringfill,.shine::after,.slide,.grow,.flow{animation:none!important}.draw{stroke-dashoffset:0}.feat{transition:none}}
+</style>
+</helmet>
+<div style="position: relative; overflow: hidden; min-height: 1100px; box-sizing: border-box; padding: 32px clamp(20px, 4vw, 56px); font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb; background: #1a110f"><nav class="navbar" aria-label="Design pages" style="position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: #271d1b; border-bottom: 1px solid #534340; font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb"><a href="start.html" class="shine morph morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #ffb5a0; color: #561f0f; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">home</span><span class="navname">Start here</span></a><span style="font-weight: 800">Page 21 of 26 · Classic look</span><span style="margin-left: auto; display: flex; gap: 8px"><a href="webshell.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_back</span><span class="navname">GitLab app window</span></a><a href="site.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_forward</span><span class="navname">website</span></a></span></nav>
+<div class="blob" aria-hidden="true" style="position: absolute; width: 620px; height: 620px; right: -180px; top: -220px; border-radius: 58% 42% 37% 63%/55% 62% 38% 45%; background: #723523; opacity: 0.55"></div>
+<div class="blob" aria-hidden="true" style="position: absolute; width: 480px; height: 480px; left: -200px; bottom: -200px; border-radius: 40% 60% 55% 45%/50% 40% 60% 50%; background: #534619; opacity: 0.45; animation-duration: 13s"></div>
+<div style="position: relative; max-width: 1340px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px">
+<div class="rise" style="display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: #5d3f37; color: #ffdbd1; font-size: 13px; font-weight: 600"><span class="ms" aria-hidden="true" style="font-size: 18px;">style</span>required feature · every app · you 22 Dec 2026</div>
+<h1 class="rise d1" style="margin: 0; font-size: 64px; line-height: 1.02; font-weight: 800; letter-spacing: -0.02em; font-variation-settings: 'wdth' 120">Classic look</h1>
+<p class="rise d2" style="margin: 0; max-width: 820px; font-size: 18px; line-height: 1.55; color: #d8c2bc">One switch replaces everything with generic: stock controls, the system's own look and fonts, no Material 3 styling, no blur, no shine, no animation. Every feature stays and works. It saves RAM and suits people who do not like "modern".</p>
+<div class="rise d2" style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; background: #322825; border-radius: 28px; padding: 16px 22px">
+<span class="ms" aria-hidden="true" style="font-size: 28px; color: #ffb5a0;">style</span><div style="flex: 1 1 280px"><div style="font-weight: 800">Classic look</div><div style="font-size: 14px; color: #d8c2bc">Settings › Look · setup wizard step 1 · command palette · schedules. No restart.</div></div>
+<button type="button" role="switch" aria-checked="{{onStr}}" aria-label="Classic look" onClick="{{flip}}" style="{{track}}"><span style="{{thumb}}"><span class="ms" aria-hidden="true" style="font-size: 18px">{{thumbIcon}}</span></span></button>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 20px; align-items: start">
+<div class="rise d3" style="display: flex; flex-direction: column; gap: 10px"><div style="font-weight: 800; display: flex; gap: 8px; align-items: center"><span class="ms" aria-hidden="true" style="font-size: 22px; color: #ffb5a0;">auto_awesome</span>Material 3 (default)</div><div class="feat" style="position: relative; overflow: hidden; background: #271d1b; border-radius: 28px; padding: 22px; display: flex; flex-direction: column; gap: 14px">
+<div class="blob" aria-hidden="true" style="position: absolute; right: -60px; top: -90px; width: 240px; height: 240px; border-radius: 55% 45% 40% 60%/50% 60% 40% 50%; background: #723523; opacity: 0.6"></div>
+<div style="position: relative; display: inline-flex; align-items: center; gap: 8px; color: #8fd7a4; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 20px;">check_circle</span>Running · healthy</div>
+<div style="position: relative; font-size: 34px; font-weight: 850; line-height: 1.05; font-variation-settings: 'wdth' 125">Your Docker web app is up</div>
+<div style="position: relative; display: flex; gap: 8px; flex-wrap: wrap"><button type="button" class="shine morph morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 60px; padding: 0 28px; border-radius: 30px; border: 0; background: #ffb5a0; color: #561f0f; font: 800 17px 'Roboto Flex'; box-shadow: 0 10px 30px rgba(255,181,160,0.45)"><span class="ms" aria-hidden="true" style="font-size: 24px;">open_in_new</span>Open GitLab</button><button type="button" class="morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid transparent; background: #5d3f37; color: #ffdbd1; font: 700 15px 'Roboto Flex', sans-serif; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 22px;">monitor_heart</span>Check health</button><button type="button" class="morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid transparent; background: #93000a; color: #ffdad6; font: 700 15px 'Roboto Flex', sans-serif; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 22px;">stop_circle</span>Stop</button></div>
+<div style="position: relative; background: #231917; border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 6px"><div style="font-weight: 700; display: flex; gap: 8px; align-items: center"><span class="ms" aria-hidden="true" style="font-size: 20px; color: #d8c58d;">queue</span>Queue</div><div style="font-size: 13px; color: #d8c2bc">Fetch logs runs after Check health</div><svg viewBox="0 0 400 24" role="img" aria-label="62 percent done" style="width: 100%; height: 24px"><path d="M0 12 Q 6 4 12 12 Q 18 20 24 12 Q 30 4 36 12 Q 42 20 48 12 Q 54 4 60 12 Q 66 20 72 12 Q 78 4 84 12 Q 90 20 96 12 Q 102 4 108 12 Q 114 20 120 12 Q 126 4 132 12 Q 138 20 144 12 Q 150 4 156 12 Q 162 20 168 12 Q 174 4 180 12 Q 186 20 192 12 Q 198 4 204 12 Q 210 20 216 12 Q 222 4 228 12 Q 234 20 240 12 Q 246 4 252 12" fill="none" stroke="#d8c58d" stroke-width="5" stroke-linecap="round" stroke-dasharray="24 0" class="wave"></path><line x1="256" y1="12" x2="396" y2="12" stroke="#534340" stroke-width="5" stroke-linecap="round"></line></svg></div>
+</div></div>
+<div class="rise d4" style="display: flex; flex-direction: column; gap: 10px"><div style="font-weight: 800; display: flex; gap: 8px; align-items: center"><span class="ms" aria-hidden="true" style="font-size: 22px; color: #d8c2bc;">style</span>Classic look</div><div style="font-family: Segoe UI, Tahoma, Arial, sans-serif; font-size: 13px; color: #000; background: #f0f0f0; border: 1px solid #a0a0a0; padding: 0">
+<div style="background: #fff; border-bottom: 1px solid #a0a0a0; padding: 6px 10px; font-size: 12px">Material GitLab Host</div>
+<div style="display: flex">
+<div style="width: 120px; border-right: 1px solid #a0a0a0; background: #fff; padding: 6px 0">
+<div style="padding: 4px 10px; background: #cce8ff">Host</div><div style="padding: 4px 10px">Deploy</div><div style="padding: 4px 10px">Help</div><div style="padding: 4px 10px">Logs</div><div style="padding: 4px 10px">Settings</div><div style="padding: 4px 10px">Features</div><div style="padding: 4px 10px">You</div></div>
+<div style="flex: 1; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-weight: bold">Status: Running</div>
+<div>http://localhost:8929</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap"><button type="button" style="font: 13px Segoe UI, sans-serif; padding: 3px 14px">Open GitLab</button><button type="button" style="font: 13px Segoe UI, sans-serif; padding: 3px 14px">Check health</button><button type="button" style="font: 13px Segoe UI, sans-serif; padding: 3px 14px">Stop</button></div>
+<fieldset style="border: 1px solid #a0a0a0; padding: 6px 10px"><legend>Queue</legend>Fetch logs runs after Check health<br><progress value="62" max="100" style="width: 100%"></progress></fieldset>
+<fieldset style="border: 1px solid #a0a0a0; padding: 6px 10px"><legend>Update</legend>v0.3.1 ready <button type="button" style="font: 13px Segoe UI, sans-serif">Restart</button> <button type="button" style="font: 13px Segoe UI, sans-serif">Later</button></fieldset>
+<label><input type="checkbox" checked> Classic look</label>
+</div></div></div></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px">
+<div class="feat rise d3" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 10px; align-items: center; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 22px; color: #8fd7a4;">inventory</span>Nothing removed</div><div style="font-size: 14px; color: #d8c2bc">Same pages, tabs, settings, shortcuts and text. A feature that breaks in Classic look is a problem.</div></div>
+<div class="feat rise d4" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 10px; align-items: center; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 22px; color: #d8c58d;">memory</span>Saves RAM</div><div style="font-size: 14px; color: #d8c2bc">Drops blur layers, animated shapes, web fonts and icon fonts. Settings shows the measured memory of each look.</div></div>
+<div class="feat rise d5" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 10px; align-items: center; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 22px; color: #ffb5a0;">accessibility_new</span>Same access</div><div style="font-size: 14px; color: #d8c2bc">Names, focus order, keys and contrast stay. Follows system high contrast and text size.</div></div>
+<div class="feat rise d6" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 10px; align-items: center; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 22px; color: #d8c2bc;">text_fields</span>Icons</div><div style="font-size: 14px; color: #d8c2bc">Material 3 icons become plain text labels or the system glyphs.</div></div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1024}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const on = !!(this.state && this.state.on);
+    return {
+      onStr: on ? 'true' : 'false',
+      flip: () => this.setState({ on: !on }),
+      track: 'position: relative; width: 64px; height: 36px; border-radius: 18px; cursor: pointer; flex: none; transition: background .4s; ' + (on ? 'border: 0; background: #ffb5a0' : 'border: 2px solid #a08c87; background: #3d3230'),
+      thumb: 'position: absolute; top: ' + (on ? '4px' : '6px') + '; left: ' + (on ? '32px' : '6px') + '; width: ' + (on ? '28px' : '20px') + '; height: ' + (on ? '28px' : '20px') + '; border-radius: 50%; display: flex; align-items: center; justify-content: center; transition: all .5s cubic-bezier(.34,1.56,.64,1); ' + (on ? 'background: #561f0f; color: #ffb5a0' : 'background: #a08c87; color: #3d3230'),
+      thumbIcon: on ? 'check' : ''
+    };
+  }
+}
+</script>
+</body>
+</html>

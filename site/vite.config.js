@@ -25,7 +25,7 @@ const root = resolve(import.meta.dirname);
  * `site/data/...` and `site/docs/...`. Copying keeps one source of truth for
  * those paths instead of two spellings of each.
  */
-const COPY_DIRECTORIES = ['data', 'docs', 'assets'];
+const COPY_DIRECTORIES = ['data', 'docs', 'assets', 'designs'];
 
 function copySiteContent() {
   return {

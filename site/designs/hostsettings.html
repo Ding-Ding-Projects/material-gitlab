@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Host app: Settings</title>
+<script src="./board-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&display=block" rel="stylesheet">
+<style>
+body{margin:0;background:#1a110f}
+a{color:#ffb5a0}a:hover{color:#ffdbd1}
+.ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;font-size:24px;line-height:1;display:inline-block;white-space:nowrap;font-feature-settings:'liga';-webkit-font-feature-settings:'liga';font-variation-settings:'FILL' 1,'wght' 500,'opsz' 24}
+.rise{animation:rise .9s cubic-bezier(.34,1.56,.64,1) both}
+.d1{animation-delay:.07s}.d2{animation-delay:.14s}.d3{animation-delay:.21s}.d4{animation-delay:.28s}.d5{animation-delay:.35s}.d6{animation-delay:.42s}
+@keyframes rise{from{opacity:0;transform:translateY(48px) scale(.9)}}
+.morph{transition:border-radius .55s cubic-bezier(.34,1.56,.64,1),transform .55s cubic-bezier(.34,1.56,.64,1)}
+.morph:hover{border-radius:14px!important;transform:scale(1.05)}
+.wave{animation:wave 1.2s linear infinite}@keyframes wave{to{stroke-dashoffset:-48}}
+.blob{animation:blob 10s ease-in-out infinite alternate}@keyframes blob{to{border-radius:42% 58% 63% 37%/45% 38% 62% 55%;transform:rotate(28deg) scale(1.12)}}
+.pop{animation:pop 2.4s cubic-bezier(.34,1.56,.64,1) infinite}@keyframes pop{0%,70%,100%{transform:scale(1)}80%{transform:scale(1.18) rotate(-8deg)}}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ffb5a0;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.rise,.wave,.blob,.pop{animation:none}.morph{transition:none}}
+
+.navbar a{text-decoration:none}
+*{scrollbar-width:thin;scrollbar-color:#5d3f37 transparent}
+@media (max-width:760px){
+.side{max-width:none!important;min-width:0!important;width:100%;flex-basis:100%!important;border-radius:0 0 28px 28px!important}
+.arealist,.featlist{flex-direction:row!important;overflow-x:auto;min-width:0;max-width:100%;padding-bottom:6px}
+.focus{flex-wrap:wrap}.focus>div{flex:1 1 200px!important}
+.arealist>a,.featlist button{flex:0 0 auto!important;width:auto!important;white-space:nowrap}
+.hidephone{display:none!important}
+h1,.bigh{font-size:40px!important;line-height:1.05!important}
+main{padding:16px!important}
+[style*="grid-template-columns"]:not([style*="repeat(auto"]):not(.keepgrid){grid-template-columns:minmax(0,1fr)!important}
+.navbar .navname{display:none}
+}
+
+.spin{animation:spin 38s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.6s .3s cubic-bezier(.65,0,.35,1) forwards}@keyframes draw{to{stroke-dashoffset:0}}
+.pulse{animation:pulse 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}@keyframes pulse{50%{transform:scale(1.8);opacity:.45}}
+.ringfill{animation:ringin 1.4s cubic-bezier(.34,1.56,.64,1) both}@keyframes ringin{from{stroke-dasharray:0 200}}
+.feat{transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .45s,border-color .3s}
+.feat:hover{transform:translateY(-6px) scale(1.02);box-shadow:0 18px 50px rgba(0,0,0,.45);border-color:#ffb5a0!important}
+.feat:hover .morph{border-radius:50%!important;transform:rotate(-12deg) scale(1.1)}
+.shine{position:relative;overflow:hidden}.shine::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.22) 50%,transparent 70%) 0 0/250% 100%;animation:shine 3.2s ease-in-out infinite}@keyframes shine{to{background-position:-250% 0}}
+.slide{animation:slide .8s cubic-bezier(.05,.7,.1,1) both}@keyframes slide{from{opacity:0;transform:translateX(-40px)}}
+.grow{transform-origin:bottom;animation:grow 1s cubic-bezier(.34,1.56,.64,1) both}@keyframes grow{from{transform:scaleY(0)}}
+.flow{stroke-dasharray:6 8;animation:flow 1s linear infinite}@keyframes flow{to{stroke-dashoffset:-28}}
+.navpill{transition:background .35s,border-radius .45s cubic-bezier(.34,1.56,.64,1)}
+@media (prefers-reduced-motion:reduce){.spin,.draw,.pulse,.ringfill,.shine::after,.slide,.grow,.flow{animation:none!important}.draw{stroke-dashoffset:0}.feat{transition:none}}
+</style>
+</helmet>
+<div style="position: relative; overflow: hidden; min-height: 1000px; box-sizing: border-box; padding: 28px; font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb; background: #1a110f"><nav class="navbar" aria-label="Design pages" style="position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: #271d1b; border-bottom: 1px solid #534340; font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb"><a href="start.html" class="shine morph morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #ffb5a0; color: #561f0f; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">home</span><span class="navname">Start here</span></a><span style="font-weight: 800">Page 17 of 26 · Host settings</span><span style="margin-left: auto; display: flex; gap: 8px"><a href="hostoverview.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_back</span><span class="navname">Host app</span></a><a href="deployassistant.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_forward</span><span class="navname">Deployment assistant</span></a></span></nav>
+<div class="blob" aria-hidden="true" style="position: absolute; width: 620px; height: 620px; right: -180px; top: -220px; border-radius: 58% 42% 37% 63%/55% 62% 38% 45%; background: #723523; opacity: 0.55"></div>
+<div class="blob" aria-hidden="true" style="position: absolute; width: 480px; height: 480px; left: -200px; bottom: -200px; border-radius: 40% 60% 55% 45%/50% 40% 60% 50%; background: #534619; opacity: 0.45; animation-duration: 13s"></div>
+<div style="position: relative; max-width: 1340px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px">
+<div class="feat rise" style="background: #271d1b; border-radius: 32px; overflow: hidden; box-shadow: 0 24px 80px rgba(0,0,0,0.45)">
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: #322825">
+<span class="shine morph" style="width: 32px; height: 32px; border-radius: 10px; background: #ffb5a0; color: #561f0f; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 20px;">deployed_code</span></span>
+<span style="font-weight: 700">Material GitLab Host</span><span style="font-size: 12px; color: #d8c2bc">v0.3.0 · built 22 Dec 2026 13:40 Toronto</span>
+<button type="button" style="margin-left: auto; display: inline-flex; align-items: center; gap: 10px; min-height: 40px; min-width: 280px; padding: 0 16px; border-radius: 20px; border: 0; background: #3d3230; color: #d8c2bc; font: 14px 'Roboto Flex', sans-serif"><span class="ms" aria-hidden="true" style="font-size: 20px;">search</span>Search everything · Ctrl+Shift+F</button>
+<button type="button" aria-label="Minimise" style="width: 40px; height: 40px; border-radius: 20px; border: 0; background: transparent; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 20px;">remove</span></button>
+<button type="button" aria-label="Close" style="width: 40px; height: 40px; border-radius: 20px; border: 0; background: transparent; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 20px;">close</span></button>
+</div>
+<div style="display: flex; flex-wrap: wrap">
+<nav aria-label="Areas" style="flex: 0 0 96px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px 0; background: #231917; border-radius: 28px 0 0 28px">
+<button type="button" class="morph pop" aria-label="Save" style="width: 64px; height: 64px; border-radius: 22px; border: 0; background: #534619; color: #f5e1a7; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 30px;">save</span></button>
+<sc-for list="{{rail}}" as="r" hint-placeholder-count="7">
+<button type="button" onClick="{{r.pick}}" aria-current="{{r.cur}}" style="display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 60px; width: 88px; border: 0; background: transparent; color: #d8c2bc; font: 600 12px 'Roboto Flex', sans-serif; cursor: pointer">
+<span class="morph" style="{{r.pill}}"><span class="ms" aria-hidden="true">{{r.icon}}</span></span>{{r.label}}</button>
+</sc-for>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; padding: 28px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 10px"><div class="rise" style="display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: #5d3f37; color: #ffdbd1; font-size: 13px; font-weight: 600"><span class="ms" aria-hidden="true" style="font-size: 18px;">tune</span>Settings · was 3 tabs, now 1</div><h1 class="rise d1" style="margin: 0; font-size: 52px; line-height: 1.02; font-weight: 800; letter-spacing: -0.02em; font-variation-settings: 'wdth' 120">Settings</h1></div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><span style="display: flex; align-items: center; gap: 10px; min-height: 56px; min-width: 300px; padding: 0 18px; border-radius: 28px; background: #322825; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 24px;">search</span><input aria-label="Search settings" placeholder="Search 49 settings" style="flex: 1; border: 0; background: transparent; color: #f1dfdb; font: 16px 'Roboto Flex'"></span><button type="button" class="morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid transparent; background: #5d3f37; color: #ffdbd1; font: 700 15px 'Roboto Flex', sans-serif; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 22px;">add</span>Quick add</button></div></div>
+<div role="tablist" aria-label="Settings groups" style="display: flex; flex-wrap: wrap; gap: 0; border-radius: 28px; overflow: hidden; border: 1px solid #a08c87; align-self: flex-start">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="5"><button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}" style="{{t.style}}"><span class="ms" aria-hidden="true" style="font-size: 18px">{{t.icon}}</span>{{t.label}}</button></sc-for></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+<div class="feat rise" style="background: #271d1b; border-radius: 24px; padding: 18px 20px; display: flex; gap: 14px; align-items: center">
+<span style="flex: none; width: 44px; height: 44px; border-radius: 14px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true">{{r.icon}}</span></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><div style="font-weight: 700">{{r.name}}</div><div style="font-size: 14px; color: #f1dfdb">{{r.value}}</div><div style="font-size: 12px; color: #d8c2bc">{{r.origin}}</div></div>
+<button type="button" aria-label="What this does" style="flex: none; width: 40px; height: 40px; border-radius: 20px; border: 0; background: transparent; color: #d8c2bc"><span class="ms" aria-hidden="true">info</span></button>
+</div></sc-for></div>
+<div class="rise d4" style="display: flex; flex-wrap: wrap; gap: 10px"><button type="button" class="shine morph morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 64px; padding: 0 32px; border-radius: 32px; border: 1px solid transparent; background: #ffb5a0; color: #561f0f; font: 700 18px 'Roboto Flex', sans-serif; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 26px;">save</span>Save</button><button type="button" class="morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid transparent; background: #5d3f37; color: #ffdbd1; font: 700 15px 'Roboto Flex', sans-serif; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 22px;">undo</span>Undo</button><button type="button" class="morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid #a08c87; background: transparent; color: #ffb5a0; font: 700 15px 'Roboto Flex', sans-serif; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 22px;">upload</span>Export</button><button type="button" class="morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid #a08c87; background: transparent; color: #ffb5a0; font: 700 15px 'Roboto Flex', sans-serif; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 22px;">download</span>Import</button><button type="button" class="morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 22px; border-radius: 24px; border: 1px solid #a08c87; background: transparent; color: #ffb5a0; font: 700 15px 'Roboto Flex', sans-serif; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 22px;">restart_alt</span>Reset to defaults</button></div>
+</main>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1024}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = (this.state && this.state.area) || 'Settings';
+    const tab = (this.state && this.state.tab) || 'Host';
+    const data = {
+      'Host': ['dns', [['Hostname', 'gitlab.local', 'Yours', 'language'], ['Web port', '8929', 'Default: 8929', 'http'], ['SSH port', '2224', 'Default: 2224', 'terminal'], ['Memory limit', '6 GB', 'Yours (default 4 GB)', 'memory'], ['CPU limit', '4', 'Default: 4', 'developer_board'], ['Data folder', 'D:\\MaterialGitLab', 'Yours', 'folder'], ['Edit .env by hand', 'Open data folder', 'Checked before saving', 'edit_document'], ['Updates', 'Check every 6 h', 'Default', 'update']]],
+      'Language and voice': ['translate', [['Language', 'English + 廣東話', 'Yours (default English)', 'translate'], ['Funny level, English', '3 of 5', 'Default: 3', 'mood'], ['Funny level, 廣東話', '4 of 5', 'Yours', 'sentiment_very_satisfied'], ['Emoji', 'On', 'Default: on', 'emoji_emotions'], ['Display name', 'you', 'Yours', 'badge'], ['Narrator voice', 'Off', 'Default: off', 'record_voice_over'], ['Action sounds', 'Soft', 'Default: soft', 'volume_up'], ['Personal wording', 'Drop a JSON file', 'None loaded', 'upload_file']]],
+      'Look': ['palette', [['Look', 'Material 3 (Classic look off)', 'Default', 'style'], ['Theme', 'Dark', 'Yours (default System)', 'dark_mode'], ['Seed colour', '#FF7A59 · OKLCH, LAB, CMYK', 'Yours', 'colorize'], ['Motion', 'Dramatic', 'Default', 'animation'], ['Density', 'Comfortable', 'Default', 'density_medium'], ['Font size', '100%', 'Default', 'format_size'], ['Logo', 'Material GitLab', 'Default', 'image'], ['Live preview', 'On', 'Default', 'preview']]],
+      'Focus and access': ['accessibility_new', [['Focus mode', 'Off', 'Default', 'center_focus_strong'], ['Low stimulation', 'Off', 'Default', 'blur_on'], ['Next step hint', 'On', 'Default', 'lightbulb'], ['Focus timer', '25 min', 'Default', 'timer'], ['Momentum mode', 'Off', 'Default', 'speed'], ['High contrast', 'Off', 'Default', 'contrast'], ['Larger targets', 'On', 'Yours', 'touch_app'], ['Reduce motion', 'Follow PC', 'Default', 'motion_photos_off']]],
+      'Schedules and school': ['schedule', [['School mode', 'Off · PIN set', 'Yours', 'school'], ['Night look after 22:00', 'Dark + low stim', 'Yours', 'bedtime'], ['Weekend schedule', 'None', 'Default', 'weekend'], ['Element locks', '2 locked', 'Yours', 'lock'], ['Unlock ladder', 'Dim sum rung first', 'Default', 'stairs'], ['Support tickets', '0 open', '', 'support_agent'], ['Clean the mess reminder', 'Weekly', 'Default', 'cleaning_services'], ['Setup wizard', 'Run again', '', 'auto_fix_high']]]
+    };
+    const tabs = Object.keys(data).map(label => ({ label, icon: label === tab ? 'check' : data[label][0], on: label === tab ? 'true' : 'false', pick: () => this.setState({ tab: label }),
+      style: 'display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; border: 0; border-right: 1px solid #a08c87; cursor: pointer; font: 600 14px Roboto Flex, sans-serif; ' + (label === tab ? 'background: #5d3f37; color: #ffdbd1' : 'background: transparent; color: #f1dfdb') }));
+    const rows = data[tab][1].map(([name, value, origin, icon]) => ({ name, value, origin, icon }));
+    return { rail: this.railItems([['Host','home'],['Deploy','dns'],['Help','help'],['Logs','receipt_long'],['Settings','tune'],['Features','widgets'],['You','person']], cur, 'area'), tabs, rows };
+  }
+  railItems(list, cur, key) {
+    return list.map(([label, icon]) => ({ label, icon, cur: label === cur ? 'page' : 'false',
+      pick: () => this.setState({ [key]: label }),
+      pill: 'display: flex; align-items: center; justify-content: center; width: 56px; height: 32px; border-radius: 16px; ' + (label === cur ? 'background: #5d3f37; color: #ffdbd1' : 'background: transparent; color: #d8c2bc') }));
+  }
+}
+</script>
+</body>
+</html>

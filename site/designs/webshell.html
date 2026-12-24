@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GitLab app: project shell</title>
+<script src="./board-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&display=block" rel="stylesheet">
+<style>
+body{margin:0;background:#1a110f}
+a{color:#ffb5a0}a:hover{color:#ffdbd1}
+.ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;font-size:24px;line-height:1;display:inline-block;white-space:nowrap;font-feature-settings:'liga';-webkit-font-feature-settings:'liga';font-variation-settings:'FILL' 1,'wght' 500,'opsz' 24}
+.rise{animation:rise .9s cubic-bezier(.34,1.56,.64,1) both}
+.d1{animation-delay:.07s}.d2{animation-delay:.14s}.d3{animation-delay:.21s}.d4{animation-delay:.28s}.d5{animation-delay:.35s}.d6{animation-delay:.42s}
+@keyframes rise{from{opacity:0;transform:translateY(48px) scale(.9)}}
+.morph{transition:border-radius .55s cubic-bezier(.34,1.56,.64,1),transform .55s cubic-bezier(.34,1.56,.64,1)}
+.morph:hover{border-radius:14px!important;transform:scale(1.05)}
+.wave{animation:wave 1.2s linear infinite}@keyframes wave{to{stroke-dashoffset:-48}}
+.blob{animation:blob 10s ease-in-out infinite alternate}@keyframes blob{to{border-radius:42% 58% 63% 37%/45% 38% 62% 55%;transform:rotate(28deg) scale(1.12)}}
+.pop{animation:pop 2.4s cubic-bezier(.34,1.56,.64,1) infinite}@keyframes pop{0%,70%,100%{transform:scale(1)}80%{transform:scale(1.18) rotate(-8deg)}}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ffb5a0;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.rise,.wave,.blob,.pop{animation:none}.morph{transition:none}}
+
+.navbar a{text-decoration:none}
+*{scrollbar-width:thin;scrollbar-color:#5d3f37 transparent}
+@media (max-width:760px){
+.side{max-width:none!important;min-width:0!important;width:100%;flex-basis:100%!important;border-radius:0 0 28px 28px!important}
+.arealist,.featlist{flex-direction:row!important;overflow-x:auto;min-width:0;max-width:100%;padding-bottom:6px}
+.focus{flex-wrap:wrap}.focus>div{flex:1 1 200px!important}
+.arealist>a,.featlist button{flex:0 0 auto!important;width:auto!important;white-space:nowrap}
+.hidephone{display:none!important}
+h1,.bigh{font-size:40px!important;line-height:1.05!important}
+main{padding:16px!important}
+[style*="grid-template-columns"]:not([style*="repeat(auto"]):not(.keepgrid){grid-template-columns:minmax(0,1fr)!important}
+.navbar .navname{display:none}
+}
+
+.spin{animation:spin 38s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.6s .3s cubic-bezier(.65,0,.35,1) forwards}@keyframes draw{to{stroke-dashoffset:0}}
+.pulse{animation:pulse 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}@keyframes pulse{50%{transform:scale(1.8);opacity:.45}}
+.ringfill{animation:ringin 1.4s cubic-bezier(.34,1.56,.64,1) both}@keyframes ringin{from{stroke-dasharray:0 200}}
+.feat{transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .45s,border-color .3s}
+.feat:hover{transform:translateY(-6px) scale(1.02);box-shadow:0 18px 50px rgba(0,0,0,.45);border-color:#ffb5a0!important}
+.feat:hover .morph{border-radius:50%!important;transform:rotate(-12deg) scale(1.1)}
+.shine{position:relative;overflow:hidden}.shine::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.22) 50%,transparent 70%) 0 0/250% 100%;animation:shine 3.2s ease-in-out infinite}@keyframes shine{to{background-position:-250% 0}}
+.slide{animation:slide .8s cubic-bezier(.05,.7,.1,1) both}@keyframes slide{from{opacity:0;transform:translateX(-40px)}}
+.grow{transform-origin:bottom;animation:grow 1s cubic-bezier(.34,1.56,.64,1) both}@keyframes grow{from{transform:scaleY(0)}}
+.flow{stroke-dasharray:6 8;animation:flow 1s linear infinite}@keyframes flow{to{stroke-dashoffset:-28}}
+.navpill{transition:background .35s,border-radius .45s cubic-bezier(.34,1.56,.64,1)}
+@media (prefers-reduced-motion:reduce){.spin,.draw,.pulse,.ringfill,.shine::after,.slide,.grow,.flow{animation:none!important}.draw{stroke-dashoffset:0}.feat{transition:none}}
+</style>
+</helmet>
+<div style="position: relative; overflow: hidden; min-height: 1000px; font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb; background: #1a110f"><nav class="navbar" aria-label="Design pages" style="position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: #271d1b; border-bottom: 1px solid #534340; font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb"><a href="start.html" class="shine morph morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #ffb5a0; color: #561f0f; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">home</span><span class="navname">Start here</span></a><span style="font-weight: 800">Page 20 of 26 · GitLab app window</span><span style="margin-left: auto; display: flex; gap: 8px"><a href="instant.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_back</span><span class="navname">Instant app</span></a><a href="wutdutmode.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_forward</span><span class="navname">Classic look</span></a></span></nav>
+<div class="blob" aria-hidden="true" style="position: absolute; width: 640px; height: 640px; right: -200px; top: -260px; border-radius: 58% 42% 37% 63%/55% 62% 38% 45%; background: #723523; opacity: 0.45"></div>
+<header style="position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 20px">
+<span class="shine morph" style="width: 40px; height: 40px; border-radius: 14px; background: #ffb5a0; color: #561f0f; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 24px;">deployed_code</span></span>
+<span style="font-size: 20px; font-weight: 850; font-variation-settings: 'wdth' 125">Material GitLab</span>
+<span style="flex: 1 1 280px; max-width: 560px; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 18px; border-radius: 26px; background: #322825; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 24px;">search</span>Search or run a command · Ctrl+Shift+F</span>
+<div style="margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap">
+<button type="button" aria-label="Language" style="width: 48px; height: 48px; border-radius: 24px; border: 0; background: #271d1b; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 24px;">translate</span></button><button type="button" aria-label="Accessibility" style="width: 48px; height: 48px; border-radius: 24px; border: 0; background: #271d1b; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 24px;">accessibility_new</span></button><button type="button" aria-label="Focus" style="width: 48px; height: 48px; border-radius: 24px; border: 0; background: #271d1b; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 24px;">center_focus_strong</span></button><button type="button" aria-label="Read aloud" style="width: 48px; height: 48px; border-radius: 24px; border: 0; background: #271d1b; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 24px;">record_voice_over</span></button>
+<button type="button" aria-label="Notifications, 3 new" style="position: relative; width: 48px; height: 48px; border-radius: 24px; border: 0; background: #271d1b; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 24px;">notifications</span><span class="pop" style="position: absolute; top: 6px; right: 6px; min-width: 18px; height: 18px; border-radius: 9px; background: #ffb4ab; color: #93000a; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center">3</span></button>
+<span style="width: 48px; height: 48px; border-radius: 24px; background: #d8c58d; color: #534619; display: flex; align-items: center; justify-content: center; font-weight: 850">S</span>
+</div></header>
+<div style="position: relative; display: flex; flex-wrap: wrap; gap: 0 8px; padding: 0 12px 20px">
+<nav aria-label="Open tabs" style="flex: 0 0 260px; display: flex; flex-direction: column; gap: 2px; padding: 12px; background: #231917; border-radius: 28px">
+<button type="button" class="morph" style="display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 20px; margin-bottom: 8px; border-radius: 16px; border: 0; background: #723523; color: #ffdbd1; font: 700 15px 'Roboto Flex'"><span class="ms" aria-hidden="true" style="font-size: 24px;">edit</span>New merge request</button>
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="10"><button type="button" onClick="{{t.pick}}" style="{{t.style}}"><span class="ms" aria-hidden="true">{{t.icon}}</span><span style="flex: 1; text-align: left">{{t.label}}</span><span style="font-size: 12px">{{t.n}}</span></button></sc-for>
+<button type="button" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px; border-radius: 24px; border: 1px dashed #a08c87; background: transparent; color: #d8c2bc; font: 600 14px 'Roboto Flex'; margin-top: 8px"><span class="ms" aria-hidden="true" style="font-size: 24px;">add</span>New tab</button>
+</nav>
+<main style="flex: 999 1 560px; min-width: 0; padding: 16px 12px; display: flex; flex-direction: column; gap: 16px">
+<div style="font-size: 13px; color: #d8c2bc">you / material-gitlab / {{cur}}</div>
+<h1 class="rise d1" style="margin: 0; font-size: 48px; line-height: 1.02; font-weight: 800; letter-spacing: -0.02em; font-variation-settings: 'wdth' 120">{{cur}}</h1>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" style="display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 0; background: #5d3f37; color: #ffdbd1; font: 600 14px 'Roboto Flex'"><span class="ms" aria-hidden="true" style="font-size: 18px;">check</span>Open 12</button>
+<button type="button" style="display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #534340; background: transparent; color: #d8c2bc; font: 600 14px 'Roboto Flex'"><span class="ms" aria-hidden="true" style="font-size: 18px;">merge</span>Merged 240</button><button type="button" style="display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #534340; background: transparent; color: #d8c2bc; font: 600 14px 'Roboto Flex'"><span class="ms" aria-hidden="true" style="font-size: 18px;">filter_list</span>Filters</button><button type="button" style="display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #534340; background: transparent; color: #d8c2bc; font: 600 14px 'Roboto Flex'"><span class="ms" aria-hidden="true" style="font-size: 18px;">regular_expression</span>Regex</button>
+</div>
+<div class="feat rise d2" style="background: #271d1b; border-radius: 24px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center">
+<input type="checkbox" aria-label="Select Material 3 shell for every page" style="width: 22px; height: 22px; accent-color: #ffb5a0">
+<span style="width: 44px; height: 44px; border-radius: 22px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 22px;">merge</span></span>
+<div style="flex: 1 1 300px; min-width: 0"><div style="font-weight: 700">Material 3 shell for every page</div><div style="font-size: 13px; color: #d8c2bc">!412 · you · 2 h ago</div></div>
+<span style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 8px; background: #1f5130; color: #abf4be; font-size: 13px; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 18px;">check_circle</span>Passed</span></div><div class="feat rise d3" style="background: #271d1b; border-radius: 24px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center">
+<input type="checkbox" aria-label="Select Queue actions instead of refusing" style="width: 22px; height: 22px; accent-color: #ffb5a0">
+<span style="width: 44px; height: 44px; border-radius: 22px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 22px;">merge</span></span>
+<div style="flex: 1 1 300px; min-width: 0"><div style="font-weight: 700">Queue actions instead of refusing</div><div style="font-size: 13px; color: #d8c2bc">!411 · you · 5 h ago</div></div>
+<span style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 8px; background: #534619; color: #f5e1a7; font-size: 13px; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 18px;">progress_activity</span>Running</span></div><div class="feat rise d4" style="background: #271d1b; border-radius: 24px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center">
+<input type="checkbox" aria-label="Select Appliance OS image target" style="width: 22px; height: 22px; accent-color: #ffb5a0">
+<span style="width: 44px; height: 44px; border-radius: 22px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 22px;">merge</span></span>
+<div style="flex: 1 1 300px; min-width: 0"><div style="font-weight: 700">Appliance OS image target</div><div style="font-size: 13px; color: #d8c2bc">!409 · Claude · yesterday</div></div>
+<span style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 8px; background: #93000a; color: #ffdad6; font-size: 13px; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 18px;">error</span>Failed</span></div><div class="feat rise d5" style="background: #271d1b; border-radius: 24px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center">
+<input type="checkbox" aria-label="Select Portable build beside installer" style="width: 22px; height: 22px; accent-color: #ffb5a0">
+<span style="width: 44px; height: 44px; border-radius: 22px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 22px;">merge</span></span>
+<div style="flex: 1 1 300px; min-width: 0"><div style="font-weight: 700">Portable build beside installer</div><div style="font-size: 13px; color: #d8c2bc">!408 · Claude · yesterday</div></div>
+<span style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 8px; background: #1f5130; color: #abf4be; font-size: 13px; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 18px;">check_circle</span>Passed</span></div><div class="feat rise d6" style="background: #271d1b; border-radius: 24px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center">
+<input type="checkbox" aria-label="Select Classic look switch" style="width: 22px; height: 22px; accent-color: #ffb5a0">
+<span style="width: 44px; height: 44px; border-radius: 22px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 22px;">merge</span></span>
+<div style="flex: 1 1 300px; min-width: 0"><div style="font-weight: 700">Classic look switch</div><div style="font-size: 13px; color: #d8c2bc">!405 · you · 3 days ago</div></div>
+<span style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 8px; background: #1f5130; color: #abf4be; font-size: 13px; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 18px;">check_circle</span>Passed</span></div>
+</main>
+<aside aria-label="Features rail" style="flex: 0 0 84px; align-self: flex-start; margin-top: 16px; display: flex; flex-direction: column; gap: 8px; align-items: center; padding: 14px 0; background: #231917; border-radius: 28px">
+<button type="button" aria-label="Feature hub" title="Feature hub" class="morph" style="width: 56px; height: 56px; border-radius: 18px; border: 0; background: #271d1b; color: #ffb5a0"><span class="ms" aria-hidden="true" style="font-size: 24px;">widgets</span></button><button type="button" aria-label="Built-in tools" title="Built-in tools" class="morph" style="width: 56px; height: 56px; border-radius: 18px; border: 0; background: #271d1b; color: #ffb5a0"><span class="ms" aria-hidden="true" style="font-size: 24px;">build</span></button><button type="button" aria-label="Appearance editor" title="Appearance editor" class="morph" style="width: 56px; height: 56px; border-radius: 18px; border: 0; background: #271d1b; color: #ffb5a0"><span class="ms" aria-hidden="true" style="font-size: 24px;">palette</span></button><button type="button" aria-label="Element locks" title="Element locks" class="morph" style="width: 56px; height: 56px; border-radius: 18px; border: 0; background: #271d1b; color: #ffb5a0"><span class="ms" aria-hidden="true" style="font-size: 24px;">lock</span></button><button type="button" aria-label="Schedules" title="Schedules" class="morph" style="width: 56px; height: 56px; border-radius: 18px; border: 0; background: #271d1b; color: #ffb5a0"><span class="ms" aria-hidden="true" style="font-size: 24px;">schedule</span></button><button type="button" aria-label="Help" title="Help" class="morph" style="width: 56px; height: 56px; border-radius: 18px; border: 0; background: #271d1b; color: #ffb5a0"><span class="ms" aria-hidden="true" style="font-size: 24px;">help</span></button><button type="button" aria-label="Dim sum" title="Dim sum" class="morph" style="width: 56px; height: 56px; border-radius: 18px; border: 0; background: #271d1b; color: #ffb5a0"><span class="ms" aria-hidden="true" style="font-size: 24px;">ramen_dining</span></button><button type="button" aria-label="Classic look" title="Classic look" class="morph" style="width: 56px; height: 56px; border-radius: 18px; border: 0; background: #271d1b; color: #ffb5a0"><span class="ms" aria-hidden="true" style="font-size: 24px;">style</span></button>
+</aside></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1024}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = (this.state && this.state.t) || 'Merge requests';
+    const tabs = [['Overview', '', 'home'], ['Code', '', 'code'], ['Issues', '31', 'bug_report'], ['Merge requests', '12', 'merge'], ['Pipelines', '2', 'conversion_path'], ['Plan', '', 'event_note'], ['Secure', '4', 'shield'], ['Deploy', '', 'rocket_launch'], ['Monitor', '', 'monitoring'], ['Settings', '', 'settings']].map(([label, n, icon]) => ({ label, n, icon, pick: () => this.setState({ t: label }),
+      style: 'display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px; border-radius: 26px; border: 0; cursor: pointer; font: 600 14px Roboto Flex, sans-serif; ' + (label === cur ? 'background: #5d3f37; color: #ffdbd1' : 'background: transparent; color: #d8c2bc') }));
+    return { tabs, cur };
+  }
+}
+</script>
+</body>
+</html>

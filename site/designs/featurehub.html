@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Feature hub</title>
+<script src="./board-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&display=block" rel="stylesheet">
+<style>
+body{margin:0;background:#1a110f}
+a{color:#ffb5a0}a:hover{color:#ffdbd1}
+.ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;font-size:24px;line-height:1;display:inline-block;white-space:nowrap;font-feature-settings:'liga';-webkit-font-feature-settings:'liga';font-variation-settings:'FILL' 1,'wght' 500,'opsz' 24}
+.rise{animation:rise .9s cubic-bezier(.34,1.56,.64,1) both}
+.d1{animation-delay:.07s}.d2{animation-delay:.14s}.d3{animation-delay:.21s}.d4{animation-delay:.28s}.d5{animation-delay:.35s}.d6{animation-delay:.42s}
+@keyframes rise{from{opacity:0;transform:translateY(48px) scale(.9)}}
+.morph{transition:border-radius .55s cubic-bezier(.34,1.56,.64,1),transform .55s cubic-bezier(.34,1.56,.64,1)}
+.morph:hover{border-radius:14px!important;transform:scale(1.05)}
+.wave{animation:wave 1.2s linear infinite}@keyframes wave{to{stroke-dashoffset:-48}}
+.blob{animation:blob 10s ease-in-out infinite alternate}@keyframes blob{to{border-radius:42% 58% 63% 37%/45% 38% 62% 55%;transform:rotate(28deg) scale(1.12)}}
+.pop{animation:pop 2.4s cubic-bezier(.34,1.56,.64,1) infinite}@keyframes pop{0%,70%,100%{transform:scale(1)}80%{transform:scale(1.18) rotate(-8deg)}}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ffb5a0;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.rise,.wave,.blob,.pop{animation:none}.morph{transition:none}}
+
+.navbar a{text-decoration:none}
+*{scrollbar-width:thin;scrollbar-color:#5d3f37 transparent}
+@media (max-width:760px){
+.side{max-width:none!important;min-width:0!important;width:100%;flex-basis:100%!important;border-radius:0 0 28px 28px!important}
+.arealist,.featlist{flex-direction:row!important;overflow-x:auto;min-width:0;max-width:100%;padding-bottom:6px}
+.focus{flex-wrap:wrap}.focus>div{flex:1 1 200px!important}
+.arealist>a,.featlist button{flex:0 0 auto!important;width:auto!important;white-space:nowrap}
+.hidephone{display:none!important}
+h1,.bigh{font-size:40px!important;line-height:1.05!important}
+main{padding:16px!important}
+[style*="grid-template-columns"]:not([style*="repeat(auto"]):not(.keepgrid){grid-template-columns:minmax(0,1fr)!important}
+.navbar .navname{display:none}
+}
+
+.spin{animation:spin 38s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.6s .3s cubic-bezier(.65,0,.35,1) forwards}@keyframes draw{to{stroke-dashoffset:0}}
+.pulse{animation:pulse 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}@keyframes pulse{50%{transform:scale(1.8);opacity:.45}}
+.ringfill{animation:ringin 1.4s cubic-bezier(.34,1.56,.64,1) both}@keyframes ringin{from{stroke-dasharray:0 200}}
+.feat{transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .45s,border-color .3s}
+.feat:hover{transform:translateY(-6px) scale(1.02);box-shadow:0 18px 50px rgba(0,0,0,.45);border-color:#ffb5a0!important}
+.feat:hover .morph{border-radius:50%!important;transform:rotate(-12deg) scale(1.1)}
+.shine{position:relative;overflow:hidden}.shine::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.22) 50%,transparent 70%) 0 0/250% 100%;animation:shine 3.2s ease-in-out infinite}@keyframes shine{to{background-position:-250% 0}}
+.slide{animation:slide .8s cubic-bezier(.05,.7,.1,1) both}@keyframes slide{from{opacity:0;transform:translateX(-40px)}}
+.grow{transform-origin:bottom;animation:grow 1s cubic-bezier(.34,1.56,.64,1) both}@keyframes grow{from{transform:scaleY(0)}}
+.flow{stroke-dasharray:6 8;animation:flow 1s linear infinite}@keyframes flow{to{stroke-dashoffset:-28}}
+.navpill{transition:background .35s,border-radius .45s cubic-bezier(.34,1.56,.64,1)}
+@media (prefers-reduced-motion:reduce){.spin,.draw,.pulse,.ringfill,.shine::after,.slide,.grow,.flow{animation:none!important}.draw{stroke-dashoffset:0}.feat{transition:none}}
+</style>
+</helmet>
+<div style="position: relative; overflow: hidden; min-height: 1200px; box-sizing: border-box; padding: 32px clamp(20px, 4vw, 56px); font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb; background: #1a110f"><nav class="navbar" aria-label="Design pages" style="position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: #271d1b; border-bottom: 1px solid #534340; font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb"><a href="start.html" class="shine morph morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #ffb5a0; color: #561f0f; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">home</span><span class="navname">Start here</span></a><span style="font-weight: 800">Page 26 of 26 · Feature hub</span><span style="margin-left: auto; display: flex; gap: 8px"><a href="confusiontab.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_back</span><span class="navname">Help tab</span></a><a href="start.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_forward</span><span class="navname">required feature coverage</span></a></span></nav>
+<div class="blob" aria-hidden="true" style="position: absolute; width: 620px; height: 620px; right: -180px; top: -220px; border-radius: 58% 42% 37% 63%/55% 62% 38% 45%; background: #723523; opacity: 0.55"></div>
+<div class="blob" aria-hidden="true" style="position: absolute; width: 480px; height: 480px; left: -200px; bottom: -200px; border-radius: 40% 60% 55% 45%/50% 40% 60% 50%; background: #534619; opacity: 0.45; animation-duration: 13s"></div>
+<div style="position: relative; max-width: 1340px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 10px"><div class="rise" style="display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: #5d3f37; color: #ffdbd1; font-size: 13px; font-weight: 600"><span class="ms" aria-hidden="true" style="font-size: 18px;">widgets</span>Features Area · the same in every app</div><h1 class="rise d1" style="margin: 0; font-size: 60px; line-height: 1.02; font-weight: 800; letter-spacing: -0.02em; font-variation-settings: 'wdth' 120">Feature hub</h1></div>
+<span style="flex: 0 1 460px; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 0 20px; border-radius: 30px; background: #322825; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 24px;">search</span><input aria-label="Search features" placeholder="Search features, tools and settings" style="flex: 1; border: 0; background: transparent; color: #f1dfdb; font: 16px 'Roboto Flex'"></span></div>
+<div role="tablist" aria-label="Feature groups" style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{cats}}" as="c" hint-placeholder-count="7"><button type="button" role="tab" aria-selected="{{c.on}}" onClick="{{c.pick}}" class="morph" style="{{c.style}}"><span class="ms" aria-hidden="true" style="font-size: 20px">{{c.icon}}</span>{{c.label}}</button></sc-for></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 14px">
+<sc-for list="{{tiles}}" as="t" hint-placeholder-count="12">
+<div class="feat rise" style="background: #271d1b; border-radius: 28px; padding: 20px; display: flex; flex-direction: column; gap: 14px; min-height: 150px">
+<span class="morph" style="width: 52px; height: 52px; border-radius: 18px; background: #723523; color: #ffdbd1; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true">{{t.icon}}</span></span>
+<div style="font-weight: 700; font-size: 15px; line-height: 1.35">{{t.t}}</div>
+<div style="margin-top: auto; display: flex; gap: 8px">
+<button type="button" class="shine morph morph" style="flex: 1; min-height: 44px; border-radius: 22px; border: 0; background: #ffb5a0; color: #561f0f; font: 700 14px 'Roboto Flex'">Open</button>
+<button type="button" aria-label="Pin to rail" class="morph" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #a08c87; background: transparent; color: #d8c2bc"><span class="ms" aria-hidden="true" style="font-size: 20px;">push_pin</span></button></div></div>
+</sc-for></div>
+<div class="rise" style="font-size: 14px; color: #d8c2bc">Every tile opens a full page. Right-click a tile for Pin, Hide, Explain and Open in new tab.</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1024}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const D = [["Language modes", "Language, voice, and personalization"], ["Funny-level sliders and the dialog emoji switch", "Language, voice, and personalization"], ["Local personal-vocabulary JSON upload", "Language, voice, and personalization"], ["Drop a personal-vocabulary JSON onto the app", "Language, voice, and personalization"], ["Universal School mode", "Language, voice, and personalization"], ["Spoken narrator and voice pickers", "Language, voice, and personalization"], ["Polished action sounds with a Settings switch", "Language, voice, and personalization"], ["Scheduled and external settings sources", "Language, voice, and personalization"], ["Renaming the app", "Language, voice, and personalization"], ["ADHD modes", "Language, voice, and personalization"], ["Dim sum surprise", "Language, voice, and personalization"], ["Public dim-sum photo source", "Language, voice, and personalization"], ["Material 3 conformance", "Material 3, appearance, and layout"], ["Workflow navigation and window chrome", "Material 3, appearance, and layout"], ["Material 3 motion with a complete reduced-motion path", "Material 3, appearance, and layout"], ["Shiny highlight on every important button", "Material 3, appearance, and layout"], ["Live charts in the Liveline style", "Material 3, appearance, and layout"], ["\"Did you clean the mess yet?\" every 3 hours", "Material 3, appearance, and layout"], ["\"Update coming soon\" with detailed progress", "Material 3, appearance, and layout"], ["Per-element appearance editor", "Material 3, appearance, and layout"], ["Infinite colour picker and translator", "Material 3, appearance, and layout"], ["app logo customization", "Material 3, appearance, and layout"], ["Overlays and panels", "Material 3, appearance, and layout"], ["Collapsible filters and statistics", "Material 3, appearance, and layout"], ["Accessibility, sizing, and layout without clipping", "Material 3, appearance, and layout"], ["Functional UI and truthful empty states", "Material 3, appearance, and layout"], ["Greyed-out controls explain why and how to ungrey them", "Material 3, appearance, and layout"], ["Classic look: one switch to a generic look", "Material 3, appearance, and layout"], ["Practical in-app onboarding", "Navigation, search, and commands"], ["app extension support", "Navigation, search, and commands"], ["Browser-style tabbed navigation", "Navigation, search, and commands"], ["Regex builder on every search surface", "Navigation, search, and commands"], ["`Ctrl+Shift+F` command palette", "Navigation, search, and commands"], ["A context menu on every element", "Navigation, search, and commands"], ["Context menus show working shortcuts", "Navigation, search, and commands"], ["Rich controls wherever a value is shown", "Navigation, search, and commands"], ["Guided forms", "Navigation, search, and commands"], ["Per-control info icon buttons", "Navigation, search, and commands"], ["Settings that explain themselves", "Navigation, search, and commands"], ["Quick add beside every Settings pointer", "Navigation, search, and commands"], ["Choose the profile folder and save folder; the profile folder is an repository", "Navigation, search, and commands"], ["Presets for blank-slate editors", "Navigation, search, and commands"], ["Help: what the app is doing right now", "Navigation, search, and commands"], ["Two-key super confirmation", "Safety, locks, and authentication"], ["Toy locks on every element", "Safety, locks, and authentication"], ["Support Tickets recovery desk", "Safety, locks, and authentication"], ["The unlock ladder", "Safety, locks, and authentication"], ["Built-in authenticator", "Safety, locks, and authentication"], ["QR pairing for OTP registration", "Safety, locks, and authentication"], ["Free by default, honest when paid, never nagging", "Safety, locks, and authentication"], ["The first account created becomes the owner", "Safety, locks, and authentication"], ["Private problem log repository", "Records, history, and messages"], ["Local version history", "Records, history, and messages"], ["Export everything, in every format", "Records, history, and messages"], ["Bulk actions everywhere", "Records, history, and messages"], ["Changelog viewer", "Records, history, and messages"], ["Offline documentation browser in every app", "Records, history, and messages"], ["Frequently asked ❓s inside the app and on the website", "Records, history, and messages"], ["Provider-authored text is rendered", "Records, history, and messages"], ["Non-blocking notifications and their centre", "Records, history, and messages"], ["Workspaces use dockview", "Records, history, and messages"], ["Every rich text box uses TinyMCE", "Records, history, and messages"], ["Universal local file converter", "Built-in tools and hand-off"], ["Full local Base64 toolkit", "Built-in tools and hand-off"], ["Universal quicktype type generator and GUI JSON editor", "Built-in tools and hand-off"], ["Full PC virtual disk manager", "Built-in tools and hand-off"], ["Quick pack on a public GitHub Actions runner", "Built-in tools and hand-off"], ["Universal virtual machine creator and manager", "Built-in tools and hand-off"], ["Universal visual installer builder", "Built-in tools and hand-off"], ["Universal Docker web app builder studio", "Built-in tools and hand-off"], ["Full Minecraft server creator and manager", "Built-in tools and hand-off"], ["Minecraft whitelist-player Docker web app", "Built-in tools and hand-off"], ["Minecraft world generator in every server tab", "Built-in tools and hand-off"], ["Universal local Ollama suite manager", "Built-in tools and hand-off"], ["API running machine with Postman parity", "Built-in tools and hand-off"], ["External editor and VS Code hand-off", "Built-in tools and hand-off"], ["Browser-extension download hand-off surfaces", "Built-in tools and hand-off"], ["Progress where it started, recovery where it broke", "Built-in tools and hand-off"], ["Queue it instead of making the user wait", "Built-in tools and hand-off"], ["Drawing and annotation with Drawesome", "Built-in tools and hand-off"], ["Status Hub registration and status surface", "Status Hub"], ["Discord status bridge", "Status Hub"], ["Verified panic dispatch", "Status Hub"]];
+    const icons = {"Built-in tools and hand-off": "build", "Safety, locks, and authentication": "lock", "Records, history, and messages": "history", "Language, voice, and personalization": "translate", "Material 3, appearance, and layout": "palette", "Navigation, search, and commands": "explore", "Status Hub": "monitor_heart"};
+    const names = [];
+    D.forEach(([t, c]) => { if (!names.includes(c)) names.push(c); });
+    const cur = (this.state && this.state.c) || names[0];
+    const cats = names.map(label => ({ label, icon: label === cur ? 'check' : icons[label], on: label === cur ? 'true' : 'false', pick: () => this.setState({ c: label }),
+      style: 'display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: ' + (label === cur ? '14px' : '24px') + '; cursor: pointer; font: 600 14px Roboto Flex, sans-serif; ' + (label === cur ? 'border: 0; background: #5d3f37; color: #ffdbd1' : 'border: 1px solid #534340; background: transparent; color: #f1dfdb') }));
+    const tiles = D.filter(([t, c]) => c === cur).map(([t]) => ({ t, icon: icons[cur] }));
+    return { cats, tiles };
+  }
+}
+</script>
+</body>
+</html>

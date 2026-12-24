@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GitHub Actions release</title>
+<script src="./board-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&display=block" rel="stylesheet">
+<style>
+body{margin:0;background:#1a110f}
+a{color:#ffb5a0}a:hover{color:#ffdbd1}
+.ms{font-family:'Material Symbols Rounded';font-weight:normal;font-style:normal;font-size:24px;line-height:1;display:inline-block;white-space:nowrap;font-feature-settings:'liga';-webkit-font-feature-settings:'liga';font-variation-settings:'FILL' 1,'wght' 500,'opsz' 24}
+.rise{animation:rise .9s cubic-bezier(.34,1.56,.64,1) both}
+.d1{animation-delay:.07s}.d2{animation-delay:.14s}.d3{animation-delay:.21s}.d4{animation-delay:.28s}.d5{animation-delay:.35s}.d6{animation-delay:.42s}
+@keyframes rise{from{opacity:0;transform:translateY(48px) scale(.9)}}
+.morph{transition:border-radius .55s cubic-bezier(.34,1.56,.64,1),transform .55s cubic-bezier(.34,1.56,.64,1)}
+.morph:hover{border-radius:14px!important;transform:scale(1.05)}
+.wave{animation:wave 1.2s linear infinite}@keyframes wave{to{stroke-dashoffset:-48}}
+.blob{animation:blob 10s ease-in-out infinite alternate}@keyframes blob{to{border-radius:42% 58% 63% 37%/45% 38% 62% 55%;transform:rotate(28deg) scale(1.12)}}
+.pop{animation:pop 2.4s cubic-bezier(.34,1.56,.64,1) infinite}@keyframes pop{0%,70%,100%{transform:scale(1)}80%{transform:scale(1.18) rotate(-8deg)}}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ffb5a0;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.rise,.wave,.blob,.pop{animation:none}.morph{transition:none}}
+
+.navbar a{text-decoration:none}
+*{scrollbar-width:thin;scrollbar-color:#5d3f37 transparent}
+@media (max-width:760px){
+.side{max-width:none!important;min-width:0!important;width:100%;flex-basis:100%!important;border-radius:0 0 28px 28px!important}
+.arealist,.featlist{flex-direction:row!important;overflow-x:auto;min-width:0;max-width:100%;padding-bottom:6px}
+.focus{flex-wrap:wrap}.focus>div{flex:1 1 200px!important}
+.arealist>a,.featlist button{flex:0 0 auto!important;width:auto!important;white-space:nowrap}
+.hidephone{display:none!important}
+h1,.bigh{font-size:40px!important;line-height:1.05!important}
+main{padding:16px!important}
+[style*="grid-template-columns"]:not([style*="repeat(auto"]):not(.keepgrid){grid-template-columns:minmax(0,1fr)!important}
+.navbar .navname{display:none}
+}
+
+.spin{animation:spin 38s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.6s .3s cubic-bezier(.65,0,.35,1) forwards}@keyframes draw{to{stroke-dashoffset:0}}
+.pulse{animation:pulse 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}@keyframes pulse{50%{transform:scale(1.8);opacity:.45}}
+.ringfill{animation:ringin 1.4s cubic-bezier(.34,1.56,.64,1) both}@keyframes ringin{from{stroke-dasharray:0 200}}
+.feat{transition:transform .45s cubic-bezier(.34,1.56,.64,1),box-shadow .45s,border-color .3s}
+.feat:hover{transform:translateY(-6px) scale(1.02);box-shadow:0 18px 50px rgba(0,0,0,.45);border-color:#ffb5a0!important}
+.feat:hover .morph{border-radius:50%!important;transform:rotate(-12deg) scale(1.1)}
+.shine{position:relative;overflow:hidden}.shine::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.22) 50%,transparent 70%) 0 0/250% 100%;animation:shine 3.2s ease-in-out infinite}@keyframes shine{to{background-position:-250% 0}}
+.slide{animation:slide .8s cubic-bezier(.05,.7,.1,1) both}@keyframes slide{from{opacity:0;transform:translateX(-40px)}}
+.grow{transform-origin:bottom;animation:grow 1s cubic-bezier(.34,1.56,.64,1) both}@keyframes grow{from{transform:scaleY(0)}}
+.flow{stroke-dasharray:6 8;animation:flow 1s linear infinite}@keyframes flow{to{stroke-dashoffset:-28}}
+.navpill{transition:background .35s,border-radius .45s cubic-bezier(.34,1.56,.64,1)}
+@media (prefers-reduced-motion:reduce){.spin,.draw,.pulse,.ringfill,.shine::after,.slide,.grow,.flow{animation:none!important}.draw{stroke-dashoffset:0}.feat{transition:none}}
+</style>
+</helmet>
+<div style="position: relative; overflow: hidden; min-height: 1000px; box-sizing: border-box; padding: 32px clamp(20px, 4vw, 56px); font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb; background: #1a110f"><nav class="navbar" aria-label="Design pages" style="position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: #271d1b; border-bottom: 1px solid #534340; font-family: 'Roboto Flex', system-ui, sans-serif; color: #f1dfdb"><a href="start.html" class="shine morph morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #ffb5a0; color: #561f0f; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">home</span><span class="navname">Start here</span></a><span style="font-weight: 800">Page 23 of 26 · GitHub Actions release</span><span style="margin-left: auto; display: flex; gap: 8px"><a href="site.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_back</span><span class="navname">website</span></a><a href="main.html" class="morph" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: #3d3230; color: #f1dfdb; font-weight: 800"><span class="ms" aria-hidden="true" style="font-size: 20px;">arrow_forward</span><span class="navname">Help and plain map</span></a></span></nav>
+<div class="blob" aria-hidden="true" style="position: absolute; width: 620px; height: 620px; right: -180px; top: -220px; border-radius: 58% 42% 37% 63%/55% 62% 38% 45%; background: #723523; opacity: 0.55"></div>
+<div class="blob" aria-hidden="true" style="position: absolute; width: 480px; height: 480px; left: -200px; bottom: -200px; border-radius: 40% 60% 55% 45%/50% 40% 60% 50%; background: #534619; opacity: 0.45; animation-duration: 13s"></div>
+<div style="position: relative; max-width: 1340px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px">
+<div class="rise" style="display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: #5d3f37; color: #ffdbd1; font-size: 13px; font-weight: 600"><span class="ms" aria-hidden="true" style="font-size: 18px;">rocket_launch</span>GitHub Actions · windows-release on every push to main</div>
+<h1 class="rise d1" style="margin: 0; font-size: 56px; line-height: 1.02; font-weight: 800; letter-spacing: -0.02em; font-variation-settings: 'wdth' 120">Every build: installer and portable, both apps</h1>
+<div class="rise d2" style="display: flex; flex-wrap: wrap; gap: 10px"><div style="display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 18px; border-radius: 28px; background: #1f5130; color: #abf4be; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 22px;">check_circle</span>Checkout</div><div style="display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 18px; border-radius: 28px; background: #1f5130; color: #abf4be; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 22px;">check_circle</span>Install deps</div><div style="display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 18px; border-radius: 28px; background: #1f5130; color: #abf4be; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 22px;">check_circle</span>Build + test</div><div style="display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 18px; border-radius: 28px; background: #1f5130; color: #abf4be; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 22px;">check_circle</span>Squirrel installer</div><div style="display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 18px; border-radius: 28px; background: #1f5130; color: #abf4be; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 22px;">check_circle</span>Portable .exe</div><div style="display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 18px; border-radius: 28px; background: #1f5130; color: #abf4be; font-weight: 700"><span class="ms" aria-hidden="true" style="font-size: 22px;">check_circle</span>Publish release</div></div>
+<div class="rise d2" style="background: #723523; color: #ffdbd1; border-radius: 36px; padding: 28px; display: flex; flex-wrap: wrap; gap: 20px; align-items: center">
+<span class="ms" aria-hidden="true" style="font-size: 48px;">new_releases</span><div style="flex: 1 1 320px"><div style="font-size: 30px; font-weight: 850; font-variation-settings: 'wdth' 125">windows-127 is out</div><div style="opacity: 0.85">First release with Portable.exe for the Host and Instant apps · 22 Dec 2026</div></div><button type="button" class="shine morph morph" style="display: inline-flex; align-items: center; gap: 10px; min-height: 64px; padding: 0 32px; border-radius: 32px; border: 1px solid transparent; background: #ffb5a0; color: #561f0f; font: 700 18px 'Roboto Flex', sans-serif; cursor: pointer"><span class="ms" aria-hidden="true" style="font-size: 26px;">open_in_new</span>See the release</button></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px">
+<div class="feat rise d2" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 14px; align-items: center"><span style="width: 52px; height: 52px; border-radius: 18px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 26px;">install_desktop</span></span><div style="flex: 1"><div style="font-weight: 700">Material GitLab Host Setup.exe</div><div style="font-size: 13px; color: #d8c2bc">Installer</div></div></div></div><div class="feat rise d3" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 14px; align-items: center"><span style="width: 52px; height: 52px; border-radius: 18px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 26px;">folder_zip</span></span><div style="flex: 1"><div style="font-weight: 700">Material GitLab Host Portable.exe</div><div style="font-size: 13px; color: #d8c2bc">Portable</div></div></div></div><div class="feat rise d4" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 14px; align-items: center"><span style="width: 52px; height: 52px; border-radius: 18px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 26px;">install_desktop</span></span><div style="flex: 1"><div style="font-weight: 700">Material GitLab Instant Setup.exe</div><div style="font-size: 13px; color: #d8c2bc">Installer</div></div></div></div><div class="feat rise d5" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 14px; align-items: center"><span style="width: 52px; height: 52px; border-radius: 18px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 26px;">folder_zip</span></span><div style="flex: 1"><div style="font-weight: 700">Material GitLab Instant Portable.exe</div><div style="font-size: 13px; color: #d8c2bc">Portable</div></div></div></div><div class="feat rise d6" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 14px; align-items: center"><span style="width: 52px; height: 52px; border-radius: 18px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 26px;">sync</span></span><div style="flex: 1"><div style="font-weight: 700">RELEASES + full .nupkg</div><div style="font-size: 13px; color: #d8c2bc">Update feed</div></div></div></div><div class="feat rise d2" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; gap: 14px; align-items: center"><span style="width: 52px; height: 52px; border-radius: 18px; background: #322825; color: #ffb5a0; display: flex; align-items: center; justify-content: center"><span class="ms" aria-hidden="true" style="font-size: 26px;">memory</span></span><div style="flex: 1"><div style="font-weight: 700">Appliance image (.qcow2 + .img.zst)</div><div style="font-size: 13px; color: #d8c2bc">appliance · appliance-14</div></div></div></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px">
+<div class="feat rise d4" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="font-weight: 800; display: flex; gap: 10px; align-items: center"><span class="ms" aria-hidden="true" style="font-size: 22px; color: #ffb5a0;">description</span>Release notes keep</div><div style="font-size: 14px; line-height: 1.6; color: #d8c2bc">Dim sum code name and photo · workflow time · line counts · full commit links · unsigned note · one unique tag per run, never reused</div></div>
+<div class="feat rise d5" style="background: #271d1b; border-radius: 28px; padding: 24px; display: flex; flex-direction: column; gap: 12px; "><div style="font-weight: 800; display: flex; gap: 10px; align-items: center"><span class="ms" aria-hidden="true" style="font-size: 22px; color: #d8c58d;">upcoming</span>Next</div><div style="font-size: 14px; line-height: 1.6; color: #d8c2bc">The Instant app gets auto updates · boot-test the appliance on real hardware · if GitHub Actions is off or out of minutes, the app shows the drumroll card and the build moves to build-tester</div></div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1024}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,106 @@
+[
+ {
+  "file": "start.html",
+  "title": "Start here: Material GitLab redesign"
+ },
+ {
+  "file": "gitlab-repo.html",
+  "title": "GitLab: Repository"
+ },
+ {
+  "file": "gitlab-home.html",
+  "title": "GitLab: Your work"
+ },
+ {
+  "file": "gitlab-plan.html",
+  "title": "GitLab: Plan"
+ },
+ {
+  "file": "gitlab-mr.html",
+  "title": "GitLab: Merge request"
+ },
+ {
+  "file": "gitlab-build.html",
+  "title": "GitLab: Build"
+ },
+ {
+  "file": "gitlab-secure.html",
+  "title": "GitLab: Secure"
+ },
+ {
+  "file": "gitlab-deploy.html",
+  "title": "GitLab: Deploy"
+ },
+ {
+  "file": "gitlab-operate.html",
+  "title": "GitLab: Operate"
+ },
+ {
+  "file": "gitlab-monitor.html",
+  "title": "GitLab: Monitor and Observe"
+ },
+ {
+  "file": "gitlab-analyze.html",
+  "title": "GitLab: Analyze"
+ },
+ {
+  "file": "gitlab-manage.html",
+  "title": "GitLab: Manage and settings"
+ },
+ {
+  "file": "gitlab-explore.html",
+  "title": "GitLab: Explore and search"
+ },
+ {
+  "file": "gitlab-user.html",
+  "title": "GitLab: You: profile and settings"
+ },
+ {
+  "file": "gitlab-admin.html",
+  "title": "GitLab: Admin area"
+ },
+ {
+  "file": "hostoverview.html",
+  "title": "Host app: Host Area"
+ },
+ {
+  "file": "hostsettings.html",
+  "title": "Host app: Settings"
+ },
+ {
+  "file": "deployassistant.html",
+  "title": "Host app: deployment assistant"
+ },
+ {
+  "file": "instant.html",
+  "title": "Instant app"
+ },
+ {
+  "file": "webshell.html",
+  "title": "GitLab app: project shell"
+ },
+ {
+  "file": "wutdutmode.html",
+  "title": "Classic look"
+ },
+ {
+  "file": "site.html",
+  "title": "Website: landing"
+ },
+ {
+  "file": "release.html",
+  "title": "GitHub Actions release"
+ },
+ {
+  "file": "main.html",
+  "title": "Material GitLab: Help and plain map"
+ },
+ {
+  "file": "confusiontab.html",
+  "title": "Host app: Help tab"
+ },
+ {
+  "file": "featurehub.html",
+  "title": "Feature hub"
+ }
+]
