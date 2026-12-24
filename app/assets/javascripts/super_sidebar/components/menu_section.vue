@@ -8,7 +8,6 @@ import {
   GlAnimatedChevronRightDownIcon,
   GlTooltipDirective,
   GlOutsideDirective as Outside,
-  GlTooltipDirective,
 } from '@gitlab/ui';
 import { isNavItemHidden } from '../utils';
 import NavItem from './nav_item.vue';

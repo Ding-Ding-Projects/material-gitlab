@@ -1,6 +1,7 @@
 import createDefaultClient from '~/lib/graphql';
 import { getTransferLocations } from '~/api/projects_api';
-import { parseIntPagination, normalizeHeaders } from '~/lib/utils/common_utils';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import currentUserNamespace from '~/projects/settings/graphql/queries/current_user_namespace.query.graphql';
 
