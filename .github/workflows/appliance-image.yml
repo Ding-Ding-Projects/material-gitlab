@@ -82,7 +82,7 @@ jobs:
           set -euo pipefail
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get install -y -q qemu-system-x86 >/dev/null
+          sudo apt-get install -y -q qemu-system-x86 socat netpbm >/dev/null
           test -w /dev/kvm || { echo "::error::KVM is not available on this runner, so the boot check cannot run."; exit 1; }
           src="$RUNNER_TEMP/appliance/material-gitlab-appliance.qcow2"
           boot="$RUNNER_TEMP/boot"
@@ -91,7 +91,8 @@ jobs:
           qemu-img create -q -f qcow2 -F qcow2 -b "$boot/base.qcow2" "$boot/run.qcow2"
           free -g; nproc
           qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 10240 -display none -daemonize \
-            -pidfile "$boot/qemu.pid" -serial file:"$boot/console.log" \
+            -pidfile "$boot/qemu.pid" -serial file:"$boot/console.log" -boot c \
+            -monitor unix:"$boot/monitor.sock",server,nowait \
             -drive file="$boot/run.qcow2",if=virtio \
             -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:8929-:80
           ok=0
@@ -105,6 +106,11 @@ jobs:
             if [ "$(date +%s)" -ge "$next_dump" ]; then
               echo "::group::Console after $(( ($(date +%s) - start) / 60 )) minutes (last HTTP code: ${code:-none})"
               tail -40 "$boot/console.log" || true
+              echo 'info status' | socat - UNIX-CONNECT:"$boot/monitor.sock" 2>/dev/null | tr -d '\r' | grep -v '^(qemu)' || true
+              shot="$RUNNER_TEMP/boot-evidence/screen-$(( ($(date +%s) - start) / 60 ))min.ppm"
+              mkdir -p "$RUNNER_TEMP/boot-evidence"
+              echo "screendump $shot" | socat - UNIX-CONNECT:"$boot/monitor.sock" >/dev/null 2>&1 || true
+              sleep 2; [ -f "$shot" ] && pnmtopng "$shot" > "${shot%.ppm}.png" 2>/dev/null && rm -f "$shot" || true
               echo "::endgroup::"
               next_dump=$((next_dump + 600))
             fi
@@ -115,10 +121,20 @@ jobs:
           if [ "$ok" != "1" ]; then
             echo "::error::The appliance did not serve GitLab's sign-in page within 80 minutes of booting."
             tail -150 "$boot/console.log" || true
+            mkdir -p "$RUNNER_TEMP/boot-evidence"; cp "$boot/console.log" "$RUNNER_TEMP/boot-evidence/" || true
             exit 1
           fi
           echo "The appliance booted and served the sign-in page after about $((i * 30 / 60)) minutes."
           rm -rf "$boot"
+
+      - name: Keep the boot check's screens and console if it failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appliance-boot-evidence
+          path: ${{ runner.temp }}/boot-evidence
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Publish one unique appliance release
         run: |
