@@ -43,7 +43,7 @@ virt-customize -a "$WORK/appliance.qcow2" --no-network \
   --chmod '0755:/usr/local/sbin/material-gitlab-firstboot' \
   --upload "$HERE/material-gitlab-firstboot.service:/etc/systemd/system/material-gitlab-firstboot.service" \
   --run-command 'systemctl enable material-gitlab-firstboot.service' \
-  --write '/etc/default/grub.d/99-material-gitlab-console.cfg:GRUB_CMDLINE_LINUX_DEFAULT="console=ttyS0,115200 console=tty1"\nGRUB_TERMINAL="console serial"\nGRUB_SERIAL_COMMAND="serial --speed=115200"\nGRUB_TIMEOUT=1\n' \
+  --run-command "printf '%s\\n' 'GRUB_CMDLINE_LINUX_DEFAULT=\"console=ttyS0,115200 console=tty1\"' 'GRUB_TERMINAL=\"console serial\"' 'GRUB_SERIAL_COMMAND=\"serial --speed=115200\"' 'GRUB_TIMEOUT=1' > /etc/default/grub.d/99-material-gitlab-console.cfg" \
   --run-command 'update-grub || true' \
   --run-command 'fstrim -av || true'
 
