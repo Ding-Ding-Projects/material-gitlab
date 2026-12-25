@@ -9,6 +9,8 @@ Type=oneshot
 ExecStart=/usr/local/sbin/material-gitlab-firstboot
 RemainAfterExit=yes
 TimeoutStartSec=0
+StandardOutput=journal+console
+StandardError=journal+console
 
 [Install]
 WantedBy=multi-user.target

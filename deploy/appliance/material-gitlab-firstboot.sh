@@ -18,7 +18,12 @@ while [ "$i" -lt 60 ]; do
 done
 [ -n "$ADDRESS" ] || ADDRESS=127.0.0.1
 
-EXTERNAL_URL="http://$ADDRESS" gitlab-ctl reconfigure
+echo "Material GitLab first boot: address $ADDRESS, configuring GitLab (this takes several minutes)"
+# external_url lives in gitlab.rb; reconfigure does not read an EXTERNAL_URL variable.
+sed -i "s|^external_url .*|external_url 'http://$ADDRESS'|" /etc/gitlab/gitlab.rb
+grep -q '^external_url ' /etc/gitlab/gitlab.rb || echo "external_url 'http://$ADDRESS'" >> /etc/gitlab/gitlab.rb
+gitlab-ctl reconfigure
+echo "Material GitLab first boot: done, open http://$ADDRESS"
 
 cat > /etc/issue <<ISSUE
 Material GitLab appliance

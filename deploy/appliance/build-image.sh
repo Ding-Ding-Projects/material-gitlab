@@ -56,6 +56,8 @@ virt-customize -a "$WORK/appliance.qcow2" --no-network \
   --run-command 'systemctl enable material-gitlab-firstboot.service' \
   --run-command "printf '%s\\n' 'GRUB_CMDLINE_LINUX_DEFAULT=\"console=ttyS0,115200 console=tty1\"' 'GRUB_TERMINAL=\"console serial\"' 'GRUB_SERIAL_COMMAND=\"serial --speed=115200\"' 'GRUB_TIMEOUT=1' > /etc/default/grub.d/99-material-gitlab-console.cfg" \
   --run-command 'update-grub || true' \
+  --run-command "printf '%s\\n' 'network:' '  version: 2' '  ethernets:' '    all-wired:' '      match:' '        name: \"e*\"' '      dhcp4: true' '      dhcp6: true' > /etc/netplan/60-material-gitlab.yaml && chmod 600 /etc/netplan/60-material-gitlab.yaml" \
+  --run-command 'touch /etc/cloud/cloud-init.disabled' \
   --run-command 'fstrim -av || true'
 
 # Two outputs: a compressed qcow2 for virtual machines and a zstd raw disk for USB sticks.
