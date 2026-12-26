@@ -54,7 +54,7 @@ virt-customize -a "$WORK/appliance.qcow2" --no-network \
   --chmod '0755:/usr/local/sbin/material-gitlab-firstboot' \
   --upload "$HERE/material-gitlab-firstboot.service:/etc/systemd/system/material-gitlab-firstboot.service" \
   --run-command 'systemctl enable material-gitlab-firstboot.service' \
-  --run-command "printf '%s\\n' 'GRUB_CMDLINE_LINUX_DEFAULT=\"console=ttyS0,115200 console=tty1\"' 'GRUB_TERMINAL=\"console serial\"' 'GRUB_SERIAL_COMMAND=\"serial --speed=115200\"' 'GRUB_TIMEOUT=1' > /etc/default/grub.d/99-material-gitlab-console.cfg" \
+  --run-command "printf '%s\\n' 'GRUB_CMDLINE_LINUX_DEFAULT=\"console=tty1 console=ttyS0,115200\"' 'GRUB_TERMINAL=\"console serial\"' 'GRUB_SERIAL_COMMAND=\"serial --speed=115200\"' 'GRUB_TIMEOUT=1' > /etc/default/grub.d/99-material-gitlab-console.cfg" \
   --run-command 'update-grub || true' \
   --run-command "printf '%s\\n' 'network:' '  version: 2' '  ethernets:' '    all-wired:' '      match:' '        name: \"e*\"' '      dhcp4: true' '      dhcp6: true' > /etc/netplan/60-material-gitlab.yaml && chmod 600 /etc/netplan/60-material-gitlab.yaml" \
   --run-command 'touch /etc/cloud/cloud-init.disabled' \
