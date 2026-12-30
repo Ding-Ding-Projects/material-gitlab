@@ -16,6 +16,7 @@ import { validateVocabulary } from './core/vocabulary';
 import { LAUNCHER_DIR_NAME, addToPath, launcherScript, removeFromPath } from './core/pathLauncher';
 import { addRecord, batchPath, makeBatch, nextAttempt, sendBlockers, type ProblemRecord, type RepoCheck } from './core/problemLog';
 import { prepare, type ApiRequest, type Scopes } from './core/apiRunner';
+import { FORECAST_URL, TIMELINE_URL, MIN_INTERVAL, nextReadAt, parseForecast, parseTimeline, retryAfterMs, type Event as ResetEvent, type Forecast } from './core/resetMeter';
 import { RUNS_API, classifyActionsError, jobsApi, pickBuilding, summarize, type Building } from './core/building';
 
 const RELEASES_API = 'https://api.github.com/repos/Ding-Ding-Projects/material-gitlab/releases?per_page=30';
@@ -383,6 +384,12 @@ function registerIpc(getWindow: () => BrowserWindow | null): void {
     } finally { clearTimeout(timer); }
   });
 
+  // ---- Codex reset meter: one reader for every window, at most once a minute per address ------
+  ipcMain.handle('reset:state', () => resetState());
+  ipcMain.handle('reset:want', (_event, on: unknown) => { resetWanted = on === true; if (resetWanted) scheduleReset(0); return resetState(); });
+  ipcMain.handle('reset:enabled', (_event, on: unknown) => { const c = readResetCache(); c.enabled = on !== false; writeResetCache(c); if (c.enabled) scheduleReset(0); return resetState(); });
+  ipcMain.handle('reset:refresh', async () => { await readReset(true); return resetState(); });
+
   ipcMain.handle('settings:read', async () => {
     if (!existsSync(envPath())) return { exists: false };
     return { exists: true, value: readSettings(await readFile(envPath(), 'utf8')) };
@@ -570,4 +577,60 @@ async function sendProblems(now: boolean): Promise<{ ok: boolean; error?: string
     writeProblems(fresh);
     return done(ok, ok ? undefined : 'send-failed');
   } finally { sending = false; }
+}
+
+// ---- Codex reset meter reader ---------------------------------------------------------------
+type ResetCache = { enabled: boolean; forecast: Forecast | null; events: ResetEvent[]; readAt: number | null; lastTryAt: number; failures: number; retryAfter: number | null; error: string };
+const resetPath = () => join(app.getPath('userData'), 'codex-reset.json');
+let resetWanted = false;
+let resetTimer: NodeJS.Timeout | null = null;
+let resetBusy = false;
+function readResetCache(): ResetCache {
+  const base: ResetCache = { enabled: true, forecast: null, events: [], readAt: null, lastTryAt: 0, failures: 0, retryAfter: null, error: '' };
+  try { return { ...base, ...JSON.parse(readFileSync(resetPath(), 'utf8')) }; } catch { return base; }
+}
+function writeResetCache(c: ResetCache): void { try { mkdirSync(app.getPath('userData'), { recursive: true }); writeFileSync(resetPath(), JSON.stringify(c), 'utf8'); } catch { /* best effort */ } }
+function resetState() {
+  const c = readResetCache();
+  return { ...c, wanted: resetWanted, source: 'https://codex-reset.com/', nextAt: c.lastTryAt ? nextReadAt(c.lastTryAt, c.failures, c.retryAfter) : Date.now() };
+}
+function scheduleReset(delay: number): void {
+  if (resetTimer) clearTimeout(resetTimer);
+  resetTimer = setTimeout(() => { void readReset(false); }, Math.max(0, delay));
+  resetTimer.unref?.();
+}
+async function fetchJson(url: string): Promise<{ ok: boolean; json?: unknown; status: number; retryAfter: number | null }> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 15_000);
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': `material-gitlab/${app.getVersion()} (+https://github.com/Ding-Ding-Projects/material-gitlab)`, Accept: 'application/json' }, signal: abort.signal });
+    const retry = retryAfterMs(res.headers.get('retry-after'));
+    if (!res.ok) return { ok: false, status: res.status, retryAfter: retry };
+    const text = await res.text();
+    if (text.length > 1_000_000) return { ok: false, status: 413, retryAfter: null };
+    return { ok: true, json: JSON.parse(text), status: res.status, retryAfter: retry };
+  } catch { return { ok: false, status: 0, retryAfter: null }; } finally { clearTimeout(timer); }
+}
+async function readReset(byHand: boolean): Promise<void> {
+  const c = readResetCache();
+  if (!c.enabled || resetBusy) return;
+  const now = Date.now();
+  // Even a press of Try again waits for the source's one-minute limit.
+  if (c.lastTryAt && now - c.lastTryAt < MIN_INTERVAL) { if (resetWanted) scheduleReset(c.lastTryAt + MIN_INTERVAL - now); return; }
+  if (!byHand && c.lastTryAt && now < nextReadAt(c.lastTryAt, c.failures, c.retryAfter)) { if (resetWanted) scheduleReset(nextReadAt(c.lastTryAt, c.failures, c.retryAfter) - now); return; }
+  resetBusy = true;
+  try {
+    const [f, t] = await Promise.all([fetchJson(FORECAST_URL), fetchJson(TIMELINE_URL)]);
+    const fresh = readResetCache();
+    fresh.lastTryAt = Date.now();
+    if (f.ok && t.ok) {
+      fresh.forecast = parseForecast(f.json); fresh.events = parseTimeline(t.json, Date.now(), 30); fresh.readAt = Date.now(); fresh.failures = 0; fresh.retryAfter = null; fresh.error = '';
+    } else {
+      fresh.failures += 1; fresh.retryAfter = f.retryAfter ?? t.retryAfter; fresh.error = f.status === 429 || t.status === 429 ? 'busy' : 'unreachable';
+    }
+    writeResetCache(fresh);
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('reset:update', resetState());
+  } finally { resetBusy = false; }
+  const after = readResetCache();
+  if (resetWanted && after.enabled) scheduleReset(nextReadAt(after.lastTryAt, after.failures, after.retryAfter) - Date.now());
 }

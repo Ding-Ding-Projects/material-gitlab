@@ -5,6 +5,9 @@ type ProblemState = { enabled: boolean; repo: null | { owner: string; name: stri
 type ApiKV = { key: string; value: string; enabled?: boolean };
 type ApiReq = { id: string; name: string; method: string; url: string; headers: ApiKV[]; query: ApiKV[]; auth: { type: 'none' } | { type: 'bearer'; token: string } | { type: 'basic'; username: string; password: string } | { type: 'apikey'; key: string; value: string; in: 'header' | 'query' }; body: { mode: 'none' } | { mode: 'raw'; raw: string; language: 'json' | 'text' | 'xml' } | { mode: 'urlencoded'; urlencoded: ApiKV[] } };
 type ApiResult = { ok: true; status: number; statusText: string; ms: number; size: number; truncated: boolean; headers: Array<[string, string]>; body: string; url: string; missing: string[] } | { ok: false; error: string; missing: string[] };
+type ResetKind = 'reset' | 'banked' | 'boost' | 'unlock' | 'credits' | 'note';
+type ResetEvent = { id: string; at: number; kind: ResetKind; state: string; summary: string; url: string | null };
+type ResetState = { enabled: boolean; forecast: null | { chance24: number | null; chance48: number | null; confidence: string | null; lastResetAt: number | null; updatedAt: number | null }; events: ResetEvent[]; readAt: number | null; error: string; nextAt: number; source: string };
 interface HostApi {
   info(): Promise<AppInfo>;
   run(action: Action, consent: boolean): Promise<RunResult>;
@@ -24,6 +27,11 @@ interface HostApi {
   applyVocabulary(text: string): Promise<VocabResult>;
   clearVocabulary(): Promise<boolean>;
   restartToUpdate(): Promise<boolean>;
+  resetState(): Promise<ResetState>;
+  resetWant(on: boolean): Promise<ResetState>;
+  resetEnabled(on: boolean): Promise<ResetState>;
+  resetRefresh(): Promise<ResetState>;
+  onResetUpdate(cb: (s: unknown) => void): () => void;
   apiSend(req: ApiReq, scopes: { local?: ApiKV[]; environment?: ApiKV[]; collection?: ApiKV[]; global?: ApiKV[] }): Promise<ApiResult>;
   problems(): Promise<ProblemState>;
   setProblems(v: { enabled?: boolean; owner?: string; name?: string }): Promise<{ ok: boolean; error?: string; state?: ProblemState }>;
@@ -226,6 +234,31 @@ const S: Record<string, Entry> = {
   'api.bad': ['Could not send: {why}', 'Failed: {why}', '發送唔到：{why}', '射唔到：{why}'],
   'draw.title': ['Drawing board', 'Draw', '畫板', '畫畫'],
   'draw.lead': ['Draw or annotate with seven pens. Keys 1 to 7 pick a pen, E the eraser, Shift keeps a line straight. Strokes stay on this computer.', 'Seven pens, 1 to 7; E erases; Shift for straight lines.', '用七支筆畫畫或者標註。1 至 7 揀筆，E 係擦膠，Shift 畫直線。筆跡只留喺呢部電腦。', '七支筆，1 至 7 揀，E 擦，Shift 直線。'],
+  'tab.reset': ['Codex reset meter', 'Codex resets', 'Codex 重置計', 'Codex 重置錶'],
+  'rm.lead': ['When Codex limits reset, from codex-reset.com, an independent community tracker. Not tied to OpenAI or Codex. This app cannot see your plan or use, so your own reset times are the ones you type here; they stay on this computer.', 'Codex resets, from a community tracker. Your own times stay on this PC.', 'Codex 限額幾時重置，資料來自獨立社群追蹤網站 codex-reset.com，同 OpenAI 或 Codex 無關。呢個程式睇唔到你嘅方案同用量，所以你自己嘅重置時間由你輸入，只留喺呢部電腦。', 'Codex 幾時重置，社群估計。你自己啲時間只留喺本機。'],
+  'rm.since': ['Since the last global reset', 'Since last reset', '距離上次全面重置', '上次重置至今'],
+  'rm.5h': ['Your 5-hour reset', 'Your 5 hours', '你嘅 5 小時重置', '你嘅 5 粒鐘'],
+  'rm.week': ['Your weekly reset', 'Your week', '你嘅每週重置', '你嘅一個禮拜'],
+  'rm.chance': ['Chance of a reset (estimate)', 'Reset chance (estimate)', '重置機會（估計）', '重置機會（估）'],
+  'rm.c24': ['Within 24 hours', '24 h', '24 小時內', '24 粒鐘'],
+  'rm.c48': ['Within 48 hours', '48 h', '48 小時內', '48 粒鐘'],
+  'rm.guess': ['A community guess, not OpenAI\'s word. A rising chance is not a reset.', 'Community guess, not OpenAI.', '社群估計，唔係 OpenAI 講嘅。機會升唔等於重置。', '社群估，唔係官方。'],
+  'rm.credit': ['Data: codex-reset.com', 'Data: codex-reset.com', '資料：codex-reset.com', '資料：codex-reset.com'],
+  'rm.read': ['Read {when}', 'Read {when}', '讀取時間：{when}', '{when} 讀'],
+  'rm.lastKnown': ['Last known, {when}. The source cannot be reached right now.', 'Last known ({when}); source away.', '最後已知（{when}）。暫時連唔到資料來源。', '最後已知（{when}），連唔到。'],
+  'rm.none': ['Nothing read yet.', 'Nothing yet.', '未有讀取。', '未有。'],
+  'rm.try': ['Try again', 'Retry', '再試', '再試'],
+  'rm.typed': ['Set the time Codex shows you', 'Set time', '輸入 Codex 顯示嘅時間', '設時間'],
+  'rm.startNow': ['My 5 hours start now', '5 h start now', '我嘅 5 小時而家開始', '5 粒鐘而家開始'],
+  'rm.passed': ['Should be full again. Type the next reset time.', 'Should be full again.', '應該已經回復。請輸入下次重置時間。', '應該回復咗。'],
+  'rm.clear': ['Clear my times', 'Clear', '清除我嘅時間', '清'],
+  'rm.off': ['Read from codex-reset.com (it sees your internet address)', 'Read from codex-reset.com', '從 codex-reset.com 讀取（佢會見到你嘅網絡地址）', '從 codex-reset.com 讀'],
+  'rm.updates': ['Updates', 'Updates', '更新', '更新'],
+  'rm.filter': ['Filter updates (regex)', 'Filter (regex)', '篩選更新（正規表示式）', '篩選（regex）'],
+  'rm.notify': ['Notify me about new updates', 'Notify me', '有新更新時通知我', '通知我'],
+  'rm.new': ['New on codex-reset.com: {what}', 'New: {what}', 'codex-reset.com 新消息：{what}', '新：{what}'],
+  'rm.k.reset': ['Reset', 'Reset', '重置', '重置'], 'rm.k.banked': ['Banked reset', 'Banked', '儲起嘅重置', '儲起'], 'rm.k.boost': ['Boost', 'Boost', '加量', '加量'],
+  'rm.k.unlock': ['Unlock', 'Unlock', '解鎖', '解鎖'], 'rm.k.credits': ['Credits', 'Credits', '額度', '額度'], 'rm.k.note': ['Note', 'Note', '備註', '備註'],
   'tab.tools': ['Tools', 'Tools', '工具', '工具'],
   'b64.title': ['Base64 toolkit', 'Base64 toolkit', 'Base64 工具', 'Base64 工具'],
   'b64.lead': ['Encode and decode text, files and data: URLs on this computer. Nothing is uploaded.', 'Base64 for text, files and data: URLs. All local.', '喺呢部電腦將文字、檔案同 data: 網址編碼同解碼，唔會上載。', '本機搞掂 Base64，唔上載。'],
@@ -627,6 +660,7 @@ const TABS: TabDef[] = [
   { id: 'confusion', group: 'host', icon: ICONS.help, render: renderConfusion },
   { id: 'settings', group: 'app', icon: ICONS.tune, render: renderSettingsArea },
   { id: 'tools', group: 'app', icon: ICONS.handyman, render: renderTools },
+  { id: 'reset', group: 'app', icon: ICONS.history, render: renderResetMeter },
   { id: 'docs', group: 'app', icon: ICONS.menu_book, render: renderDocs },
   { id: 'faq', group: 'app', icon: ICONS.quiz, render: renderFaq },
   { id: 'changelog', group: 'app', icon: ICONS.history, render: renderChangelog },
@@ -659,6 +693,7 @@ function tabLabel(id: string): string {
 }
 function activate(id: string, focusSelector?: string): void {
   const [base, page] = id.split(':');
+  if (typeof rmWant === 'function') rmWant(base === 'reset');
   if (MERGED_INTO_SETTINGS[base] || base === 'settings') {
     settingsPage = MERGED_INTO_SETTINGS[base] ?? ((page as SettingsPage) || settingsPage);
     try { localStorage.setItem(SETTINGS_PAGE_KEY, settingsPage); } catch { /* storage blocked */ }
@@ -1221,6 +1256,7 @@ function renderOverview(): HTMLElement {
     'section',
     { class: 'page', 'aria-labelledby': 'ov-title' },
     h('h1', { id: 'ov-title' }, t('ov.title')),
+    renderResetMini(),
     h('p', { class: 'lead' }, t('ov.lead')),
     !isWin && state.info ? h('p', { class: 'note' }, t('ov.windowsOnly', { platform: state.info.platform })) : null,
     prefs.adhd.next ? h('p', { class: 'next-chip', id: 'whats-next' }, t('ov.next', { step: nextStep() })) : null,
@@ -2235,6 +2271,96 @@ function pmItem(r: ApiReq) {
   const a = r.auth;
   const auth = a.type === 'bearer' ? { type: 'bearer', bearer: [{ key: 'token', value: a.token }] } : a.type === 'basic' ? { type: 'basic', basic: [{ key: 'username', value: a.username }, { key: 'password', value: a.password }] } : a.type === 'apikey' ? { type: 'apikey', apikey: [{ key: 'key', value: a.key }, { key: 'value', value: a.value }, { key: 'in', value: a.in }] } : { type: 'noauth' };
   return { name: r.name, request: { method: r.method, header: kvOut(r.headers), url: { raw: r.url, query: kvOut(r.query) }, auth, ...(r.body.mode === 'raw' ? { body: { mode: 'raw', raw: r.body.raw, options: { raw: { language: r.body.language } } } } : {}) } };
+}
+// ---- Codex reset meter ------------------------------------------------------------------------
+const RM_KEY = 'material-gitlab-host.codex-reset.v1';
+type RmLocal = { five: number | null; week: number | null; showFive: boolean; showWeek: boolean; seen: string[]; notify: boolean; kinds: ResetKind[]; filter: string };
+let rmLocal: RmLocal = (() => { const base: RmLocal = { five: null, week: null, showFive: true, showWeek: true, seen: [], notify: true, kinds: ['reset', 'banked', 'boost', 'unlock', 'credits', 'note'], filter: '' }; try { return { ...base, ...JSON.parse(localStorage.getItem(RM_KEY) || '{}') }; } catch { return base; } })();
+let rm: ResetState | null = null;
+let rmFirst = true;
+const rmSave = () => { try { localStorage.setItem(RM_KEY, JSON.stringify(rmLocal)); } catch { /* storage blocked */ } };
+const RM_KINDS: Record<ResetKind, { icon: string; cls: string }> = { reset: { icon: '↻', cls: 'rk--reset' }, banked: { icon: '⛁', cls: 'rk--banked' }, boost: { icon: '⚡', cls: 'rk--boost' }, unlock: { icon: '🔓', cls: 'rk--unlock' }, credits: { icon: '◎', cls: 'rk--credits' }, note: { icon: '✎', cls: 'rk--note' } };
+function rmSince(ms: number): string { const m = Math.max(0, Math.floor(ms / 60000)); const d = Math.floor(m / 1440); const hh = Math.floor((m % 1440) / 60); return d ? `${d}d ${hh}h` : hh ? `${hh}h ${m % 60}m` : `${m % 60}m`; }
+function rmLastReset(): number | null { const ev = (rm?.events ?? []).filter((e) => e.kind === 'reset').map((e) => e.at); const a = rm?.forecast?.lastResetAt ?? null; const m = ev.length ? Math.max(...ev) : null; return a == null ? m : m == null ? a : Math.max(a, m); }
+function rmApply(next: unknown): void {
+  rm = next as ResetState;
+  const fresh = (rm?.events ?? []).filter((e) => !rmLocal.seen.includes(e.id));
+  if (fresh.length) {
+    // On the very first read, everything already there counts as seen: only later events celebrate.
+    if (!rmFirst || rmLocal.seen.length) for (const e of fresh.slice(0, 3)) if (rmLocal.notify && rmLocal.kinds.includes(e.kind)) { toast(t('rm.new', { what: `${t(`rm.k.${e.kind}`)} · ${e.summary.slice(0, 80)}` }), e.kind === 'reset' ? 'ok' : 'info'); if (e.kind === 'reset') playCue('tada'); }
+    rmLocal.seen = [...fresh.map((e) => e.id), ...rmLocal.seen].slice(0, 300); rmSave();
+  }
+  rmFirst = false;
+  render();
+}
+try { void host.resetState().then(rmApply).catch(() => undefined); host.onResetUpdate(rmApply); } catch { /* an older preload without the meter */ }
+let rmWanted = false;
+function rmWant(on: boolean): void { if (on === rmWanted) return; rmWanted = on; void host.resetWant(on || rmLocal.notify).catch(() => undefined); }
+function rmCredit(): HTMLElement { return h('a', { class: 'rm__credit', href: '#', onclick: (e: Event) => { e.preventDefault(); void host.openExternal('https://codex-reset.com/'); } }, t('rm.credit')); }
+function rmWindow(key: string, at: number | null, len: number, show: boolean, set: (v: number | null) => void, id: string): HTMLElement | null {
+  if (!show) return null;
+  const now = Date.now(); const left = at == null ? null : at - now;
+  const pct = at == null ? 0 : left! <= 0 ? 100 : Math.max(0, Math.min(100, Math.round(100 - (left! / len) * 100)));
+  const local = (v: number | null) => { if (v == null) return ''; const d = new Date(v); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  return h('div', { class: 'rm__card' },
+    h('div', { class: 'rm__label' }, t(key)),
+    h('div', { class: 'rm__value' }, at == null ? '–' : left! <= 0 ? t('rm.passed') : rmSince(left!)),
+    h('div', { class: 'rm__bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': t(key) }, h('span', { style: `width:${pct}%` })),
+    h('label', { class: 'rm__label', for: id }, t('rm.typed')),
+    h('input', { type: 'datetime-local', id, value: local(at), onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value; set(v ? new Date(v).getTime() : null); rmSave(); render(); } }));
+}
+function renderResetMini(): HTMLElement {
+  const last = rmLastReset();
+  const c = rm?.forecast && rm.readAt && Date.now() - rm.readAt < 86400000 ? rm.forecast.chance24 : null;
+  return h('button', { type: 'button', class: 'rm-mini', onclick: () => activate('reset') },
+    h('span', { class: 'rm-mini__icon', 'aria-hidden': 'true' }, '↻'),
+    h('span', {}, h('strong', {}, t('tab.reset')), h('span', { class: 'muted' }, ` · ${last ? `${t('rm.since')}: ${rmSince(Date.now() - last)}` : t('rm.none')}${c != null ? ` · ${t('rm.c24')} ${c}%` : ''}`)),
+    h('span', { class: 'rm__credit' }, t('rm.credit')));
+}
+function renderResetMeter(): HTMLElement {
+  queueMicrotask(() => rmWant(true));
+  const last = rmLastReset();
+  const fresh = rm?.readAt != null && Date.now() - rm.readAt < 86400000;
+  const f = rm?.forecast;
+  let rx: RegExp | null = null; let rxBad = false;
+  if (rmLocal.filter) { try { rx = new RegExp(rmLocal.filter, 'i'); } catch { rxBad = true; } }
+  const events = (rm?.events ?? []).filter((e) => rmLocal.kinds.includes(e.kind) && (!rx || rx.test(`${e.kind} ${e.summary}`)));
+  const chance = (label: string, v: number | null | undefined) => h('div', { class: 'rm__chance' }, h('span', { class: 'rm__label' }, label), h('span', { class: 'rm__big' }, fresh && v != null ? `${v}%` : '–'));
+  return h('section', { class: 'page page--wide', 'aria-labelledby': 'rm-title' },
+    h('h1', { id: 'rm-title' }, t('tab.reset')),
+    h('p', { class: 'lead' }, t('rm.lead')),
+    rm?.error && rm.readAt ? h('p', { class: 'note', role: 'status' }, t('rm.lastKnown', { when: new Date(rm.readAt).toLocaleString() }), ' ', h('button', { type: 'button', class: 'text-btn', onclick: async () => rmApply(await host.resetRefresh()) }, t('rm.try'))) : null,
+    rm?.error && !rm.readAt ? h('p', { class: 'note', role: 'status' }, t('rm.none'), ' ', h('button', { type: 'button', class: 'text-btn', onclick: async () => rmApply(await host.resetRefresh()) }, t('rm.try'))) : null,
+    h('div', { class: 'rm' },
+      h('div', { class: 'rm__card rm__card--hero' },
+        h('div', { class: 'rm__label' }, t('rm.since')),
+        h('div', { class: 'rm__big' }, last ? rmSince(Date.now() - last) : '–'),
+        last ? h('div', { class: 'muted' }, new Date(last).toLocaleString()) : h('div', { class: 'muted' }, t('rm.none')),
+        rmCredit()),
+      rmWindow('rm.5h', rmLocal.five, 5 * 3600000, rmLocal.showFive, (v) => { rmLocal.five = v; }, 'rm-five'),
+      rmWindow('rm.week', rmLocal.week, 7 * 86400000, rmLocal.showWeek, (v) => { rmLocal.week = v; }, 'rm-week'),
+      h('div', { class: 'rm__card' },
+        h('div', { class: 'rm__label' }, t('rm.chance')),
+        h('div', { class: 'rm__chances' }, chance(t('rm.c24'), f?.chance24), chance(t('rm.c48'), f?.chance48)),
+        h('div', { class: 'muted' }, [f?.confidence, rm?.readAt ? t('rm.read', { when: new Date(rm.readAt).toLocaleString() }) : ''].filter(Boolean).join(' · ')),
+        h('div', { class: 'muted' }, t('rm.guess')),
+        rmCredit())),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'tonal-btn', onclick: () => { rmLocal.five = Date.now() + 5 * 3600000; rmSave(); render(); } }, t('rm.startNow')),
+      h('button', { type: 'button', class: 'text-btn', onclick: () => { rmLocal.five = null; rmLocal.week = null; rmSave(); render(); } }, t('rm.clear'))),
+    switchRow(t('rm.5h'), rmLocal.showFive, (v) => { rmLocal.showFive = v; rmSave(); render(); }, 'rm-show-five'),
+    switchRow(t('rm.week'), rmLocal.showWeek, (v) => { rmLocal.showWeek = v; rmSave(); render(); }, 'rm-show-week'),
+    switchRow(t('rm.off'), rm?.enabled !== false, async (v) => rmApply(await host.resetEnabled(v)), 'rm-enabled'),
+    switchRow(t('rm.notify'), rmLocal.notify, (v) => { rmLocal.notify = v; rmSave(); void host.resetWant(rmWanted || v); render(); }, 'rm-notify'),
+    h('h2', {}, t('rm.updates'), ' ', rmCredit()),
+    h('div', { class: 'row', role: 'group', 'aria-label': t('rm.updates') }, ...(Object.keys(RM_KINDS) as ResetKind[]).map((k) => h('button', { type: 'button', class: `chip rk ${RM_KINDS[k].cls}${rmLocal.kinds.includes(k) ? ' chip--on' : ''}`, 'aria-pressed': String(rmLocal.kinds.includes(k)), onclick: () => { rmLocal.kinds = rmLocal.kinds.includes(k) ? rmLocal.kinds.filter((x) => x !== k) : [...rmLocal.kinds, k]; rmSave(); render(); } }, `${RM_KINDS[k].icon} ${t(`rm.k.${k}`)}`))),
+    h('label', { for: 'rm-filter', class: 'visually-hidden' }, t('rm.filter')),
+    h('input', { type: 'search', id: 'rm-filter', placeholder: t('rm.filter'), value: rmLocal.filter, 'aria-invalid': String(rxBad), onchange: (e: Event) => { rmLocal.filter = (e.target as HTMLInputElement).value; rmSave(); render(); } }),
+    h('ol', { class: 'rm__events' }, ...events.map((e, i) => h('li', { class: `rm__event ${RM_KINDS[e.kind].cls}`, style: `--i:${i}` },
+      h('span', { class: 'rm__kind' }, `${RM_KINDS[e.kind].icon} ${t(`rm.k.${e.kind}`)}`),
+      h('span', { class: 'rm__when' }, new Date(e.at).toLocaleString()),
+      h('span', { class: 'rm__sum' }, e.summary),
+      e.url ? h('button', { type: 'button', class: 'text-btn', onclick: () => void host.openExternal(e.url!) }, '↗') : null))));
 }
 function renderBase64(pick: HTMLElement): HTMLElement {
   const seg = (label: string, value: string, opts: Array<[string, string]>, set: (v: string) => void, id: string) => segmented(label, value, opts, (v) => { set(v); render(); }, id);

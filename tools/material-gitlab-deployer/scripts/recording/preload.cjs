@@ -3,7 +3,19 @@
 const { contextBridge } = require('electron');
 const noop = () => () => {};
 let settings = { exists: true, value: { hostname: 'gitlab.local', httpPort: 8929, sshPort: 2229, memoryGb: 10, cpus: 4 } };
+const H = 3600000; const now = Date.now();
+const demoReset = { enabled: true, error: '', readAt: now - 2 * 60000, nextAt: now + 3 * 60000, source: 'https://codex-reset.com/',
+  forecast: { chance24: 18, chance48: 34, confidence: 'medium', lastResetAt: now - 52 * H, updatedAt: now - 3 * 60000 },
+  events: [
+    { id: 'd1', at: now - 52 * H, kind: 'reset', state: 'announced', summary: 'Limits reset for every plan (demo event).', url: null },
+    { id: 'd2', at: now - 70 * H, kind: 'boost', state: 'announced', summary: 'Higher limits for the weekend (demo event).', url: null },
+    { id: 'd3', at: now - 96 * H, kind: 'banked', state: 'announced', summary: 'A reset is banked for later (demo event).', url: null },
+    { id: 'd4', at: now - 120 * H, kind: 'credits', state: 'announced', summary: 'Credits added to paid plans (demo event).', url: null },
+  ] };
 contextBridge.exposeInMainWorld('host', {
+  resetState: async () => demoReset, resetWant: async () => demoReset, resetEnabled: async () => demoReset, resetRefresh: async () => demoReset, onResetUpdate: noop,
+  problems: async () => ({ enabled: false, repo: null, count: 0, preview: null, next: 0, lastSentAt: 0, lastError: '', ghReady: false }),
+  apiSend: async () => ({ ok: true, status: 200, statusText: 'OK', ms: 42, size: 18, truncated: false, headers: [['content-type', 'application/json']], body: '{"version":"19.8"}', url: 'http://localhost', missing: [] }),
   info: async () => ({ version: 'demo', platform: 'win32', workDir: 'C:\\Users\\demo\\AppData\\Local\\MaterialGitLabHost', hasEnv: true, running: null, update: { state: 'current' } }),
   run: async (action) => { await new Promise((r) => setTimeout(r, 900)); return action === 'health' ? { ok: true, health: { docker: 'running', container: 'running (healthy)', address: 'http://gitlab.local:8929' } } : { ok: true, code: 0 }; },
   cancel: async () => true,

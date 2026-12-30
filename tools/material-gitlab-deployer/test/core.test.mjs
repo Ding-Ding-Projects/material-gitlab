@@ -257,3 +257,32 @@ test('API runner: Postman variable precedence, prepared requests and collection 
   assert.equal(back.items[0].name, 'Ping');
   assert.throws(() => A.importPostman({ hello: 1 }));
 });
+
+test('Codex reset meter: checked fields, only announced resets count, one-minute limit, stale chance hidden', () => {
+  const R = require('../dist/core/resetMeter.js');
+  const now = Date.parse('2026-12-30T12:00:00Z');
+  const f = R.parseForecast({ probabilities: { rounded_24h: 35, rounded_48h: 140 }, confidence: 'medium', last_reset_at: '2026-12-29T08:00:00Z', age_days: 1.2, updated_at: '2027-02-01T00:00:00Z' }, now);
+  assert.equal(f.chance24, 35);
+  assert.equal(f.chance48, null, 'a chance above 100 reads as unavailable');
+  assert.equal(f.updatedAt, null, 'a time in the future reads as unavailable');
+  assert.equal(R.parseForecast(null, now).chance24, null);
+  const ev = R.parseTimeline({ events: [
+    { id: 'a', announced_at: '2026-12-30T10:00:00Z', group: 'reset', announcement_state: 'announced', summary: 'Reset', url: 'https://x.test/1' },
+    { id: 'b', announced_at: '2026-12-30T11:00:00Z', group: 'reset', announcement_state: 'rumoured', summary: 'Maybe', url: 'javascript:alert(1)' },
+    { id: 'c', announced_at: '2026-12-30T09:00:00Z', group: 'reset', type: 'banked', announcement_state: 'announced', summary: 'Banked' },
+    { id: 'd', announced_at: '2026-12-30T08:00:00Z', group: 'boost', summary: 'Boost' },
+    { id: 'e', announced_at: 'not a date', group: 'reset' },
+  ] }, now);
+  assert.deepEqual(ev.map((e) => [e.id, e.kind]), [['b', 'note'], ['a', 'reset'], ['c', 'banked'], ['d', 'boost']]);
+  assert.equal(ev[0].url, null, 'only https links survive');
+  assert.equal(R.lastReset(f, ev), Date.parse('2026-12-30T10:00:00Z'), 'an announced reset newer than last_reset_at wins; banked never moves it');
+  assert.deepEqual(R.newEvents(ev, ['a', 'b']).map((e) => e.id), ['c', 'd']);
+  assert.ok(R.nextReadAt(0, 0, null, 1000) >= 60000, 'never faster than once a minute');
+  assert.ok(R.nextReadAt(0, 3, null) > R.nextReadAt(0, 0, null), 'waits longer after failures');
+  assert.equal(R.nextReadAt(0, 0, 10 * 60000, 60000), 10 * 60000, 'honours Retry-After');
+  assert.equal(R.retryAfterMs('120'), 120000);
+  assert.deepEqual(R.shownChance(f, now - 2 * 86400000, now), { c24: null, c48: null, stale: true });
+  assert.equal(R.shownChance(f, now - 1000, now).c24, 35);
+  assert.equal(R.windowState(now - 1, 5 * 3600000, now).passed, true);
+  assert.equal(R.windowState(now + 2.5 * 3600000, 5 * 3600000, now).pct, 50);
+});
