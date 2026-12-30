@@ -575,3 +575,15 @@ label > select { margin-left: 12px; }
 .api__code--2xx { background: #1f5130; color: #b6f2c4; } .api__code--4xx, .api__code--5xx { background: #93000a; color: #ffdad6; }
 .api__body { max-height: 50vh; overflow: auto; font: .8rem ui-monospace, monospace; background: var(--surface-low, #231917); border-radius: 16px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 :root[data-motion="reduce"] .api__res { animation: none; }
+
+/* A little glass: Google's Material 3 stays in charge (tonal surfaces, colour roles, shapes);
+   only the floating layers that sit over content get a light frosted surface. */
+.titlebar, .palette__card, .toast { backdrop-filter: blur(14px) saturate(140%); }
+.titlebar { background: color-mix(in srgb, var(--surface-low) 82%, transparent); }
+.palette__card { background: color-mix(in srgb, var(--surface-high) 86%, transparent); }
+.palette__scrim { backdrop-filter: blur(4px); }
+@media (prefers-reduced-transparency: reduce) {
+  .titlebar, .palette__card, .toast, .palette__scrim { backdrop-filter: none; }
+  .titlebar { background: var(--surface-low); }
+  .palette__card { background: var(--surface-high); }
+}

@@ -122,3 +122,15 @@ code { font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; }
 @keyframes party-pop { from { transform: scale(.4) rotate(-6deg); opacity: 0; } }
 @keyframes party-out { to { opacity: 0; transform: scale(1.08); } }
 @media (prefers-reduced-motion: reduce) { .vocab-party, .vocab-party__headline, .vocab-party--out { animation-name: party-in; } }
+
+/* A little glass: Google's Material 3 stays in charge (tonal surfaces, colour roles, shapes);
+   only the floating layers that sit over content get a light frosted surface. */
+.titlebar, .palette__card, .toast { backdrop-filter: blur(14px) saturate(140%); }
+.titlebar { background: color-mix(in srgb, var(--surface-low) 82%, transparent); }
+.palette__card { background: color-mix(in srgb, var(--surface-high) 86%, transparent); }
+.palette__scrim { backdrop-filter: blur(4px); }
+@media (prefers-reduced-transparency: reduce) {
+  .titlebar, .palette__card, .toast, .palette__scrim { backdrop-filter: none; }
+  .titlebar { background: var(--surface-low); }
+  .palette__card { background: var(--surface-high); }
+}
