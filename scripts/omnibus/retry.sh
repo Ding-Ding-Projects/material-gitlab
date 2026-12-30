@@ -39,7 +39,7 @@ set -uo pipefail
 # retried internally, and "Download failed - #{e.class}!" once its own retries are exhausted.
 # The exception classes that rescue clause catches are also matched directly, in case one of
 # them ever surfaces in a raw Ruby backtrace instead of through those log lines.
-_OMNIBUS_RETRY_NETWORK_PATTERN='Net::ReadTimeout|Net::OpenTimeout|Errno::ECONNRESET|Errno::ETIMEDOUT|Errno::ECONNREFUSED|Errno::ENETUNREACH|Failed to open TCP connection|SocketError|OpenURI::HTTPError|Timeout::Error|Retrying failed download due to|Download failed - |getaddrinfo|Could not resolve host|502 Bad Gateway|503 Service Unavailable|504 Gateway|ESOCKETTIMEDOUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN|There appears to be trouble with your network connection|curl: \(28\)|curl: \(56\)'
+_OMNIBUS_RETRY_NETWORK_PATTERN='Net::ReadTimeout|Net::OpenTimeout|Errno::ECONNRESET|Errno::ETIMEDOUT|Errno::ECONNREFUSED|Errno::ENETUNREACH|Failed to open TCP connection|SocketError|OpenURI::HTTPError|Timeout::Error|Retrying failed download due to|Download failed - |getaddrinfo|Could not resolve host|502 Bad Gateway|503 Service Unavailable|504 Gateway|ESOCKETTIMEDOUT|ETIMEDOUT|ECONNRESET|EAI_AGAIN|There appears to be trouble with your network connection|curl: \(28\)|curl: \(56\)|curl: \(22\) The requested URL returned error: 50[234]'
 
 omnibus_retry() {
   # Disable and restore this function's own copy of the shell options ("local -" is the bash

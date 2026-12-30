@@ -1,6 +1,9 @@
 [Unit]
 Description=Configure Material GitLab for this machine on first boot
-After=network-online.target
+# After multi-user.target, not before it: reconfigure starts gitlab-runsvdir, whose unit is
+# ordered after multi-user.target. A first-boot unit that multi-user.target waits on would
+# deadlock with it until reconfigure's one-hour timeout, which is exactly what the boot check saw.
+After=network-online.target multi-user.target
 Wants=network-online.target
 ConditionPathExists=!/var/lib/material-gitlab/firstboot.done
 
