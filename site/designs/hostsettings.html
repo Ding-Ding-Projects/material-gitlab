@@ -109,7 +109,7 @@ class Component extends DCLogic {
     const tabs = Object.keys(data).map(label => ({ label, icon: label === tab ? 'check' : data[label][0], on: label === tab ? 'true' : 'false', pick: () => this.setState({ tab: label }),
       style: 'display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; border: 0; border-right: 1px solid #a08c87; cursor: pointer; font: 600 14px Roboto Flex, sans-serif; ' + (label === tab ? 'background: #5d3f37; color: #ffdbd1' : 'background: transparent; color: #f1dfdb') }));
     const rows = data[tab][1].map(([name, value, origin, icon]) => ({ name, value, origin, icon }));
-    return { rail: this.railItems([['Host','home'],['Deploy','dns'],['Help','help'],['Logs','receipt_long'],['Settings','tune'],['Features','widgets'],['You','person']], cur, 'area'), tabs, rows };
+    return { rail: this.railItems([['Host','home'],['Deploy','dns'],['🐤','help'],['Logs','receipt_long'],['Settings','tune'],['Features','widgets'],['You','person']], cur, 'area'), tabs, rows };
   }
   railItems(list, cur, key) {
     return list.map(([label, icon]) => ({ label, icon, cur: label === cur ? 'page' : 'false',

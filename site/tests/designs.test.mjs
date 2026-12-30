@@ -15,6 +15,7 @@ test('every design page uses the local runtime and stays on this site', () => {
     assert.match(html, /<script src="\.\/board-runtime\.js"><\/script>/, `${f} must load the local runtime`);
     assert.doesNotMatch(html, /support\.js|claude\.(ai|site)|anthropic\.com/i, `${f} must not reach another design service`);
     for (const [, href] of html.matchAll(/href="([^"#]+)"/g)) {
+      if (href === 'material-gitlab-designs.zip') continue;
       if (/^https:\/\/fonts\.googleapis\.com\//.test(href)) continue;
       assert.ok(!/^[a-z]+:/i.test(href), `${f} links outside the site: ${href}`);
       assert.ok(existsSync(join(dir, href)), `${f} links to a missing page: ${href}`);
@@ -34,4 +35,15 @@ test('the board runtime renders templates without outside code', () => {
   assert.doesNotMatch(src.replace('http://www.w3.org/1999/xhtml', ''), /https?:\/\//);
   assert.match(src, /sc-for/);
   assert.match(src, /sc-if/);
+});
+
+test('the download-all ZIP holds every design and opens as a real ZIP', async () => {
+  const { zipStore, crc32 } = await import('../scripts/zip-store.mjs');
+  assert.equal(crc32(Buffer.from('123456789')), 0xcbf43926);
+  const zip = zipStore([{ name: 'a.txt', data: Buffer.from('hi') }]);
+  assert.equal(zip.readUInt32LE(0), 0x04034b50);
+  assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50);
+  const index = readFileSync(join(dir, 'index.html'), 'utf8');
+  assert.match(index, /href="material-gitlab-designs\.zip" download/);
+  for (const f of pages) assert.ok(index.includes(`href="${f}" download`), `no download for ${f}`);
 });

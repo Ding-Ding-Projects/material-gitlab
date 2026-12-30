@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { cp } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { writeDesignsZip } from './scripts/zip-store.mjs';
 
 const root = resolve(import.meta.dirname);
 
@@ -44,6 +45,8 @@ function copySiteContent() {
         // too, and overwriting that directory would remove them.
         await cp(from, resolve(root, 'dist', directory), { recursive: true });
       }
+      // One file with every design, so people can keep and use them offline.
+      await writeDesignsZip(resolve(root, 'designs'), resolve(root, 'dist', 'designs', 'material-gitlab-designs.zip'));
     },
   };
 }
