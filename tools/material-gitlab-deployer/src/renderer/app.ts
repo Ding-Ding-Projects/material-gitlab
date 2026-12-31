@@ -393,7 +393,7 @@ const S: Record<string, Entry> = {
   'setup.kind.usb': ['USB stick or spare PC (.img.zst)', 'USB stick (.img.zst)', 'USB 手指或者後備電腦（.img.zst）', 'USB（.img.zst）'],
   'setup.kind.vm': ['Virtual machine (.qcow2)', 'VM (.qcow2)', '虛擬機（.qcow2）', '虛擬機（.qcow2）'],
   'setup.flow.download': ['Download both image parts from the appliance release', 'Download the 2 parts', '喺一體機版本下載兩個映像部分', '落載兩個部分'],
-  'setup.flow.join': ['Join the parts into one file', 'Join the parts', '將部分合併成一個檔案', '合併'],
+  'setup.flow.join': ['If the file comes in .part-00 and .part-01 pieces, join them into one file (a smaller image is one file already)', 'Join .part pieces if there are any', '如果檔案分成 .part-00 同 .part-01，就將佢哋合併成一個檔案（細啲嘅映像本身已經係一個檔案）', '有 .part 就合併'],
   'setup.flow.check': ['Check the SHA-256 against APPLIANCE-SHA256SUMS.txt', 'Check the SHA-256', '用 APPLIANCE-SHA256SUMS.txt 核對 SHA-256', '核對 SHA-256'],
   'setup.flow.usb': ['Write it to the USB stick (this wipes the stick)', 'Write it to the stick (wipes it)', '寫入 USB 手指（會清除手指內容）', '寫入 USB（會清晒）'],
   'setup.flow.vm': ['Make a virtual machine with it as the disk (Hyper-V or QEMU)', 'Use it as a VM disk', '用佢做虛擬機嘅磁碟（Hyper-V 或 QEMU）', '用嚟做虛擬機磁碟'],

@@ -155,4 +155,16 @@ jobs:
 
           Unsigned, unofficial build of this fork. Target commit: $sha
           NOTES
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$sha" --title "Appliance $tag" --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/appliance/*
+          # GitHub sometimes answers a 2 GB upload with HTTP 500. Try three times; once the release
+          # exists, later tries upload with --clobber, so a half-finished release gets completed.
+          for attempt in 1 2 3; do
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP"/appliance/* && exit 0
+            else
+              gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$sha" --title "Appliance $tag" --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/appliance/* && exit 0
+            fi
+            echo "::warning::Publishing attempt $attempt failed; trying again in $((attempt * 60)) seconds."
+            sleep $((attempt * 60))
+          done
+          echo "::error::The appliance release could not be published after three tries."
+          exit 1
